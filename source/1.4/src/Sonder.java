@@ -94,8 +94,12 @@ public final class Sonder extends JFrame {
         Color shade=new Color(17+accent.getRed()/20,17+accent.getGreen()/20,19+accent.getBlue()/20);
         UIManager.put("Panel.background",side.tint(7));UIManager.put("TabbedPane.background",side.tint(10));UIManager.put("Component.focusColor",accent);UIManager.put("ScrollPane.background",side.tint(7));getContentPane().setBackground(new Color(13,23,26));list.setBackground(shade);tabs.putClientProperty("JTabbedPane.showTabSeparators",false);tabs.putClientProperty("JTabbedPane.tabType","card");
         if(studio.page.equals("Add-ons")||studio.page.equals("Settings")){
-        int index=activeTab;tabs.removeAll();
+        int index=activeTab;
+        boolean showContent=studio.page.equals("Add-ons");
+        if(showContent){
+        tabs.removeAll();
         tabs.setTabPlacement(JTabbedPane.LEFT);tabs.addTab("Mods",contentTab(p,false));tabs.addTab("Resource Packs",contentTab(p,true));
+        }
         contents.removeAll();contents.setLayout(new BoxLayout(contents,BoxLayout.Y_AXIS));contents.setAlignmentX(Component.LEFT_ALIGNMENT);
         if(!p.kind().equals("Custom")){var groups=e.extras(p);quickSwitch(p,"fullbright","Fullbright","Press G in game to switch brightness.",groups);quickSwitch(p,"reload","Hide Mojang loading screen","Show resource-loading progress.",groups);}
         var appearance=row();appearance.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -113,7 +117,8 @@ public final class Sonder extends JFrame {
             if(group.equals("Maintenance"))fields.add(restore);
             block.add(fields);block.setMaximumSize(new Dimension(Integer.MAX_VALUE,block.getPreferredSize().height));groupsView.add(block);groupsView.add(Box.createVerticalStrut(10));
         }
-        studio.settings=Look.scroll(groupsView);tabs.addTab("Settings",studio.settings);tabs.setSelectedIndex(Math.clamp(index,0,2));
+        studio.settings=Look.scroll(groupsView);
+        if(showContent){tabs.addTab("Settings",studio.settings);tabs.setSelectedIndex(Math.clamp(index,0,2));}
         }
         for(var listener:official.getActionListeners())official.removeActionListener(listener);
         official.addActionListener(a->safe(()->openOfficial(p)));
@@ -238,7 +243,7 @@ public final class Sonder extends JFrame {
         var check=new JCheckBox("Enabled",groups.contains(key));check.setOpaque(false);check.getAccessibleContext().setAccessibleName(name);
         check.addActionListener(a->safe(()->{if(busy){check.setSelected(!check.isSelected());return;}var selected=e.extras(p);
             if(check.isSelected())selected.add(key);else selected.remove(key);
-            e.extras(p,selected);refresh();status.setText("Saved for next launch.");}));panel.add(check,BorderLayout.EAST);
+            e.extras(p,selected);status.setText("Saved for next launch.");}));panel.add(check,BorderLayout.EAST);
         contents.add(panel);contents.add(Box.createVerticalStrut(6));
     }
     void importPack(){
@@ -293,7 +298,7 @@ public final class Sonder extends JFrame {
         pane.add(label("Maps and far players depend on server rules and support.",12,false));
         if(JOptionPane.showConfirmDialog(this,pane,"Profile options",JOptionPane.OK_CANCEL_OPTION)!=0)return;
         var selected=new HashSet<String>(groups);selected.removeAll(toggles.keySet());toggles.forEach((k,v)->{if(v.isSelected())selected.add(k);});
-        if(selected.contains("voxy-extra"))selected.add("terrain");e.extras(p,selected);refresh();status.setText("Options saved for the next launch.");
+        if(selected.contains("voxy-extra"))selected.add("terrain");e.extras(p,selected);status.setText("Options saved for the next launch.");
     }
     void accountSetup()throws Exception{
         var file=e.base.resolve("launcher.properties");var pref=Engine.read(file);var id=new JTextField(accounts.client(),36);
@@ -438,7 +443,16 @@ public final class Sonder extends JFrame {
             g.setPaint(new GradientPaint(0,0,new Color(15,13,25,64),0,h,new Color(15,12,25,238)));g.fillRect(0,0,w,h);g.dispose();}
         static String fit(Graphics2D g,String s,int max){if(g.getFontMetrics().stringWidth(s)<=max)return s;while(!s.isEmpty()&&g.getFontMetrics().stringWidth(s+"…")>max)s=s.substring(0,s.length()-1);return s+"…";}
     }
+    static void watchLauncher(){
+        long owner=Long.getLong("vesper.launcher.pid",0L);
+        if(owner<=0)return;
+        // Only the launcher UI belongs to the wrapper. Minecraft runs independently.
+        var parent=ProcessHandle.current().parent().filter(p->p.pid()==owner);
+        if(parent.isEmpty()){Runtime.getRuntime().halt(0);return;}
+        parent.get().onExit().thenRun(()->Runtime.getRuntime().halt(0));
+    }
     public static void main(String[] args)throws Exception{
+        watchLauncher();
         com.formdev.flatlaf.FlatDarkLaf.setup();
         for(String key:List.of("ComboBox.background","Spinner.background","TextArea.background","TextField.background","Viewport.background","TabbedPane.contentAreaColor"))UIManager.put(key,Look.surface);
         UIManager.put("TextArea.foreground",INK);UIManager.put("TabbedPane.selectedBackground",Look.surface);

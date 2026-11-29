@@ -25,8 +25,11 @@ final class DiscordPresence {
         if (!enabled) {
             if (worker != null) worker.interrupt();
             worker = null;
-            if (pipe != null) try { pipe.close(); } catch (IOException ignored) {}
+            var oldPipe = pipe;
             pipe = null;
+            if (oldPipe != null) Thread.ofPlatform().daemon().start(() -> {
+                try { oldPipe.close(); } catch (IOException ignored) {}
+            });
         } else if (worker == null && !id.isEmpty()) {
             worker = Thread.ofPlatform().daemon().unstarted(this::connect);
             worker.start();
