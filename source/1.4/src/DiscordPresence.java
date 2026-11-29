@@ -82,6 +82,10 @@ final class DiscordPresence {
             buttons.add(link);
             var activity = new JsonObject();
             activity.addProperty("details", "Playing Minecraft Java Edition");
+            var artwork = new JsonObject();
+            artwork.addProperty("large_image", "https://raw.githubusercontent.com/Sondrel-x/Vesper/bb2a5842d91402b81af4b0762fdb7c35e0619dde/assets/vesper-logo.png");
+            artwork.addProperty("large_text", "Vesper Client");
+            activity.add("assets", artwork);
             activity.add("buttons", buttons);
             var args = new JsonObject();
             args.addProperty("pid", ProcessHandle.current().pid());
