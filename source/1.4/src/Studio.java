@@ -69,6 +69,7 @@ final class Studio {
         var actions=Sonder.row();
         actions.add(Sonder.action("Create profile",app::create,app));
         actions.add(Sonder.action("Import modpack",app::importPack,app));
+        actions.add(app.discordToggle());
         canvas.add(actions);
         app.getRootPane().setDefaultButton(null);
         canvas.revalidate();

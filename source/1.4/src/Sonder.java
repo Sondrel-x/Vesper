@@ -25,6 +25,28 @@ public final class Sonder extends JFrame {
     volatile Accounts accounts;
     final AccountShelf shelf;
     final Map<Path,Process> running=new HashMap<>();
+    final String discordId;
+    final DiscordPresence discord;
+    boolean shareOnDiscord;
+    void updateDiscord(){
+        discord.active(shareOnDiscord && running.values().stream().anyMatch(Process::isAlive));
+    }
+    JCheckBox discordToggle(){
+        var toggle=new JCheckBox("Show Vesper on Discord while playing",shareOnDiscord);
+        toggle.setEnabled(!discordId.isEmpty());
+        toggle.setToolTipText(discordId.isEmpty()?"Discord activity is awaiting the Vesper Application ID.":"Shows Minecraft Java Edition and the Vesper GitHub link for all profiles.");
+        toggle.addActionListener(event->safe(()->{
+            var file=e.base.resolve("launcher.properties");
+            try{
+                var prefs=Engine.read(file);
+                prefs.setProperty("discordPresence",Boolean.toString(toggle.isSelected()));
+                Engine.save(file,prefs);
+                shareOnDiscord=toggle.isSelected();
+                updateDiscord();
+            }finally{toggle.setSelected(shareOnDiscord);}
+        }));
+        return toggle;
+    }
     int activeTab;
     static String message(Throwable ex){while(ex.getCause()!=null&&(ex instanceof java.util.concurrent.ExecutionException||ex instanceof java.util.concurrent.CompletionException))ex=ex.getCause();return ex.getMessage()==null?ex.toString():ex.getMessage();}
     static JButton action(String name,Action a,Sonder owner){var b=button(name,false);b.addActionListener(v->owner.safe(()->{if(!owner.busy)a.run();}));return b;}
@@ -37,7 +59,7 @@ public final class Sonder extends JFrame {
     static JPanel row(){var p=new JPanel(new FlowLayout(FlowLayout.LEFT,8,5));p.setOpaque(false);return p;}
     void safe(Action a){try{a.run();}catch(Exception ex){JOptionPane.showMessageDialog(this,ex.getMessage(),"Vesper Client",JOptionPane.ERROR_MESSAGE);}}
     Sonder(Engine engine)throws Exception{
-        super("Vesper " + ReleaseUpdates.VERSION);e=engine;shelf=new AccountShelf(e.base);accounts=shelf.current();
+        super("Vesper " + ReleaseUpdates.VERSION);e=engine;discordId=DiscordPresence.applicationId();discord=new DiscordPresence(discordId);shelf=new AccountShelf(e.base);accounts=shelf.current();
         setIconImage(new ImageIcon(getClass().getResource("/sonder.png")).getImage());setDefaultCloseOperation(EXIT_ON_CLOSE);setMinimumSize(new Dimension(870,680));
         var body=new JPanel(new BorderLayout());setContentPane(body);
         var mast=new JPanel(new BorderLayout(12,0));mast.setBackground(new Color(22,22,29));
@@ -53,6 +75,7 @@ public final class Sonder extends JFrame {
 
         var profiles=e.profiles();if(profiles.isEmpty()&&!Files.isDirectory(e.deletedProfiles())){e.create("Velocity","FPS Boost");e.create("Horizon","FPS + QoL");e.create("Workshop","Custom");profiles=e.profiles();}
         for(var p:profiles)model.addElement(p);var prefs=Engine.read(e.base.resolve("launcher.properties"));
+        shareOnDiscord=Boolean.parseBoolean(prefs.getProperty("discordPresence","false"));
         String last=prefs.getProperty("lastProfile","");int idx=0;
         for(int i=0;i<model.size();i++){var item=model.get(i);if(item.dir().getFileName().toString().equals(last)){idx=i;break;}if(item.kind().equals("FPS Boost"))idx=i;}
         if(model.isEmpty())refresh();else list.setSelectedIndex(idx);
@@ -85,7 +108,7 @@ public final class Sonder extends JFrame {
         for(var group:List.of("Game","Appearance","Maintenance")){
             var block=studio.card();var fields=new JPanel();fields.setOpaque(false);fields.setLayout(new BoxLayout(fields,BoxLayout.Y_AXIS));
             block.add(label(group,18,true),BorderLayout.WEST);
-            if(group.equals("Game")){fields.add(memory);fields.add(contents);fields.add(extras);}
+            if(group.equals("Game")){fields.add(memory);fields.add(discordToggle());fields.add(contents);fields.add(extras);}
             if(group.equals("Appearance"))fields.add(appearance);
             if(group.equals("Maintenance"))fields.add(restore);
             block.add(fields);block.setMaximumSize(new Dimension(Integer.MAX_VALUE,block.getPreferredSize().height));groupsView.add(block);groupsView.add(Box.createVerticalStrut(10));
@@ -379,7 +402,14 @@ public final class Sonder extends JFrame {
             updates.accept("Preparing "+p.name()+"…");if(!demo)accountSetting("player",user.name());e.prepare(p,updates);Compatibility.check(e,p,updates);var proc=new Game(e.base,p).launch(p,user,ram,updates);
             if(proc.waitFor(2,java.util.concurrent.TimeUnit.SECONDS)&&proc.exitValue()!=0)throw new IOException("Minecraft stopped. Open the profile folder → logs → sonder-launch.log.");
             if(!demo)PlayHistory.started(p);
-            SwingUtilities.invokeLater(()->running.put(p.dir(),proc));
+            SwingUtilities.invokeLater(()->{
+                running.put(p.dir(),proc);
+                updateDiscord();
+                proc.onExit().thenRun(()->SwingUtilities.invokeLater(()->{
+                    running.remove(p.dir(),proc);
+                    updateDiscord();
+                }));
+            });
             return "Minecraft launched · "+p.name();
         },demo?null:p);
     }
