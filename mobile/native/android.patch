@@ -61,6 +61,230 @@ index d0ca29b..93064ea 100644
 -  "selectedProfile": "(Default)"
 +  "selectedProfile": "Vesper Mobile"
  }
+diff --git a/app_pojavlauncher/src/main/java/com/kdt/mcgui/mcAccountSpinner.java b/app_pojavlauncher/src/main/java/com/kdt/mcgui/mcAccountSpinner.java
+index 479390e..3486466 100644
+--- a/app_pojavlauncher/src/main/java/com/kdt/mcgui/mcAccountSpinner.java
++++ b/app_pojavlauncher/src/main/java/com/kdt/mcgui/mcAccountSpinner.java
+@@ -126,7 +126,7 @@ public class mcAccountSpinner extends AppCompatSpinner implements AdapterView.On
+     /* Triggered when we need to do microsoft login */
+     private final ExtraListener<Uri> mMicrosoftLoginListener = (key, value) -> {
+         mLoginBarPaint.setColor(getResources().getColor(R.color.minebutton_color));
+-        new MicrosoftBackgroundLogin(false, value.getQueryParameter("code")).performLogin(
++        new MicrosoftBackgroundLogin(false, value.getQueryParameter("code"), value.getQueryParameter("verifier")).performLogin(
+                 mProgressListener, mDoneListener, mErrorListener);
+         return false;
+     };
+diff --git a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/authenticator/microsoft/MicrosoftBackgroundLogin.java b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/authenticator/microsoft/MicrosoftBackgroundLogin.java
+index 2667a5b..a8aea82 100644
+--- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/authenticator/microsoft/MicrosoftBackgroundLogin.java
++++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/authenticator/microsoft/MicrosoftBackgroundLogin.java
+@@ -36,7 +36,7 @@ import java.util.Map;
+ /** Allow to perform a background login on a given account */
+ // TODO handle connection errors !
+ public class MicrosoftBackgroundLogin {
+-    private static final String authTokenUrl = "https://login.live.com/oauth20_token.srf";
++    private static final String authTokenUrl = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
+     private static final String xblAuthUrl = "https://user.auth.xboxlive.com/user/authenticate";
+     private static final String xstsAuthUrl = "https://xsts.auth.xboxlive.com/xsts/authorize";
+     private static final String mcLoginUrl = "https://api.minecraftservices.com/authentication/login_with_xbox";
+@@ -64,6 +64,11 @@ public class MicrosoftBackgroundLogin {
+     public long expiresAt;
+ 
+     public MicrosoftBackgroundLogin(boolean isRefresh, String authCode){
++        this(isRefresh, authCode, null);
++    }
++    private final String verifier;
++    public MicrosoftBackgroundLogin(boolean isRefresh, String authCode, String verifier) {
++        this.verifier = verifier;
+         mIsRefresh = isRefresh;
+         mAuthCode = authCode;
+     }
+@@ -123,17 +128,16 @@ public class MicrosoftBackgroundLogin {
+ 
+     public String acquireAccessToken(boolean isRefresh, String authcode) throws IOException, JSONException {
+         URL url = new URL(authTokenUrl);
+-        Log.i("MicrosoftLogin", "isRefresh=" + isRefresh + ", authCode= "+authcode);
+ 
+         String formData = convertToFormData(
+-                "client_id", "00000000402b5328",
++                "client_id", "588de1f6-0b32-43b0-a17e-69aac35fb4a4",
+                 isRefresh ? "refresh_token" : "code", authcode,
+                 "grant_type", isRefresh ? "refresh_token" : "authorization_code",
+-                "redirect_url", "https://login.live.com/oauth20_desktop.srf",
+-                "scope", "service::user.auth.xboxlive.com::MBI_SSL"
++                "redirect_uri", "http://localhost/",
++                "scope", "XboxLive.signin offline_access"
+         );
+ 
+-        Log.i("MicroAuth", formData);
++        if (!isRefresh) formData += "&" + convertToFormData("code_verifier", verifier);
+ 
+         //да пошла yf[eq1 она ваша джава 11
+         HttpURLConnection conn = (HttpURLConnection)url.openConnection();
+@@ -152,7 +156,7 @@ public class MicrosoftBackgroundLogin {
+             JSONObject jo = new JSONObject(Tools.read(conn.getInputStream()));
+             msRefreshToken = jo.getString("refresh_token");
+             conn.disconnect();
+-            Log.i("MicrosoftLogin","Acess Token = " + jo.getString("access_token"));
++
+             return jo.getString("access_token");
+             //acquireXBLToken(jo.getString("access_token"));
+         }else{
+@@ -167,7 +171,7 @@ public class MicrosoftBackgroundLogin {
+         JSONObject properties = new JSONObject();
+         properties.put("AuthMethod", "RPS");
+         properties.put("SiteName", "user.auth.xboxlive.com");
+-        properties.put("RpsTicket", accessToken);
++        properties.put("RpsTicket", "d=" + accessToken);
+         data.put("Properties",properties);
+         data.put("RelyingParty", "http://auth.xboxlive.com");
+         data.put("TokenType", "JWT");
+@@ -183,7 +187,7 @@ public class MicrosoftBackgroundLogin {
+         if(conn.getResponseCode() >= 200 && conn.getResponseCode() < 300) {
+             JSONObject jo = new JSONObject(Tools.read(conn.getInputStream()));
+             conn.disconnect();
+-            Log.i("MicrosoftLogin","Xbl Token = "+jo.getString("Token"));
++
+             return jo.getString("Token");
+             //acquireXsts(jo.getString("Token"));
+         }else{
+@@ -204,10 +208,10 @@ public class MicrosoftBackgroundLogin {
+         data.put("TokenType", "JWT");
+ 
+         String req = data.toString();
+-        Log.i("MicroAuth", req);
++
+         HttpURLConnection conn = (HttpURLConnection)url.openConnection();
+         setCommonProperties(conn, req);
+-        Log.i("MicroAuth", conn.getRequestMethod());
++
+         conn.connect();
+ 
+         try(OutputStream wr = conn.getOutputStream()) {
+@@ -219,7 +223,7 @@ public class MicrosoftBackgroundLogin {
+             String uhs = jo.getJSONObject("DisplayClaims").getJSONArray("xui").getJSONObject(0).getString("uhs");
+             String token = jo.getString("Token");
+             conn.disconnect();
+-            Log.i("MicrosoftLogin","Xbl Xsts = " + token + "; Uhs = " + uhs);
++
+             return new String[]{uhs, token};
+             //acquireMinecraftToken(uhs,jo.getString("Token"));
+         }else if(conn.getResponseCode() == 401) {
+@@ -255,7 +259,7 @@ public class MicrosoftBackgroundLogin {
+             expiresAt = System.currentTimeMillis() + 86400000;
+             JSONObject jo = new JSONObject(Tools.read(conn.getInputStream()));
+             conn.disconnect();
+-            Log.i("MicrosoftLogin","MC token: "+jo.getString("access_token"));
++
+             mcToken = jo.getString("access_token");
+             //checkMcProfile(jo.getString("access_token"));
+             return jo.getString("access_token");
+@@ -341,7 +345,7 @@ public class MicrosoftBackgroundLogin {
+             if(conn.getResponseCode() >= 200 && conn.getResponseCode() < 300) {
+                 String s= Tools.read(conn.getInputStream());
+                 conn.disconnect();
+-                Log.i("MicrosoftLogin","profile:" + s);
++
+                 JSONObject jsonObject = new JSONObject(s);
+                 String name = (String) jsonObject.get("name");
+                 String uuid = (String) jsonObject.get("id");
+@@ -350,13 +354,13 @@ public class MicrosoftBackgroundLogin {
+                 );
+                 doesOwnGame = true;
+                 hasProfile = true;
+-                Log.i("MicrosoftLogin","UserName = " + name);
+-                Log.i("MicrosoftLogin","Uuid Minecraft = " + uuidDashes);
++
++
+                 mcName = name;
+                 mcUuid = uuidDashes;
+                 break;
+             } else if (conn.getResponseCode() == 404){
+-                Log.i("MicrosoftLogin","It seems that this Microsoft Account does not have a Minecraft profile, checking for ownership.");
++
+                 hasProfile = false;
+                 break;
+             } else if (conn.getResponseCode() == 401){
+@@ -411,7 +415,7 @@ public class MicrosoftBackgroundLogin {
+     }
+ 
+     private RuntimeException getResponseThrowable(HttpURLConnection conn) throws IOException {
+-        Log.i("MicrosoftLogin", "Error code: " + conn.getResponseCode() + ": " + conn.getResponseMessage());
++
+         if(conn.getResponseCode() == 429) {
+             return new PresentedException(R.string.microsoft_login_retry_later);
+         }
+diff --git a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/MicrosoftLoginFragment.java b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/MicrosoftLoginFragment.java
+index b95d07a..89f6696 100644
+--- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/MicrosoftLoginFragment.java
++++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/MicrosoftLoginFragment.java
+@@ -32,8 +32,7 @@ public class MicrosoftLoginFragment extends Fragment {
+     public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
+         mWebview = (WebView) inflater.inflate(R.layout.fragment_microsoft_login, container, false);
+         setWebViewSettings();
+-        if(savedInstanceState == null) startNewSession();
+-        else restoreWebViewState(savedInstanceState);
++        startNewSession();
+         return mWebview;
+     }
+ 
+@@ -48,17 +47,36 @@ public class MicrosoftLoginFragment extends Fragment {
+         mBlankClient = false;
+     }
+ 
++    private String state, verifier;
++    private String nonce() {
++        byte[] bytes = new byte[32];
++        new java.security.SecureRandom().nextBytes(bytes);
++        return encode(bytes);
++    }
++    private static String encode(byte[] bytes) {
++        return android.util.Base64.encodeToString(bytes, 11);
++    }
++
+     private void startNewSession() {
+         CookieManager.getInstance().removeAllCookies((b)->{
+             mWebview.clearHistory();
+             mWebview.clearCache(true);
+             mWebview.clearFormData();
+             mWebview.clearHistory();
+-            mWebview.loadUrl("https://login.live.com/oauth20_authorize.srf" +
+-                    "?client_id=00000000402b5328" +
+-                    "&response_type=code" +
+-                    "&scope=service%3A%3Auser.auth.xboxlive.com%3A%3AMBI_SSL" +
+-                    "&redirect_url=https%3A%2F%2Flogin.live.com%2Foauth20_desktop.srf");
++            verifier = nonce();
++            state = nonce();
++            try {
++                String challenge = encode(java.security.MessageDigest.getInstance("SHA-256").digest(
++                        verifier.getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
++                mWebview.loadUrl(Uri.parse("https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize").buildUpon()
++                    .appendQueryParameter("client_id", "588de1f6-0b32-43b0-a17e-69aac35fb4a4")
++                    .appendQueryParameter("response_type", "code")
++                    .appendQueryParameter("scope", "XboxLive.signin offline_access")
++                    .appendQueryParameter("redirect_uri", "http://localhost/")
++                    .appendQueryParameter("state", state)
++                    .appendQueryParameter("code_challenge", challenge)
++                    .appendQueryParameter("code_challenge_method", "S256").build().toString());
++            } catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+         });
+     }
+ 
+@@ -102,9 +120,12 @@ public class MicrosoftLoginFragment extends Fragment {
+ 
+         @Override
+         public boolean shouldOverrideUrlLoading(WebView view, String url) {
+-            if(url.startsWith("ms-xal-00000000402b5328")) {
++            Uri callback = Uri.parse(url);
++            if ("http".equals(callback.getScheme()) && "localhost".equals(callback.getAuthority()) && "/".equals(callback.getPath())) {
++                if (state == null || !state.equals(callback.getQueryParameter("state")) || callback.getQueryParameter("code") == null) return true;
++                state = null;
+                 // Should be captured by the activity to kill the fragment and get
+-                ExtraCore.setValue(ExtraConstants.MICROSOFT_LOGIN_TODO, Uri.parse(url));
++                ExtraCore.setValue(ExtraConstants.MICROSOFT_LOGIN_TODO, new Uri.Builder().appendQueryParameter("code", callback.getQueryParameter("code")).appendQueryParameter("verifier", verifier).build());
+                 Toast.makeText(view.getContext(), "Login started !", Toast.LENGTH_SHORT).show();
+                 Tools.backToMainMenu(requireActivity());
+ 
 diff --git a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/tasks/AsyncAssetManager.java b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/tasks/AsyncAssetManager.java
 index 8a24841..e50248b 100644
 --- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/tasks/AsyncAssetManager.java

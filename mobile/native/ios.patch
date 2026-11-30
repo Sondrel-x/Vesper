@@ -1,5 +1,54 @@
+diff --git a/Natives/AccountListViewController.m b/Natives/AccountListViewController.m
+index f1d9dbf..a524d86 100644
+--- a/Natives/AccountListViewController.m
++++ b/Natives/AccountListViewController.m
+@@ -1,3 +1,4 @@
++#import <CommonCrypto/CommonDigest.h>
+ #import <AuthenticationServices/AuthenticationServices.h>
+ 
+ #import "authenticator/BaseAuthenticator.h"
+@@ -195,11 +196,17 @@
+ }
+ 
+ - (void)actionLoginMicrosoft:(UITableViewCell *)sender {
+-    NSURL *url = [NSURL URLWithString:@"https://login.live.com/oauth20_authorize.srf?client_id=00000000402b5328&response_type=code&scope=service%3A%3Auser.auth.xboxlive.com%3A%3AMBI_SSL&redirect_url=https%3A%2F%2Flogin.live.com%2Foauth20_desktop.srf"];
++    NSString *verifier = [NSUUID.UUID.UUIDString stringByAppendingString:NSUUID.UUID.UUIDString];
++    NSString *state = NSUUID.UUID.UUIDString;
++    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
++    CC_SHA256(verifier.UTF8String, (CC_LONG)verifier.length, digest);
++    NSString *challenge = [[NSData dataWithBytes:digest length:sizeof digest] base64EncodedStringWithOptions:0];
++    challenge = [[[challenge stringByReplacingOccurrencesOfString:@"+" withString:@"-"] stringByReplacingOccurrencesOfString:@"/" withString:@"_"] stringByReplacingOccurrencesOfString:@"=" withString:@""];
++    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?client_id=588de1f6-0b32-43b0-a17e-69aac35fb4a4&response_type=code&scope=XboxLive.signin%%20offline_access&redirect_uri=dev.sondrel.vesper%%3A%%2F%%2Fauth&state=%@&code_challenge=%@&code_challenge_method=S256", state, challenge]];
+ 
+     self.authVC =
+         [[ASWebAuthenticationSession alloc] initWithURL:url
+-        callbackURLScheme:@"ms-xal-00000000402b5328"
++        callbackURLScheme:@"dev.sondrel.vesper"
+         completionHandler:^(NSURL * _Nullable callbackURL, NSError * _Nullable error)
+     {
+         if (callbackURL == nil) {
+@@ -211,7 +218,7 @@
+         // NSLog(@"URL returned = %@", [callbackURL absoluteString]);
+ 
+         NSDictionary *queryItems = [self parseQueryItems:callbackURL.absoluteString];
+-        if (queryItems[@"code"]) {
++        if ([callbackURL.host isEqualToString:@"auth"] && [queryItems[@"state"] isEqualToString:state] && queryItems[@"code"]) {
+             dispatch_async(dispatch_get_main_queue(), ^(){
+                 self.modalInPresentation = YES;
+                 self.tableView.userInteractionEnabled = NO;
+@@ -225,7 +232,9 @@
+                     [self callbackMicrosoftAuth:status success:success forCell:sender];
+                 });
+             };
+-            [[[MicrosoftAuthenticator alloc] initWithInput:queryItems[@"code"]] loginWithCallback:callback];
++            MicrosoftAuthenticator *auth = [[MicrosoftAuthenticator alloc] initWithInput:queryItems[@"code"]];
++            auth.verifier = verifier;
++            [auth loginWithCallback:callback];
+         } else {
+             if ([queryItems[@"error"] hasPrefix:@"access_denied"]) {
+                 // Ignore access denial responses
 diff --git a/Natives/Info.plist b/Natives/Info.plist
-index abd83a5..5ae48f7 100644
+index abd83a5..9238b95 100644
 --- a/Natives/Info.plist
 +++ b/Natives/Info.plist
 @@ -9,7 +9,7 @@
@@ -20,7 +69,7 @@ index abd83a5..5ae48f7 100644
  	<key>CFBundleInfoDictionaryVersion</key>
  	<string>6.0</string>
  	<key>CFBundleName</key>
-@@ -89,7 +89,7 @@
+@@ -89,10 +89,10 @@
  	<array>
  		<dict>
  			<key>CFBundleURLName</key>
@@ -28,7 +77,20 @@ index abd83a5..5ae48f7 100644
 +			<string>dev.sondrel.vesper.urlscheme</string>
  			<key>CFBundleURLSchemes</key>
  			<array>
- 				<string>amethyst</string>
+-				<string>amethyst</string>
++				<string>dev.sondrel.vesper</string>
+ 			</array>
+ 		</dict>
+ 	</array>
+diff --git a/Natives/JavaLauncher.m b/Natives/JavaLauncher.m
+index abc38cb..d5f4a59 100644
+--- a/Natives/JavaLauncher.m
++++ b/Natives/JavaLauncher.m
+@@ -1,3 +1,4 @@
++#include <mach/mach.h>
+ #include <dirent.h>
+ #include <dlfcn.h>
+ #include <errno.h>
 diff --git a/Natives/PLProfiles.m b/Natives/PLProfiles.m
 index b2a29e2..910ff0f 100644
 --- a/Natives/PLProfiles.m
@@ -73,6 +135,55 @@ index b2a29e2..910ff0f 100644
      self.profileDict = parseJSONFromFile(self.profilePath);
      if (self.profileDict[@"NSErrorObject"]) {
          self.profileDict = PLProfiles.defaultProfiles;
+diff --git a/Natives/authenticator/BaseAuthenticator.h b/Natives/authenticator/BaseAuthenticator.h
+index 130a75f..0094de2 100644
+--- a/Natives/authenticator/BaseAuthenticator.h
++++ b/Natives/authenticator/BaseAuthenticator.h
+@@ -22,6 +22,7 @@ typedef void(^Callback)(id status, BOOL success);
+ @end
+ 
+ @interface MicrosoftAuthenticator : BaseAuthenticator
++@property(nonatomic, copy) NSString *verifier;
+ 
+ + (void)clearTokenDataOfProfile:(NSString *)profile;
+ 
+diff --git a/Natives/authenticator/MicrosoftAuthenticator.m b/Natives/authenticator/MicrosoftAuthenticator.m
+index 47d39d6..4cd9773 100644
+--- a/Natives/authenticator/MicrosoftAuthenticator.m
++++ b/Natives/authenticator/MicrosoftAuthenticator.m
+@@ -11,16 +11,17 @@ typedef void(^XSTSCallback)(NSString *xsts, NSString *uhs);
+ - (void)acquireAccessToken:(NSString *)authcode refresh:(BOOL)refresh callback:(Callback)callback {
+     callback(localize(@"login.msa.progress.acquireAccessToken", nil), YES);
+ 
+-    NSDictionary *data = @{
+-        @"client_id": @"00000000402b5328",
++    NSMutableDictionary *data = [@{
++        @"client_id": @"588de1f6-0b32-43b0-a17e-69aac35fb4a4",
+         (refresh ? @"refresh_token" : @"code"): authcode,
+         @"grant_type": refresh ? @"refresh_token" : @"authorization_code",
+-        @"redirect_url": @"https://login.live.com/oauth20_desktop.srf",
+-        @"scope": @"service::user.auth.xboxlive.com::MBI_SSL"
+-    };
++        @"redirect_uri": @"dev.sondrel.vesper://auth",
++        @"scope": @"XboxLive.signin offline_access"
++    } mutableCopy];
++    if (!refresh) data[@"code_verifier"] = self.verifier;
+ 
+     AFHTTPSessionManager *manager = AFHTTPSessionManager.manager;
+-    [manager GET:@"https://login.live.com/oauth20_token.srf" parameters:data headers:nil progress:nil success:^(NSURLSessionDataTask *task, NSDictionary *response) {
++    [manager POST:@"https://login.microsoftonline.com/consumers/oauth2/v2.0/token" parameters:data headers:nil progress:nil success:^(NSURLSessionDataTask *task, NSDictionary *response) {
+         self.authData[@"msaRefreshToken"] = response[@"refresh_token"];
+         [self acquireXBLToken:response[@"access_token"] callback:callback];
+     } failure:^(NSURLSessionDataTask *task, NSError *error) {
+@@ -41,7 +42,7 @@ typedef void(^XSTSCallback)(NSString *xsts, NSString *uhs);
+         @"Properties": @{
+             @"AuthMethod": @"RPS",
+             @"SiteName": @"user.auth.xboxlive.com",
+-            @"RpsTicket": accessToken
++            @"RpsTicket": [@"d=" stringByAppendingString:accessToken]
+         },
+         @"RelyingParty": @"http://auth.xboxlive.com",
+         @"TokenType": @"JWT"
 diff --git a/Natives/customcontrols/CustomControlsUtils.m b/Natives/customcontrols/CustomControlsUtils.m
 index 4941b34..7a190a6 100644
 --- a/Natives/customcontrols/CustomControlsUtils.m
