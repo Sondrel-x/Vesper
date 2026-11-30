@@ -7,6 +7,9 @@
 <script>
 const base='https://api.github.com/repos/Sondrel-x/Vesper/releases/tags/mobile-preview';
 const release=fetch(base).then(r=>r.status===404?{assets:[]}:r.ok?r.json():Promise.reject()).catch(()=>null);
+const repository='https://github.com/Sondrel-x/Vesper';
+const builds=fetch('https://api.github.com/repos/Sondrel-x/Vesper/actions/artifacts?per_page=100')
+  .then(r=>r.ok?r.json():null).catch(()=>null);
 const statusText=document.querySelector('#status'), link=document.querySelector('#download');
 let selected;
 async function choose(ext){
@@ -17,7 +20,17 @@ async function choose(ext){
   const data=await release;
   if(selected!==ext)return;
   const name='Vesper-Mobile.'+ext, asset=data?.assets.find(a=>a.name===name);
-  if(!asset){statusText.textContent=data?'This preview is awaiting release.':'Could not check the release. Reload to try again.';return;}
+  if(!asset){
+    const result=await builds;
+    if(selected!==ext)return;
+    const platform=ext==='ipa'?'ios':'android';
+    const artifact=result?.artifacts.find(a=>!a.expired && a.name==='Vesper-Mobile-'+platform &&
+      a.workflow_run?.head_branch==='mobile/android-preview' && a.workflow_run.id>=46466471348);
+    if(!artifact){statusText.textContent=result?'A test build for this device is pending.':'Could not check downloads. Reload to try again.';return;}
+    statusText.textContent='Sign in to GitHub to download the test ZIP. Extract it, then '+(ext==='ipa'?'sideload the IPA. Gameplay requires JIT support on your device.':'open the APK and approve installation.');
+    link.href=repository+'/actions/runs/'+artifact.workflow_run.id+'/artifacts/'+artifact.id;
+    link.textContent='Download '+(ext==='ipa'?'iPhone':'Android')+' preview';link.hidden=false;return;
+  }
   statusText.textContent=ext==='ipa'?'Install the IPA with your iPhone sideloading tool. Java gameplay requires JIT support on your device.':'Open the APK and approve installation when Android prompts you.';
   link.textContent='Download '+name;link.href=asset.browser_download_url;link.hidden=false;
 }
