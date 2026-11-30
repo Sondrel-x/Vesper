@@ -16,6 +16,10 @@ async function choose(ext){
   selected=ext;
   document.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.ext===ext)));
   link.hidden=true;
+  if(ext==='ipa'){
+    statusText.textContent='Phone-only setup is unavailable on iPhone. The developer IPA requires sideloading and a separate JIT setup to play Minecraft.';
+    return;
+  }
   statusText.textContent='Checking download availability…';
   const data=await release;
   if(selected!==ext)return;
