@@ -39,7 +39,7 @@ jobs:
       - if: matrix.platform == 'android'
         working-directory: runtime
         run: |
-          sdkmanager 'platforms;android-37' 'ndk;27.3.13750724'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37' 'ndk;27.3.13750724'
           ./scripts/languagelist_updater.sh
           bash gradlew :app_pojavlauncher:assembleDebug
           cp app_pojavlauncher/build/outputs/apk/debug/*.apk ../Vesper-Mobile.apk
