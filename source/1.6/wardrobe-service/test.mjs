@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createPresence} from './server.mjs';
+
+test('verified clients see the same outfit until leave or expiry',async()=>{
+  let time=0;
+  const alice='a'.repeat(32),bob='b'.repeat(32);
+  const server=createPresence(async name=>({Alice:alice,Bob:bob})[name],()=>time);
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const post=async(path,data,key)=>{
+    const r=await fetch('http://127.0.0.1:'+server.address().port+path,{method:'POST',
+      headers:{authorization:'Bearer '+(key||'')},body:JSON.stringify(data)});
+    return [r.status,await r.json()];
+  };
+  async function login(name){
+    const [,ch]=await post('/challenge',{});
+    const [status,res]=await post('/verify',{...ch,name});
+    assert.equal(status,200);
+    assert.equal((await post('/verify',{...ch,name}))[0],403);
+    return res.token;
+  }
+  try{
+    const a=await login('Alice'), b=await login('Bob');
+    const observe=async()=> (await post('/sync',{style:'badge',players:[alice,bob]},b))[1].players;
+    assert.equal((await post('/sync',{style:'ember',players:[]},'fake'))[0],401);
+    await post('/sync',{style:'aurora',players:[]},a);
+    assert.deepEqual(await observe(),{[alice]:'aurora',[bob]:'badge'});
+    const outfit='twilight,luna,corona,comet';
+    assert.equal((await post('/sync',{style:outfit,players:[]},a))[0],200);
+    assert.equal((await observe())[alice],outfit);
+    for(const style of ['tide,rose','no-such-item','corona,','badge,wisp']){
+      assert.equal((await post('/sync',{style,players:[]},a))[0],400);
+    }
+    time+=46000;
+    assert.deepEqual(await observe(),{[bob]:'badge'});
+    await post('/sync',{style:'ember',players:[]},a);
+    await post('/leave',{},a);
+    assert.deepEqual(await observe(),{[bob]:'badge'});
+    assert.equal((await post('/sync',{style:'badge',players:[]},a))[0],401);
+  }finally{await new Promise(resolve=>server.close(resolve));}
+});

@@ -1,7 +1,19 @@
 # Vesper
 Vesper is a performance-focused Minecraft Java launcher for Windows with fast launches, account switching, customizable profiles, and built-in Modrinth browsing.
 
-## What’s new in 1.5
+## What’s new in 1.6
+
+Vesper 1.6 adds a free wardrobe for Fabric 1.21.11 profiles with Vesper HUD enabled.
+
+- Open **Wardrobe** in the launcher to equip cosmetics for the selected profile. In Minecraft, open **Right Shift → Wardrobe** to try items on, switch between front and back views, and save up to three outfits.
+- Choose from six embroidered capes, four animated wing designs, four headpieces, and four particle trails. The capes use Minecraft’s cape movement. Wings work with a chestplate and without an elytra. Horns and ears remain visible above a helmet.
+- Each pair of wings uses six textured faces. Ravenflight used 3,936 in the first wardrobe preview. The geometry change was verified in-game on Java 1.21.11. FPS gains have not been benchmarked.
+- The Vesper tab badge takes its tint from equipped headwear and defaults to purple. Local outfits work immediately. Sharing outfits and badges between players requires both clients to enable sharing and use the same deployed wardrobe service. This release does not configure a public service.
+- Fixed the wardrobe startup crash and missing cosmetic textures on plain Fabric Loader profiles. Existing wardrobe selections retain their item IDs.
+
+**Windows x64** — run the installer, or download the ZIP and extract the installer. Existing Vesper installations can choose **Update** at startup.
+
+## Previous update · 1.5
 
 - **Show Vesper on Discord.** Open **Settings → Game → Show Vesper on Discord while playing**, then launch Minecraft directly from Vesper. Friends can see the purple Vesper logo and a **Vesper on GitHub** button. Sharing is off by default. You can close the launcher and keep playing. The activity ends when you quit your last Vesper-launched game or switch sharing off.
 - **See Speed in the potion HUD.** On a Fabric 1.21.11 profile with Vesper HUD enabled, press **Right Shift → Potion effects → Speed**. You can set its visibility even before drinking a potion. Active Speed appears first, and effects draw above the scoreboard when the two overlap. Use **Right Shift → Move / resize HUD** to reposition the widgets.
@@ -22,21 +34,21 @@ Vesper is a performance-focused Minecraft Java launcher for Windows with fast la
 
 ## Review the code before installing
 
-You're welcome to inspect Vesper before deciding whether to run it. The links below open the source files from the `Source.zip` bundled with the Vesper 1.5 installer. You can read them right here on GitHub.
+You're welcome to inspect Vesper before deciding whether to run it. The links below open the source files from the `Source.zip` bundled with the Vesper 1.6 installer. You can read them right here on GitHub.
 
-- [Windows launcher and Java runtime download](source/1.5/windows/main.go)
-- [Windows installer script](source/1.5/installer/setup.nsi)
-- [Minecraft account sign-in](source/1.5/src/Accounts.java) and [Windows credential protection](source/1.5/windows/vault_windows.go)
-- [Launcher update checks](source/1.5/src/ReleaseUpdates.java) and [all included launcher and HUD source files](source/1.5)
+- [Windows launcher and Java runtime download](source/1.6/windows/main.go)
+- [Windows installer script](source/1.6/installer/setup.nsi)
+- [Minecraft account sign-in](source/1.6/src/Accounts.java) and [Windows credential protection](source/1.6/windows/vault_windows.go)
+- [Launcher update checks](source/1.6/src/ReleaseUpdates.java) and [all included launcher and HUD source files](source/1.6)
 
 ## Windows SmartScreen and download verification
 
 Windows may show **“Windows protected your PC”** when SmartScreen has limited reputation information about a download or its publisher. If you see that warning, you can close the installer while you review the code and check your download. [How Microsoft Defender SmartScreen works](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
 
-Download the installer from the [official Vesper 1.5 release](https://github.com/Sondrel-x/Vesper/releases/tag/v1.5). To check your copy, open PowerShell in the folder containing the file and run:
+Download the installer from the [official Vesper 1.6 release](https://github.com/Sondrel-x/Vesper/releases/tag/v1.6). To check your copy, open PowerShell in the folder containing the file and run:
 
 ```powershell
-Get-FileHash .\Vesper-Launcher-Setup-1.5-Windows-x64.exe -Algorithm SHA256
+Get-FileHash .\Vesper-Launcher-Setup-1.6-Windows-x64.exe -Algorithm SHA256
 ```
 
-Compare the result with the installer checksum on the [Vesper 1.5 release page](https://github.com/Sondrel-x/Vesper/releases/tag/v1.5).
+Compare the result with the installer checksum on the [Vesper 1.6 release page](https://github.com/Sondrel-x/Vesper/releases/tag/v1.6).

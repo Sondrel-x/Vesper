@@ -1,0 +1,42 @@
+name: Publish Vesper 1.6
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-1.6.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.6'
+      - name: Build and verify Windows installer
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y nsis p7zip-full
+          bash source/1.6/build-release.sh
+      - name: Publish verified downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          installer=Vesper-Launcher-Setup-1.6-Windows-x64.exe
+          archive=Vesper-1.6-Windows-x64.zip
+          cp source/1.6/RELEASE.md "$RUNNER_TEMP/notes.md"
+          echo >> "$RUNNER_TEMP/notes.md"
+          sha256sum "$installer" "$archive" >> "$RUNNER_TEMP/notes.md"
+          gh release create v1.6 --target "$GITHUB_SHA" --draft --title 'Vesper 1.6' --notes-file "$RUNNER_TEMP/notes.md" "$installer" "$archive"
+          rid=$(gh release view v1.6 --json databaseId -q .databaseId)
+          for asset in "$installer" "$archive"; do
+            hash=$(sha256sum "$asset" | cut -d' ' -f1)
+            gh api "repos/$GITHUB_REPOSITORY/releases/$rid/assets" | jq -e --arg n "$asset" --arg d "sha256:$hash" 'any(.[]; .name==$n and .digest==$d)'
+          done
+          gh release edit v1.6 --draft=false --latest
