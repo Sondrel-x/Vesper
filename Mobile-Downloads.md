@@ -5,7 +5,7 @@ Choose your phone. Both standalone previews include Vesper’s Minecraft Java 1.
 | Phone | Download | Install |
 | --- | --- | --- |
 | Android | [Android preview ZIP](https://github.com/Sondrel-x/Vesper/actions/runs/46473439679/artifacts/15404178257) | Extract the ZIP and open Vesper-Mobile.apk. |
-| iPhone | [iPhone preview ZIP](https://github.com/Sondrel-x/Vesper/actions/runs/46473439679/artifacts/15404174097) | Extract the ZIP and sideload Vesper-Mobile.ipa. The Java runtime requires compatible device-side JIT support. |
+| iPhone | Phone-only setup unavailable | The current developer IPA requires sideloading and a separate JIT setup. |
 
 Sign in to GitHub to download the ZIP. Once installed, sign in to Vesper with the Microsoft account that owns Java Edition and tap **Play**. First launch requires internet. Vesper installs its profile and bundled mods automatically.
 
