@@ -1,12 +1,12 @@
 # Vesper Mobile
 
-Choose your device. Each standalone app includes the same Vesper profile for Minecraft Java 1.21.11.
+Choose your phone. Both standalone previews include Vesper’s Minecraft Java 1.21.11 profile, HUD, wardrobe, and touch controls.
 
-| Device | Preview |
-| --- | --- |
-| Android | [Download the Android test build](https://github.com/Sondrel-x/Vesper/actions/runs/46468834192/artifacts/15403155321) |
-| iPhone | [Check iPhone build progress](https://github.com/Sondrel-x/Vesper/actions/runs/46471961710) |
+| Phone | Download | Install |
+| --- | --- | --- |
+| Android | [Android preview ZIP](https://github.com/Sondrel-x/Vesper/actions/runs/46473439679/artifacts/15404178257) | Extract the ZIP and open Vesper-Mobile.apk. |
+| iPhone | [iPhone preview ZIP](https://github.com/Sondrel-x/Vesper/actions/runs/46473439679/artifacts/15404174097) | Extract the ZIP and sideload Vesper-Mobile.ipa. The Java runtime requires compatible device-side JIT support. |
 
-For Android, sign in to GitHub to download the ZIP, extract it, and open `Vesper-Mobile.apk`. After installation, open Vesper, sign in with the Microsoft account that owns Java Edition, and select **Play**. First launch requires internet.
+Sign in to GitHub to download the ZIP. Once installed, sign in to Vesper with the Microsoft account that owns Java Edition and tap **Play**. First launch requires internet. Vesper installs its profile and bundled mods automatically.
 
-These are development builds. Sign-in, reaching the title screen, and gameplay still need verification on physical phones.
+Both packages passed the native build. Microsoft sign-in, reaching the title screen, and gameplay still need verification on physical phones.
