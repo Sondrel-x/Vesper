@@ -18,7 +18,7 @@ jobs:
             ref: 9423d6054115767b56de7ed0b83ed18fc1eba3c2
             java: '21'
           - platform: ios
-            runner: macos-26
+            runner: macos-15
             repo: AngelAuraMC/Amethyst-iOS
             ref: f98c4133c72d39e06ceac42b57cc4477c52105fc
             java: '8'
@@ -45,6 +45,9 @@ jobs:
       - if: matrix.platform == 'ios'
         working-directory: runtime
         run: |
+          xcode=$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' | sort | tail -1)
+          test -n "$xcode"
+          sudo xcode-select -s "$xcode/Contents/Developer"
           brew install make ldid
           gmake package PLATFORM=2 BOOTJDK="$JAVA_HOME/bin"
           cp artifacts/*-ios.ipa ../Vesper-Mobile.ipa
