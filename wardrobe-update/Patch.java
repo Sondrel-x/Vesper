@@ -105,11 +105,11 @@ public final class Patch {
         for(String helper:new String[]{"Wardrobe","Closet"}){
             String key=PREFIX+helper+".class";hud.put(key,expose(required(hud,key)));
         }
-        hud.put("vesper-wardrobe.mixins.json",cfg.replace("\"vesper.cosmetics\"","\"vesper.cosmetics.mixin\"").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        hud.put("vesper-wardrobe.mixins.json",cfg.replace("\"WearMixin\"", "\"WearMixin\",\"HeadwearMixin\"").replace("\"vesper.cosmetics\"","\"vesper.cosmetics.mixin\"").getBytes(java.nio.charset.StandardCharsets.UTF_8));
         for(var entry:unzip(Files.readAllBytes(art)).entrySet()){
             String path=entry.getKey();
-            if(!path.startsWith("assets/vesper/textures/")||!path.endsWith(".png"))continue;
-            required(hud,path);hud.put(path,entry.getValue());
+            if(!(path.startsWith("assets/vesper/") || path.equals(PREFIX+"mixin/HeadwearMixin.class") || path.equals("vesper/render/Models.class")))continue;
+            hud.put(path,entry.getValue());
             if(path.contains("/sprites/wardrobe/"))app.put("wardrobe-icons/"+path.substring(path.lastIndexOf('/')+1),entry.getValue());
         }
         app.put("Engine.class",acceptPrevious(required(app,"Engine.class"),hash(original,"SHA-512")));
