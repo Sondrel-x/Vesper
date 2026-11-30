@@ -18,7 +18,7 @@ jobs:
             ref: 9423d6054115767b56de7ed0b83ed18fc1eba3c2
             java: '21'
           - platform: ios
-            runner: macos-15
+            runner: macos-26
             repo: AngelAuraMC/Amethyst-iOS
             ref: f98c4133c72d39e06ceac42b57cc4477c52105fc
             java: '8'
