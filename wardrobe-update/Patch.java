@@ -56,13 +56,23 @@ public final class Patch {
     }
     // Once injected, the hook runs as a method of a Minecraft class.
     static int exported(int flags){return (flags&~(Opcodes.ACC_PRIVATE|Opcodes.ACC_PROTECTED))|Opcodes.ACC_PUBLIC;}
+    static final Map<String,String> NAMES=Map.of("Aurora Halo","Aurora Tiara","Ember Halo","Cinder Horns","Twin Stars","Dusk Ears");
     static byte[] expose(byte[] bytes){
         var in=new ClassReader(bytes);var out=new ClassWriter(0);
         in.accept(new ClassVisitor(Opcodes.ASM9,out){
             @Override public void visit(int v,int a,String n,String s,String p,String[] i){super.visit(v,exported(a),n,s,p,i);}
             @Override public MethodVisitor visitMethod(int a,String n,String d,String s,String[] ex){
                 boolean hook=Set.of("tick","styleFor","slot","badge").contains(n);
-                return super.visitMethod(hook?exported(a):a,n,d,s,ex);
+                var dest=super.visitMethod(hook?exported(a):a,n,d,s,ex);
+                return new MethodVisitor(Opcodes.ASM9,dest){
+                    @Override public void visitLdcInsn(Object value){
+                        if(value instanceof String text){
+                            if(n.equals("halos") && text.equals("Headwear")) value="legacy-particles";
+                            else value=NAMES.getOrDefault(text,text);
+                        }
+                        super.visitLdcInsn(value);
+                    }
+                };
             }
             @Override public FieldVisitor visitField(int a,String n,String d,String s,Object v){
                 return super.visitField(n.equals("textures")?exported(a):a,n,d,s,v);
@@ -111,6 +121,11 @@ public final class Patch {
             if(!(path.startsWith("assets/vesper/") || path.equals(PREFIX+"mixin/HeadwearMixin.class") || path.equals("vesper/render/Models.class")))continue;
             hud.put(path,entry.getValue());
             if(path.contains("/sprites/wardrobe/"))app.put("wardrobe-icons/"+path.substring(path.lastIndexOf('/')+1),entry.getValue());
+        }
+        if(app.containsKey("wardrobe.tsv")){
+            String catalog=new String(app.get("wardrobe.tsv"),java.nio.charset.StandardCharsets.UTF_8);
+            for(var name:NAMES.entrySet()) catalog=catalog.replace("\t"+name.getKey()+"\t","\t"+name.getValue()+"\t");
+            app.put("wardrobe.tsv",catalog.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         }
         app.put("Engine.class",acceptPrevious(required(app,"Engine.class"),hash(original,"SHA-512")));
         app.put("sonder-hud.jar",zip(hud));app.put(FIX,new byte[]{1});return zip(app);
