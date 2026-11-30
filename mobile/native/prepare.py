@@ -1,0 +1,59 @@
+"""Apply Vesper's native integration and stage its shared game files."""
+import csv
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parent
+MOBILE = HERE.parent
+RES = MOBILE.parent / "source/1.6/resources"
+VERSION = "fabric-loader-0.18.4-1.21.11"
+REVISIONS = {"android": "9423d6054115767b56de7ed0b83ed18fc1eba3c2",
+             "ios": "f98c4133c72d39e06ceac42b57cc4477c52105fc"}
+
+
+def download(url):
+    return subprocess.check_output(["curl", "-fsSL", "--retry", "3", "--max-time", "120", url])
+
+
+def stage(platform, root):
+    if subprocess.check_output(["git", "-C", root, "rev-parse", "HEAD"], text=True).strip() != REVISIONS[platform]:
+        raise ValueError("Unexpected native runtime revision")
+    dest = root / ("app_pojavlauncher/src/main/assets" if platform == "android" else "Natives/resources")
+    payload = dest / "vesper"
+    version_dir = payload / "versions" / VERSION
+    version_dir.mkdir(parents=True, exist_ok=True)
+    manifest = download("https://meta.fabricmc.net/v2/versions/loader/1.21.11/0.18.4/profile/json")
+    if json.loads(manifest)["id"] != VERSION:
+        raise ValueError("Unexpected Fabric version")
+    (version_dir / (VERSION + ".json")).write_bytes(manifest)
+    mods = payload / "mods"
+    mods.mkdir(exist_ok=True)
+    shutil.copyfile(RES / "sonder-hud.jar", mods / "sonder-hud.jar")
+    shutil.copyfile(MOBILE / "options.txt", payload / "options.txt")
+    wanted = {"fabric-api", "lithium", "ferrite-core"}
+    with (RES / "catalog.tsv").open() as f:
+        for _, slug, _, name, sha, url, *_ in csv.reader(f, delimiter="\t"):
+            if slug in wanted:
+                jar = download(url)
+                if hashlib.sha512(jar).hexdigest() != sha:
+                    raise ValueError(name)
+                (mods / name).write_bytes(jar)
+                wanted.remove(slug)
+    if wanted:
+        raise ValueError(wanted)
+    subprocess.run(["git", "-C", root, "apply", HERE / (platform + ".patch")], check=True)
+    if platform == "android":
+        sys.path.insert(0, str(MOBILE))
+        from touch_layout import add_button
+        path = dest / "default.json"
+        controls = json.loads(path.read_text())
+        add_button(controls)
+        path.write_text(json.dumps(controls))
+
+
+if __name__ == "__main__":
+    stage(sys.argv[1], Path(sys.argv[2]).resolve())

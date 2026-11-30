@@ -1,0 +1,56 @@
+name: Vesper Mobile preview
+on:
+  push:
+    branches: [mobile/android-preview]
+    paths: ['mobile/**', '.github/workflows/mobile-preview.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: android
+            runner: ubuntu-24.04
+            repo: AngelAuraMC/Amethyst-Android
+            ref: 9423d6054115767b56de7ed0b83ed18fc1eba3c2
+            java: '21'
+          - platform: ios
+            runner: macos-15
+            repo: AngelAuraMC/Amethyst-iOS
+            ref: f98c4133c72d39e06ceac42b57cc4477c52105fc
+            java: '8'
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.repo }}
+          ref: ${{ matrix.ref }}
+          path: runtime
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: ${{ matrix.java }}
+      - run: python3 mobile/native/prepare.py ${{ matrix.platform }} runtime
+      - if: matrix.platform == 'android'
+        working-directory: runtime
+        run: |
+          sdkmanager 'platforms;android-37' 'ndk;27.3.13750724'
+          ./scripts/languagelist_updater.sh
+          bash gradlew :app_pojavlauncher:assembleDebug
+          cp app_pojavlauncher/build/outputs/apk/debug/*.apk ../Vesper-Mobile.apk
+      - if: matrix.platform == 'ios'
+        working-directory: runtime
+        run: |
+          brew install make ldid
+          gmake package PLATFORM=2 BOOTJDK="$JAVA_HOME/bin"
+          cp artifacts/*-ios.ipa ../Vesper-Mobile.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vesper-Mobile-${{ matrix.platform }}
+          path: Vesper-Mobile.* 
+          if-no-files-found: error

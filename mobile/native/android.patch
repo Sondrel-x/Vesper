@@ -1,0 +1,106 @@
+diff --git a/app_pojavlauncher/build.gradle b/app_pojavlauncher/build.gradle
+index 11a696b..5921a91 100644
+--- a/app_pojavlauncher/build.gradle
++++ b/app_pojavlauncher/build.gradle
+@@ -100,7 +100,7 @@ android {
+     }
+ 
+     defaultConfig {
+-        applicationId "org.angelauramc.amethyst"
++        applicationId "dev.sondrel.vesper"
+         minSdkVersion 21
+         targetSdkVersion 34
+         versionCode 10000000
+@@ -122,11 +122,11 @@ android {
+             shrinkResources false
+             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+             signingConfig signingConfigs.customDebug
+-            resValue "string", "app_name", "Amethyst (Debug)"
+-            resValue "string", "app_short_name", "Amethyst (Debug)"
+-            resValue 'string', 'application_package', 'org.angelauramc.amethyst.debug'
+-            resValue 'string', 'storageProviderAuthorities', 'org.angelauramc.amethyst.scoped.gamefolder.debug'
+-            resValue 'string', 'shareProviderAuthority', 'org.angelauramc.amethyst.scoped.controlfolder.debug'
++            resValue "string", "app_name", "Vesper Mobile (Debug)"
++            resValue "string", "app_short_name", "Vesper Mobile (Debug)"
++            resValue 'string', 'application_package', 'dev.sondrel.vesper.debug'
++            resValue 'string', 'storageProviderAuthorities', 'dev.sondrel.vesper.scoped.gamefolder.debug'
++            resValue 'string', 'shareProviderAuthority', 'dev.sondrel.vesper.scoped.controlfolder.debug'
+         }
+         proguard {
+             initWith debug
+@@ -146,10 +146,10 @@ android {
+             // defaultConfig already set
+             // multiDexEnabled = true
+             // debuggable = true
+-            resValue "string", "app_name", "Amethyst"
+-            resValue "string", "app_short_name", "Amethyst"
+-            resValue 'string', 'storageProviderAuthorities', 'org.angelauramc.amethyst.scoped.gamefolder'
+-            resValue 'string', 'application_package', 'org.angelauramc.amethyst'
++            resValue "string", "app_name", "Vesper Mobile"
++            resValue "string", "app_short_name", "Vesper Mobile"
++            resValue 'string', 'storageProviderAuthorities', 'dev.sondrel.vesper.scoped.gamefolder'
++            resValue 'string', 'application_package', 'dev.sondrel.vesper'
+         }
+         gplay {
+             initWith release
+diff --git a/app_pojavlauncher/src/main/assets/launcher_profiles.json b/app_pojavlauncher/src/main/assets/launcher_profiles.json
+index d0ca29b..93064ea 100644
+--- a/app_pojavlauncher/src/main/assets/launcher_profiles.json
++++ b/app_pojavlauncher/src/main/assets/launcher_profiles.json
+@@ -1,9 +1,9 @@
+ {
+   "profiles": {
+-    "(Default)": {
+-      "name": "(Default)",
+-      "lastVersionId": "1.7.10"
++    "Vesper Mobile": {
++      "name": "Vesper Mobile",
++      "lastVersionId": "fabric-loader-0.18.4-1.21.11"
+     }
+   },
+-  "selectedProfile": "(Default)"
++  "selectedProfile": "Vesper Mobile"
+ }
+diff --git a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/tasks/AsyncAssetManager.java b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/tasks/AsyncAssetManager.java
+index 8a24841..e50248b 100644
+--- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/tasks/AsyncAssetManager.java
++++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/tasks/AsyncAssetManager.java
+@@ -68,7 +68,8 @@ public class AsyncAssetManager {
+         ProgressLayout.setProgress(ProgressLayout.EXTRACT_SINGLE_FILES, 0);
+         sExecutorService.execute(() -> {
+             try {
+-                Tools.copyAssetFile(ctx, "options.txt", Tools.DIR_GAME_NEW, false);
++                installVesperAssets(ctx, "vesper", new File(Tools.DIR_GAME_NEW));
++                Tools.copyAssetFile(ctx, "default.json", Tools.CTRLMAP_PATH, false);
+ 
+                 // This is disgusting, but am lazy. We probably wont be getting any updates to
+                 // controlmap till rewrite anyway so this is fiiine.
+@@ -89,6 +90,28 @@ public class AsyncAssetManager {
+         });
+     }
+ 
++    private static void installVesperAssets(Context ctx, String asset, File target) throws IOException {
++        String[] children = ctx.getAssets().list(asset);
++        if (children == null) throw new IOException("Missing " + asset);
++        if (children.length > 0) {
++            for (String child : children) installVesperAssets(ctx, asset + "/" + child, new File(target, child));
++            return;
++        }
++        if (target.exists()) return;
++        File directory = target.getParentFile();
++        if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory())
++            throw new IOException("Cannot create " + directory);
++        File tmp = File.createTempFile("vesper", ".part", directory);
++        try (InputStream input = ctx.getAssets().open(asset)) {
++            try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
++                org.apache.commons.io.IOUtils.copy(input, out);
++            }
++            if (!tmp.renameTo(target)) throw new IOException("Cannot install " + target);
++        } finally {
++            tmp.delete();
++        }
++    }
++
+     public static void unpackComponents(Context ctx){
+         ProgressLayout.setProgress(ProgressLayout.EXTRACT_COMPONENTS, 0);
+         sExecutorService.execute(() -> {

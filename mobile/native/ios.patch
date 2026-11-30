@@ -1,0 +1,89 @@
+diff --git a/Natives/Info.plist b/Natives/Info.plist
+index abd83a5..5ae48f7 100644
+--- a/Natives/Info.plist
++++ b/Natives/Info.plist
+@@ -9,7 +9,7 @@
+ 	<key>CFBundleDevelopmentRegion</key>
+ 	<string>en</string>
+ 	<key>CFBundleDisplayName</key>
+-	<string>Amethyst</string>
++	<string>Vesper Mobile</string>
+ 	<key>CFBundleExecutable</key>
+ 	<string>AngelAuraAmethyst</string>
+ 	<key>CFBundleIcons</key>
+@@ -74,7 +74,7 @@
+ 		</dict>
+ 	</dict>
+ 	<key>CFBundleIdentifier</key>
+-	<string>org.angelauramc.amethyst</string>
++	<string>dev.sondrel.vesper</string>
+ 	<key>CFBundleInfoDictionaryVersion</key>
+ 	<string>6.0</string>
+ 	<key>CFBundleName</key>
+@@ -89,7 +89,7 @@
+ 	<array>
+ 		<dict>
+ 			<key>CFBundleURLName</key>
+-			<string>org.angelauramc.amethyst.urlscheme</string>
++			<string>dev.sondrel.vesper.urlscheme</string>
+ 			<key>CFBundleURLSchemes</key>
+ 			<array>
+ 				<string>amethyst</string>
+diff --git a/Natives/PLProfiles.m b/Natives/PLProfiles.m
+index b2a29e2..910ff0f 100644
+--- a/Natives/PLProfiles.m
++++ b/Natives/PLProfiles.m
+@@ -12,12 +12,12 @@ static PLProfiles* current;
+ + (id)defaultProfiles {
+     return @{
+         @"profiles": @{
+-            @"(Default)": @{
+-                @"name": @"(Default)",
+-                @"lastVersionId": @"latest-release"
++            @"Vesper Mobile": @{
++                @"name": @"Vesper Mobile",
++                @"lastVersionId": @"fabric-loader-0.18.4-1.21.11"
+             }
+         },
+-        @"selectedProfile": @"(Default)"
++        @"selectedProfile": @"Vesper Mobile"
+     }.mutableCopy;
+ }
+ 
+@@ -63,6 +63,22 @@ static PLProfiles* current;
+ - (id)initWithCurrentInstance {
+     self = [super init];
+     self.profilePath = [@(getenv("GAME_DIR")) stringByAppendingPathComponent:@"launcher_profiles.json"];
++    NSFileManager *fm = NSFileManager.defaultManager;
++    NSString *source = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"vesper"];
++    NSString *game = self.profilePath.stringByDeletingLastPathComponent;
++    for (NSString *relative in [fm enumeratorAtPath:source]) {
++        NSString *from = [source stringByAppendingPathComponent:relative];
++        NSString *to = [game stringByAppendingPathComponent:relative];
++        BOOL directory = NO;
++        [fm fileExistsAtPath:from isDirectory:&directory];
++        if (directory || [fm fileExistsAtPath:to]) continue;
++        NSError *error = nil;
++        if (![fm createDirectoryAtPath:to.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:&error] ||
++            ![[NSData dataWithContentsOfFile:from options:NSDataReadingMappedIfSafe error:&error] writeToFile:to options:NSDataWritingAtomic error:&error]) {
++            NSLog(@"Vesper setup failed for %@: %@", relative, error);
++            return nil;
++        }
++    }
+     self.profileDict = parseJSONFromFile(self.profilePath);
+     if (self.profileDict[@"NSErrorObject"]) {
+         self.profileDict = PLProfiles.defaultProfiles;
+diff --git a/Natives/customcontrols/CustomControlsUtils.m b/Natives/customcontrols/CustomControlsUtils.m
+index 4941b34..7a190a6 100644
+--- a/Natives/customcontrols/CustomControlsUtils.m
++++ b/Natives/customcontrols/CustomControlsUtils.m
+@@ -236,6 +236,9 @@ void generateAndSaveDefaultControl() {
+     dict[@"mControlDataList"] = [NSMutableArray new];
+     dict[@"mDrawerDataList"] = [NSMutableArray new];
+     dict[@"mJoystickDataList"] = [NSMutableArray new];
++    [dict[@"mControlDataList"] addObject:createDefaultControlButton(@"Vesper",
++        (int[]){GLFW_KEY_RIGHT_SHIFT,0,0,0}, @"0.5 * ${screen_width} - ${width}/2",
++        @"${margin}", 60, 36, NO, NO, YES, NO, 0)];
+     [dict[@"mControlDataList"] addObject:createDefaultControlButton(@"Jump",
+         (int[]){GLFW_KEY_SPACE,0,0,0},
+         @"0.94878495 * ${screen_width} - (px(69.6) / 100.0 * ${preferred_scale}) - (px(69.6) / 100.0 * ${preferred_scale}) - ${margin} + (px(69.6) / 100.0 * ${preferred_scale}) + ${margin} - (px(69.6) / 100.0 * ${preferred_scale}) - ${margin} + (px(69.6) / 100.0 * ${preferred_scale}) + ${margin}",
