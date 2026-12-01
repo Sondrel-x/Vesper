@@ -72,7 +72,7 @@ public final class Wardrobe {
         }
         if(!enabled()){status="Cosmetics off";return;}
         if(network==null)return;
-        if(++ticks%5==0)halos(mc);
+        if(++ticks%4==0)halos(mc);
         if(service==null){
             status=mc.method_1558()==null?"Local world":"Multiplayer wardrobe service unavailable";
             return;
@@ -93,21 +93,21 @@ public final class Wardrobe {
         for(var player:mc.field_1687.method_18456()){
             String style=styleFor(player.method_5667());
             if(style==null || style.equals("badge") || player.method_5767() || player.method_5715() || player.method_7325())continue;
-            if(player==mc.field_1724 && mc.field_1690.method_31044().method_31034())continue;
+            
             if(mc.field_1724.method_5858(player)>144 || (player!=mc.field_1724 && !mc.field_1724.method_6057(player)))continue;
             var trail=Closet.byId.get(Closet.slot(style,"Trails"));
             if(trail!=null){
                 var velocity=player.method_18798();
                 for(int i=0;i<2;i++){
-                    double t=ticks*.26+i*Math.PI, spread=trail.id().equals("petal")?.23:.12;
-                    double lift=switch(trail.id()){case "wisp"->.22+.12*Math.sin(t);case "comet"->i*.12;default->.04;};
+                    double t=ticks*.26+i*Math.PI, spread=trail.id().equals("petal")?.42:.31;
+                    double lift=switch(trail.id()){case "wisp"->.22+.12*Math.sin(t);case "comet"->.20+i*.18;default->.16;};
                     puff(mc,player,trail,Math.cos(t)*spread-velocity.field_1352*2,lift,Math.sin(t)*spread-velocity.field_1350*2);
                 }
             }
         }
     }
     private static void puff(class_310 mc,class_1297 player,Closet.Item item,double x,double y,double z){
-        mc.field_1687.method_8466(new class_2390(item.color(),.45f),false,false,player.method_23317()+x,
+        mc.field_1687.method_8466(new class_2390(item.color(),.85f),false,false,player.method_23317()+x,
             player.method_23318()+y,player.method_23321()+z,0,0,0);
     }
 }
