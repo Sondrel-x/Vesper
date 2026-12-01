@@ -300,7 +300,7 @@ index 8a24841..e50248b 100644
  
                  // This is disgusting, but am lazy. We probably wont be getting any updates to
                  // controlmap till rewrite anyway so this is fiiine.
-@@ -89,6 +91,56 @@ public class AsyncAssetManager {
+@@ -89,6 +91,64 @@ public class AsyncAssetManager {
          });
      }
  
@@ -325,6 +325,13 @@ index 8a24841..e50248b 100644
 +        }
 +    }
 +
++    public static void seedVesperProfile(Context ctx, File dir) throws IOException {
++        if (!dir.getAbsolutePath().contains("/vesper-profiles/")) return;
++        for (String child : ctx.getAssets().list("vesper")) {
++            if (!child.equals("versions")) installVesperAssets(ctx, "vesper/" + child, new File(dir, child));
++        }
++    }
++
 +    private static void installVesperAssets(Context ctx, String asset, File target) throws IOException {
 +        String[] children = ctx.getAssets().list(asset);
 +        if (children == null) throw new IOException("Missing " + asset);
@@ -332,6 +339,7 @@ index 8a24841..e50248b 100644
 +            for (String child : children) installVesperAssets(ctx, asset + "/" + child, new File(target, child));
 +            return;
 +        }
++        if (new File(target.getPath() + ".removed").exists() || new File(target.getPath() + ".disabled").exists()) return;
 +        if (target.exists()) {
 +            if (!asset.equals("vesper/mods/sonder-hud.jar")) return;
 +            try (InputStream old = ctx.getAssets().open("vesper-legacy-hud.bin");

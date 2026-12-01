@@ -112,7 +112,7 @@ index b2a29e2..910ff0f 100644
      }.mutableCopy;
  }
  
-@@ -63,6 +63,33 @@ static PLProfiles* current;
+@@ -63,6 +63,35 @@ static PLProfiles* current;
  - (id)initWithCurrentInstance {
      self = [super init];
      self.profilePath = [@(getenv("GAME_DIR")) stringByAppendingPathComponent:@"launcher_profiles.json"];
@@ -125,6 +125,8 @@ index b2a29e2..910ff0f 100644
 +        BOOL directory = NO;
 +        [fm fileExistsAtPath:from isDirectory:&directory];
 +        if (directory) continue;
++        if ([fm fileExistsAtPath:[to stringByAppendingString:@".disabled"]] ||
++            [fm fileExistsAtPath:[to stringByAppendingString:@".removed"]]) continue;
 +        if ([fm fileExistsAtPath:to]) {
 +            if (![relative isEqualToString:@"mods/sonder-hud.jar"]) continue;
 +            NSString *legacy = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"vesper-legacy-hud.bin"];

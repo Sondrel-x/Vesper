@@ -1,0 +1,62 @@
+--- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/ProfileTypeSelectFragment.java
++++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/ProfileTypeSelectFragment.java
+@@ -27,6 +27,11 @@
+     @Override
+     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+         super.onViewCreated(view, savedInstanceState);
++        view.findViewById(R.id.vesper_profile).setOnClickListener(v -> {
++            Bundle args=new Bundle();
++            args.putBoolean("vesper",true);
++            Tools.swapFragment(requireActivity(),ProfileEditorFragment.class,ProfileEditorFragment.TAG,args);
++        });
+         view.findViewById(R.id.vanilla_profile).setOnClickListener(v -> Tools.swapFragment(requireActivity(), ProfileEditorFragment.class,
+                 ProfileEditorFragment.TAG, new Bundle(1)));
+ 
+--- a/app_pojavlauncher/src/main/res/layout/fragment_profile_type.xml
++++ b/app_pojavlauncher/src/main/res/layout/fragment_profile_type.xml
+@@ -14,6 +14,8 @@
+ 
+ 
+ 
++        <Button android:id="@+id/vesper_profile" android:text="Vesper profile"
++            android:layout_width="match_parent" android:layout_height="wrap_content"/>
+         <!-- Vanilla like version -->
+ 
+         <TextView
+--- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/ProfileEditorFragment.java
++++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/ProfileEditorFragment.java
+@@ -85,6 +85,11 @@
+     @Override
+     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+         bindViews(view);
++        Button content=new Button(requireContext());
++        content.setText("Manage mods and resource packs");
++        ((android.widget.LinearLayout)view).addView(content,0);
++        content.setOnClickListener(v -> VesperContent.open(requireContext(), Tools.getGameDirPath(mTempProfile),
++                mDefaultName.getText().toString(), mTempProfile.lastVersionId));
+ 
+         Tools.RenderersList renderersList = Tools.getCompatibleRenderers(view.getContext());
+         mRenderNames = renderersList.rendererIds;
+@@ -223,6 +228,11 @@
+         }else{
+             minecraftProfile = MinecraftProfile.createTemplate();
+             mProfileKey = LauncherProfiles.getFreeProfileKey();
++            if(getArguments().getBoolean("vesper")){
++                minecraftProfile.name="Vesper profile";
++                minecraftProfile.lastVersionId="fabric-loader-0.19.5-1.21.11";
++                minecraftProfile.gameDir="vesper-profiles/"+java.util.UUID.randomUUID();
++            }
+         }
+         return minecraftProfile;
+     }
+--- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/Tools.java
++++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/Tools.java
+@@ -430,6 +430,8 @@
+         }
+         LauncherProfiles.load();
+         File gamedir = Tools.getGameDirPath(minecraftProfile);
++        if ("fabric-loader-0.19.5-1.21.11".equals(minecraftProfile.lastVersionId))
++            net.kdt.pojavlaunch.tasks.AsyncAssetManager.seedVesperProfile(activity, gamedir);
+         startControllableMitigation(activity, gamedir);
+         startOldLegacy4JMitigation(activity, gamedir);
+         if(affectedByLTWRenderDistanceIssue()) {

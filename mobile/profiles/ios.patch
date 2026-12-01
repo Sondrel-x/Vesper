@@ -1,0 +1,64 @@
+--- a/Natives/LauncherProfileEditorViewController.m
++++ b/Natives/LauncherProfileEditorViewController.m
+@@ -1,3 +1,4 @@
++#import "VesperContent.h"
+ #import "LauncherNavigationController.h"
+ #import "LauncherPreferences.h"
+ #import "LauncherProfileEditorViewController.h"
+@@ -149,6 +150,22 @@
+     ];
+ 
+     [super viewDidLoad];
++    UIButton *manage=[UIButton buttonWithType:UIButtonTypeSystem];
++    [manage setTitle:@"Manage mods and resource packs" forState:UIControlStateNormal];
++    manage.frame=CGRectMake(0,0,1,52);
++    [manage addTarget:self action:@selector(openVesperContent) forControlEvents:UIControlEventTouchUpInside];
++    self.tableView.tableFooterView=manage;
++}
++
++- (void)openVesperContent {
++    [self.view endEditing:YES];
++    NSString *version=self.profile[@"lastVersionId"];
++    if (![version hasPrefix:@"fabric-loader-"]) {showDialog(@"Profile content",@"Choose a Fabric profile to manage mods.");return;}
++    VesperContent *vc=[VesperContent new];
++    vc.game=[version componentsSeparatedByString:@"-"].lastObject;
++    vc.profileName=self.profile[@"name"]?:@"Profile";
++    vc.root=[[NSString stringWithFormat:@"%s/instances/%@/%@",getenv("AME_HOME"),getPrefObject(@"general.game_directory"),[PLProfiles profile:self.profile resolveKey:@"gameDir"]] stringByStandardizingPath];
++    [self.navigationController pushViewController:vc animated:YES];
+ }
+ 
+ - (void)actionClose {
+--- a/Natives/LauncherProfilesViewController.m
++++ b/Natives/LauncherProfilesViewController.m
+@@ -47,6 +47,10 @@
+     UIMenu *createMenu = [UIMenu menuWithTitle:localize(@"profile.title.create", nil) image:nil identifier:nil
+     options:UIMenuOptionsDisplayInline
+     children:@[
++        [UIAction actionWithTitle:@"Vesper profile" image:nil identifier:@"vesper" handler:^(UIAction *action) {
++            NSString *directory=[@"vesper-profiles" stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
++            [self actionEditProfile:@{@"name":@"", @"gameDir":directory, @"lastVersionId":@"fabric-loader-0.19.5-1.21.11"}];
++        }],
+         [UIAction
+             actionWithTitle:@"Vanilla" image:nil
+             identifier:@"vanilla" handler:^(UIAction *action) {
+--- a/Natives/JavaLauncher.m
++++ b/Natives/JavaLauncher.m
+@@ -17,6 +17,7 @@
+ #import "MinecraftOptionUtils.h"
+ #import "PLLogOutputView.h"
+ #import "PLProfiles.h"
++#import "VesperProfileSeed.h"
+ 
+ #define fm NSFileManager.defaultManager
+ 
+@@ -226,6 +227,10 @@
+     }
+ 
+     // Setup options.txt
++    if (!launchJar && [PLProfiles.current.selectedProfile[@"lastVersionId"] isEqual:@"fabric-loader-0.19.5-1.21.11"]) {
++        NSError *seedError=nil;
++        if (!VesperSeed(gameDir,&seedError)) {showDialog(@"Profile content",seedError.localizedDescription);return 1;}
++    }
+     [MinecraftOptionUtils setupOptionsAtGameDir:gameDir];
+     
+     int margc = -1;

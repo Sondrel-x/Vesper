@@ -1,0 +1,36 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://api.modrinth.com; img-src https://cdn.modrinth.com"><title>Profile content</title><style>
+:root{color-scheme:dark;font:16px system-ui;background:#151321;color:#f8f6ff}body{margin:18px}h1{font-size:1.5rem}button,input,select{font:inherit;padding:.55rem;border-radius:9px;color:inherit;background:#312b45;border:1px solid #605471}button{margin:.15rem}input{width:100%;box-sizing:border-box}article{padding:.65rem 0;border-bottom:1px solid #41394c;overflow-wrap:anywhere}strong,small{display:block;margin-bottom:.35rem}small{color:#cdc7d5}nav{display:flex;gap:.3rem;flex-wrap:wrap;margin-bottom:12px}p{line-height:1.4}button[aria-pressed=true]{background:#6b488e}#status{color:#e2c8ff}label{display:block;margin:.5rem 0}
+</style><h1 id="title">Profile content</h1><nav><button id="installed">Installed</button><button id="browse">Modrinth</button><select id="kind" aria-label="Content type"><option value="mods">Mods</option><option value="resourcepacks">Resource packs</option></select></nav><input hidden id="query" placeholder="Search Modrinth" aria-label="Search Modrinth"><p role="status" id="status"></p><main id="items"></main><script>
+const $=id=>document.getElementById(id);
+const pending=new Map(); let sequence=0, generation=0, browsing=false, working=false, timer, game, folder;
+window.vesperReply=(id,ok,value)=>{const job=pending.get(id);if(job){pending.delete(id);ok?job.resolve(value):job.reject(Error(value));}};
+function native(action,args={}){const id=++sequence;return new Promise((resolve,reject)=>{pending.set(id,{resolve,reject});const msg={id,action,...args};if(window.webkit?.messageHandlers?.vesper)window.webkit.messageHandlers.vesper.postMessage(msg);else window.Vesper.send(JSON.stringify(msg));});}
+async function api(path,params={}){const r=await fetch('https://api.modrinth.com/v2/'+path+'?'+new URLSearchParams(params));if(!r.ok)throw Error('Modrinth returned '+r.status);return r.json();}
+function row(name,info){const a=document.createElement('article');for(const [tag,value] of [['strong',name],['small',info]]){const t=document.createElement(tag);t.textContent=value;a.append(t);}return a;}
+function btn(a,label,fn){const b=document.createElement('button');b.textContent=label;b.onclick=()=>action(fn);a.append(b);}
+async function action(fn){if(working)return;working=true;for(const el of document.querySelectorAll('button,select,input'))el.disabled=true;try{await fn();await refresh();}catch(e){$('status').textContent=e.message;}finally{working=false;for(const el of document.querySelectorAll('button,select,input'))el.disabled=false;}}
+const isMods=()=>folder==='mods';
+async function install(project){
+ const local=await native('list',{folder}), installed=new Set(local), planned=new Map(), visited=new Set(), chosen=new Map();
+ async function resolve(id,exact){
+  const params={game_versions:JSON.stringify([game])};if(isMods())params.loaders='["fabric"]';
+  const versions=await api('project/'+encodeURIComponent(id)+'/version',params);
+  const v=exact?versions.find(x=>x.id===exact):versions.find(x=>x.version_type==='release')||versions[0];
+  if(!v)throw Error('No compatible version for '+id);
+  if(chosen.has(v.project_id)&&chosen.get(v.project_id)!==v.id)throw Error('Conflicting versions required for '+id);
+  chosen.set(v.project_id,v.id);if(visited.has(v.id))return;visited.add(v.id);
+  const file=v.files.find(f=>f.primary)||v.files[0];if(!file||!file.hashes?.sha512)throw Error('Missing verified download for '+id);
+  if(!installed.has(file.filename)&&versions.some(ver=>ver.files.some(f=>f.filename!==file.filename&&(installed.has(f.filename)||installed.has(f.filename+'.disabled')))))throw Error('Another version of '+id+' is installed. Remove it before changing versions.');
+  for(const dep of v.dependencies.filter(d=>d.dependency_type==='required')){const proj=dep.project_id||(await api('version/'+encodeURIComponent(dep.version_id))).project_id;await resolve(proj,dep.version_id);}
+  if(!installed.has(file.filename))planned.set(file.filename,file);
+ }
+ $('status').textContent='Checking required dependencies…';await resolve(project,null);
+ for(const f of planned.values()){$('status').textContent='Installing '+f.filename+'…';if(installed.has(f.filename+'.disabled'))await native('toggle',{folder,name:f.filename+'.disabled'});else await native('install',{folder,name:f.filename,url:f.url,hash:f.hashes.sha512});}
+}
+async function refresh(){const run=++generation;folder=$('kind').value;$('query').hidden=!browsing;$('installed').setAttribute('aria-pressed',!browsing);$('browse').setAttribute('aria-pressed',browsing);$('items').replaceChildren();$('status').textContent='Loading…';try{
+ const rows=[];if(browsing){const facets=[['project_type:'+(isMods()?'mod':'resourcepack')],['versions:'+game]];if(isMods())facets.push(['categories:fabric'],['client_side:required','client_side:optional']);const data=await api('search',{query:$('query').value,facets:JSON.stringify(facets),limit:'30'});for(const h of data.hits){const a=row(h.title,h.description);btn(a,'Install',()=>install(h.project_id));rows.push(a);}}else{for(const name of (await native('list',{folder})).sort()){const off=name.endsWith('.disabled');const a=row(off?name.slice(0,-9):name,off?'Disabled':'Enabled');btn(a,off?'Enable':'Disable',()=>native('toggle',{folder,name}));btn(a,'Remove',async()=>{if(a.dataset.confirm==='yes'){await native('remove',{folder,name});}else{a.dataset.confirm='yes';const b=a.lastElementChild;b.textContent='Confirm removal';throw Error('Tap Confirm removal to delete '+name);}});rows.push(a);}}
+ if(run!==generation)return;$('items').replaceChildren(...rows);$('status').textContent=rows.length?'':(browsing?'No matching projects.':'This folder is empty.');
+ }catch(e){if(run===generation)$('status').textContent=e.message;}}
+$('browse').onclick=()=>{browsing=true;refresh();};$('installed').onclick=()=>{browsing=false;refresh();};$('kind').onchange=refresh;$('query').oninput=()=>{clearTimeout(timer);timer=setTimeout(refresh,300);};
+(async()=>{try{const p=await native('profile');game=p.game;$('title').textContent=p.name;await refresh();}catch(e){$('status').textContent=e.message;}})();
+</script></html>

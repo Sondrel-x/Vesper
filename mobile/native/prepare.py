@@ -110,6 +110,15 @@ def stage(platform, root):
             if asset not in hud.namelist():
                 raise ValueError("Missing desktop wardrobe content: " + asset)
     subprocess.run(["git", "-C", root, "apply", HERE / (platform + ".patch")], check=True)
+    manager = MOBILE / "profiles"
+    shutil.copyfile(manager / "content.html", dest / "vesper-content.html")
+    subprocess.run(["git", "-C", root, "apply", manager / (platform + ".patch")], check=True)
+    if platform == "ios":
+        for name in ("VesperContent.h", "VesperProfileSeed.h"):
+            shutil.copyfile(manager / name, root / "Natives" / name)
+    else:
+        fragments = root / "app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments"
+        shutil.copyfile(manager / "VesperContent.java", fragments / "VesperContent.java")
     if platform == "android":
         sys.path.insert(0, str(MOBILE))
         from touch_layout import add_button
