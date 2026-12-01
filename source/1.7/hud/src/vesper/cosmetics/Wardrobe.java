@@ -27,10 +27,42 @@ public final class Wardrobe {
             finally{Files.deleteIfExists(tmp);}
         }catch(Exception ex){status="Could not save this choice";}
     }
+    // Only the Vesper repository can select the shared production host.
+    private static volatile URI published;
+    private static long nextLookup;
+    private static CompletableFuture<Void> lookup;
+    private static URI publishedEndpoint(){
+        if(published!=null)return published;
+        long now=System.nanoTime();
+        if((lookup==null || lookup.isDone()) && (nextLookup==0 || now>=nextLookup)){
+            nextLookup=now+TimeUnit.MINUTES.toNanos(2);
+            lookup=CompletableFuture.runAsync(()->{
+                try{
+                    URI manifest=URI.create("https://raw.githubusercontent.com/Sondrel-x/Vesper/main/wardrobe-service-url.txt");
+                    var connection=(java.net.HttpURLConnection)manifest.toURL().openConnection();
+                    connection.setConnectTimeout(5000);
+                    connection.setReadTimeout(5000);
+                    connection.setInstanceFollowRedirects(false);
+                    try{
+                        if(connection.getResponseCode()!=200)return;
+                        try(var input=connection.getInputStream()){
+                            byte[] bytes=input.readNBytes(513);
+                            if(bytes.length>512)return;
+                            URI host=URI.create(new String(bytes,java.nio.charset.StandardCharsets.UTF_8).strip());
+                            if("https".equals(host.getScheme()) && host.getHost()!=null && host.getUserInfo()==null
+                                && host.getQuery()==null && host.getFragment()==null
+                                && (host.getPath().isEmpty() || host.getPath().equals("/")))published=host;
+                        }
+                    }finally{connection.disconnect();}
+                }catch(Exception ignored){ /* Retry outside the game thread. */ }
+            });
+        }
+        return published;
+    }
     static URI endpoint(){
         try{
             String value=System.getProperty("vesper.presenceUrl",prefs.getProperty("service","")).strip();
-            if(value.isEmpty())return null;
+            if(value.isEmpty())return publishedEndpoint();
             URI url=URI.create(value);
             if(url.getHost()==null || url.getUserInfo()!=null || url.getFragment()!=null || url.getQuery()!=null)return null;
             if("https".equals(url.getScheme()) || ("http".equals(url.getScheme()) && Set.of("localhost","127.0.0.1").contains(url.getHost())))return url;
@@ -53,26 +85,25 @@ public final class Wardrobe {
         return id.equals(self)||(player!=null && id.equals(player.method_5667()));
     }
     public static String styleFor(UUID id){
-        if(!enabled())return null;
-        if(local(id))return selected();
+        if(local(id))return enabled()?selected():"badge";
         String wire=System.nanoTime()<expires ? peers.get(id):null;
         if(wire==null)return null;
+        if(!enabled())return "badge";
         int sep=wire.indexOf('|');return sep<0?wire:wire.substring(0,sep);
     }
     public static void tick(class_310 mc){
         var session=mc.method_1548();
         UUID id=session.method_44717();
         var network=mc.field_1724==null ? null : mc.method_1562();
-        boolean online=enabled() && mc.method_1558()!=null && network!=null && id!=null;
+        boolean online=mc.method_1558()!=null && network!=null && id!=null;
         URI wanted=online?endpoint():null;
         if(connection!=network || !Objects.equals(self,id) || !Objects.equals(service,wanted)){
             if(service!=null)Presence.leave(service);
             next=0;expires=0;peers=Map.of();pending=null;
             connection=network;self=id;service=wanted;
         }
-        if(!enabled()){status="Cosmetics off";return;}
         if(network==null)return;
-        if(++ticks%4==0)halos(mc);
+        if(++ticks%4==0 && enabled())halos(mc);
         if(service==null){
             status=mc.method_1558()==null?"Local world":"Multiplayer wardrobe service unavailable";
             return;
@@ -86,7 +117,7 @@ public final class Wardrobe {
         if(now<next || pending!=null)return;
         next=now+TimeUnit.SECONDS.toNanos(15);
         var ids=network.method_2880().stream().map(p->p.method_2966().id().toString().replace("-","")).toList();
-        pending=Presence.sync(service,id,session.method_1676(),session.method_1674(),selected(),ids);
+        pending=Presence.sync(service,id,session.method_1676(),session.method_1674(),enabled()?selected():"badge",ids);
     }
     private static void halos(class_310 mc){
         if(mc.field_1687==null)return;
