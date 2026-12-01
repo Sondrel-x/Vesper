@@ -1,0 +1,11 @@
+{
+  "required": true,
+  "package": "dev.sondrel.mobile",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "MenuButtonMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

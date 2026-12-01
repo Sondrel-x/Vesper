@@ -1,0 +1,15 @@
+plugins {
+    id 'fabric-loom' version '1.14.10'
+}
+
+version = '1.0'
+group = 'dev.sondrel'
+
+dependencies {
+    minecraft 'com.mojang:minecraft:1.21.11'
+    mappings loom.officialMojangMappings()
+    modImplementation 'net.fabricmc:fabric-loader:0.18.4'
+    modImplementation files('../../source/1.6/resources/sonder-hud.jar')
+}
+
+tasks.withType(JavaCompile).configureEach { options.release = 21 }

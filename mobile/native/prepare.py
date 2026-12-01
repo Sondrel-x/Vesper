@@ -37,11 +37,14 @@ def stage(platform, root):
     shutil.copyfile(MOBILE / "options.txt", payload / "options.txt")
     # Graphics backends differ across phones. Keep renderer replacements optional.
     enabled = {"fabric-api", "lithium", "ferrite-core", "krypton", "fast-ip-ping", "modmenu", "appleskin",
-               "dynamic-fps", "entityculling", "9s6osm5g"}
+               "dynamic-fps", "entityculling", "9s6osm5g",
+               "fzzy_config", "zconfig", "fabric-language-kotlin"}
     optional = {"sodium", "sodium-relief", "moreculling", "immediatelyfast",
                 "better-block-entities", "badoptimizations", "threadtweak",
-                "c2me-fabric", "modernfix", "particle_core", "zfastnoise", "fzzy_config",
-                "zconfig", "fabric-language-kotlin", "iris"}
+                "c2me-fabric", "modernfix", "particle_core", "zfastnoise", "iris"}
+    library = payload / "vesper-library"
+    library.mkdir()
+    inventory = {}
     wanted = enabled | optional
     with (RES / "catalog.tsv").open() as f:
         for _, slug, _, name, sha, url, *_ in csv.reader(f, delimiter="\t"):
@@ -49,14 +52,20 @@ def stage(platform, root):
                 jar = download(url)
                 if hashlib.sha512(jar).hexdigest() != sha:
                     raise ValueError(name)
-                (mods / (name if slug in enabled else name + ".disabled")).write_bytes(jar)
+                destination = mods if slug in enabled else library
+                (destination / name).write_bytes(jar)
+                if slug in optional:
+                    inventory[slug] = name
                 wanted.remove(slug)
     if wanted:
         raise ValueError(wanted)
+    (library / "catalog.properties").write_text("".join(
+        f"{slug}={name}\\n" for slug, name in sorted(inventory.items())), encoding="ascii")
     shared = MOBILE / "desktop-content"
     for folder in ("resourcepacks", "shaderpacks"):
         shutil.copytree(shared / folder, payload / folder, dirs_exist_ok=True)
     shutil.copyfile(shared / "vesper-mobile-ui.jar", mods / "vesper-mobile-ui.jar")
+    shutil.copyfile(shared / "vesper-mobile-menu.jar", mods / "vesper-mobile-menu.jar")
     with ZipFile(mods / "sonder-hud.jar") as hud:
         for asset in ("vesper/cosmetics/WardrobeScreen.class",
                       "assets/vesper/textures/font/badge.png"):
