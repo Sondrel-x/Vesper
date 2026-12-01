@@ -15,7 +15,7 @@ class Element {
   get lastElementChild() { return this.children.at(-1); }
 }
 async function test() {
-  const ids=Object.fromEntries(['title','installed','browse','importFile','kind','query','status','items'].map(id=>[id,new Element()]));
+  const ids=Object.fromEntries(['title','versionLabel','modsTab','packsTab','modeLabel','installed','browse','importFile','kind','query','status','items'].map(id=>[id,new Element()]));
   ids.kind.value='mods';
   const document={getElementById:id=>ids[id],createElement:()=>new Element(),querySelectorAll:()=>Object.values(ids)};
   const state={mods:['base.jar','off.jar.disabled'],resourcepacks:['texture.zip'],catalog:{addon:{file:'addon.jar',deps:'support'},support:{file:'support.jar',deps:''}},calls:[]};
@@ -56,5 +56,8 @@ async function test() {
   await app.action(()=>app.install('project'));check(state.mods.includes('project.jar')&&state.mods.includes('dependency.jar')&&state.mods.indexOf('dependency.jar')<state.mods.indexOf('project.jar'),'Modrinth required dependency installed first');
   ids.kind.value='resourcepacks';await app.refresh();await click('texture.zip','Disable');check(state.resourcepacks.includes('texture.zip.disabled'),'resource pack toggle');
   await ids.importFile.onclick();check(state.resourcepacks.includes('imported.zip'),'resource pack import');
+  ids.query.value='texture';await app.refresh();check(ids.items.children.length===1,'filter installed content');
+  ids.query.value='';ids.modsTab.onclick();await app.refresh();check(ids.kind.value==='mods','Mods tab targets mods');
+  ids.packsTab.onclick();await app.refresh();check(ids.kind.value==='resourcepacks','Resource packs tab targets resourcepacks');
 }
 test().catch(error=>{console.error(error);process.exitCode=1;});

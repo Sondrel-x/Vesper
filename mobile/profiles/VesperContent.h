@@ -1,3 +1,4 @@
+#pragma once
 #import <WebKit/WebKit.h>
 #import "VesperProfileSeed.h"
 #import <CommonCrypto/CommonDigest.h>
@@ -9,15 +10,19 @@
 @property(nonatomic,strong) dispatch_queue_t work;
 @end
 
+#ifdef VESPER_CONTENT_IMPLEMENTATION
 @implementation VesperContent
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title=@"Profile content";
+    self.title=self.profileName.length ? self.profileName : @"Profile content";
+    self.view.backgroundColor=[UIColor colorWithRed:0.06 green:0.10 blue:0.11 alpha:1];
     self.work=dispatch_queue_create("dev.sondrel.vesper.profile", DISPATCH_QUEUE_SERIAL);
     WKWebViewConfiguration *configuration=[WKWebViewConfiguration new];
     [configuration.userContentController addScriptMessageHandler:self name:@"vesper"];
     self.web=[[WKWebView alloc] initWithFrame:CGRectZero configuration:configuration];
     self.web.navigationDelegate=self;
+    self.web.opaque=NO;
+    self.web.backgroundColor=[UIColor colorWithRed:0.06 green:0.10 blue:0.11 alpha:1];
     self.view=self.web;
     NSURL *html=[NSBundle.mainBundle URLForResource:@"vesper-content" withExtension:@"html"];
     NSString *page=[NSString stringWithContentsOfURL:html encoding:NSUTF8StringEncoding error:nil];
@@ -150,3 +155,5 @@
     });
 }
 @end
+
+#endif

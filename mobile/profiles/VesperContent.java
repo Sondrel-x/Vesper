@@ -48,6 +48,7 @@ public final class VesperContent {
         AlertDialog d=new AlertDialog.Builder(c).setView(web).setNegativeButton("Done",null).create();
         d.setOnDismissListener(x->{web.removeJavascriptInterface("Vesper");jobs.shutdown();web.destroy();});
         d.show();
+        if(d.getWindow()!=null)d.getWindow().setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT,android.view.ViewGroup.LayoutParams.MATCH_PARENT);
     }
     @JavascriptInterface public void send(String json){
         if(jobs.isShutdown())return;
