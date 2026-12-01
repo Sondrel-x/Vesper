@@ -222,3 +222,64 @@ def improve_android_login_diagnostics(root):
         '                        .setMessage("Microsoft sign-in did not complete ("+error+"). Go back and retry.")\n'
         '                        .setPositiveButton("OK",null).show(); return true;\n'
         '                }')
+
+    # Match the working desktop client: no optional scope on code redemption,
+    # no redirect URI on refresh, and no client secret for a public client.
+    auth = root / "app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/authenticator/microsoft/MicrosoftBackgroundLogin.java"
+    replace(auth,
+        '        String formData = convertToFormData(\n'
+        '                "client_id", "588de1f6-0b32-43b0-a17e-69aac35fb4a4",\n'
+        '                isRefresh ? "refresh_token" : "code", authcode,\n'
+        '                "grant_type", isRefresh ? "refresh_token" : "authorization_code",\n'
+        '                "redirect_uri", "http://localhost/",\n'
+        '                "scope", "XboxLive.signin offline_access"\n'
+        '        );\n\n'
+        '        if (!isRefresh) formData += "&" + convertToFormData("code_verifier", verifier);',
+        '        if (authcode == null || authcode.isEmpty()) throw new IOException("Missing Microsoft authorization. Sign in again.");\n'
+        '        if (!isRefresh && (verifier == null || !verifier.matches("[A-Za-z0-9._~-]{43,128}")))\n'
+        '            throw new IOException("Missing or invalid Microsoft login session. Sign in again.");\n'
+        '        String formData = isRefresh ? convertToFormData(\n'
+        '                "client_id", "588de1f6-0b32-43b0-a17e-69aac35fb4a4",\n'
+        '                "grant_type", "refresh_token", "refresh_token", authcode,\n'
+        '                "scope", "XboxLive.signin offline_access") : convertToFormData(\n'
+        '                "client_id", "588de1f6-0b32-43b0-a17e-69aac35fb4a4",\n'
+        '                "grant_type", "authorization_code", "code", authcode,\n'
+        '                "redirect_uri", "http://localhost/", "code_verifier", verifier);')
+    # Only substitute the first error branch (the Microsoft token request).
+    replace(auth,
+        '            throw getResponseThrowable(conn);',
+        '            try { throw microsoftTokenError(conn, isRefresh); } finally { conn.disconnect(); }')
+    replace(auth,
+        '    private RuntimeException getResponseThrowable(HttpURLConnection conn) throws IOException {',
+        '    private RuntimeException microsoftTokenError(HttpURLConnection conn, boolean refresh) throws IOException {\n'
+        '        int status = conn.getResponseCode();\n'
+        '        if (status == 429) return new PresentedException(R.string.microsoft_login_retry_later);\n'
+        '        String error = "unknown_error";\n'
+        '        String aad = "";\n'
+        '        // Never log response bodies, raw error descriptions, codes or tokens.\n'
+        '        try (java.io.InputStream in = conn.getErrorStream()) {\n'
+        '            if (in != null) {\n'
+        '                JSONObject body = new JSONObject(Tools.read(in));\n'
+        '                String candidate = body.optString("error", "");\n'
+        '                if (candidate.matches("[A-Za-z0-9_]{1,64}")) error = candidate;\n'
+        '                org.json.JSONArray codes = body.optJSONArray("error_codes");\n'
+        '                if (codes != null && codes.length() > 0) {\n'
+        '                    String n = codes.optString(0, "");\n'
+        '                    if (n.matches("[0-9]{3,10}")) aad = " AADSTS" + n;\n'
+        '                }\n'
+        '                if (aad.isEmpty()) {\n'
+        '                    java.util.regex.Matcher match = java.util.regex.Pattern.compile("AADSTS[0-9]{3,10}").matcher(body.optString("error_description", ""));\n'
+        '                    if (match.find()) aad = " " + match.group();\n'
+        '                }\n'
+        '            }\n'
+        '        } catch (Exception ignored) { /* keep sanitized fallback */ }\n'
+        '        String advice = "Please send this error code to Vesper support.";\n'
+        '        if ("invalid_grant".equals(error)) advice = refresh ? "Saved sign-in expired. Add your Microsoft account again." : "Sign in again to obtain a fresh authorization code.";\n'
+        '        if ("invalid_client".equals(error) || aad.contains("7000218")) advice = "Vesper public-client registration needs checking. Contact Vesper support.";\n'
+        '        return new RuntimeException("Vesper Microsoft " + (refresh ? "refresh" : "sign-in") + " failed (HTTP " + status + ", " + error + aad + "). " + advice);\n'
+        '    }\n\n'
+        '    private RuntimeException getResponseThrowable(HttpURLConnection conn) throws IOException {')
+    replace(path,
+        '.appendQueryParameter("code_challenge_method", "S256").build().toString());',
+        '.appendQueryParameter("code_challenge_method", "S256")\n'
+        '                    .appendQueryParameter("prompt", "select_account").build().toString());')
