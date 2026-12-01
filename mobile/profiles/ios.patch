@@ -23,7 +23,7 @@
 +    VesperContent *vc=[VesperContent new];
 +    vc.game=[version componentsSeparatedByString:@"-"].lastObject;
 +    vc.profileName=self.profile[@"name"]?:@"Profile";
-+    vc.root=[[NSString stringWithFormat:@"%s/instances/%@/%@",getenv("AME_HOME"),getPrefObject(@"general.game_directory"),[PLProfiles profile:self.profile resolveKey:@"gameDir"]] stringByStandardizingPath];
++    vc.root=[[NSString stringWithFormat:@"%s/instances/%@/%@",getenv("AME_HOME"),getPrefObject(@"general.game_directory"),([self.profile[@"gameDir"] length] ? self.profile[@"gameDir"] : @".")] stringByStandardizingPath];
 +    [self.navigationController pushViewController:vc animated:YES];
  }
  
