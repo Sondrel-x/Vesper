@@ -1,22 +1,39 @@
 # Vesper Mobile
 
-Choose your phone. Both standalone previews include Vesper’s Minecraft Java 1.21.11 profile, HUD editor, cosmetics wardrobe, performance controls, 18 resource packs, and touch controls.
+Vesper Mobile is a standalone Minecraft Java launcher preview for Android and iPhone. The default Vesper profile uses Minecraft 1.21.11 and Fabric Loader 0.19.5, with the Vesper HUD, wardrobe, optional performance mods, resource packs and touch controls.
 
 | Phone | Download | Install |
 | --- | --- | --- |
-| Android | [Android preview ZIP](https://github.com/Sondrel-x/Vesper/actions/runs/46565145767/artifacts/15446964852) | Extract the ZIP and open Vesper-Mobile.apk. |
-| iPhone | [iPhone preview ZIP](https://github.com/Sondrel-x/Vesper/actions/runs/46565145767/artifacts/15448735646) | In Files, tap the ZIP. In SideStore, tap **My Apps → +** and choose the extracted IPA. Existing testers can install over their previous build with the same signing account. First-time setup requires sideloading and JIT. |
+| Android | [Latest Android preview ZIP](https://github.com/Sondrel-x/Vesper/actions/runs/46569481562/artifacts/15450700114) | Extract the ZIP and open Vesper-Mobile.apk. |
+| iPhone | [Last verified iPhone loader-fix preview ZIP](https://github.com/Sondrel-x/Vesper/actions/runs/46567612772/artifacts/15448269157) | Extract the ZIP in Files, then install Vesper-Mobile.ipa with SideStore or your existing sideloading tool. Enable JIT before launching Java. |
 
-Sign in to GitHub to download the ZIP. Once installed, sign in to Vesper with the Microsoft account that owns Java Edition and tap **Play**. First launch requires internet. Vesper installs its profile and bundled mods automatically.
+The Android profile-manager preview passed native compilation and staged content verification. The new iPhone profile-manager build is still being verified; the linked iPhone fallback includes the loader fix but not the new profile manager.
 
-From the Minecraft title screen, tap **Vesper** for resource packs and performance mods. In a world, open the pause menu and tap **Vesper** for the wardrobe and HUD editor. Restart the game after changing performance mods.
+[Current mobile build and artifacts](https://github.com/Sondrel-x/Vesper/actions/runs/46569481562)
+
+Sign in to GitHub to download the ZIP. Sign in to Vesper using a Microsoft account that owns Minecraft Java Edition. First launch requires internet. Existing iPhone testers should use their existing signing account to install over a previous build.
+
+## Profile customization
+
+In a build containing the new profile manager:
+
+1. Open the profile list and create a **Vesper profile** to give it its own game directory and default Vesper content.
+2. Open the profile editor and select **Manage mods and resource packs**.
+3. Use **Installed** to enable, disable or remove individual files and enable optional bundled optimizations. Required bundled dependencies are enabled automatically.
+4. Choose **Modrinth** to search compatible content and install a project and its required dependencies.
+5. Use **Import files** to add local JAR mods or ZIP resource packs. Multiple files may be selected.
+6. Save the profile and launch. Activate resource packs in Minecraft's resource-pack menu. Restart Minecraft after changing mods.
+
+The current supported Vesper preset is Minecraft Java 1.21.11. Mods that depend on desktop-only renderers may not work on a phone. Native file-picker behavior, live Modrinth downloads, JIT, and gameplay still require physical-device verification.
+
+From the Minecraft title screen, tap **Vesper** for resource packs and performance controls. In a world, open the pause menu and tap **Vesper** for the wardrobe and HUD editor.
 
 ## Controllers, keyboard, and mouse
 
-**Xbox or PlayStation controller:** Pair a compatible controller in the phone’s Bluetooth settings or connect it through a supported USB adapter. On iPhone, open **Controller configuration** in Vesper’s settings. Select **Xbox** or **PlayStation** for matching button labels and customize game and menu bindings. On Android, open **Controller settings → Change controller key bindings**.
+Pair a controller through your phone's Bluetooth settings or use a compatible USB adapter. On iPhone, open **Controller configuration**; on Android, open **Controller settings → Change controller key bindings**. For physical keyboards and mice, use Minecraft's **Options → Controls**. Right Shift opens the Vesper HUD.
 
-**Keyboard and mouse:** Connect both through a compatible USB adapter or hub, or pair Bluetooth devices in the phone’s settings. Once the phone recognizes them, launch a world and use Minecraft’s **Options → Controls** for key binds and mouse sensitivity. A physical **Right Shift** opens the Vesper HUD.
+Specific controller models, adapters, and game performance still need physical-device testing.
 
-Hardware input paths are present in both preview builds. Specific controller models, adapters, and in-game behavior still need physical-device testing.
+## Developer checks
 
-Both packages passed the native build. Microsoft sign-in, reaching the title screen, and gameplay still need verification on physical phones.
+Run `node mobile/profiles/test-content.cjs` from the repository root to test the shared profile editor with a mocked native bridge and Modrinth API. GitHub Actions builds both native launchers and verifies staged game content.
