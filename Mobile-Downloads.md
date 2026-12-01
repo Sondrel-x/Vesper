@@ -18,11 +18,11 @@ Sign in to GitHub to download the ZIP. Sign in to Vesper using a Microsoft accou
 In a build containing the new profile manager:
 
 1. Open the profile list and create a **Vesper profile** to give it its own game directory and default Vesper content.
-2. Open the profile editor and select **Manage mods and resource packs**.
+2. On iPhone, tap the saved Fabric profile in the profile list to select it and open its Mods and Resource Packs library. Tap its info button for settings. On Android, open the profile editor and select **Manage mods and resource packs**.
 3. Use **Installed** to enable, disable or remove individual files and enable optional bundled optimizations. Required bundled dependencies are enabled automatically.
 4. Choose **Modrinth** to search compatible content and install a project and its required dependencies.
 5. Use **Import files** to add local JAR mods or ZIP resource packs. Multiple files may be selected.
-6. Save the profile and launch. Activate resource packs in Minecraft's resource-pack menu. Restart Minecraft after changing mods.
+6. Return to the profile list and launch the selected profile. Activate resource packs in Minecraft's resource-pack menu. Restart Minecraft after changing mods.
 
 The current supported Vesper preset is Minecraft Java 1.21.11. Mods that depend on desktop-only renderers may not work on a phone. Native file-picker behavior, live Modrinth downloads, JIT, and gameplay still require physical-device verification.
 
