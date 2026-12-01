@@ -1,4 +1,6 @@
 """Package a content-only Android update and check both deliverables against the staged files."""
+from io import BytesIO
+import json
 from pathlib import Path
 import sys
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -20,10 +22,42 @@ def update_android(base, output):
                 updated.write(path, "assets/vesper/" + path.relative_to(ROOT).as_posix(), ZIP_DEFLATED)
 
 
+def check_mods(root):
+    provided = {"minecraft", "java", "fabricloader"}
+    dependencies = {}
+
+    def inspect(jar):
+        if "fabric.mod.json" not in jar.namelist():
+            return
+        mod = json.loads(jar.read("fabric.mod.json"))
+        provided.add(mod["id"])
+        provided.update(mod.get("provides", []))
+        dependencies[mod["id"]] = set(mod.get("depends", {}))
+        for nested in mod.get("jars", []):
+            with ZipFile(BytesIO(jar.read(nested["file"]))) as child:
+                inspect(child)
+
+    for path in (root / "mods").glob("*.jar"):
+        with ZipFile(path) as jar:
+            inspect(jar)
+    for mod, required in dependencies.items():
+        if required - provided:
+            raise ValueError(f"{mod} needs missing dependencies: {sorted(required - provided)}")
+    library = root / "vesper-library"
+    entries = (library / "catalog.properties").read_text().splitlines()
+    if len(entries) != len(list(library.glob("*.jar"))):
+        raise ValueError("Performance catalog does not match the packaged mods")
+    for entry in entries:
+        slug, filename = entry.split("=", 1)
+        if not slug or not (library / filename).is_file():
+            raise ValueError(entry)
+
+
 def verify(platform):
     android = platform == "android"
     package = Path("Vesper-Mobile.apk" if android else "Vesper-Mobile.ipa")
     root = ROOT if android else Path("runtime/Natives/resources/vesper")
+    check_mods(root)
     with ZipFile(package) as archive:
         suffix = "/vesper/mods/sonder-hud.jar"
         matches = [name for name in archive.namelist() if name.endswith(suffix)]

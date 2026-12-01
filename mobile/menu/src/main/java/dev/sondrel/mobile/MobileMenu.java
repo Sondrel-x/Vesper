@@ -21,6 +21,7 @@ public final class MobileMenu extends Screen {
     private final Path game = FabricLoader.getInstance().getGameDir();
     private final Path library = game.resolve("vesper-library");
     private final Properties inventory = new Properties();
+    private final Properties dependencies = new Properties();
     private boolean performance;
     private int page;
     private String status = "";
@@ -30,6 +31,9 @@ public final class MobileMenu extends Screen {
         this.parent = parent;
         try (Reader reader = Files.newBufferedReader(library.resolve("catalog.properties"))) {
             inventory.load(reader);
+            try (Reader deps = Files.newBufferedReader(library.resolve("dependencies.properties"))) {
+                dependencies.load(deps);
+            }
         } catch (IOException ex) {
             status = "Performance catalog unavailable";
         }
@@ -74,22 +78,34 @@ public final class MobileMenu extends Screen {
 
     private Path target(String slug) { return game.resolve("mods").resolve(inventory.getProperty(slug)); }
 
+    private List<String> requires(String slug) {
+        String value = dependencies.getProperty(slug, "");
+        return value.isBlank() ? List.of() : List.of(value.split(","));
+    }
+
     private void toggle(String slug) {
         Path target = target(slug);
         Path source = library.resolve(inventory.getProperty(slug));
         try {
             if (Files.exists(target)) {
-                if (slug.equals("sodium") && (Files.exists(target("iris")) || Files.exists(target("sodium-relief")))) {
-                    status = "Turn off Iris and Sodium Relief first";
+                String dependent = inventory.stringPropertyNames().stream().filter(other ->
+                    requires(other).contains(slug) && Files.isRegularFile(target(other))).sorted().findFirst().orElse(null);
+                if (dependent != null) {
+                    status = "Turn off " + dependent + " first";
                 } else if (Files.mismatch(source, target) != -1) {
                     status = "A different version is installed";
                 } else {
                     Files.delete(target);
                     status = "Restart Minecraft to apply";
                 }
-            } else if ((slug.equals("iris") || slug.equals("sodium-relief")) && !Files.exists(target("sodium"))) {
-                status = "Turn on Sodium first";
             } else {
+                for (String dependency : requires(slug)) {
+                    if (!Files.isRegularFile(target(dependency))) {
+                        status = "Turn on " + dependency + " first";
+                        rebuildWidgets();
+                        return;
+                    }
+                }
                 Path temp = Files.createTempFile(target.getParent(), ".vesper-", ".part");
                 try {
                     Files.copy(source, temp, StandardCopyOption.REPLACE_EXISTING);

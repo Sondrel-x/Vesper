@@ -1,5 +1,6 @@
 """Apply Vesper's native integration and stage its shared game files."""
 import csv
+from io import BytesIO
 import hashlib
 import json
 from pathlib import Path
@@ -45,6 +46,7 @@ def stage(platform, root):
     library = payload / "vesper-library"
     library.mkdir()
     inventory = {}
+    metadata = {}
     wanted = enabled | optional
     with (RES / "catalog.tsv").open() as f:
         for _, slug, _, name, sha, url, *_ in csv.reader(f, delimiter="\t"):
@@ -56,11 +58,21 @@ def stage(platform, root):
                 (destination / name).write_bytes(jar)
                 if slug in optional:
                     inventory[slug] = name
+                    with ZipFile(BytesIO(jar)) as archive:
+                        metadata[slug] = json.loads(archive.read("fabric.mod.json"))
                 wanted.remove(slug)
     if wanted:
         raise ValueError(wanted)
     (library / "catalog.properties").write_text("".join(
-        f"{slug}={name}\\n" for slug, name in sorted(inventory.items())), encoding="ascii")
+        f"{slug}={name}\n" for slug, name in sorted(inventory.items())), encoding="ascii")
+    ids = {mod["id"]: slug for slug, mod in metadata.items()}
+    dependencies = {
+        slug: sorted(ids[key] for key in mod.get("depends", {}) if key in ids)
+        for slug, mod in metadata.items()
+    }
+    (library / "dependencies.properties").write_text("".join(
+        f"{slug}={','.join(required)}\n" for slug, required in sorted(dependencies.items())
+    ), encoding="ascii")
     shared = MOBILE / "desktop-content"
     for folder in ("resourcepacks", "shaderpacks"):
         shutil.copytree(shared / folder, payload / folder, dirs_exist_ok=True)
