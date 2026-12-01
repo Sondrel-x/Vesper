@@ -65,6 +65,13 @@ jobs:
           name: Vesper-shared-content
           path: mobile/desktop-content
       - run: python3 mobile/native/prepare.py ${{ matrix.platform }} runtime
+      - name: Verify staged mod dependencies
+        run: |
+          if [ "${{ matrix.platform }}" = android ]; then
+            python3 mobile/native/package_content.py --mods runtime/app_pojavlauncher/src/main/assets/vesper
+          else
+            python3 mobile/native/package_content.py --mods runtime/Natives/resources/vesper
+          fi
       - if: matrix.platform == 'android'
         id: android_build
         continue-on-error: true

@@ -3,6 +3,7 @@ from io import BytesIO
 import json
 from pathlib import Path
 import sys
+from urllib.request import urlopen
 from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path("runtime/app_pojavlauncher/src/main/assets/vesper")
@@ -36,6 +37,15 @@ def check_mods(root):
         for nested in mod.get("jars", []):
             with ZipFile(BytesIO(jar.read(nested["file"]))) as child:
                 inspect(child)
+
+    profile_path, = (root / "versions").glob("*/*.json")
+    profile = json.loads(profile_path.read_text())
+    loader, = [lib for lib in profile["libraries"] if lib["name"].startswith("net.fabricmc:fabric-loader:")]
+    group, artifact, version = loader["name"].split(":")
+    maven_path = f"{group.replace('.', '/')}/{artifact}/{version}/{artifact}-{version}.jar"
+    with urlopen(loader["url"].rstrip("/") + "/" + maven_path, timeout=60) as response:
+        with ZipFile(BytesIO(response.read())) as jar:
+            inspect(jar)
 
     for path in (root / "mods").glob("*.jar"):
         with ZipFile(path) as jar:
@@ -71,7 +81,9 @@ def verify(platform):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "--verify":
+    if sys.argv[1] == "--mods":
+        check_mods(Path(sys.argv[2]))
+    elif sys.argv[1] == "--verify":
         verify(sys.argv[2])
     else:
         update_android(*sys.argv[1:])
