@@ -2,7 +2,9 @@
 from io import BytesIO
 import json
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
 from urllib.request import urlopen
 from zipfile import ZipFile
 
@@ -12,6 +14,7 @@ ROOT = Path("runtime/app_pojavlauncher/src/main/assets/vesper")
 def check_mods(root):
     provided = {"minecraft", "java", "fabricloader"}
     dependencies = {}
+    loader_requirements = {}
 
     def inspect(jar):
         if "fabric.mod.json" not in jar.namelist():
@@ -20,6 +23,8 @@ def check_mods(root):
         provided.add(mod["id"])
         provided.update(mod.get("provides", []))
         dependencies[mod["id"]] = set(mod.get("depends", {}))
+        if "fabricloader" in mod.get("depends", {}):
+            loader_requirements[mod["id"]] = mod["depends"]["fabricloader"]
         for nested in mod.get("jars", []):
             with ZipFile(BytesIO(jar.read(nested["file"]))) as child:
                 inspect(child)
@@ -30,8 +35,9 @@ def check_mods(root):
     group, artifact, version = loader["name"].split(":")
     maven_path = f"{group.replace('.', '/')}/{artifact}/{version}/{artifact}-{version}.jar"
     with urlopen(loader["url"].rstrip("/") + "/" + maven_path, timeout=60) as response:
-        with ZipFile(BytesIO(response.read())) as jar:
-            inspect(jar)
+        loader_bytes = response.read()
+    with ZipFile(BytesIO(loader_bytes)) as jar:
+        inspect(jar)
 
     for path in (root / "mods").glob("*.jar"):
         with ZipFile(path) as jar:
@@ -43,6 +49,20 @@ def check_mods(root):
     entries = (library / "catalog.properties").read_text().splitlines()
     if len(entries) != len(list(library.glob("*.jar"))):
         raise ValueError("Performance catalog does not match the packaged mods")
+    # Optional mods must also support the loader before they can be enabled in-game.
+    for path in library.glob("*.jar"):
+        with ZipFile(path) as jar:
+            inspect(jar)
+    with tempfile.TemporaryDirectory() as working:
+        loader_jar = Path(working) / "loader.jar"
+        loader_jar.write_bytes(loader_bytes)
+        checker = Path(__file__).with_name("CheckLoader.java").resolve()
+        subprocess.run(["javac", "-proc:none", "-cp", str(loader_jar), "-d", working, str(checker)], check=True)
+        requirements = []
+        for mod, constraints in sorted(loader_requirements.items()):
+            alternatives = constraints if isinstance(constraints, list) else [constraints]
+            requirements.extend([mod, str(len(alternatives)), *alternatives])
+        subprocess.run(["java", "-cp", str(loader_jar) + ":" + working, "CheckLoader", version, *requirements], check=True)
     for entry in entries:
         slug, filename = entry.split("=", 1)
         if not slug or not (library / filename).is_file():

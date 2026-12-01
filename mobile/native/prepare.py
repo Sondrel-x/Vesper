@@ -12,7 +12,7 @@ from zipfile import ZipFile
 HERE = Path(__file__).resolve().parent
 MOBILE = HERE.parent
 RES = MOBILE.parent / "source/1.6/resources"
-VERSION = "fabric-loader-0.18.4-1.21.11"
+VERSION = "fabric-loader-0.19.5-1.21.11"
 REVISIONS = {"android": "9423d6054115767b56de7ed0b83ed18fc1eba3c2",
              "ios": "f98c4133c72d39e06ceac42b57cc4477c52105fc"}
 
@@ -52,7 +52,7 @@ def stage(platform, root):
     payload = dest / "vesper"
     version_dir = payload / "versions" / VERSION
     version_dir.mkdir(parents=True, exist_ok=True)
-    manifest = download("https://meta.fabricmc.net/v2/versions/loader/1.21.11/0.18.4/profile/json")
+    manifest = download("https://meta.fabricmc.net/v2/versions/loader/1.21.11/0.19.5/profile/json")
     if json.loads(manifest)["id"] != VERSION:
         raise ValueError("Unexpected Fabric version")
     (version_dir / (VERSION + ".json")).write_bytes(manifest)

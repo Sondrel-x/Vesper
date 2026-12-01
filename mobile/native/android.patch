@@ -55,7 +55,7 @@ index d0ca29b..93064ea 100644
 -      "lastVersionId": "1.7.10"
 +    "Vesper Mobile": {
 +      "name": "Vesper Mobile",
-+      "lastVersionId": "fabric-loader-0.18.4-1.21.11"
++      "lastVersionId": "fabric-loader-0.19.5-1.21.11"
      }
    },
 -  "selectedProfile": "(Default)"
@@ -289,20 +289,42 @@ diff --git a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/tasks/AsyncAsse
 index 8a24841..e50248b 100644
 --- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/tasks/AsyncAssetManager.java
 +++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/tasks/AsyncAssetManager.java
-@@ -68,7 +68,8 @@ public class AsyncAssetManager {
+@@ -68,7 +68,9 @@ public class AsyncAssetManager {
          ProgressLayout.setProgress(ProgressLayout.EXTRACT_SINGLE_FILES, 0);
          sExecutorService.execute(() -> {
              try {
 -                Tools.copyAssetFile(ctx, "options.txt", Tools.DIR_GAME_NEW, false);
 +                installVesperAssets(ctx, "vesper", new File(Tools.DIR_GAME_NEW));
++                upgradeVesperProfile(new File(Tools.DIR_GAME_NEW));
 +                Tools.copyAssetFile(ctx, "default.json", Tools.CTRLMAP_PATH, false);
  
                  // This is disgusting, but am lazy. We probably wont be getting any updates to
                  // controlmap till rewrite anyway so this is fiiine.
-@@ -89,6 +90,35 @@ public class AsyncAssetManager {
+@@ -89,6 +91,56 @@ public class AsyncAssetManager {
          });
      }
  
++    private static void upgradeVesperProfile(File directory) throws IOException {
++        File file = new File(directory, "launcher_profiles.json");
++        if (!file.isFile()) return;
++        try {
++            org.json.JSONObject root = new org.json.JSONObject(FileUtils.readFileToString(file, "UTF-8"));
++            org.json.JSONObject profiles = root.optJSONObject("profiles");
++            org.json.JSONObject vesper = profiles == null ? null : profiles.optJSONObject("Vesper Mobile");
++            if (vesper == null || !"fabric-loader-0.18.4-1.21.11".equals(vesper.optString("lastVersionId"))) return;
++            vesper.put("lastVersionId", "fabric-loader-0.19.5-1.21.11");
++            File temp = File.createTempFile("vesper-profile", ".part", directory);
++            try {
++                FileUtils.writeStringToFile(temp, root.toString(), "UTF-8");
++                if (!temp.renameTo(file)) throw new IOException("Cannot update " + file);
++            } finally {
++                temp.delete();
++            }
++        } catch (org.json.JSONException error) {
++            Log.w("Vesper", "Unable to read existing launcher profiles", error);
++        }
++    }
++
 +    private static void installVesperAssets(Context ctx, String asset, File target) throws IOException {
 +        String[] children = ctx.getAssets().list(asset);
 +        if (children == null) throw new IOException("Missing " + asset);

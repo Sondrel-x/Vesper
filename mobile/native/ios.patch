@@ -104,7 +104,7 @@ index b2a29e2..910ff0f 100644
 -                @"lastVersionId": @"latest-release"
 +            @"Vesper Mobile": @{
 +                @"name": @"Vesper Mobile",
-+                @"lastVersionId": @"fabric-loader-0.18.4-1.21.11"
++                @"lastVersionId": @"fabric-loader-0.19.5-1.21.11"
              }
          },
 -        @"selectedProfile": @"(Default)"
@@ -112,7 +112,7 @@ index b2a29e2..910ff0f 100644
      }.mutableCopy;
  }
  
-@@ -63,6 +63,28 @@ static PLProfiles* current;
+@@ -63,6 +63,33 @@ static PLProfiles* current;
  - (id)initWithCurrentInstance {
      self = [super init];
      self.profilePath = [@(getenv("GAME_DIR")) stringByAppendingPathComponent:@"launcher_profiles.json"];
@@ -139,6 +139,11 @@ index b2a29e2..910ff0f 100644
 +        }
 +    }
      self.profileDict = parseJSONFromFile(self.profilePath);
++    NSMutableDictionary *vesper = self.profileDict[@"profiles"][@"Vesper Mobile"];
++    if ([vesper[@"lastVersionId"] isEqualToString:@"fabric-loader-0.18.4-1.21.11"]) {
++        vesper[@"lastVersionId"] = @"fabric-loader-0.19.5-1.21.11";
++        [self save];
++    }
      if (self.profileDict[@"NSErrorObject"]) {
          self.profileDict = PLProfiles.defaultProfiles;
 diff --git a/Natives/authenticator/BaseAuthenticator.h b/Natives/authenticator/BaseAuthenticator.h
