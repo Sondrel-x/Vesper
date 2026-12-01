@@ -202,15 +202,9 @@ index 4941b34..7a190a6 100644
 --- a/Natives/customcontrols/CustomControlsUtils.m
 +++ b/Natives/customcontrols/CustomControlsUtils.m
 @@ -226,6 +226,19 @@
--void generateAndSaveDefaultControl() {
--    NSString *defaultPath = [NSString stringWithFormat:@"%s/controlmap/default.json", getenv("AME_HOME")];
--    if ([NSFileManager.defaultManager fileExistsAtPath:defaultPath]) {
--        return;
--    }
--
-+void generateAndSaveDefaultControl() {
-+    NSString *defaultPath = [NSString stringWithFormat:@"%s/controlmap/default.json", getenv("AME_HOME")];
-+    if ([NSFileManager.defaultManager fileExistsAtPath:defaultPath]) {
+ void generateAndSaveDefaultControl() {
+     NSString *defaultPath = [NSString stringWithFormat:@"%s/controlmap/default.json", getenv("AME_HOME")];
+     if ([NSFileManager.defaultManager fileExistsAtPath:defaultPath]) {
 +        NSMutableDictionary *saved=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:defaultPath] options:NSJSONReadingMutableContainers error:nil];
 +        if ([saved isKindOfClass:NSMutableDictionary.class] && [saved[@"mControlDataList"] isKindOfClass:NSMutableArray.class] && [saved[@"version"] intValue]==8) {
 +            BOOL found=NO;
@@ -224,9 +218,9 @@ index 4941b34..7a190a6 100644
 +                [data writeToFile:defaultPath atomically:YES];
 +            }
 +        }
-+        return;
-+    }
-+
+         return;
+     }
+ 
 @@ -236,6 +249,12 @@ void generateAndSaveDefaultControl() {
      dict[@"mControlDataList"] = [NSMutableArray new];
      dict[@"mDrawerDataList"] = [NSMutableArray new];

@@ -115,6 +115,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           COMMIT: ${{ github.sha }}
         run: |
+          head=$(gh api "repos/$GH_REPO/branches/mobile%2Fandroid-preview" --jq .commit.sha)
+          if [ "$head" != "$COMMIT" ]; then echo "Superseded build; skipping release"; exit 0; fi
           test -s dist/Vesper-Mobile.apk
           test -s dist/Vesper-Mobile.ipa
           tag="mobile-v1.0.3"

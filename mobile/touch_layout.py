@@ -1,4 +1,4 @@
-"""Add a Vesper HUD key to an Amethyst touch layout and save a new layout."""
+"""Add Vesper HUD and microphone controls to an Amethyst touch layout."""
 import argparse
 import json
 from pathlib import Path
