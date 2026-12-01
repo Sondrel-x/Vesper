@@ -24,6 +24,8 @@ def check_menu(path):
         if not declared <= classes or any(name.split("$", 1)[0] not in declared for name in classes):
             raise ValueError("Unexpected classes in Vesper Mixin package: " + str(sorted(classes - declared)))
         screen = "dev/sondrel/vesperui/MobileMenu.class"
+        if "dev/sondrel/vesperui/MobileVoice.class" not in jar.namelist():
+            raise ValueError("Missing optional voice chat controls")
         if screen not in jar.namelist():
             raise ValueError("Missing standalone Vesper menu screen")
 

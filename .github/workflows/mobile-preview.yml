@@ -94,3 +94,36 @@ jobs:
           name: Vesper-Mobile-${{ matrix.platform }}
           path: Vesper-Mobile.* 
           if-no-files-found: error
+  publish-mobile:
+    if: github.ref == 'refs/heads/mobile/android-preview' && github.event_name == 'push' && contains(github.event.head_commit.message, '[mobile-release-1.0.2]')
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Vesper-Mobile-android
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: Vesper-Mobile-ios
+          path: dist
+      - name: Publish separate mobile prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          test -s dist/Vesper-Mobile.apk
+          test -s dist/Vesper-Mobile.ipa
+          tag="mobile-v1.0.2"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite published assets."
+            exit 1
+          fi
+          (cd dist && sha256sum Vesper-Mobile.apk Vesper-Mobile.ipa > SHA256SUMS.txt)
+          gh release create "$tag" dist/Vesper-Mobile.apk dist/Vesper-Mobile.ipa dist/SHA256SUMS.txt \
+            --target "$COMMIT" --title "Vesper Mobile 1.0.2 — Public Preview" \
+            --prerelease --latest=false \
+            --notes "Separate mobile preview for Minecraft Java 1.21.11 / Fabric 0.19.5. Includes per-profile Modrinth and resource-pack management, the mobile menu crash fix, and optional Simple Voice Chat microphone controls in the pause menu. Install Simple Voice Chat separately; finish its setup and choose Voice Activation for mute/unmute. Android APK is a debug-signed preview; iOS IPA requires sideloading and JIT. Minecraft ownership required. Native builds and packaged assets verified by CI; physical-device microphone and gameplay testing pending. Runtime based on Amethyst (LGPL-3.0); source is available at this release tag. Desktop releases are unaffected."

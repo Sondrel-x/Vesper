@@ -4,12 +4,10 @@ Vesper Mobile is a standalone Minecraft Java launcher preview for Android and iP
 
 | Phone | Download | Install |
 | --- | --- | --- |
-| Android | [Latest Android preview ZIP](https://github.com/Sondrel-x/Vesper/actions/runs/46569481562/artifacts/15450700114) | Extract the ZIP and open Vesper-Mobile.apk. |
-| iPhone | [Last verified iPhone loader-fix preview ZIP](https://github.com/Sondrel-x/Vesper/actions/runs/46567612772/artifacts/15448269157) | Extract the ZIP in Files, then install Vesper-Mobile.ipa with SideStore or your existing sideloading tool. Enable JIT before launching Java. |
+| Android | [Verified previous Android preview ZIP](https://github.com/Sondrel-x/Vesper/actions/runs/46576856457/artifacts/15454075242) | Extract and install the APK. |
+| iPhone | [Verified previous iPhone preview ZIP](https://github.com/Sondrel-x/Vesper/actions/runs/46576856457/artifacts/15452649183) | Extract and sideload the IPA; enable JIT. |
 
-The Android profile-manager preview passed native compilation and staged content verification. The new iPhone profile-manager build is still being verified; the linked iPhone fallback includes the loader fix but not the new profile manager.
-
-[Current mobile build and artifacts](https://github.com/Sondrel-x/Vesper/actions/runs/46569481562)
+The public mobile preview is published to [GitHub Releases](https://github.com/Sondrel-x/Vesper/releases) as a separate mobile prerelease only after both packages pass CI. Previous Actions downloads above are temporary fallbacks.
 
 Sign in to GitHub to download the ZIP. Sign in to Vesper using a Microsoft account that owns Minecraft Java Edition. First launch requires internet. Existing iPhone testers should use their existing signing account to install over a previous build.
 
@@ -37,3 +35,7 @@ Specific controller models, adapters, and game performance still need physical-d
 ## Developer checks
 
 Run `node mobile/profiles/test-content.cjs` from the repository root to test the shared profile editor with a mocked native bridge and Modrinth API. GitHub Actions builds both native launchers and verifies staged game content.
+
+## Simple Voice Chat
+
+Install the compatible Fabric Simple Voice Chat mod into the desired profile through Modrinth. In a world, open the pause menu and tap **Voice chat** to finish setup or change settings. Select Voice Activation for the **Mute microphone / Unmute microphone** control. Push-to-talk mode opens voice chat instead of incorrectly reporting a muted microphone. The buttons are absent when the mod is not installed. Microphone permissions, native audio capture and connection to a voice-enabled server must work independently; physical-device audio testing is pending.
