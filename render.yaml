@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: vesper-wardrobe
+    runtime: node
+    plan: free
+    rootDir: source/1.7/wardrobe-service
+    buildCommand: node --test test.mjs
+    startCommand: node server.mjs
+    autoDeployTrigger: off
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
