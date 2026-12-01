@@ -1,6 +1,9 @@
 --- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/MainMenuFragment.java
 +++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/MainMenuFragment.java
-@@ -43,1 +43,7 @@
+@@ -40,7 +40,13 @@
+ public class MainMenuFragment extends Fragment {
+     public static final String TAG = "MainMenuFragment";
+ 
 -    private mcVersionSpinner mVersionSpinner;
 +    private mcVersionSpinner mVersionSpinner;
 +    private VesperContent contentManager;
@@ -9,11 +12,23 @@
 +                if(contentManager!=null)contentManager.picked(uris);
 +                contentManager=null;
 +            });
-@@ -72,1 +78,2 @@
+ 
+     public MainMenuFragment(){
+         super(R.layout.fragment_launcher);
+@@ -69,7 +75,8 @@
+                 return true;
+             });
+         } else mInstallJarButton.setOnClickListener(v -> hasNoOnlineProfileDialog(requireActivity()));
 -        mEditProfileButton.setOnClickListener(v -> mVersionSpinner.openProfileEditor(requireActivity()));
 +        mEditProfileButton.setOnClickListener(v -> mVersionSpinner.openProfileEditor(requireActivity()));
 +        view.findViewById(R.id.vesper_content_button).setOnClickListener(v -> openVesperContent());
-@@ -106,1 +113,33 @@
+ 
+         mPlayButton.setOnClickListener(v -> {
+             if (Tools.hasMods("sodium") && !(LauncherPreferences.DEFAULT_PREF.getBoolean("sodium_override", false))) {
+@@ -103,7 +110,39 @@
+         });
+     }
+ 
 -    private File getCurrentProfileDirectory() {
 +    private void openVesperContent() {
 +        if (ProgressKeeper.getTaskCount() != 0) {
@@ -48,9 +63,15 @@
 +    }
 +
 +    private File getCurrentProfileDirectory() {
+         String currentProfile = LauncherPreferences.DEFAULT_PREF.getString(LauncherPreferences.PREF_KEY_CURRENT_PROFILE, null);
+         if(!Tools.isValidString(currentProfile)) return new File(Tools.DIR_GAME_NEW);
+         LauncherProfiles.load();
 --- a/app_pojavlauncher/src/main/res/layout/fragment_launcher.xml
 +++ b/app_pojavlauncher/src/main/res/layout/fragment_launcher.xml
-@@ -27,2 +27,9 @@
+@@ -24,20 +24,27 @@
+ 				android:layout_height="0dp"
+ 				android:orientation="vertical"
+ 				app:layout_constraintGuide_percent="0.5"/>
 -			<com.kdt.mcgui.LauncherMenuButton
 -				android:id="@+id/news_button"
 +			<com.kdt.mcgui.LauncherMenuButton
@@ -62,21 +83,36 @@
 +				app:layout_constraintTop_toTopOf="parent" />
 +			<com.kdt.mcgui.LauncherMenuButton
 +				android:id="@+id/news_button"
-@@ -32,2 +39,2 @@
+ 				style="@style/LauncherMenuButton.Universal"
+ 				android:layout_width="0dp"
+ 				android:text="@string/mcl_tab_wiki"
 -				android:drawableStart="@drawable/ic_menu_news"
 -				app:layout_constraintTop_toTopOf="parent"
 +				android:drawableStart="@drawable/ic_menu_news"
 +				app:layout_constraintTop_toBottomOf="@id/vesper_content_button"
-@@ -39,2 +46,2 @@
+ 				app:layout_constraintStart_toStartOf="parent"
+ 				app:layout_constraintEnd_toStartOf="@id/social_divider" />
+ 			<View
+ 				android:id="@+id/social_divider"
+ 				style="@style/LauncherFragment_Divider"
 -				android:layout_marginVertical="@dimen/padding_large"
 -				app:layout_constraintTop_toTopOf="parent"
 +				android:layout_marginVertical="@dimen/padding_large"
 +				app:layout_constraintTop_toBottomOf="@id/vesper_content_button"
-@@ -49,2 +56,2 @@
+ 				app:layout_constraintStart_toStartOf="@id/center_guideline"
+ 				app:layout_constraintEnd_toEndOf="@id/center_guideline"
+ 				app:layout_constraintBottom_toBottomOf="@id/news_button"/>
+@@ -46,8 +53,8 @@
+ 				style="@style/LauncherMenuButton.Universal"
+ 				android:layout_width="0dp"
+ 				android:text="@string/mcl_button_discord"
 -				android:drawableStart="@drawable/ic_discord"
 -				app:layout_constraintTop_toTopOf="parent"
 +				android:drawableStart="@drawable/ic_discord"
 +				app:layout_constraintTop_toBottomOf="@id/vesper_content_button"
+ 				app:layout_constraintStart_toEndOf="@id/social_divider"
+ 				app:layout_constraintEnd_toEndOf="parent"/>
+ 
 --- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/ProfileTypeSelectFragment.java
 +++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/ProfileTypeSelectFragment.java
 @@ -27,6 +27,11 @@
