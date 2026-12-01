@@ -1,0 +1,65 @@
+name: Publish Vesper 1.8
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-1.8.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.6'
+      - name: Compile changed HUD against Fabric 1.21.11
+        shell: bash
+        run: |
+          set -eu
+          base="$PWD/source/1.8"
+          mkdir -p "$RUNNER_TEMP/wardrobe/classes"
+          cd "$RUNNER_TEMP/wardrobe"
+          fabric=https://maven.fabricmc.net/net/fabricmc
+          curl -fsSL --retry 3 "$fabric/tiny-remapper/0.12.0/tiny-remapper-0.12.0-fat.jar" -o remap.jar
+          curl -fsSL --retry 3 "$fabric/intermediary/1.21.11/intermediary-1.21.11-v2.jar" -o inter.jar
+          curl -fsSL --retry 3 "$fabric/fabric-loader/0.18.4/fabric-loader-0.18.4.jar" -o loader.jar
+          unzip -p inter.jar mappings/mappings.tiny > map.tiny
+          manifest=$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r '.versions[]|select(.id=="1.21.11")|.url')
+          curl -fsSL "$manifest" -o game.json
+          curl -fsSL --retry 3 "$(jq -r .downloads.client.url game.json)" -o mc.jar
+          java -jar remap.jar mc.jar mapped.jar map.tiny official intermediary
+          mkdir libs
+          jq -r '.libraries[] | select(.name|test("^(com.mojang:(authlib|brigadier|datafixerupper)|org.joml:joml|it.unimi.dsi:fastutil|com.google.guava:guava:|org.slf4j:slf4j-api|com.google.code.gson:gson)")) | .downloads.artifact.url' game.json | while read -r u; do curl -fsSL --retry 3 "$u" -o "libs/$(basename "$u")"; done
+          hud="$base/resources/sonder-hud.jar"
+          javac -proc:none --release 21 -cp "mapped.jar:loader.jar:libs/*:$hud" -d classes "$base"/hud/src/vesper/cosmetics/{CapeAccess,Closet,Wearables,Wardrobe,WardrobeScreen}.java
+          jar uf "$hud" -C classes . -C "$base/hud/resources" assets/vesper/textures
+      - name: Package Windows installer
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y nsis p7zip-full
+          bash source/1.8/build-release.sh
+      - name: Test wardrobe service
+        run: node --test source/1.8/wardrobe-service/test.mjs
+      - name: Publish verified downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          installer=Vesper-Launcher-Setup-1.8-Windows-x64.exe
+          archive=Vesper-1.8-Windows-x64.zip
+          cp source/1.8/RELEASE.md "$RUNNER_TEMP/notes.md"
+          echo >> "$RUNNER_TEMP/notes.md"
+          sha256sum "$installer" "$archive" >> "$RUNNER_TEMP/notes.md"
+          gh release create v1.8 --target "$GITHUB_SHA" --draft --title 'Vesper 1.8' --notes-file "$RUNNER_TEMP/notes.md" "$installer" "$archive"
+          rid=$(gh release view v1.8 --json databaseId -q .databaseId)
+          for asset in "$installer" "$archive"; do
+            hash=$(sha256sum "$asset" | cut -d' ' -f1)
+            gh api "repos/$GITHUB_REPOSITORY/releases/$rid/assets" | jq -e --arg n "$asset" --arg d "sha256:$hash" 'any(.[]; .name==$n and .digest==$d)'
+          done
+          gh release edit v1.8 --draft=false --latest

@@ -1,17 +1,16 @@
 # Vesper
 Vesper is a performance-focused Minecraft Java launcher for Windows with fast launches, account switching, customizable profiles, and built-in Modrinth browsing.
 
-## What’s new in 1.7
+## What’s new in 1.8
 
-Find the new capes in **Wardrobe → Capes** in the Windows launcher or **Right Shift → Wardrobe → Capes** in Minecraft. Use a Fabric 1.21.11 profile with Vesper HUD enabled.
+Open **Right Shift → Wardrobe** in a Fabric 1.21.11 profile with Vesper HUD enabled.
 
-- **Nug’s Hoard** gives MC_NUG_MEG a gold dragon guarding an emerald and coins.
-- **Crossroads** gives RtgLight a red-plumed helmet above a forked path, inspired by D3rLord.
-- **Event Horizon** gives _Sondrel a violet black hole and star field. This account can also equip the other two signature capes.
-- Everyone can equip the seven public capes inspired by the Seven Deadly Sins. Signature capes unlock through the connected Java account.
-- A single **Cosmetics** switch controls local rendering and multiplayer outfit sharing. This update fixes a case where an equipped Vesper cape could stay hidden. Other players need Vesper and a common configured wardrobe service to see your outfit. A public service is not bundled or configured by default.
+- **Trails follow your footsteps.** Equip Frost Steps, Rose Ash, Cinderwake, or Grave Lights under **Trails**. Walk in rear third-person (F5) to see the effect.
+- **Multiplayer cosmetics and tab badges.** Updated Vesper clients automatically connect to the shared wardrobe service. Players using Vesper appear with a V in Tab, including players with an empty outfit. The **Cosmetics** switch controls outfit rendering and sharing.
+- **Cape visibility.** Equipped Vesper capes now draw through the same player rendering layer as headwear.
+- **Sleepy’s signature cape.** Velvet Rose is a crimson rose on dark plum with gold stitching. Slwi and _Sondrel can equip it under **Capes**.
 
-**Windows x64** — run the installer, or extract and run the installer from the ZIP. Existing installations can use **Update**.
+**Windows x64** — use the launcher's **Update** prompt or download the installer below. The ZIP contains the same installer.
 
 ## Previous update · 1.5
 
@@ -34,21 +33,21 @@ Find the new capes in **Wardrobe → Capes** in the Windows launcher or **Right 
 
 ## Review the code before installing
 
-You're welcome to inspect Vesper before deciding whether to run it. The links below open the source files from the `Source.zip` bundled with the Vesper 1.7 installer. You can read them right here on GitHub.
+You're welcome to inspect Vesper before deciding whether to run it. The links below open the source files from the `Source.zip` bundled with the Vesper 1.8 installer. You can read them right here on GitHub.
 
-- [Windows launcher and Java runtime download](source/1.7/windows/main.go)
-- [Windows installer script](source/1.7/installer/setup.nsi)
-- [Minecraft account sign-in](source/1.7/src/Accounts.java) and [Windows credential protection](source/1.7/windows/vault_windows.go)
-- [Launcher update checks](source/1.7/src/ReleaseUpdates.java) and [all included launcher and HUD source files](source/1.7)
+- [Windows launcher and Java runtime download](source/1.8/windows/main.go)
+- [Windows installer script](source/1.8/installer/setup.nsi)
+- [Minecraft account sign-in](source/1.8/src/Accounts.java) and [Windows credential protection](source/1.8/windows/vault_windows.go)
+- [Launcher update checks](source/1.8/src/ReleaseUpdates.java) and [all included launcher and HUD source files](source/1.8)
 
 ## Windows SmartScreen and download verification
 
 Windows may show **“Windows protected your PC”** when SmartScreen has limited reputation information about a download or its publisher. If you see that warning, you can close the installer while you review the code and check your download. [How Microsoft Defender SmartScreen works](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
 
-Download the installer from the [official Vesper 1.7 release](https://github.com/Sondrel-x/Vesper/releases/tag/v1.7). To check your copy, open PowerShell in the folder containing the file and run:
+Download the installer from the [official Vesper 1.8 release](https://github.com/Sondrel-x/Vesper/releases/tag/v1.8). To check your copy, open PowerShell in the folder containing the file and run:
 
 ```powershell
-Get-FileHash .\Vesper-Launcher-Setup-1.7-Windows-x64.exe -Algorithm SHA256
+Get-FileHash .\Vesper-Launcher-Setup-1.8-Windows-x64.exe -Algorithm SHA256
 ```
 
-Compare the result with the installer checksum on the [Vesper 1.7 release page](https://github.com/Sondrel-x/Vesper/releases/tag/v1.7).
+Compare the result with the installer checksum on the [Vesper 1.8 release page](https://github.com/Sondrel-x/Vesper/releases/tag/v1.8).
