@@ -33,7 +33,7 @@ public final class VesperContent {
         new VesperContent(c, dir, name, version.substring(version.lastIndexOf('-')+1),picker);
     }
     private VesperContent(Context c, File dir, String profile, String mc, Picker picker) {
-        pickFiles=picker; root=dir; name=profile; game=mc; web=new WebView(c);
+        pickFiles=picker; root=dir; name=profile==null||profile.trim().isEmpty()?"Profile":profile; game=mc; web=new WebView(c);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setAllowFileAccess(false);
         web.getSettings().setAllowContentAccess(false);
@@ -99,7 +99,7 @@ public final class VesperContent {
     private Object handle(JSONObject m)throws Exception{
         String op=m.getString("action");
         if(op.equals("profile")){
-            net.kdt.pojavlaunch.tasks.AsyncAssetManager.seedVesperProfile(web.getContext(),root);
+            if("1.21.11".equals(game))net.kdt.pojavlaunch.tasks.AsyncAssetManager.seedVesperProfile(web.getContext(),root);
             return new JSONObject().put("name",name).put("game",game);
         }
         String folder=m.getString("folder");

@@ -101,7 +101,12 @@ def verify(platform):
         for path in root.rglob("*"):
             if path.is_file() and archive.read(prefix + path.relative_to(root).as_posix()) != path.read_bytes():
                 raise ValueError("Packaged content mismatch: " + str(path))
-        print("Checked all staged Vesper assets in", package)
+        # The profile manager lives beside the shared game payload in each native app.
+        html_path = prefix.removesuffix("vesper/") + "vesper-content.html"
+        expected_html = Path(__file__).resolve().parents[1] / "profiles" / "content.html"
+        if archive.read(html_path) != expected_html.read_bytes():
+            raise ValueError("Packaged profile manager does not match shared source")
+        print("Checked all staged Vesper assets and profile manager in", package)
 
 
 if __name__ == "__main__":

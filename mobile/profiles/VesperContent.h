@@ -40,7 +40,7 @@
 - (id)performRequest:(NSDictionary *)m error:(NSError **)error {
     NSFileManager *fm=NSFileManager.defaultManager;
     NSString *op=m[@"action"], *folder=m[@"folder"];
-    if ([op isEqual:@"profile"] && !VesperSeed(self.root,error)) return nil;
+    if ([op isEqual:@"profile"] && [self.game isEqual:@"1.21.11"] && !VesperSeed(self.root,error)) return nil;
     if ([op isEqual:@"profile"]) return @{@"name":self.profileName,@"game":self.game};
     if (![@[@"mods",@"resourcepacks"] containsObject:folder]) return nil;
     NSString *root=self.root.stringByResolvingSymlinksInPath.stringByStandardizingPath;

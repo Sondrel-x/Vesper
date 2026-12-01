@@ -1,3 +1,82 @@
+--- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/MainMenuFragment.java
++++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/MainMenuFragment.java
+@@ -43,1 +43,7 @@
+-    private mcVersionSpinner mVersionSpinner;
++    private mcVersionSpinner mVersionSpinner;
++    private VesperContent contentManager;
++    private final androidx.activity.result.ActivityResultLauncher<String> contentImporter=registerForActivityResult(
++            new androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents(), uris -> {
++                if(contentManager!=null)contentManager.picked(uris);
++                contentManager=null;
++            });
+@@ -72,1 +78,2 @@
+-        mEditProfileButton.setOnClickListener(v -> mVersionSpinner.openProfileEditor(requireActivity()));
++        mEditProfileButton.setOnClickListener(v -> mVersionSpinner.openProfileEditor(requireActivity()));
++        view.findViewById(R.id.vesper_content_button).setOnClickListener(v -> openVesperContent());
+@@ -106,1 +113,33 @@
+-    private File getCurrentProfileDirectory() {
++    private void openVesperContent() {
++        if (ProgressKeeper.getTaskCount() != 0) {
++            Toast.makeText(requireContext(), R.string.tasks_ongoing, Toast.LENGTH_LONG).show();
++            return;
++        }
++        LauncherProfiles.load();
++        String selected=LauncherPreferences.DEFAULT_PREF.getString(LauncherPreferences.PREF_KEY_CURRENT_PROFILE, "");
++        MinecraftProfile profile=LauncherProfiles.mainProfileJson.profiles.get(selected);
++        if(profile==null){
++            Toast.makeText(requireContext(),"Choose a profile first",Toast.LENGTH_SHORT).show();
++            return;
++        }
++        File root=Tools.getGameDirPath(profile);
++        try {
++            for (java.util.Map.Entry<String,MinecraftProfile> entry:LauncherProfiles.mainProfileJson.profiles.entrySet()) {
++                if (!entry.getKey().equals(selected) && root.getCanonicalFile().equals(Tools.getGameDirPath(entry.getValue()).getCanonicalFile())) {
++                    new AlertDialog.Builder(requireContext()).setTitle("Shared game directory")
++                        .setMessage("This profile shares mods with another profile. Set a unique game directory in settings or create a Vesper profile.")
++                        .setNegativeButton("Cancel",null).setPositiveButton("Edit profile",(d,w)->mVersionSpinner.openProfileEditor(requireActivity())).show();
++                    return;
++                }
++            }
++        } catch(java.io.IOException e) {
++            Toast.makeText(requireContext(),"Cannot open profile directory",Toast.LENGTH_SHORT).show();
++            return;
++        }
++        VesperContent.open(requireContext(),root,profile.name,profile.lastVersionId,manager -> {
++            contentManager=manager;
++            contentImporter.launch("*/*");
++        });
++    }
++
++    private File getCurrentProfileDirectory() {
+--- a/app_pojavlauncher/src/main/res/layout/fragment_launcher.xml
++++ b/app_pojavlauncher/src/main/res/layout/fragment_launcher.xml
+@@ -27,2 +27,9 @@
+-			<com.kdt.mcgui.LauncherMenuButton
+-				android:id="@+id/news_button"
++			<com.kdt.mcgui.LauncherMenuButton
++				android:id="@+id/vesper_content_button"
++				style="@style/LauncherMenuButton.Universal"
++				android:layout_width="match_parent"
++				android:text="Mods &amp; resource packs"
++				android:drawableStart="@drawable/ic_folder"
++				app:layout_constraintTop_toTopOf="parent" />
++			<com.kdt.mcgui.LauncherMenuButton
++				android:id="@+id/news_button"
+@@ -32,2 +39,2 @@
+-				android:drawableStart="@drawable/ic_menu_news"
+-				app:layout_constraintTop_toTopOf="parent"
++				android:drawableStart="@drawable/ic_menu_news"
++				app:layout_constraintTop_toBottomOf="@id/vesper_content_button"
+@@ -39,2 +46,2 @@
+-				android:layout_marginVertical="@dimen/padding_large"
+-				app:layout_constraintTop_toTopOf="parent"
++				android:layout_marginVertical="@dimen/padding_large"
++				app:layout_constraintTop_toBottomOf="@id/vesper_content_button"
+@@ -49,2 +56,2 @@
+-				android:drawableStart="@drawable/ic_discord"
+-				app:layout_constraintTop_toTopOf="parent"
++				android:drawableStart="@drawable/ic_discord"
++				app:layout_constraintTop_toBottomOf="@id/vesper_content_button"
 --- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/ProfileTypeSelectFragment.java
 +++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/ProfileTypeSelectFragment.java
 @@ -27,6 +27,11 @@
@@ -25,35 +104,7 @@
          <TextView
 --- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/ProfileEditorFragment.java
 +++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/ProfileEditorFragment.java
-@@ -50,6 +50,12 @@
-     public static final String TAG = "ProfileEditorFragment";
-     public static final String DELETED_PROFILE = "deleted_profile";
- 
-+    private VesperContent contentManager;
-+    private final ActivityResultLauncher<String> fileImporter=registerForActivityResult(
-+            new androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents(), uris -> {
-+                if(contentManager!=null)contentManager.picked(uris);
-+                contentManager=null;
-+            });
-     private String mProfileKey;
-     private MinecraftProfile mTempProfile = null;
-     private String mValueToConsume = "";
-@@ -85,6 +91,14 @@
-     @Override
-     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
-         bindViews(view);
-+        Button content=new Button(requireContext());
-+        content.setText("Manage mods and resource packs");
-+        ((android.widget.LinearLayout)view).addView(content,0);
-+        content.setOnClickListener(v -> VesperContent.open(requireContext(), Tools.getGameDirPath(mTempProfile),
-+                mDefaultName.getText().toString(), mTempProfile.lastVersionId, manager -> {
-+                    contentManager=manager;
-+                    fileImporter.launch("*/*");
-+                }));
- 
-         Tools.RenderersList renderersList = Tools.getCompatibleRenderers(view.getContext());
-         mRenderNames = renderersList.rendererIds;
-@@ -223,6 +237,11 @@
+@@ -223,6 +223,11 @@
          }else{
              minecraftProfile = MinecraftProfile.createTemplate();
              mProfileKey = LauncherProfiles.getFreeProfileKey();
