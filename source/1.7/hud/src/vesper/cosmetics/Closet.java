@@ -5,6 +5,7 @@ import net.minecraft.*;
 final class Closet {
     record Item(String id,String name,String group,int color) {}
     static final List<Item> items=List.of(
+        new Item("slwi_rose","Velvet Rose","Capes",0xcf4261),
         new Item("nug_hoard","Nug's Hoard","Capes",0xffffff),
         new Item("rtg_crossroads","Crossroads","Capes",0xffffff),
         new Item("sondrel_void","Event Horizon","Capes",0xffffff),

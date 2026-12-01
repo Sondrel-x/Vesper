@@ -36,8 +36,8 @@ jobs:
           mkdir libs
           jq -r '.libraries[] | select(.name|test("^(com.mojang:(authlib|brigadier|datafixerupper)|org.joml:joml|it.unimi.dsi:fastutil|com.google.guava:guava:|org.slf4j:slf4j-api|com.google.code.gson:gson)")) | .downloads.artifact.url' game.json | while read -r u; do curl -fsSL --retry 3 "$u" -o "libs/$(basename "$u")"; done
           hud="$base/resources/sonder-hud.jar"
-          javac -proc:none --release 21 -cp "mapped.jar:loader.jar:libs/*:$hud" -d classes "$base"/hud/src/vesper/cosmetics/{Wearables,Wardrobe,WardrobeScreen}.java
-          jar uf "$hud" -C classes .
+          javac -proc:none --release 21 -cp "mapped.jar:loader.jar:libs/*:$hud" -d classes "$base"/hud/src/vesper/cosmetics/{CapeAccess,Closet,Wearables,Wardrobe,WardrobeScreen}.java
+          jar uf "$hud" -C classes . -C "$base/hud/resources" assets/vesper/textures
       - name: Package Windows installer
         run: |
           sudo apt-get update -qq

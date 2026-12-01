@@ -41,8 +41,8 @@ test('verified clients see the same outfit until leave or expiry',async()=>{
 });
 
 test('signature capes are equip-restricted and visible to verified observers',async()=>{
-  const ids={MC_NUG_MEG:'c0fc29e45e1e4e44a628d96b2453a396',RtgLight:'3ef326cef9b147389b231b1110fbe7f0',_Sondrel:'b0185053dbe74535983e6ce4be3919b2',Viewer:'f'.repeat(32)};
-  const capes=['nug_hoard','rtg_crossroads','sondrel_void'];
+  const ids={MC_NUG_MEG:'c0fc29e45e1e4e44a628d96b2453a396',RtgLight:'3ef326cef9b147389b231b1110fbe7f0',_Sondrel:'b0185053dbe74535983e6ce4be3919b2',Slwi:'3cbc5769407a44fba76febdabd0ba19b',Viewer:'f'.repeat(32)};
+  const capes=['nug_hoard','rtg_crossroads','sondrel_void','slwi_rose'];
   const server=createPresence(async name=>ids[name]);
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const post=(path,data,token='')=>fetch('http://127.0.0.1:'+server.address().port+path,{method:'POST',headers:{authorization:'Bearer '+token},body:JSON.stringify(data)});
