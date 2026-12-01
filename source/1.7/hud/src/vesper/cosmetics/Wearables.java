@@ -9,15 +9,17 @@ public final class Wearables {
     private record Piece(class_630 mesh, class_2960 texture, int side) {}
     private static final Map<String,List<Piece>> meshes = new HashMap<>();
 
-    private static final Map<String,class_12079.class_10726> capes=new HashMap<>();
+    private static final class_630 capeMesh = makeCape();
+
+    private static class_630 makeCape() {
+        var data = new class_5609();
+        var cloth = class_5606.method_32108().method_32101(0,0).method_32097(-5,0,0,10,16,1);
+        data.method_32111().method_32117("cape",cloth,class_5603.field_27701);
+        return class_5607.method_32110(data,64,32).method_32109();
+    }
+
     public static void applyCape(UUID owner,class_10055 state) {
-        String id=Closet.slot(Wardrobe.styleFor(owner),"Capes");
-        if (id.isEmpty()) return;
-        var cape=capes.computeIfAbsent(id,key->new class_12079.class_10726(class_2960.method_60655("vesper","wear/"+key)));
-        if(cape==null)return;
-        state.field_53532=true;
-        var skin=state.field_53520;
-        state.field_53520=new class_8685(skin.comp_1626(),cape,skin.comp_1628(),skin.comp_1629(),skin.comp_1630());
+        if (!Closet.slot(Wardrobe.styleFor(owner),"Capes").isEmpty()) state.field_53532=false;
     }
 
     private static List<Piece> wings(class_2960 texture) {
@@ -36,6 +38,7 @@ public final class Wearables {
     private static List<Piece> load(String id) {
         var result = new ArrayList<Piece>();
         var texture = class_2960.method_60655("vesper","textures/wear/"+id+".png");
+        if(Closet.byId.get(id).group().equals("Capes")) return List.of(new Piece(capeMesh,texture,0));
         if(Closet.byId.get(id).group().equals("Wings")) return wings(texture);
         try (var stream = new DataInputStream(new BufferedInputStream(
                 Objects.requireNonNull(Wearables.class.getResourceAsStream("/assets/vesper/models/wear/"+id+".bin"))))) {
@@ -66,10 +69,15 @@ public final class Wearables {
         if (style==null || style.equals("badge")) return;
         for (String id:style.split(",")) {
             var item=Closet.byId.get(id);
-            if (item==null || (item.group().equals("Trails") || item.group().equals("Capes"))) continue;
+            if (item==null || item.group().equals("Trails")) continue;
             matrices.method_22903();
             model.method_63512().method_22703(matrices);
             (item.group().equals("Headwear")?model.field_3398:model.field_3391).method_22703(matrices);
+            if (item.group().equals("Capes")) {
+                matrices.method_22904(0,0,.21);
+                float lean = Math.clamp(7f+state.field_53536+state.field_53537*.5f,5f,75f);
+                matrices.method_22907(class_7833.field_40714.rotationDegrees(lean));
+            }
             for (var piece:meshes.computeIfAbsent(id,Wearables::load)) {
                 matrices.method_22903();
                 if (piece.side!=0) {
