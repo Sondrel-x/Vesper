@@ -11,3 +11,7 @@ Both platforms use the public Sonder Launcher application ID 588de1f6-0b32-43b0-
 ## Phone verification
 
 On a clean install, sign in, tap Play, reach the 1.21.11 title screen, enter a world, and open Vesper from the touch layout. Repeat after relaunch and verify saved account and settings. iPhone installation and JIT support are device-side prerequisites. A package build alone does not establish that gameplay works on a phone.
+
+## Vesper native launcher design
+
+Android uses a custom Vesper home with desktop-matched mint/teal colors, a dedicated active-profile card, direct profile creation and content management, pinned Play, and tool shortcuts. The profile editor, settings and account bar share the native palette. The shared library UI on both platforms keeps Modrinth and local file management. Runtime source and credits remain available. Native CI and a physical phone test are required before release; iOS native shell and launcher-side wardrobe are not part of this Android design change.
