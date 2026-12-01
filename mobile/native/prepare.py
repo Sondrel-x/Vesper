@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from zipfile import ZipFile
 
 HERE = Path(__file__).resolve().parent
 MOBILE = HERE.parent
@@ -34,17 +35,32 @@ def stage(platform, root):
     mods.mkdir(exist_ok=True)
     shutil.copyfile(RES / "sonder-hud.jar", mods / "sonder-hud.jar")
     shutil.copyfile(MOBILE / "options.txt", payload / "options.txt")
-    wanted = {"fabric-api", "lithium", "ferrite-core"}
+    # Graphics backends differ across phones. Keep renderer replacements optional.
+    enabled = {"fabric-api", "lithium", "ferrite-core", "krypton", "fast-ip-ping", "modmenu", "appleskin"}
+    optional = {"sodium", "sodium-relief", "moreculling", "entityculling", "immediatelyfast",
+                "dynamic-fps", "better-block-entities", "badoptimizations", "threadtweak",
+                "c2me-fabric", "modernfix", "particle_core", "zfastnoise", "fzzy_config",
+                "zconfig", "fabric-language-kotlin", "9s6osm5g", "iris"}
+    wanted = enabled | optional
     with (RES / "catalog.tsv").open() as f:
         for _, slug, _, name, sha, url, *_ in csv.reader(f, delimiter="\t"):
             if slug in wanted:
                 jar = download(url)
                 if hashlib.sha512(jar).hexdigest() != sha:
                     raise ValueError(name)
-                (mods / name).write_bytes(jar)
+                (mods / (name if slug in enabled else name + ".disabled")).write_bytes(jar)
                 wanted.remove(slug)
     if wanted:
         raise ValueError(wanted)
+    shared = MOBILE / "desktop-content"
+    for folder in ("resourcepacks", "shaderpacks"):
+        shutil.copytree(shared / folder, payload / folder, dirs_exist_ok=True)
+    shutil.copyfile(shared / "vesper-mobile-ui.jar", mods / "vesper-mobile-ui.jar")
+    with ZipFile(mods / "sonder-hud.jar") as hud:
+        for asset in ("vesper/cosmetics/WardrobeScreen.class",
+                      "assets/vesper/textures/font/badge.png"):
+            if asset not in hud.namelist():
+                raise ValueError("Missing desktop wardrobe content: " + asset)
     subprocess.run(["git", "-C", root, "apply", HERE / (platform + ".patch")], check=True)
     if platform == "android":
         sys.path.insert(0, str(MOBILE))

@@ -7,7 +7,22 @@ on:
 permissions:
   contents: read
 jobs:
+  desktop-content:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y p7zip-full python3-pil fonts-dejavu-core
+          /usr/bin/python3 mobile/native/desktop_content.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vesper-shared-content
+          path: mobile/desktop-content/
+          if-no-files-found: error
+          retention-days: 1
   package:
+    needs: desktop-content
     strategy:
       fail-fast: false
       matrix:
@@ -35,6 +50,10 @@ jobs:
         with:
           distribution: zulu
           java-version: ${{ matrix.java }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: Vesper-shared-content
+          path: mobile/desktop-content
       - run: python3 mobile/native/prepare.py ${{ matrix.platform }} runtime
       - if: matrix.platform == 'android'
         working-directory: runtime
