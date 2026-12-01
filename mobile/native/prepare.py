@@ -36,11 +36,12 @@ def stage(platform, root):
     shutil.copyfile(RES / "sonder-hud.jar", mods / "sonder-hud.jar")
     shutil.copyfile(MOBILE / "options.txt", payload / "options.txt")
     # Graphics backends differ across phones. Keep renderer replacements optional.
-    enabled = {"fabric-api", "lithium", "ferrite-core", "krypton", "fast-ip-ping", "modmenu", "appleskin"}
-    optional = {"sodium", "sodium-relief", "moreculling", "entityculling", "immediatelyfast",
-                "dynamic-fps", "better-block-entities", "badoptimizations", "threadtweak",
+    enabled = {"fabric-api", "lithium", "ferrite-core", "krypton", "fast-ip-ping", "modmenu", "appleskin",
+               "dynamic-fps", "entityculling", "9s6osm5g"}
+    optional = {"sodium", "sodium-relief", "moreculling", "immediatelyfast",
+                "better-block-entities", "badoptimizations", "threadtweak",
                 "c2me-fabric", "modernfix", "particle_core", "zfastnoise", "fzzy_config",
-                "zconfig", "fabric-language-kotlin", "9s6osm5g", "iris"}
+                "zconfig", "fabric-language-kotlin", "iris"}
     wanted = enabled | optional
     with (RES / "catalog.tsv").open() as f:
         for _, slug, _, name, sha, url, *_ in csv.reader(f, delimiter="\t"):
