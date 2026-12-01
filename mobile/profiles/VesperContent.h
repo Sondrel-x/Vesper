@@ -2,8 +2,9 @@
 #import "VesperProfileSeed.h"
 #import <CommonCrypto/CommonDigest.h>
 
-@interface VesperContent : UIViewController<WKScriptMessageHandler, WKNavigationDelegate>
-@property(nonatomic,copy) NSString *root, *profileName, *game;
+@interface VesperContent : UIViewController<WKScriptMessageHandler, WKNavigationDelegate, UIDocumentPickerDelegate>
+@property(nonatomic,copy) NSString *root, *profileName, *game, *importFolder;
+@property(nonatomic,strong) NSNumber *importRequest;
 @property(nonatomic,strong) WKWebView *web;
 @property(nonatomic,strong) dispatch_queue_t work;
 @end
@@ -42,6 +43,21 @@
     if (![dir.stringByResolvingSymlinksInPath isEqual:dir] || ![fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:error]) return nil;
     NSString *ext=[folder isEqual:@"mods"]?@".jar":@".zip";
     NSString *off=[ext stringByAppendingString:@".disabled"];
+    NSString *library=[root stringByAppendingPathComponent:@"vesper-library"];
+    if ([op isEqual:@"builtins"]) {
+        NSMutableDictionary *catalog=[NSMutableDictionary dictionary];
+        for (NSString *key in @[@"catalog",@"dependencies"]) {
+            NSString *path=[library stringByAppendingPathComponent:[key stringByAppendingString:@".properties"]];
+            NSString *data=[NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+            for (NSString *line in [data componentsSeparatedByString:@"\n"]) {
+                NSRange eq=[line rangeOfString:@"="];if(eq.location==NSNotFound)continue;
+                NSString *slug=[line substringToIndex:eq.location];
+                if(!catalog[slug])catalog[slug]=[NSMutableDictionary dictionary];
+                catalog[slug][[key isEqual:@"catalog"]?@"file":@"deps"]=[line substringFromIndex:NSMaxRange(eq)];
+            }
+        }
+        return catalog;
+    }
     if ([op isEqual:@"list"]) {
         NSArray *files=[fm contentsOfDirectoryAtPath:dir error:error]; if (!files) return nil;
         NSMutableArray *rows=[NSMutableArray array];
@@ -54,7 +70,13 @@
     if (![target.stringByResolvingSymlinksInPath isEqual:target]) return nil;
     NSString *base=[n hasSuffix:off]?n.stringByDeletingPathExtension:n;
     NSString *marker=[dir stringByAppendingPathComponent:[base stringByAppendingString:@".removed"]];
-    if ([op isEqual:@"remove"]) {
+    if ([op isEqual:@"enableBundled"]) {
+        NSString *src=[library stringByAppendingPathComponent:n];
+        if (![folder isEqual:@"mods"]||![n hasSuffix:@".jar"]||![src.stringByResolvingSymlinksInPath isEqual:src]||[fm fileExistsAtPath:target]) return nil;
+        NSData *data=[NSData dataWithContentsOfFile:src options:NSDataReadingMappedIfSafe error:error];
+        if (!data || ![data writeToFile:target options:NSDataWritingAtomic error:error]) return nil;
+        [fm removeItemAtPath:marker error:nil];
+    } else if ([op isEqual:@"remove"]) {
         if (![[NSData data] writeToFile:marker options:NSDataWritingAtomic error:error] || ![fm removeItemAtPath:target error:error]) return nil;
     } else if ([op isEqual:@"toggle"]) {
         NSString *next=[base isEqual:n]?[n stringByAppendingString:@".disabled"]:base;
@@ -85,12 +107,46 @@
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
     if (!message.frameInfo.mainFrame || ![message.body isKindOfClass:NSDictionary.class]) return;
     NSDictionary *m=message.body;
+    if ([m[@"action"] isEqual:@"import"]) {
+        if (![@[@"mods",@"resourcepacks"] containsObject:m[@"folder"]]) return;
+        self.importFolder=m[@"folder"]; self.importRequest=m[@"id"];
+        UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc] initWithDocumentTypes:@[@"public.data"] inMode:UIDocumentPickerModeImport];
+        picker.delegate=self; picker.allowsMultipleSelection=YES;
+        [self presentViewController:picker animated:YES completion:nil];return;
+    }
     dispatch_async(self.work,^{
         NSError *error=nil;id value=[self performRequest:m error:&error];
         NSArray *args=@[m[@"id"],@(value!=nil),value?:error.localizedDescription?:@"Could not complete this file operation."];
         NSData *json=[NSJSONSerialization dataWithJSONObject:args options:0 error:nil];
         NSString *s=[[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
         dispatch_async(dispatch_get_main_queue(),^{[self.web evaluateJavaScript:[NSString stringWithFormat:@"window.vesperReply.apply(null,%@)",s] completionHandler:nil];});
+    });
+}
+- (void)finishImport:(NSString *)message {
+    NSArray *args=@[self.importRequest,@(message==nil),message?:@""];
+    NSData *data=[NSJSONSerialization dataWithJSONObject:args options:0 error:nil];
+    NSString *json=[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    dispatch_async(dispatch_get_main_queue(),^{[self.web evaluateJavaScript:[NSString stringWithFormat:@"window.vesperReply.apply(null,%@)",json] completionHandler:nil];});
+}
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {[self finishImport:nil];}
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    dispatch_async(self.work,^{
+        NSFileManager *files=NSFileManager.defaultManager; NSError *error=nil;
+        NSString *base=self.root.stringByResolvingSymlinksInPath.stringByStandardizingPath;
+        NSString *dir=[base stringByAppendingPathComponent:self.importFolder];
+        if (![dir.stringByResolvingSymlinksInPath isEqual:dir] || ![files createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:&error]) {[self finishImport:@"Could not open the profile folder."]; return;}
+        NSString *ext=[self.importFolder isEqual:@"mods"]?@"jar":@"zip";
+        for(NSURL *url in urls) {
+            NSString *n=url.lastPathComponent;
+            if([n hasPrefix:@"."] || ![n.pathExtension isEqual:ext]) {[self finishImport:[NSString stringWithFormat:@"Choose a .%@ file.",ext]];return;}
+            NSString *dest=[dir stringByAppendingPathComponent:n];
+            if([files fileExistsAtPath:dest] || [files fileExistsAtPath:[dest stringByAppendingString:@".disabled"]]) {[self finishImport:[n stringByAppendingString:@" is already installed."]];return;}
+            NSData *data=[NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:&error];
+            if(data.length<4 || memcmp(data.bytes,"PK\003\004",4)!=0){[self finishImport:@"Choose a valid JAR or ZIP archive."];return;}
+            if(![data writeToFile:dest options:NSDataWritingAtomic error:&error]){[self finishImport:error.localizedDescription];return;}
+            [files removeItemAtPath:[dest stringByAppendingString:@".removed"] error:nil];
+        }
+        [self finishImport:nil];
     });
 }
 @end

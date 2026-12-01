@@ -25,7 +25,20 @@
          <TextView
 --- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/ProfileEditorFragment.java
 +++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/ProfileEditorFragment.java
-@@ -85,6 +85,11 @@
+@@ -50,6 +50,12 @@
+     public static final String TAG = "ProfileEditorFragment";
+     public static final String DELETED_PROFILE = "deleted_profile";
+ 
++    private VesperContent contentManager;
++    private final ActivityResultLauncher<String> fileImporter=registerForActivityResult(
++            new androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents(), uris -> {
++                if(contentManager!=null)contentManager.picked(uris);
++                contentManager=null;
++            });
+     private String mProfileKey;
+     private MinecraftProfile mTempProfile = null;
+     private String mValueToConsume = "";
+@@ -85,6 +91,14 @@
      @Override
      public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
          bindViews(view);
@@ -33,11 +46,14 @@
 +        content.setText("Manage mods and resource packs");
 +        ((android.widget.LinearLayout)view).addView(content,0);
 +        content.setOnClickListener(v -> VesperContent.open(requireContext(), Tools.getGameDirPath(mTempProfile),
-+                mDefaultName.getText().toString(), mTempProfile.lastVersionId));
++                mDefaultName.getText().toString(), mTempProfile.lastVersionId, manager -> {
++                    contentManager=manager;
++                    fileImporter.launch("*/*");
++                }));
  
          Tools.RenderersList renderersList = Tools.getCompatibleRenderers(view.getContext());
          mRenderNames = renderersList.rendererIds;
-@@ -223,6 +228,11 @@
+@@ -223,6 +237,11 @@
          }else{
              minecraftProfile = MinecraftProfile.createTemplate();
              mProfileKey = LauncherProfiles.getFreeProfileKey();

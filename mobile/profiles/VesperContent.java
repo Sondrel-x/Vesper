@@ -17,19 +17,23 @@ import org.apache.commons.io.IOUtils;
 
 public final class VesperContent {
     private final File root;
+    public interface Picker { void open(VesperContent manager); }
+    private final Picker pickFiles;
+    private int importRequest;
+    private String importFolder;
     private final String name, game;
     private final WebView web;
     private final ExecutorService jobs = Executors.newSingleThreadExecutor();
 
-    public static void open(Context c, File dir, String name, String version) {
+    public static void open(Context c, File dir, String name, String version, Picker picker) {
         if (version == null || !version.matches("fabric-loader-[0-9.]+-[0-9.]+")) {
             new AlertDialog.Builder(c).setMessage("Select a Fabric game version to manage content.").setPositiveButton("OK",null).show();
             return;
         }
-        new VesperContent(c, dir, name, version.substring(version.lastIndexOf('-')+1));
+        new VesperContent(c, dir, name, version.substring(version.lastIndexOf('-')+1),picker);
     }
-    private VesperContent(Context c, File dir, String profile, String mc) {
-        root=dir; name=profile; game=mc; web=new WebView(c);
+    private VesperContent(Context c, File dir, String profile, String mc, Picker picker) {
+        pickFiles=picker; root=dir; name=profile; game=mc; web=new WebView(c);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setAllowFileAccess(false);
         web.getSettings().setAllowContentAccess(false);
@@ -48,12 +52,48 @@ public final class VesperContent {
     @JavascriptInterface public void send(String json){
         if(jobs.isShutdown())return;
         jobs.execute(()->{int id=0;try{
-            JSONObject m=new JSONObject(json);id=m.getInt("id");reply(id,true,handle(m));
+            JSONObject m=new JSONObject(json);id=m.getInt("id");
+            if("import".equals(m.getString("action"))){
+                importFolder=m.getString("folder");
+                if(!importFolder.equals("mods")&&!importFolder.equals("resourcepacks"))throw new IOException("Invalid folder");
+                importRequest=id;web.post(()->pickFiles.open(this));return;
+            }
+            reply(id,true,handle(m));
         }catch(Exception e){reply(id,false,e.getMessage()==null?e.toString():e.getMessage());}});
     }
     private void reply(int id,boolean ok,Object value){
         JSONArray args=new JSONArray().put(id).put(ok).put(value);
         web.post(()->{if(!jobs.isShutdown())web.evaluateJavascript("window.vesperReply.apply(null,"+args+")",null);});
+    }
+    public void picked(java.util.List<Uri> uris){
+        if(jobs.isShutdown())return;
+        jobs.execute(()->{try{
+            File dir=new File(root,importFolder).getCanonicalFile();
+            if(!dir.getParentFile().equals(root.getCanonicalFile()))throw new IOException("Invalid content folder");
+            if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cannot create folder");
+            String ext=importFolder.equals("mods")?".jar":".zip";
+            android.content.ContentResolver resolver=web.getContext().getContentResolver();
+            for(Uri uri:uris){
+                String n=null;
+                try(android.database.Cursor c=resolver.query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){
+                    if(c!=null&&c.moveToFirst())n=c.getString(0);
+                }
+                if(n==null||n.startsWith(".")||!new File(n).getName().equals(n)||!n.endsWith(ext))throw new IOException("Choose a "+ext+" file");
+                File target=new File(dir,n);
+                if(target.exists()||new File(dir,n+".disabled").exists())throw new IOException(n+" is already installed");
+                File tmp=File.createTempFile("import-",".part",dir);
+                try{
+                    try(InputStream in=resolver.openInputStream(uri);OutputStream out=new FileOutputStream(tmp)){IOUtils.copy(in,out);}
+                    try(java.util.zip.ZipFile archive=new java.util.zip.ZipFile(tmp)){
+                        String metadata=importFolder.equals("mods")?"fabric.mod.json":"pack.mcmeta";
+                        if(archive.getEntry(metadata)==null)throw new IOException(n+" is missing "+metadata);
+                    }
+                    if(!tmp.renameTo(target))throw new IOException("Could not save "+n);
+                    new File(dir,n+".removed").delete();
+                }finally{tmp.delete();}
+            }
+            reply(importRequest,true,true);
+        }catch(Exception e){reply(importRequest,false,e.toString());}});
     }
     private Object handle(JSONObject m)throws Exception{
         String op=m.getString("action");
@@ -67,6 +107,17 @@ public final class VesperContent {
         if(!root.getCanonicalFile().equals(dir.getParentFile()))throw new IOException("Invalid profile folder");
         if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cannot open "+folder);
         String ext=folder.equals("mods")?".jar":".zip";
+        File library=new File(root.getCanonicalFile(),"vesper-library");
+        if(op.equals("builtins")){
+            JSONObject result=new JSONObject();
+            if(!library.isDirectory())return result;
+            java.util.Properties catalog=new java.util.Properties(), deps=new java.util.Properties();
+            try(InputStream f=new FileInputStream(new File(library,"catalog.properties"))){catalog.load(f);}
+            try(InputStream f=new FileInputStream(new File(library,"dependencies.properties"))){deps.load(f);}
+            for(String slug:catalog.stringPropertyNames())result.put(slug,new JSONObject()
+                    .put("file",catalog.getProperty(slug)).put("deps",deps.getProperty(slug,"")));
+            return result;
+        }
         if(op.equals("list")){
             JSONArray rows=new JSONArray();File[] files=dir.listFiles();if(files==null)throw new IOException("Cannot read "+folder);
             for(File f:files)if(f.isFile()&&(f.getName().endsWith(ext)||f.getName().endsWith(ext+".disabled")))rows.put(f.getName());
@@ -77,7 +128,13 @@ public final class VesperContent {
         File target=new File(dir,n);if(!target.getCanonicalFile().equals(target))throw new IOException("Invalid file");
         String base=n.endsWith(".disabled")?n.substring(0,n.length()-9):n;
         File marker=new File(dir,base+".removed");
-        if(op.equals("remove")){
+        if(op.equals("enableBundled")){
+            File src=new File(library,n);
+            if(!folder.equals("mods")||!n.endsWith(".jar")||!src.getCanonicalFile().equals(src)||!src.isFile()||target.exists())throw new IOException("Invalid bundled mod");
+            File tmp=File.createTempFile("vesper-",".part",dir);
+            try{org.apache.commons.io.FileUtils.copyFile(src,tmp);if(!tmp.renameTo(target))throw new IOException("Unable to enable "+n);}finally{tmp.delete();}
+            marker.delete();
+        }else if(op.equals("remove")){
             if(!target.isFile())throw new IOException("File missing");
             marker.createNewFile();
             if(!target.delete())throw new IOException("Could not remove "+n);
