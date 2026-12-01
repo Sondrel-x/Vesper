@@ -341,10 +341,10 @@ index 8a24841..e50248b 100644
 +        }
 +        if (new File(target.getPath() + ".removed").exists() || new File(target.getPath() + ".disabled").exists()) return;
 +        if (target.exists()) {
-+            if (!asset.equals("vesper/mods/sonder-hud.jar")) return;
-+            try (InputStream old = ctx.getAssets().open("vesper-legacy-hud.bin");
++            if (!asset.equals("vesper/mods/sonder-hud.jar") && !asset.equals("vesper/mods/vesper-mobile-menu.jar")) return;
++            try (InputStream old = ctx.getAssets().open(asset.equals("vesper/mods/sonder-hud.jar") ? "vesper-legacy-hud.bin" : asset);
 +                 InputStream installed = new java.io.FileInputStream(target)) {
-+                if (!org.apache.commons.io.IOUtils.contentEquals(old, installed)) return;
++                if (org.apache.commons.io.IOUtils.contentEquals(old, installed) != asset.equals("vesper/mods/vesper-mobile-menu.jar")) return;
 +            }
 +        }
 +        // The temp file and destination are on the same filesystem.

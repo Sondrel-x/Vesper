@@ -128,11 +128,11 @@ index b2a29e2..910ff0f 100644
 +        if ([fm fileExistsAtPath:[to stringByAppendingString:@".disabled"]] ||
 +            [fm fileExistsAtPath:[to stringByAppendingString:@".removed"]]) continue;
 +        if ([fm fileExistsAtPath:to]) {
-+            if (![relative isEqualToString:@"mods/sonder-hud.jar"]) continue;
++            if (![relative isEqualToString:@"mods/sonder-hud.jar"] && ![relative isEqualToString:@"mods/vesper-mobile-menu.jar"]) continue;
 +            NSString *legacy = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"vesper-legacy-hud.bin"];
-+            if (![fm contentsEqualAtPath:to andPath:legacy]) continue;
++            if ([relative isEqualToString:@"mods/sonder-hud.jar"] ? ![fm contentsEqualAtPath:to andPath:legacy] : [fm contentsEqualAtPath:to andPath:from]) continue;
 +        }
-+        // Replace only the unmodified HUD from the earlier mobile preview.
++        // Upgrade the bundled menu and only the unmodified legacy HUD.
 +        NSError *error = nil;
 +        if (![fm createDirectoryAtPath:to.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:&error] ||
 +            ![[NSData dataWithContentsOfFile:from options:NSDataReadingMappedIfSafe error:&error] writeToFile:to options:NSDataWritingAtomic error:&error]) {

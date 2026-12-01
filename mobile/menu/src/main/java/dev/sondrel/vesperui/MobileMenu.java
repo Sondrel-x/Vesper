@@ -1,4 +1,4 @@
-package dev.sondrel.mobile;
+package dev.sondrel.vesperui;
 
 import java.io.IOException;
 import java.io.Reader;
@@ -27,7 +27,7 @@ public final class MobileMenu extends Screen {
     private int page;
     private String status = "";
 
-    MobileMenu(Screen parent) {
+    public MobileMenu(Screen parent) {
         super(Component.literal("Vesper Mobile"));
         this.parent = parent;
         try (Reader reader = Files.newBufferedReader(library.resolve("catalog.properties"))) {

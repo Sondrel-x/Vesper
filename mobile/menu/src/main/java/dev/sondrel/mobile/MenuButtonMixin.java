@@ -1,5 +1,7 @@
 package dev.sondrel.mobile;
 
+import dev.sondrel.vesperui.MobileMenu;
+
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;

@@ -10,7 +10,7 @@ static BOOL VesperSeed(NSString *game, NSError **error) {
         NSString *dest=[game stringByAppendingPathComponent:name];
         BOOL directory=NO;
         [fm fileExistsAtPath:src isDirectory:&directory];
-        if (directory || [fm fileExistsAtPath:dest] || [fm fileExistsAtPath:[dest stringByAppendingString:@".disabled"]] ||
+        if (directory || ([fm fileExistsAtPath:dest] && (![name isEqualToString:@"mods/vesper-mobile-menu.jar"] || [fm contentsEqualAtPath:src andPath:dest])) || [fm fileExistsAtPath:[dest stringByAppendingString:@".disabled"]] ||
             [fm fileExistsAtPath:[dest stringByAppendingString:@".removed"]]) continue;
         if (![fm createDirectoryAtPath:dest.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:error]) return NO;
         NSData *data=[NSData dataWithContentsOfFile:src options:NSDataReadingMappedIfSafe error:error];

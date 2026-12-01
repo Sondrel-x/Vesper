@@ -11,7 +11,25 @@ from zipfile import ZipFile
 ROOT = Path("runtime/app_pojavlauncher/src/main/assets/vesper")
 
 
+def check_menu(path):
+    # Mixin owns its whole configured package, including subpackages.
+    # Ordinary screens in that namespace crash at runtime even if javac succeeds.
+    with ZipFile(path) as jar:
+        config = json.loads(jar.read("vesper-mobile.mixins.json"))
+        prefix = config["package"].replace(".", "/") + "/"
+        declared = {prefix + name.replace(".", "/") for key in ("mixins", "client", "server")
+                    for name in config.get(key, [])}
+        classes = {name[:-6] for name in jar.namelist()
+                   if name.startswith(prefix) and name.endswith(".class")}
+        if not declared <= classes or any(name.split("$", 1)[0] not in declared for name in classes):
+            raise ValueError("Unexpected classes in Vesper Mixin package: " + str(sorted(classes - declared)))
+        screen = "dev/sondrel/vesperui/MobileMenu.class"
+        if screen not in jar.namelist():
+            raise ValueError("Missing standalone Vesper menu screen")
+
+
 def check_mods(root):
+    check_menu(root / "mods" / "vesper-mobile-menu.jar")
     provided = {"minecraft", "java", "fabricloader"}
     dependencies = {}
     loader_requirements = {}
