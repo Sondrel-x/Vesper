@@ -1,17 +1,17 @@
 # Vesper
 Vesper is a performance-focused Minecraft Java launcher for Windows with fast launches, account switching, customizable profiles, and built-in Modrinth browsing.
 
-## What’s new in 1.6
+## What’s new in 1.7
 
-Vesper 1.6 adds a free wardrobe for Fabric 1.21.11 profiles with Vesper HUD enabled.
+Find the new capes in **Wardrobe → Capes** in the Windows launcher or **Right Shift → Wardrobe → Capes** in Minecraft. Use a Fabric 1.21.11 profile with Vesper HUD enabled.
 
-- Open **Wardrobe** in the launcher to equip cosmetics for the selected profile. In Minecraft, open **Right Shift → Wardrobe** to try items on, switch between front and back views, and save up to three outfits.
-- Choose from six embroidered capes, four animated wing designs, four headpieces, and four particle trails. The capes use Minecraft’s cape movement. Wings work with a chestplate and without an elytra. Horns and ears remain visible above a helmet.
-- Each pair of wings uses six textured faces. Ravenflight used 3,936 in the first wardrobe preview. The geometry change was verified in-game on Java 1.21.11. FPS gains have not been benchmarked.
-- The Vesper tab badge takes its tint from equipped headwear and defaults to purple. Local outfits work immediately. Sharing outfits and badges between players requires both clients to enable sharing and use the same deployed wardrobe service. This release does not configure a public service.
-- Fixed the wardrobe startup crash and missing cosmetic textures on plain Fabric Loader profiles. Existing wardrobe selections retain their item IDs.
+- **Nug’s Hoard** gives MC_NUG_MEG a gold dragon guarding an emerald and coins.
+- **Crossroads** gives RtgLight a red-plumed helmet above a forked path, inspired by D3rLord.
+- **Event Horizon** gives _Sondrel a violet black hole and star field. This account can also equip the other two signature capes.
+- Everyone can equip the seven public capes inspired by the Seven Deadly Sins. Signature capes unlock through the connected Java account.
+- A single **Cosmetics** switch controls local rendering and multiplayer outfit sharing. This update fixes a case where an equipped Vesper cape could stay hidden. Other players need Vesper and a common configured wardrobe service to see your outfit. A public service is not bundled or configured by default.
 
-**Windows x64** — run the installer, or download the ZIP and extract the installer. Existing Vesper installations can choose **Update** at startup.
+**Windows x64** — run the installer, or extract and run the installer from the ZIP. Existing installations can use **Update**.
 
 ## Previous update · 1.5
 
@@ -34,21 +34,21 @@ Vesper 1.6 adds a free wardrobe for Fabric 1.21.11 profiles with Vesper HUD enab
 
 ## Review the code before installing
 
-You're welcome to inspect Vesper before deciding whether to run it. The links below open the source files from the `Source.zip` bundled with the Vesper 1.6 installer. You can read them right here on GitHub.
+You're welcome to inspect Vesper before deciding whether to run it. The links below open the source files from the `Source.zip` bundled with the Vesper 1.7 installer. You can read them right here on GitHub.
 
-- [Windows launcher and Java runtime download](source/1.6/windows/main.go)
-- [Windows installer script](source/1.6/installer/setup.nsi)
-- [Minecraft account sign-in](source/1.6/src/Accounts.java) and [Windows credential protection](source/1.6/windows/vault_windows.go)
-- [Launcher update checks](source/1.6/src/ReleaseUpdates.java) and [all included launcher and HUD source files](source/1.6)
+- [Windows launcher and Java runtime download](source/1.7/windows/main.go)
+- [Windows installer script](source/1.7/installer/setup.nsi)
+- [Minecraft account sign-in](source/1.7/src/Accounts.java) and [Windows credential protection](source/1.7/windows/vault_windows.go)
+- [Launcher update checks](source/1.7/src/ReleaseUpdates.java) and [all included launcher and HUD source files](source/1.7)
 
 ## Windows SmartScreen and download verification
 
 Windows may show **“Windows protected your PC”** when SmartScreen has limited reputation information about a download or its publisher. If you see that warning, you can close the installer while you review the code and check your download. [How Microsoft Defender SmartScreen works](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
 
-Download the installer from the [official Vesper 1.6 release](https://github.com/Sondrel-x/Vesper/releases/tag/v1.6). To check your copy, open PowerShell in the folder containing the file and run:
+Download the installer from the [official Vesper 1.7 release](https://github.com/Sondrel-x/Vesper/releases/tag/v1.7). To check your copy, open PowerShell in the folder containing the file and run:
 
 ```powershell
-Get-FileHash .\Vesper-Launcher-Setup-1.6-Windows-x64.exe -Algorithm SHA256
+Get-FileHash .\Vesper-Launcher-Setup-1.7-Windows-x64.exe -Algorithm SHA256
 ```
 
-Compare the result with the installer checksum on the [Vesper 1.6 release page](https://github.com/Sondrel-x/Vesper/releases/tag/v1.6).
+Compare the result with the installer checksum on the [Vesper 1.7 release page](https://github.com/Sondrel-x/Vesper/releases/tag/v1.7).
