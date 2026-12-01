@@ -40,7 +40,7 @@ public final class MobileCape {
                 }
                 Wardrobe.set("customPixels", Base64.getEncoder().encodeToString(pixels));
                 if (!"custom".equals(Closet.slot(Wardrobe.selected(), "Capes")))
-                    Wardrobe.set("style", Closet.toggle(Wardrobe.selected(), "custom"));
+                    Wardrobe.set("style", Closet.toggle(Wardrobe.selected(), Closet.byId.get("custom")));
             }
         }
     }
