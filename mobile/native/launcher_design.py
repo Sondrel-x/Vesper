@@ -129,3 +129,78 @@ def apply_android_design(root):
     replace(mine, 'R.drawable.mine_button_background', 'R.drawable.vesper_play')
     replace(mine, 'setTextSize(TypedValue.COMPLEX_UNIT_PX,',
             'setTextColor(0xFF0F191D);\n\t\tsetAllCaps(false);\n\t\tsetTextSize(TypedValue.COMPLEX_UNIT_PX,')
+
+
+def apply_ios_design(root):
+    """Brand the native UIKit launcher without changing JIT or game launch."""
+    natives = root / "Natives"
+    import shutil
+    shutil.copyfile(HERE / "VesperAppearance.h", natives / "VesperAppearance.h")
+    def edit(name, pairs):
+        path = natives / name
+        s = path.read_text()
+        if '#import "VesperAppearance.h"' not in s:
+            s = '#import "VesperAppearance.h"\n' + s
+        for a, b in pairs:
+            if a not in s:
+                raise ValueError(f"Missing iOS design anchor in {name}: {a}")
+            s = s.replace(a, b, 1)
+        path.write_text(s)
+
+    edit("LauncherNavigationController.m", [
+        ('    [super viewDidLoad];',
+         '    [super viewDidLoad];\n    VesperStyleNavigation(self);'),
+        ('self.buttonInstallItem.buttonGlassView.backgroundColor = [UIColor colorWithRed:121/255.0 green:56/255.0 blue:162/255.0 alpha:0.5];',
+         'self.buttonInstallItem.buttonGlassView.backgroundColor = [VesperAccent() colorWithAlphaComponent:0.22];\n            self.buttonInstallItem.tintColor = VesperAccent();'),
+        ('self.buttonInstall.backgroundColor = [UIColor colorWithRed:121/255.0 green:56/255.0 blue:162/255.0 alpha:1.0];',
+         'self.buttonInstall.backgroundColor = VesperAccent();'),
+        ('self.buttonInstall.layer.cornerRadius = 5;', 'self.buttonInstall.layer.cornerRadius = 11;'),
+        ('self.buttonInstall.tintColor = UIColor.whiteColor;', 'self.buttonInstall.tintColor = VesperBackground();'),
+        ('self.versionTextField.placeholder = @"Specify version...";', 'self.versionTextField.placeholder = @"Choose profile";'),
+    ])
+    edit("LauncherMenuViewController.m", [
+        ('    [super viewDidLoad];',
+         '    [super viewDidLoad];\n    self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;\n'
+         '    self.tableView.backgroundColor = VesperBackground();\n    self.view.tintColor = VesperAccent();\n'
+         '    VesperStyleNavigation(self.navigationController);'),
+        ('[[UIImageView alloc] initWithImage:[UIImage imageNamed:@"AppLogo"]]',
+         '[[UIImageView alloc] initWithImage:[UIImage imageNamed:@"DefaultProfile"]]'),
+        ('    [titleView sizeToFit];',
+         '    titleView.frame = CGRectMake(0, 0, 36, 36);\n'
+         '    titleView.accessibilityLabel = @"Vesper Mobile";\n'
+         '    self.navigationItem.title = @"Vesper";'),
+    ])
+    edit("LauncherProfilesViewController.m", [
+        ('self.title = localize(@"Profiles", nil);', 'self.title = @"Vesper Profiles";'),
+        ('self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;',
+         'self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;\n'
+         '    self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;\n'
+         '    self.tableView.backgroundColor = VesperBackground();\n'
+         '    self.tableView.tintColor = VesperAccent();\n'
+         '    self.tableView.tableHeaderView = VesperProfileHeader(self.tableView.bounds.size.width, self, @selector(vesperCreateProfile));'),
+        ('- (void)actionCreateFabricProfile {',
+         '- (void)vesperCreateProfile {\n'
+         '    NSString *directory = [@"vesper-profiles" stringByAppendingPathComponent:NSUUID.UUID.UUIDString];\n'
+         '    [self actionEditProfile:@{@"name":@"", @"gameDir":directory, @"lastVersionId":@"fabric-loader-0.19.5-1.21.11"}];\n'
+         '}\n\n- (void)actionCreateFabricProfile {'),
+        ('    cell.textLabel.text = profile[@"name"];',
+         '    cell.backgroundColor = VesperSurface();\n'
+         '    cell.tintColor = VesperAccent();\n'
+         '    cell.textLabel.textColor = VesperInk();\n'
+         '    cell.detailTextLabel.textColor = VesperMuted();\n'
+         '    cell.textLabel.text = profile[@"name"];'),
+        ('    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];',
+         '    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];\n'
+         '    VesperStyleNavigation(nav);'),
+    ])
+    edit("LauncherNewsViewController.m", [
+        ('self.title = localize(@"News", nil);', 'self.title = @"Vesper Updates";'),
+        ('https://wiki.angelauramc.dev/patchnotes/changelogs/IOS.html',
+         'https://github.com/Sondrel-x/Vesper/releases'),
+    ])
+    edit("LauncherSplitViewController.m", [
+        ('self.view.backgroundColor = UIColor.systemBackgroundColor;',
+         'self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;\n'
+         '    self.view.tintColor = VesperAccent();\n'
+         '    self.view.backgroundColor = VesperBackground();'),
+    ])

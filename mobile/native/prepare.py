@@ -114,6 +114,8 @@ def stage(platform, root):
     shutil.copyfile(manager / "content.html", dest / "vesper-content.html")
     subprocess.run(["git", "-C", root, "apply", manager / (platform + ".patch")], check=True)
     if platform == "ios":
+        from launcher_design import apply_ios_design
+        apply_ios_design(root)
         for name in ("VesperContent.h", "VesperProfileSeed.h"):
             shutil.copyfile(manager / name, root / "Natives" / name)
     else:
