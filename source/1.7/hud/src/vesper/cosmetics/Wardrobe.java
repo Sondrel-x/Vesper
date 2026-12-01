@@ -102,8 +102,8 @@ public final class Wardrobe {
             next=0;expires=0;peers=Map.of();pending=null;
             connection=network;self=id;service=wanted;
         }
+        if(mc.field_1724!=null && mc.field_1687!=null && ++ticks%4==0 && enabled())halos(mc);
         if(network==null)return;
-        if(++ticks%4==0 && enabled())halos(mc);
         if(service==null){
             status=mc.method_1558()==null?"Local world":"Multiplayer wardrobe service unavailable";
             return;
@@ -138,7 +138,7 @@ public final class Wardrobe {
         }
     }
     private static void puff(class_310 mc,class_1297 player,Closet.Item item,double x,double y,double z){
-        mc.field_1687.method_8466(new class_2390(item.color(),.85f),false,false,player.method_23317()+x,
-            player.method_23318()+y,player.method_23321()+z,0,0,0);
+        mc.field_1713.method_3056(new class_2390(item.color(),1.15f),player.method_23317()+x,
+            player.method_23318()+y,player.method_23321()+z,0,.025,0);
     }
 }
