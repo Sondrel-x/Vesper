@@ -299,7 +299,7 @@ index 8a24841..e50248b 100644
  
                  // This is disgusting, but am lazy. We probably wont be getting any updates to
                  // controlmap till rewrite anyway so this is fiiine.
-@@ -89,6 +90,28 @@ public class AsyncAssetManager {
+@@ -89,6 +90,35 @@ public class AsyncAssetManager {
          });
      }
  
@@ -310,7 +310,14 @@ index 8a24841..e50248b 100644
 +            for (String child : children) installVesperAssets(ctx, asset + "/" + child, new File(target, child));
 +            return;
 +        }
-+        if (target.exists()) return;
++        if (target.exists()) {
++            if (!asset.equals("vesper/mods/sonder-hud.jar")) return;
++            try (InputStream old = ctx.getAssets().open("vesper-legacy-hud.bin");
++                 InputStream installed = new java.io.FileInputStream(target)) {
++                if (!org.apache.commons.io.IOUtils.contentEquals(old, installed)) return;
++            }
++        }
++        // The temp file and destination are on the same filesystem.
 +        File directory = target.getParentFile();
 +        if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory())
 +            throw new IOException("Cannot create " + directory);

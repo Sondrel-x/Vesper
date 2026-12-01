@@ -15,6 +15,7 @@ import net.minecraft.client.gui.screens.packs.PackSelectionScreen;
 import net.minecraft.network.chat.Component;
 import sonder.hud.Menu;
 import vesper.cosmetics.WardrobeScreen;
+import vesper.cosmetics.MobileCape;
 
 public final class MobileMenu extends Screen {
     private final Screen parent;
@@ -47,8 +48,8 @@ public final class MobileMenu extends Screen {
     @Override protected void init() {
         int x = width / 2 - 100;
         if (!performance) {
-            int y = Math.max(24, height / 2 - 54);
-            button("Wardrobe", x, y, 200, () -> minecraft.setScreen(new WardrobeScreen()));
+            int y = Math.max(20, height / 2 - 65);
+            button("Wardrobe", x, y, 200, () -> minecraft.setScreen(new WardrobeScreen())).active = minecraft.player != null;
             button("HUD editor", x, y + 22, 200, () -> minecraft.setScreen(new Menu())).active = minecraft.player != null;
             button("Resource packs", x, y + 44, 200, () -> {
                 var repository = minecraft.getResourcePackRepository();
@@ -62,6 +63,7 @@ public final class MobileMenu extends Screen {
                 performance = true;
                 rebuildWidgets();
             }).active = !inventory.isEmpty();
+            button("Import custom cape", x, y + 88, 200, this::importCape);
         } else {
             List<String> mods = inventory.stringPropertyNames().stream().sorted().toList();
             int rows = Math.max(1, (height - 95) / 21);
@@ -74,6 +76,20 @@ public final class MobileMenu extends Screen {
             button("Next", x + 102, height - 66, 98, () -> { page++; rebuildWidgets(); }).active = (page + 1) * rows < mods.size();
         }
         button("Back", x, height - 24, 200, this::onClose);
+    }
+
+    private void importCape() {
+        Path png = game.resolve("resourcepacks/vesper-cape.png");
+        if (!Files.isRegularFile(png)) {
+            status = "Place vesper-cape.png in resourcepacks";
+            return;
+        }
+        try {
+            MobileCape.equip(png);
+            status = "Custom cape equipped";
+        } catch (IOException ex) {
+            status = ex.getMessage();
+        }
     }
 
     private Path target(String slug) { return game.resolve("mods").resolve(inventory.getProperty(slug)); }

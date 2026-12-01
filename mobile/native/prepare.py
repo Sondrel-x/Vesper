@@ -34,7 +34,8 @@ def stage(platform, root):
     (version_dir / (VERSION + ".json")).write_bytes(manifest)
     mods = payload / "mods"
     mods.mkdir(exist_ok=True)
-    shutil.copyfile(RES / "sonder-hud.jar", mods / "sonder-hud.jar")
+    shutil.copyfile(RES / "sonder-hud.jar", dest / "vesper-legacy-hud.bin")
+    shutil.copyfile(MOBILE / "native/wardrobe/sonder-hud.jar", mods / "sonder-hud.jar")
     shutil.copyfile(MOBILE / "options.txt", payload / "options.txt")
     # Graphics backends differ across phones. Keep renderer replacements optional.
     enabled = {"fabric-api", "lithium", "ferrite-core", "krypton", "fast-ip-ping", "modmenu", "appleskin",
@@ -79,7 +80,8 @@ def stage(platform, root):
     shutil.copyfile(shared / "vesper-mobile-ui.jar", mods / "vesper-mobile-ui.jar")
     shutil.copyfile(shared / "vesper-mobile-menu.jar", mods / "vesper-mobile-menu.jar")
     with ZipFile(mods / "sonder-hud.jar") as hud:
-        for asset in ("vesper/cosmetics/WardrobeScreen.class",
+        for asset in ("vesper/cosmetics/WardrobeScreen.class", "vesper/cosmetics/CustomCloth.class",
+                      "assets/vesper/textures/gui/sprites/wardrobe/sin_wrath.png",
                       "assets/vesper/textures/font/badge.png"):
             if asset not in hud.namelist():
                 raise ValueError("Missing desktop wardrobe content: " + asset)

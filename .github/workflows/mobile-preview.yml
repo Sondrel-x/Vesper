@@ -73,32 +73,11 @@ jobs:
             python3 mobile/native/package_content.py --mods runtime/Natives/resources/vesper
           fi
       - if: matrix.platform == 'android'
-        id: android_build
-        continue-on-error: true
         working-directory: runtime
         run: |
           ./scripts/languagelist_updater.sh
           bash gradlew :app_pojavlauncher:assembleDebug
           cp app_pojavlauncher/build/outputs/apk/debug/*.apk ../Vesper-Mobile.apk
-      # Content-only updates can reuse the identical native Android runtime.
-      - if: matrix.platform == 'android' && steps.android_build.outcome == 'failure'
-        uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 46473439679
-          name: Vesper-Mobile-android
-          path: base
-      - if: matrix.platform == 'android' && steps.android_build.outcome == 'failure'
-        run: |
-          python3 mobile/native/package_content.py base/Vesper-Mobile.apk unsigned.apk
-          build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-          "$build_tools/zipalign" -P 16 -f 4 unsigned.apk aligned.apk
-          if [ ! -f "$HOME/.android/debug.keystore" ]; then
-            mkdir -p "$HOME/.android"
-            keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -dname "CN=Android Debug" -keyalg RSA -keysize 2048 -validity 10000
-          fi
-          "$build_tools/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --ks-key-alias androiddebugkey --out Vesper-Mobile.apk aligned.apk
-          "$build_tools/apksigner" verify Vesper-Mobile.apk
       - if: matrix.platform == 'ios'
         working-directory: runtime
         run: |
