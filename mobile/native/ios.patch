@@ -204,3 +204,15 @@ index 4941b34..7a190a6 100644
      [dict[@"mControlDataList"] addObject:createDefaultControlButton(@"Jump",
          (int[]){GLFW_KEY_SPACE,0,0,0},
          @"0.94878495 * ${screen_width} - (px(69.6) / 100.0 * ${preferred_scale}) - (px(69.6) / 100.0 * ${preferred_scale}) - ${margin} + (px(69.6) / 100.0 * ${preferred_scale}) + ${margin} - (px(69.6) / 100.0 * ${preferred_scale}) - ${margin} + (px(69.6) / 100.0 * ${preferred_scale}) + ${margin}",
+diff --git a/Natives/LauncherProfilesViewController.m b/Natives/LauncherProfilesViewController.m
+--- a/Natives/LauncherProfilesViewController.m
++++ b/Natives/LauncherProfilesViewController.m
+@@ -32,7 +32,7 @@
+ - (id)init {
+     self = [super init];
+-    self.title = localize(@"Profiles", nil);
++    self.title = @"Vesper Mobile";
+     return self;
+ }
+ 
+ - (NSString *)imageName {

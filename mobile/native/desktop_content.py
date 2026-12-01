@@ -38,6 +38,16 @@ def stage_packs(work):
         shutil.copyfile(source, folder / name)
 
 
+def stage_icons():
+    logo = Image.open(ROOT / "assets/vesper-logo.png").convert("RGBA")
+    bg = Image.new("RGB", logo.size, "#171321")
+    bg.paste(logo, mask=logo.getchannel("A"))
+    icons = OUTPUT / "icons"
+    icons.mkdir(exist_ok=True)
+    for size in (48, 72, 96, 120, 144, 152, 192, 256, 1024):
+        bg.resize((size, size), Image.Resampling.LANCZOS).save(icons / f"{size}.png")
+
+
 def stage_title(work):
     # Minecraft draws the title from the top half of a 512x128 texture.
     image = Image.new("RGBA", (512, 128))
@@ -66,3 +76,4 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         stage_packs(Path(temp))
         stage_title(Path(temp))
+        stage_icons()

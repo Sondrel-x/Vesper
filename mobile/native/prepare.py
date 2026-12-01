@@ -21,9 +21,33 @@ def download(url):
     return subprocess.check_output(["curl", "-fsSL", "--retry", "3", "--max-time", "120", url])
 
 
+def brand_launcher(platform, root):
+    icons = MOBILE / "desktop-content/icons"
+    if platform == "ios":
+        assets = root / "Natives/Assets.xcassets"
+        for icon in assets.glob("AppIcon*.appiconset/*.png"):
+            shutil.copyfile(icons / "1024.png", icon)
+        for icon in (root / "Natives/resources").glob("AppIcon*.png"):
+            shutil.copyfile(icons / ("152.png" if "ipad" in icon.name else "120.png"), icon)
+        for icon in (assets / "DefaultProfile.imageset").glob("*.png"):
+            shutil.copyfile(icons / "256.png", icon)
+    else:
+        res = root / "app_pojavlauncher/src/main/res"
+        for density, size in (("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)):
+            folder = res / ("mipmap-" + density)
+            for name in ("ic_launcher", "ic_launcher_round"):
+                (folder / (name + ".webp")).unlink()
+                shutil.copyfile(icons / f"{size}.png", folder / (name + ".png"))
+        # Use the same launcher mark on devices with adaptive icon support.
+        for name in ("ic_launcher", "ic_launcher_round"):
+            icon = res / "mipmap-anydpi-v26" / (name + ".xml")
+            icon.unlink()
+
+
 def stage(platform, root):
     if subprocess.check_output(["git", "-C", root, "rev-parse", "HEAD"], text=True).strip() != REVISIONS[platform]:
         raise ValueError("Unexpected native runtime revision")
+    brand_launcher(platform, root)
     dest = root / ("app_pojavlauncher/src/main/assets" if platform == "android" else "Natives/resources")
     payload = dest / "vesper"
     version_dir = payload / "versions" / VERSION
