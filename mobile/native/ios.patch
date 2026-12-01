@@ -201,13 +201,42 @@ diff --git a/Natives/customcontrols/CustomControlsUtils.m b/Natives/customcontro
 index 4941b34..7a190a6 100644
 --- a/Natives/customcontrols/CustomControlsUtils.m
 +++ b/Natives/customcontrols/CustomControlsUtils.m
-@@ -236,6 +236,9 @@ void generateAndSaveDefaultControl() {
+@@ -226,6 +226,19 @@
+-void generateAndSaveDefaultControl() {
+-    NSString *defaultPath = [NSString stringWithFormat:@"%s/controlmap/default.json", getenv("AME_HOME")];
+-    if ([NSFileManager.defaultManager fileExistsAtPath:defaultPath]) {
+-        return;
+-    }
+-
++void generateAndSaveDefaultControl() {
++    NSString *defaultPath = [NSString stringWithFormat:@"%s/controlmap/default.json", getenv("AME_HOME")];
++    if ([NSFileManager.defaultManager fileExistsAtPath:defaultPath]) {
++        NSMutableDictionary *saved=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:defaultPath] options:NSJSONReadingMutableContainers error:nil];
++        if ([saved isKindOfClass:NSMutableDictionary.class] && [saved[@"mControlDataList"] isKindOfClass:NSMutableArray.class] && [saved[@"version"] intValue]==8) {
++            BOOL found=NO;
++            for (NSDictionary *control in saved[@"mControlDataList"]) {
++                if ([control[@"name"] isEqual:@"Mic"] || [control[@"keycodes"] containsObject:@314]) {found=YES;break;}
++            }
++            if (!found && ![saved[@"vesperMicAdded"] boolValue]) {
++                [saved[@"mControlDataList"] addObject:createDefaultControlButton(@"Mic",(int[]){314,0,0,0}, @"0.5 * ${screen_width} - ${width}/2", @"${margin} * 2 + ${height}",60,36,NO,NO,YES,NO,0)];
++                saved[@"vesperMicAdded"]=@YES;
++                NSData *data=[NSJSONSerialization dataWithJSONObject:saved options:NSJSONWritingPrettyPrinted error:nil];
++                [data writeToFile:defaultPath atomically:YES];
++            }
++        }
++        return;
++    }
++
+@@ -236,6 +249,12 @@ void generateAndSaveDefaultControl() {
      dict[@"mControlDataList"] = [NSMutableArray new];
      dict[@"mDrawerDataList"] = [NSMutableArray new];
      dict[@"mJoystickDataList"] = [NSMutableArray new];
 +    [dict[@"mControlDataList"] addObject:createDefaultControlButton(@"Vesper",
 +        (int[]){GLFW_KEY_RIGHT_SHIFT,0,0,0}, @"0.5 * ${screen_width} - ${width}/2",
 +        @"${margin}", 60, 36, NO, NO, YES, NO, 0)];
++    [dict[@"mControlDataList"] addObject:createDefaultControlButton(@"Mic",
++        (int[]){314,0,0,0}, @"0.5 * ${screen_width} - ${width}/2",
++        @"${margin} * 2 + ${height}", 60, 36, NO, NO, YES, NO, 0)];
      [dict[@"mControlDataList"] addObject:createDefaultControlButton(@"Jump",
          (int[]){GLFW_KEY_SPACE,0,0,0},
          @"0.94878495 * ${screen_width} - (px(69.6) / 100.0 * ${preferred_scale}) - (px(69.6) / 100.0 * ${preferred_scale}) - ${margin} + (px(69.6) / 100.0 * ${preferred_scale}) + ${margin} - (px(69.6) / 100.0 * ${preferred_scale}) - ${margin} + (px(69.6) / 100.0 * ${preferred_scale}) + ${margin}",

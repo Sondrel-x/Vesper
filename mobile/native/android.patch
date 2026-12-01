@@ -365,3 +365,17 @@ index 8a24841..e50248b 100644
      public static void unpackComponents(Context ctx){
          ProgressLayout.setProgress(ProgressLayout.EXTRACT_COMPONENTS, 0);
          sExecutorService.execute(() -> {
+
+--- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/customcontrols/ControlLayout.java
++++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/customcontrols/ControlLayout.java
+@@ -101,7 +101,10 @@
+ 		// Cleanup buttons only when input layout is null
+ 		if (controlLayout == null) return;
+ 
+ 		mLayout = controlLayout;
++		if (controlLayout.mControlDataList.stream().noneMatch(c -> "Mic".equals(c.name) || java.util.Arrays.stream(c.keycodes).anyMatch(k -> k == 314))) {
++			controlLayout.mControlDataList.add(new ControlData("Mic",new int[]{314}, "${screen_width} * 0.5 - ${width} / 2", "${margin} * 2 + ${height}",60,36,false,0.75f,0x4D000000,0xFFFFFFFF,0,20,true,false,false,false));
++		}
+ 		
+ 
+ 		// Joystick(s) first, to workaround the touch dispatch

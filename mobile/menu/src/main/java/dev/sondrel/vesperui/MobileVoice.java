@@ -65,7 +65,7 @@ public final class MobileVoice {
             }
             boolean muted = !flag(s,"isMuted");
             s.getClass().getMethod("setMuted",boolean.class).invoke(s,muted);
-            button.setMessage(Component.literal(label()));
+            if (button != null) button.setMessage(Component.literal(label()));
             message(mc,flag(s,"isMuted") ? "Microphone muted" : "Microphone unmuted");
         } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
             message(mc,"Could not change microphone state.");

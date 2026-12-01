@@ -3,7 +3,8 @@
   "package": "dev.sondrel.mobile",
   "compatibilityLevel": "JAVA_21",
   "client": [
-    "MenuButtonMixin"
+    "MenuButtonMixin",
+    "VoiceTouchMixin"
   ],
   "injectors": {
     "defaultRequire": 1
