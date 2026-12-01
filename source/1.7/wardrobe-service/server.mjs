@@ -3,9 +3,9 @@ import { randomBytes } from 'node:crypto';
 
 const token = () => randomBytes(32).toString('hex');
 const uuid = /^[a-f0-9]{32}$/;
-const owners = new Map([['nug_hoard', 'c0fc29e45e1e4e44a628d96b2453a396'], ['rtg_crossroads', '3ef326cef9b147389b231b1110fbe7f0'], ['sondrel_void', 'b0185053dbe74535983e6ce4be3919b2']]);
+const owners = new Map([['slwi_rose','3cbc5769407a44fba76febdabd0ba19b'],['nug_hoard', 'c0fc29e45e1e4e44a628d96b2453a396'], ['rtg_crossroads', '3ef326cef9b147389b231b1110fbe7f0'], ['sondrel_void', 'b0185053dbe74535983e6ce4be3919b2']]);
 const slots = [
-  ['nug_hoard', 'rtg_crossroads', 'sondrel_void','sin_greed','sin_wrath','sin_envy','sin_pride','sin_lust','sin_gluttony','sin_sloth','twilight','tide','solstice','rose','midnight','summit'],
+  ['slwi_rose','nug_hoard', 'rtg_crossroads', 'sondrel_void','sin_greed','sin_wrath','sin_envy','sin_pride','sin_lust','sin_gluttony','sin_sloth','twilight','tide','solstice','rose','midnight','summit'],
   ['luna','koi','prism','jay'], ['aurora','ember','corona','binary'], ['frost','petal','comet','wisp']
 ];
 function validStyle(style) {
