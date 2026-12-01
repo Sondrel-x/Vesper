@@ -1,13 +1,15 @@
 # Vesper Mobile
 
-Choose your phone. Both standalone previews include Vesper’s Minecraft Java 1.21.11 profile, HUD, wardrobe, and touch controls.
+Choose your phone. Both standalone previews include Vesper’s Minecraft Java 1.21.11 profile, HUD editor, cosmetics wardrobe, performance controls, 18 resource packs, and touch controls.
 
 | Phone | Download | Install |
 | --- | --- | --- |
-| Android | [Android preview ZIP](https://github.com/Sondrel-x/Vesper/actions/runs/46473439679/artifacts/15404178257) | Extract the ZIP and open Vesper-Mobile.apk. |
-| iPhone | Phone-only setup unavailable | The current developer IPA requires sideloading and a separate JIT setup. |
+| Android | [Android preview ZIP](https://github.com/Sondrel-x/Vesper/actions/runs/46565145767/artifacts/15446964852) | Extract the ZIP and open Vesper-Mobile.apk. |
+| iPhone | [iPhone preview ZIP](https://github.com/Sondrel-x/Vesper/actions/runs/46565145767/artifacts/15448735646) | In Files, tap the ZIP. In SideStore, tap **My Apps → +** and choose the extracted IPA. Existing testers can install over their previous build with the same signing account. First-time setup requires sideloading and JIT. |
 
 Sign in to GitHub to download the ZIP. Once installed, sign in to Vesper with the Microsoft account that owns Java Edition and tap **Play**. First launch requires internet. Vesper installs its profile and bundled mods automatically.
+
+From the Minecraft title screen, tap **Vesper** for resource packs and performance mods. In a world, open the pause menu and tap **Vesper** for the wardrobe and HUD editor. Restart the game after changing performance mods.
 
 ## Controllers, keyboard, and mouse
 
