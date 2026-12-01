@@ -45,10 +45,37 @@ public final class VesperContent {
         try(InputStream in=c.getAssets().open("vesper-content.html")){
             web.loadDataWithBaseURL("https://vesper.invalid/",IOUtils.toString(in,"UTF-8"),"text/html","UTF-8",null);
         }catch(IOException e){throw new IllegalStateException(e);}
-        AlertDialog d=new AlertDialog.Builder(c).setView(web).setNegativeButton("Done",null).create();
+        // AlertDialog treats a WebView as non-editable and may set ALT_FOCUSABLE_IM,
+        // preventing the keyboard from reaching HTML text fields. Use a regular
+        // focusable dialog with an explicit resize policy instead.
+        web.setFocusable(true);
+        web.setFocusableInTouchMode(true);
+        android.app.Dialog d=new android.app.Dialog(c,android.R.style.Theme_Material_NoActionBar);
+        android.widget.LinearLayout screen=new android.widget.LinearLayout(c);
+        screen.setOrientation(android.widget.LinearLayout.VERTICAL);
+        screen.setBackgroundColor(0xFF0F191D);
+        android.widget.Button close=new android.widget.Button(c);
+        close.setText("Done");
+        close.setAllCaps(false);
+        close.setTextColor(0xFF85E8C4);
+        close.setOnClickListener(v->d.dismiss());
+        screen.addView(close,new android.widget.LinearLayout.LayoutParams(-1,-2));
+        screen.addView(web,new android.widget.LinearLayout.LayoutParams(-1,0,1f));
+        d.setContentView(screen);
         d.setOnDismissListener(x->{web.removeJavascriptInterface("Vesper");jobs.shutdown();web.destroy();});
         d.show();
-        if(d.getWindow()!=null)d.getWindow().setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT,android.view.ViewGroup.LayoutParams.MATCH_PARENT);
+        android.view.Window window=d.getWindow();
+        if(window!=null){
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+                    | android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    | android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                    | android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+            window.setStatusBarColor(0xFF0F191D);
+            window.setNavigationBarColor(0xFF0F191D);
+            window.setLayout(-1,-1);
+        }
+        web.requestFocus();
     }
     @JavascriptInterface public void send(String json){
         if(jobs.isShutdown())return;

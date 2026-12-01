@@ -171,7 +171,7 @@ def apply_ios_design(root):
          '    self.navigationItem.title = @"Vesper";'),
     ])
     edit("LauncherProfilesViewController.m", [
-        ('self.title = localize(@"Profiles", nil);', 'self.title = @"Vesper Profiles";'),
+        ('self.title = @"Vesper Mobile";', 'self.title = @"Vesper Profiles";'),
         ('self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;',
          'self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;\n'
          '    self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;\n'
@@ -204,3 +204,21 @@ def apply_ios_design(root):
          '    self.view.tintColor = VesperAccent();\n'
          '    self.view.backgroundColor = VesperBackground();'),
     ])
+
+
+def improve_android_login_diagnostics(root):
+    path = root / "app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/MicrosoftLoginFragment.java"
+    replace(path,
+        'if (state == null || !state.equals(callback.getQueryParameter("state")) || callback.getQueryParameter("code") == null) return true;',
+        'if (state == null || !state.equals(callback.getQueryParameter("state"))) {\n'
+        '                    new androidx.appcompat.app.AlertDialog.Builder(requireContext()).setTitle("Vesper sign-in")\n'
+        '                        .setMessage("The sign-in session expired or could not be verified. Go back and sign in again.")\n'
+        '                        .setPositiveButton("OK",null).show(); return true;\n'
+        '                }\n'
+        '                if (callback.getQueryParameter("code") == null) {\n'
+        '                    String error=callback.getQueryParameter("error");\n'
+        '                    if(error==null || !error.matches("[A-Za-z0-9_\\\\-]{1,80}"))error="no_authorization_code";\n'
+        '                    new androidx.appcompat.app.AlertDialog.Builder(requireContext()).setTitle("Vesper sign-in")\n'
+        '                        .setMessage("Microsoft sign-in did not complete ("+error+"). Go back and retry.")\n'
+        '                        .setPositiveButton("OK",null).show(); return true;\n'
+        '                }')

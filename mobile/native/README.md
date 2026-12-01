@@ -15,3 +15,5 @@ On a clean install, sign in, tap Play, reach the 1.21.11 title screen, enter a w
 ## Vesper native launcher design
 
 Android uses a custom Vesper home with desktop-matched mint/teal colors, a dedicated active-profile card, direct profile creation and content management, pinned Play, and tool shortcuts. The profile editor, settings and account bar share the native palette. The shared library UI on both platforms keeps Modrinth and local file management. Runtime source and credits remain available. iOS uses the same desktop palette in its native navigation, a Vesper profile landing card, matching profile rows and Play button, direct profile creation, and Vesper release news. Native CI and physical phone tests are required before release; launcher-side wardrobe is not part of this design change.
+
+Android content uses a focusable full-screen dialog and resizes for the soft keyboard. Sign-in callback failures display a sanitized error code without exposing OAuth credentials. The actual Microsoft login failure still requires a tester's redacted error message and registration checks.

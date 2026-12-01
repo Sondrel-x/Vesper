@@ -122,8 +122,9 @@ def stage(platform, root):
         fragments = root / "app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments"
         shutil.copyfile(manager / "VesperContent.java", fragments / "VesperContent.java")
     if platform == "android":
-        from launcher_design import apply_android_design
+        from launcher_design import apply_android_design, improve_android_login_diagnostics
         apply_android_design(root)
+        improve_android_login_diagnostics(root)
         sys.path.insert(0, str(MOBILE))
         from touch_layout import add_button
         path = dest / "default.json"
