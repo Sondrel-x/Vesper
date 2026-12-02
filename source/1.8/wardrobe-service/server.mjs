@@ -8,10 +8,12 @@ const slots = [
   ['slwi_rose','nug_hoard', 'rtg_crossroads', 'sondrel_void','sin_greed','sin_wrath','sin_envy','sin_pride','sin_lust','sin_gluttony','sin_sloth','twilight','tide','solstice','rose','midnight','summit'],
   ['luna','koi','prism','jay'], ['aurora','ember','corona','binary'], ['frost','petal','comet','wisp']
 ];
-function validStyle(style) {
+const expandedSlots = Array.from({length:6}, (_, group) =>
+  Array.from({length:20}, (_, index) => 'v'+group+String(index).padStart(2,'0')));
+function validStyle(style, expanded=false) {
   if (style === 'badge') return true;
   if (typeof style !== 'string' || style.length > 64) return false;
-  const groups = style.split(',').map(id => slots.findIndex(group => group.includes(id)));
+  const groups = style.split(',').map(id => expandedSlots.findIndex((extra, i) => slots[i]?.includes(id) || (expanded && extra.includes(id))));
   return !groups.includes(-1) && new Set(groups).size === groups.length;
 }
 const fail = status => { throw Object.assign(new Error(), { status }); };
@@ -29,7 +31,7 @@ export function createPresence(verify = verifyMinecraft, now = Date.now) {
       res.end(JSON.stringify(body));
     }
     try {
-      if (req.method === 'GET' && req.url === '/health') return reply(200,{version:'1.8'});
+      if (req.method === 'GET' && req.url === '/health') return reply(200,{version:'1.8',catalog:2});
       if (req.method !== 'POST') fail(405);
       const ip = req.socket.remoteAddress;
       let quota = rate.get(ip);
@@ -72,12 +74,16 @@ export function createPresence(verify = verifyMinecraft, now = Date.now) {
       if (req.url !== '/sync') fail(404);
       if (!validStyle(data.style) || !Array.isArray(data.players) || data.players.length > 160 ||
           data.players.some(id => typeof id !== 'string' || !uuid.test(id))) fail(400);
-      if (data.style.split(',').some(id => owners.has(id) && owners.get(id)!==session.id && owners.get('sondrel_void')!==session.id)) fail(403);
-      online.set(session.id,{style:data.style,key,until:now()+45000});
+      const outfit=data.catalog===2 ? data.outfit : data.style;
+      if (!validStyle(outfit,true)) fail(400);
+      const legacy=outfit.split(',').filter(id=>slots.some(group=>group.includes(id))).join(',') || 'badge';
+      if (legacy!==data.style) fail(400);
+      if (outfit.split(',').some(id => owners.has(id) && owners.get(id)!==session.id && owners.get('sondrel_void')!==session.id)) fail(403);
+      online.set(session.id,{style:data.style,outfit,key,until:now()+45000});
       const players = {};
       for (const id of data.players) {
         const p = online.get(id);
-        if (p && p.until > now()) players[id] = p.style;
+        if (p && p.until > now()) players[id] = data.catalog===2 ? p.outfit : p.style;
       }
       reply(200,{players});
     } catch (error) { reply(error.status || 503,{}); }

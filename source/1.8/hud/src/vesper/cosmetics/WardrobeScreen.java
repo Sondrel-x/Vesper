@@ -7,7 +7,7 @@ import java.util.List;
 /** Right Alt opens the wardrobe over the current world. */
 public final class WardrobeScreen extends class_437 {
     private static final int INK=0xfff5ecff, SOFT=0xffb9aec8, ACCENT=0xffccadff;
-    private static final List<String> tabs=List.of("Capes","Wings","Headwear","Trails","Outfits");
+    private static final List<String> tabs=List.of("Capes","Wings","Headwear","Trails","Halos","Companions","Outfits");
     private record Hit(int x,int y,int w,int h,Runnable action){
         boolean contains(double px,double py){return px>=x && px<x+w && py>=y && py<y+h;}
     }
@@ -35,14 +35,14 @@ public final class WardrobeScreen extends class_437 {
         hits.clear(); mx=mouseX;my=mouseY;
         int w=Math.min(480,field_22789-6),h=Math.min(219,field_22790-6);
         int x=(field_22789-w)/2,y=(field_22790-h)/2;
-        int rail=w>=370?74:51, preview=w>=370?108:75;
+        int rail=w>=370?74:67, preview=w>=370?108:75;
         int body=x+rail+8, right=x+w-preview, grid=right-body-5;
         g.method_25294(x,y,x+w,y+h,0xf41c1824);
         g.method_25294(x,y,x+rail,y+h,0xf5221b2c);
         g.method_25294(x,y,x+w,y+2,0xffa484ce);
         text(g,"VESPER",x+6,y+10,ACCENT);
         for(int i=0;i<tabs.size();i++){
-            String tab=tabs.get(i);button(g,x+3,y+29+i*20,rail-6,tab,category.equals(tab),()->{category=tab;page=0;});
+            String tab=tabs.get(i);button(g,x+3,y+26+i*Math.min(20,Math.max(17,(h-28)/7)),rail-6,tab,category.equals(tab),()->{category=tab;page=0;});
         }
         text(g,category,body,y+10,INK);
         int rowY=y+28,available=h-66;
@@ -102,9 +102,9 @@ public final class WardrobeScreen extends class_437 {
         }
         hits.add(new Hit(right,y+25,preview-4,h-60,()->view=(view+1)%3));
         text(g,new String[]{"View back","View item","View front"}[view],right+5,y+h-66,SOFT);
-        int ix=right+3;
+        int ix=right+3, iconSize=Math.min(16,(preview-8)/Closet.groups.size()-1);
         for(String group:Closet.groups){
-            String id=Closet.slot(Wardrobe.selected(),group);if(!id.isEmpty()){icon(g,id,ix,y+h-52,16);ix+=17;}
+            String id=Closet.slot(Wardrobe.selected(),group);if(!id.isEmpty()){icon(g,id,ix,y+h-52,iconSize);ix+=iconSize+1;}
         }
         button(g,body,y+h-27,grid,"Cosmetics: "+(Wardrobe.enabled()?"On":"Off"),Wardrobe.enabled(),
             ()->Wardrobe.set("cosmeticsEnabled",Boolean.toString(!Wardrobe.enabled())));

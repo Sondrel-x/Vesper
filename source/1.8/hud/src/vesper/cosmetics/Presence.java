@@ -49,7 +49,8 @@ final class Presence {
                 var found=new HashMap<UUID,String>();
                 for(int start=0;start<Math.max(1,roster.size());start+=160){
                     var batch=roster.subList(start, Math.min(start+160,roster.size()));
-                    JsonObject request=new JsonObject();request.addProperty("style",style);
+                    JsonObject request=new JsonObject();request.addProperty("style",Closet.legacy(style));
+                    request.addProperty("outfit",style);request.addProperty("catalog",2);
                     JsonArray players=new JsonArray();batch.forEach(players::add);request.add("players",players);
                     var data=post(service.resolve("/sync"),request,token).getAsJsonObject("players");
                     for(String raw:batch) if(data.has(raw)) {

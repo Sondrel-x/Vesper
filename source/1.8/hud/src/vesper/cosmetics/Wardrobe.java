@@ -14,7 +14,18 @@ public final class Wardrobe {
         if(Files.isRegularFile(file)) try(var in=Files.newInputStream(file)){prefs.load(in);}catch(Exception ignored){}
     }
     static String account(){return String.valueOf(class_310.method_1551().method_1548().method_44717());}
-    static String selected(){String s=CapeAccess.outfit(prefs.getProperty("style","badge"),account());return Closet.valid(s)?s:"badge";}
+    private static UUID selectionAccount;
+    private static String sourceStyle,selectedStyle;
+    static String selected(){
+        UUID id=class_310.method_1551().method_1548().method_44717();
+        String raw=prefs.getProperty("style","badge");
+        if(!Objects.equals(id,selectionAccount) || !raw.equals(sourceStyle)){
+            selectionAccount=id;sourceStyle=raw;
+            String value=CapeAccess.outfit(raw,String.valueOf(id));
+            selectedStyle=Closet.valid(value)?value:"badge";
+        }
+        return selectedStyle;
+    }
     static String saved(int index){return CapeAccess.outfit(prefs.getProperty("look"+index,""),account());}
     static boolean enabled(){return Boolean.parseBoolean(prefs.getProperty("cosmeticsEnabled",prefs.getProperty("sharing","true")));}
     static String status="Local preview";
@@ -72,7 +83,7 @@ public final class Wardrobe {
     private static final class_2583 font=class_2583.field_24360.method_27704(
         new class_11719.class_11721(class_2960.method_60655("vesper","badge")));
     static int colour(String style){var head=Closet.byId.get(Closet.slot(style,"Headwear"));return head==null?0xc9a6ff:head.color();}
-    public static class_5250 badge(String style){return class_2561.method_43470("\ue001").method_10862(font).method_54663(colour(style));}
+    public static class_5250 badge(String style){return class_2561.method_43470("\ue001").method_10862(font).method_54663(0xc9a6ff);}
     private static Object connection;
     private static UUID self;
     private static URI service;

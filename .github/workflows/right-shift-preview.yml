@@ -16,6 +16,11 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24.6'
+      - name: Bake wardrobe artwork
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-pil
+          /usr/bin/python3 source/1.8/art/collection.py
       - name: Compile changed HUD against Fabric 1.21.11
         shell: bash
         run: |
@@ -35,8 +40,8 @@ jobs:
           mkdir libs
           jq -r '.libraries[] | select(.name|test("^(com.mojang:(authlib|brigadier|datafixerupper)|org.joml:joml|it.unimi.dsi:fastutil|com.google.guava:guava:|org.slf4j:slf4j-api|com.google.code.gson:gson)")) | .downloads.artifact.url' game.json | while read -r u; do curl -fsSL --retry 3 "$u" -o "libs/$(basename "$u")"; done
           hud="$base/resources/sonder-hud.jar"
-          javac -proc:none --release 21 -cp "mapped.jar:loader.jar:libs/*:$hud" -d classes "$base"/hud/src/vesper/cosmetics/{CapeAccess,Closet,Wearables,Wardrobe,WardrobeScreen}.java "$base"/hud/src/sonder/hud/{Layout,Hud,Menu}.java
-          jar uf "$hud" -C classes . -C "$base/hud/resources" assets/vesper/textures
+          javac -proc:none --release 21 -cp "mapped.jar:loader.jar:libs/*:$hud" -d classes "$base"/hud/src/vesper/cosmetics/{CapeAccess,Closet,Presence,Wearables,Wardrobe,WardrobeScreen}.java "$base"/hud/src/sonder/hud/{Layout,Hud,Menu}.java
+          jar uf "$hud" -C classes . -C "$base/hud/resources" assets/vesper
       - name: Package Windows installer
         run: |
           sudo apt-get update -qq
