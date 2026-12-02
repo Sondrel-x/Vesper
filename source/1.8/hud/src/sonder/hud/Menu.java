@@ -6,7 +6,7 @@ import static sonder.hud.Layout.Widget;
 public final class Menu extends class_437 {
     enum Page { WIDGETS, EFFECTS, MOVE }
     record Button(Hud.Box box,Runnable action){}
-    Page page=Page.WIDGETS;int effectPage;
+    Page page=Page.WIDGETS;int effectPage,widgetPage;
     final List<Button> buttons=new ArrayList<>();Map<Widget,Hud.Box> boxes=Map.of();
     Widget dragging,selected;int offsetX,offsetY;
     public Menu(){super(class_2561.method_43470("Vesper HUD"));}
@@ -33,8 +33,10 @@ public final class Menu extends class_437 {
         button(g,x+10,y+28,col,18,"Widgets",page==Page.WIDGETS,mx,my,()->page=Page.WIDGETS);
         button(g,x+16+col,y+28,col,18,"Potion effects",page==Page.EFFECTS,mx,my,()->page=Page.EFFECTS);
         if(page==Page.WIDGETS){
-            var widgets=Widget.values();for(int i=0;i<widgets.length;i++){var widget=widgets[i];boolean on=Hud.cfg.flag(widget.name());
+            var widgets=Widget.values();for(int i=0;i<8 && widgetPage*8+i<widgets.length;i++){var widget=widgets[widgetPage*8+i];boolean on=Hud.cfg.flag(widget.name());
                 button(g,x+10+(i%2)*(col+6),y+52+(i/2)*22,col,19,(on?"✓ ":"– ")+Hud.label(widget),on,mx,my,()->Hud.cfg.toggle(widget.name()));}
+            int pages=(widgets.length+7)/8;
+            button(g,x+10,y+142,w-20,17,"Widgets  "+(widgetPage+1)+" / "+pages+"   ›",false,mx,my,()->widgetPage=(widgetPage+1)%pages);
             button(g,x+10,y+163,col,22,"Move / resize HUD",true,mx,my,()->page=Page.MOVE);
             button(g,x+16+col,y+163,col,22,"Panel background",Hud.cfg.flag("background"),mx,my,()->Hud.cfg.toggle("background"));
             Hud.text(g,"Right Shift opens or closes this menu.",x+10,y+188,Hud.MUTED);
