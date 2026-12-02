@@ -11,7 +11,8 @@ public final class Hud {
     static void trim(Deque<Long> q,long now){while(!q.isEmpty()&&now-q.peekFirst()>=1_000_000_000L)q.removeFirst();}
     public static void click(int button){if(button!=0&&button!=1)return;var q=button==0?left:right;long now=System.nanoTime();trim(q,now);q.addLast(now);}
     record Box(int x,int y,int w,int h){boolean hit(double a,double b){return a>=x&&a<x+w&&b>=y&&b<y+h;}}
-    static String label(Widget w){return switch(w){case SCOREBOARD->"Server scoreboard";case PING->"Server ping";case EFFECTS->"Potion effects";case KEYS->"Movement keys";case COORDS->"Coordinates";case FACING->"Direction";case ARMOR->"Armor durability";default->w.name();};}
+    private static final java.time.format.DateTimeFormatter CLOCK_FORMAT=java.time.format.DateTimeFormatter.ofPattern("HH:mm");
+    static String label(Widget w){return switch(w){case SPEED->"Speed meter";case PLAYERS->"Player count";case ADDRESS->"Server address";case HEARTS->"Hearts";case SATURATION->"Saturation";case SPRINT->"Sprint status";case CLOCK->"Local time";case SCOREBOARD->"Server scoreboard";case PING->"Server ping";case EFFECTS->"Potion effects";case KEYS->"Movement keys";case COORDS->"Coordinates";case FACING->"Direction";case ARMOR->"Armor durability";default->w.name();};}
     static List<class_1293> effects(){
         if(game().field_1724==null)return List.of();
         var active=game().field_1724.method_6026();
@@ -25,6 +26,13 @@ public final class Hud {
     static List<String> lines(Widget w,boolean preview){
         var mc=game();var player=mc.field_1724;if(player==null)return List.of();
         switch(w){
+            case SPEED:{var v=player.method_18798();return List.of(String.format(Locale.ROOT,"%.1f blocks/s",20*Math.hypot(v.field_1352,v.field_1350)));}
+            case PLAYERS:{var net=mc.method_1562();return List.of("Players  "+(net==null?1:net.method_2880().size()));}
+            case ADDRESS:{var server=mc.method_1558();return List.of(server==null?"Local world":server.field_3761);}
+            case HEARTS:return List.of("Hearts  "+Math.ceil(player.method_6032())/2);
+            case SATURATION:return List.of("Saturation  "+Math.round(player.method_7344().method_3522()));
+            case SPRINT:return List.of(player.method_5624()?"Sprinting":"Walking");
+            case CLOCK:return List.of(java.time.LocalTime.now().format(CLOCK_FORMAT));
             case FPS:return List.of(mc.method_47599()+" FPS");
             case PING:{var n=mc.method_1562();var entry=n==null?null:n.method_2871(player.method_5667());
                 return List.of(mc.method_1542()?"Local world":entry==null?"Ping —":entry.method_2959()+" ms");}
@@ -86,8 +94,8 @@ public final class Hud {
             if(!cfg.flag(w.name()))continue;var rows=rows(w,preview);if(rows.isEmpty())continue;
             int bw=12+rows.stream().mapToInt(Row::width).max().orElse(48),bh=6+rows.stream().mapToInt(Row::height).sum();
             float scale=cfg.percent(w)/100f;int sw=(int)Math.ceil(bw*scale),sh=(int)Math.ceil(bh*scale);
-            int dx=w==Widget.EFFECTS||w==Widget.SCOREBOARD?width-sw-4:6;
-            int dy=switch(w){case FPS,EFFECTS->6;case PING->26;case CPS->46;case ARMOR->68;case COORDS->160;case KEYS->182;case FACING->204;case SCOREBOARD->(height-sh)/2;};
+            int dx=w==Widget.EFFECTS||w==Widget.SCOREBOARD?width-sw-4:w.ordinal()>=Widget.SPEED.ordinal()?width-sw-4:6;
+            int dy=switch(w){case FPS,EFFECTS->6;case PING->26;case CPS->46;case ARMOR->68;case COORDS->160;case KEYS->182;case FACING->204;case SCOREBOARD->(height-sh)/2;default->26+(w.ordinal()-Widget.SPEED.ordinal())*20;};
             var b=new Box(cfg.pos(w,"x",width-sw,dx),cfg.pos(w,"y",height-sh,dy),Math.min(width,sw),Math.min(height,sh));boxes.put(w,b);
             var matrices=g.method_51448();matrices.pushMatrix();
             try{matrices.translate((float)b.x,(float)b.y);matrices.scale(scale,scale);
