@@ -53,6 +53,26 @@ public final class Layout {
     }
     boolean customBoard(){return percent(Widget.SCOREBOARD)!=100||values.containsKey("SCOREBOARD.x")||values.containsKey("SCOREBOARD.y");}
     void reset(){values.clear();hidden.clear();readGeometry();}
+    String layoutName(){return values.getProperty("layout","Main");}
+    void cycleLayout(){
+        var names=List.of("Main","PvP","SMP");
+        String current=layoutName(), next=names.get((names.indexOf(current)+1)%names.size());
+        values.setProperty("hidden",String.join(",",hidden));
+        var active=new Properties();
+        for(String key:values.stringPropertyNames())
+            if(!key.startsWith("saved.")&&!key.equals("layout"))active.setProperty(key,values.getProperty(key));
+        String backup="saved."+current+".", target="saved."+next+".";
+        values.keySet().removeIf(key->key.toString().startsWith(backup));
+        for(String key:active.stringPropertyNames())values.setProperty(backup+key,active.getProperty(key));
+        if(values.containsKey(target+"hidden")){
+            for(String key:active.stringPropertyNames())values.remove(key);
+            for(String key:new ArrayList<>(values.stringPropertyNames()))
+                if(key.startsWith(target))values.setProperty(key.substring(target.length()),values.getProperty(key));
+        }
+        values.setProperty("layout",next);hidden.clear();
+        for(String id:values.getProperty("hidden","").split(","))if(!id.isBlank())hidden.add(id);
+        readGeometry();save();
+    }
     void save(){
         try{Files.createDirectories(file.getParent());Path tmp=Files.createTempFile(file.getParent(),"sonder-hud",".tmp");
             try{values.setProperty("hidden",String.join(",",new TreeSet<>(hidden)));try(var out=Files.newOutputStream(tmp)){values.store(out,"Sonder HUD");}
