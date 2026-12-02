@@ -91,12 +91,12 @@ public final class WardrobeScreen extends class_437 {
         if(view!=2 && Wardrobe.enabled() && player!=null){
             var trail=Closet.byId.get(Closet.slot(Wardrobe.selected(),"Trails"));
             if(trail!=null){
-                int color=0xff000000|trail.color();
-                double phase=(System.nanoTime()%2000000000L)*Math.PI/1000000000.0;
-                for(int i=0;i<6;i++){
-                    int px=right+preview/2+(int)(Math.cos(phase+i)*preview*.20);
-                    int py=y+h-57-(int)((phase/(2*Math.PI)*16+i*3)%16);
-                    g.method_25294(px,py,px+2,py+2,color);
+                double time=(System.nanoTime()%2400000000L)/2400000000.0;
+                for(int i=0;i<5;i++){
+                    double t=(time+i*.2)%1;
+                    int px=right+6+(int)(t*(preview-24));
+                    int py=y+h-68+(int)(6*Math.sin(t*Math.PI*2));
+                    icon(g,trail.id(),px,py,8);
                 }
             }
         }

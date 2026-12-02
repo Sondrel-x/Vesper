@@ -39,7 +39,11 @@ cp "$out/Source.zip" "$src/installer/"
 cp -r "$out/base/runtime" "$src/installer/runtime-input"
 name=Vesper-Launcher-Setup-1.8-Windows-x64.exe
 sed -i "s@^OutFile .*@OutFile \"$root/$name\"@" "$src/installer/setup.nsi"
-(cd "$src/installer" && makensis -INPUTCHARSET UTF8 -V2 setup.nsi)
+installer_flags=()
+if [[ -n "${VESPER_PREVIEW_ID:-}" ]]; then
+  installer_flags+=("-DPREVIEW_ID=$VESPER_PREVIEW_ID")
+fi
+(cd "$src/installer" && makensis "${installer_flags[@]}" -INPUTCHARSET UTF8 -V2 setup.nsi)
 7z x -y "$name" "-o$out/verify" >/dev/null
 cmp "$src/SonderLauncher.exe" "$out/verify/SonderLauncher.exe"
 # Verify the nested game HUD that the installed launcher copies into profiles.

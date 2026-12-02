@@ -110,10 +110,12 @@ public final class Wardrobe {
         URI wanted=online?endpoint():null;
         if(connection!=network || !Objects.equals(self,id) || !Objects.equals(service,wanted)){
             if(service!=null)Presence.leave(service);
-            next=0;expires=0;peers=Map.of();pending=null;
+            next=0;expires=0;peers=Map.of();pending=null;paths.clear();
             connection=network;self=id;service=wanted;
         }
-        if(mc.field_1724!=null && mc.field_1687!=null && ++ticks%4==0 && enabled())halos(mc);
+        if(mc.field_1724!=null && mc.field_1687!=null && ++ticks%2==0){
+            if(enabled())emitTrails(mc);else paths.clear();
+        }
         if(network==null)return;
         if(service==null){
             status=mc.method_1558()==null?"Local world":"Multiplayer wardrobe service unavailable";
@@ -130,26 +132,73 @@ public final class Wardrobe {
         var ids=network.method_2880().stream().map(p->p.method_2966().id().toString().replace("-","")).toList();
         pending=Presence.sync(service,id,session.method_1676(),session.method_1674(),enabled()?selected():"badge",ids);
     }
-    private static void halos(class_310 mc){
-        if(mc.field_1687==null)return;
-        for(var player:mc.field_1687.method_18456()){
-            String style=styleFor(player.method_5667());
-            if(style==null || style.equals("badge") || player.method_5767() || player.method_5715() || player.method_7325())continue;
-            
-            if(mc.field_1724.method_5858(player)>144 || (player!=mc.field_1724 && !mc.field_1724.method_6057(player)))continue;
-            var trail=Closet.byId.get(Closet.slot(style,"Trails"));
-            if(trail!=null){
-                var velocity=player.method_18798();
-                for(int i=0;i<2;i++){
-                    double t=ticks*.26+i*Math.PI, spread=trail.id().equals("petal")?.42:.31;
-                    double lift=switch(trail.id()){case "wisp"->.22+.12*Math.sin(t);case "comet"->.20+i*.18;default->.16;};
-                    puff(mc,player,trail,Math.cos(t)*spread-velocity.field_1352*2,lift,Math.sin(t)*spread-velocity.field_1350*2);
-                }
-            }
-        }
+    private record Stroke(class_2400 particle,int pattern,double spacing,double height){}
+    private static final Map<String,Stroke> strokes=Map.ofEntries(
+        Map.entry("frost",new Stroke(class_2398.field_28013,1,0.28,0.2)) /* SNOWFLAKE */,
+        Map.entry("petal",new Stroke(class_2398.field_43379,3,0.55,0.9)) /* CHERRY_LEAVES */,
+        Map.entry("comet",new Stroke(class_2398.field_27783,0,0.25,0.45)) /* SMALL_FLAME */,
+        Map.entry("wisp",new Stroke(class_2398.field_22246,2,0.38,0.6)) /* SOUL_FIRE_FLAME */,
+        Map.entry("v300",new Stroke(class_2398.field_56509,3,0.42,0.8)) /* FIREFLY */,
+        Map.entry("v301",new Stroke(class_2398.field_11215,1,0.32,0.75)) /* ENCHANT */,
+        Map.entry("v302",new Stroke(class_2398.field_11207,2,0.39,0.7)) /* END_ROD */,
+        Map.entry("v303",new Stroke(class_2398.field_43379,2,0.47,1.1)) /* CHERRY_LEAVES */,
+        Map.entry("v304",new Stroke(class_2398.field_28013,3,0.27,0.5)) /* SNOWFLAKE */,
+        Map.entry("v305",new Stroke(class_2398.field_29644,1,0.34,0.45)) /* ELECTRIC_SPARK */,
+        Map.entry("v306",new Stroke(class_2398.field_23190,0,0.36,0.5)) /* REVERSE_PORTAL */,
+        Map.entry("v307",new Stroke(class_2398.field_28802,3,0.45,1)) /* FALLING_SPORE_BLOSSOM */,
+        Map.entry("v308",new Stroke(class_2398.field_11208,4,0.36,0.8)) /* ENCHANTED_HIT */,
+        Map.entry("v309",new Stroke(class_2398.field_11230,1,0.58,0.34)) /* ITEM_SNOWBALL */,
+        Map.entry("v310",new Stroke(class_2398.field_28479,4,0.31,0.65)) /* GLOW */,
+        Map.entry("v311",new Stroke(class_2398.field_28803,2,0.42,0.52)) /* SPORE_BLOSSOM_AIR */,
+        Map.entry("v312",new Stroke(class_2398.field_11248,0,0.41,0.45)) /* FIREWORK */,
+        Map.entry("v313",new Stroke(class_2398.field_11229,2,0.34,0.65)) /* NAUTILUS */,
+        Map.entry("v314",new Stroke(class_2398.field_11241,4,0.25,0.65)) /* BUBBLE_POP */,
+        Map.entry("v315",new Stroke(class_2398.field_23956,3,0.36,0.65)) /* WHITE_ASH */,
+        Map.entry("v316",new Stroke(class_2398.field_11249,2,0.36,0.59)) /* WITCH */,
+        Map.entry("v317",new Stroke(class_2398.field_22447,1,0.4,0.94)) /* FALLING_OBSIDIAN_TEAR */,
+        Map.entry("v318",new Stroke(class_2398.field_29642,4,0.29,0.5)) /* WAX_ON */,
+        Map.entry("v319",new Stroke(class_2398.field_55169,3,0.48,0.95)) /* PALE_OAK_LEAVES */);
+    private static final class PathSample {
+        double x,y,z,remainder;
+        int sequence,lastTick;
+        String style;
     }
-    private static void puff(class_310 mc,class_1297 player,Closet.Item item,double x,double y,double z){
-        mc.field_1713.method_3056(new class_2390(item.color(),1.15f),player.method_23317()+x,
-            player.method_23318()+y,player.method_23321()+z,0,.025,0);
+    private static final Map<class_1297,PathSample> paths=new WeakHashMap<>();
+    private static void emitTrails(class_310 mc){
+        int budget=48;
+        for(var player:mc.field_1687.method_18456()){
+            if(player.method_5767() || player.method_5715() || player.method_7325()
+                    || mc.field_1724.method_5858(player)>400)continue;
+            var style=styleFor(player.method_5667());
+            if(style==null || style.equals("badge"))continue;
+            var id=Closet.slot(style,"Trails");
+            var stroke=strokes.get(id);
+            if(stroke==null)continue;
+            var path=paths.computeIfAbsent(player,k->new PathSample());
+            double x=player.method_23317(),y=player.method_23318(),z=player.method_23321();
+            double dx=x-path.x,dy=y-path.y,dz=z-path.z,length=Math.sqrt(dx*dx+dy*dy+dz*dz);
+            if(!id.equals(path.style) || ticks-path.lastTick!=2 || length>4){
+                path.remainder=0;path.sequence=0;
+            }else if(length>.001){
+                double horizontal=Math.hypot(dx,dz);
+                double nx=horizontal>.01?-dz/horizontal:1,nz=horizontal>.01?dx/horizontal:0;
+                for(double dist=stroke.spacing-path.remainder;dist<=length && budget>0;dist+=stroke.spacing){
+                    double t=dist/length,phase=path.sequence++*.83;
+                    double side=switch(stroke.pattern){
+                        case 1 -> (path.sequence%2==0?.23:-.23);
+                        case 2 -> Math.sin(phase)*.32;
+                        case 3 -> Math.sin(phase*2.17)*.39;
+                        case 4 -> Math.cos(phase)*.37;
+                        default -> 0;
+                    };
+                    double lift=stroke.height+(stroke.pattern==4?.27*Math.sin(phase):stroke.pattern==2?.16*Math.cos(phase):0);
+                    mc.field_1713.method_3056(stroke.particle,path.x+dx*t+nx*side,path.y+dy*t+lift,
+                        path.z+dz*t+nz*side,0,.013,0);
+                    budget--;
+                }
+                path.remainder=(path.remainder+length)%stroke.spacing;
+            }
+            path.x=x;path.y=y;path.z=z;path.style=id;path.lastTick=ticks;
+        }
     }
 }

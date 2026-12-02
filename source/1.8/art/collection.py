@@ -1,5 +1,6 @@
 """Bake the Constellation collection. Runtime only loads meshes for equipped pieces."""
 import atelier
+import painted
 import colorsys
 import math
 import struct
@@ -136,6 +137,13 @@ def refresh_originals():
 
 def bake():
     refresh_originals()
+    # The four original headpieces use the same cutout renderer as the expanded catalog.
+    for key,i in [('aurora',0),('ember',6),('corona',3),('binary',18)]:
+        atlas,icon,_=painted.make('Headwear',i,key,ASSETS)
+        atlas.save(ASSETS/'textures/wear'/f'{key}.png')
+        icon.thumbnail((58,58),Image.Resampling.LANCZOS)
+        thumb=blank((64,64));thumb.paste(icon,((64-icon.width)//2,(64-icon.height)//2))
+        for path in [ROOT/'resources/wardrobe-icons',ASSETS/'textures/gui/sprites/wardrobe']:thumb.save(path/f'{key}.png')
     catalog=[]
     for g,(group,names) in enumerate(GROUPS.items()):
         names=atelier.NAMES.get(group,names).split('|')
@@ -145,7 +153,7 @@ def bake():
             if group=='Capes':atlas,icon=cape(i,c)
             elif group=='Wings':atlas,icon=wings(i,c)
             else:
-                atlas,icon,c=atelier.bake_item(group,i,key,ASSETS)
+                atlas,icon,c=painted.make(group,i,key,ASSETS)
             if atlas:atlas.save(ASSETS/'textures/wear'/f'{key}.png')
             icon=icon.crop(icon.getbbox())
             icon.thumbnail((58,58),Image.Resampling.LANCZOS)

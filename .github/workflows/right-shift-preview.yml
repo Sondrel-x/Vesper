@@ -46,11 +46,15 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y nsis p7zip-full
+          export VESPER_PREVIEW_ID="${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}-${GITHUB_SHA:0:7}"
           bash source/1.8/build-release.sh
+          preview="Vesper-1.8-Preview-${VESPER_PREVIEW_ID}-Windows-x64"
+          mv Vesper-Launcher-Setup-1.8-Windows-x64.exe "${preview}-Setup.exe"
+          echo "preview=$preview" >> "$GITHUB_ENV"
       - name: Test wardrobe service
         run: node --test source/1.8/wardrobe-service/test.mjs
       - uses: actions/upload-artifact@v4
         with:
-          name: Vesper-Right-Shift-Windows
-          path: Vesper-Launcher-Setup-1.8-Windows-x64.exe
+          name: ${{ env.preview }}
+          path: ${{ env.preview }}-Setup.exe
           compression-level: 0

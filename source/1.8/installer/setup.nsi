@@ -2,15 +2,24 @@ Unicode true
 RequestExecutionLevel user
 !include "MUI2.nsh"
 !include "x64.nsh"
-Name "Vesper Launcher"
+!ifdef PREVIEW_ID
+!define APP_NAME "Vesper Preview ${PREVIEW_ID}"
+!define APP_FOLDER "Vesper Previews\${PREVIEW_ID}"
+!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\VesperPreview-${PREVIEW_ID}"
+!else
+!define APP_NAME "Vesper Launcher"
+!define APP_FOLDER "Sonder Launcher"
+!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SonderLauncher"
+!endif
+Name "${APP_NAME}"
 OutFile "../../../Vesper-Launcher-Setup-1.8-Windows-x64.exe"
-InstallDir "$LOCALAPPDATA\Programs\Sonder Launcher"
+InstallDir "$LOCALAPPDATA\Programs\${APP_FOLDER}"
 BrandingText "Vesper Client"
 SetCompressor zlib
 Icon "Sonder.ico"
 UninstallIcon "Sonder.ico"
 VIProductVersion "1.8.0.0"
-VIAddVersionKey /LANG=1033 "ProductName" "Vesper Launcher"
+VIAddVersionKey /LANG=1033 "ProductName" "${APP_NAME}"
 VIAddVersionKey /LANG=1033 "FileDescription" "Vesper Launcher Setup"
 VIAddVersionKey /LANG=1033 "FileVersion" "1.8"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "Vesper Client"
@@ -18,7 +27,6 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "Vesper Client"
 !define MUI_UNICON "Sonder.ico"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "Wizard.bmp"
 !include "nsDialogs.nsh"
-!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SonderLauncher"
 !define SURFACE 0x191522
 !define FOREGROUND 0xF9F2FF
 !define MUTED 0xDDD0E8
@@ -54,7 +62,7 @@ Function SetupPage
  ${NSD_CreateBitmap} 0 0 100% 54u ""
  Pop $1
  ${NSD_SetStretchedImage} $1 "$PLUGINSDIR\banner.bmp" $BannerHandle
- ${NSD_CreateLabel} 10% 61u 84% 20u "Vesper Launcher"
+ ${NSD_CreateLabel} 10% 61u 84% 20u "${APP_NAME}"
  Pop $1
  CreateFont $2 "Segoe UI" 17 700
  SendMessage $1 ${WM_SETFONT} $2 1
@@ -136,20 +144,20 @@ Section "Sonder Launcher"
  File "../../upload/tgk @wend_rp.zip"
  SetOutPath "$INSTDIR"
  WriteUninstaller "$INSTDIR\Uninstall.exe"
- CreateShortcut "$DESKTOP\Vesper Launcher.lnk" "$INSTDIR\SonderLauncher.exe" "" "$INSTDIR\Vesper.ico" 0
- CreateShortcut "$SMPROGRAMS\Vesper Launcher.lnk" "$INSTDIR\SonderLauncher.exe" "" "$INSTDIR\Vesper.ico" 0
+ CreateShortcut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\SonderLauncher.exe" "" "$INSTDIR\Vesper.ico" 0
+ CreateShortcut "$SMPROGRAMS\${APP_NAME}.lnk" "$INSTDIR\SonderLauncher.exe" "" "$INSTDIR\Vesper.ico" 0
  WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
- WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\SonderLauncher" "DisplayName" "Vesper Launcher"
- WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\SonderLauncher" "DisplayVersion" "1.8"
- WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\SonderLauncher" "DisplayIcon" "$INSTDIR\Vesper.ico"
- WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\SonderLauncher" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+ WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP_NAME}"
+ WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "1.8"
+ WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\Vesper.ico"
+ WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 
 
 SectionEnd
 Section "Uninstall"
  SetShellVarContext current
- Delete "$DESKTOP\Vesper Launcher.lnk"
- Delete "$SMPROGRAMS\Vesper Launcher.lnk"
+ Delete "$DESKTOP\${APP_NAME}.lnk"
+ Delete "$SMPROGRAMS\${APP_NAME}.lnk"
  !include "remove-runtime.nsh"
  Delete "$INSTDIR\SonderLauncher.exe"
  Delete "$INSTDIR\Vesper.ico"
@@ -177,5 +185,5 @@ Section "Uninstall"
  RMDir "$INSTDIR\packs"
  Delete "$INSTDIR\Uninstall.exe"
  RMDir "$INSTDIR"
- DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\SonderLauncher"
+ DeleteRegKey HKCU "${UNINSTALL_KEY}"
 SectionEnd
