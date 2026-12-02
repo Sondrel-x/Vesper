@@ -137,10 +137,10 @@ def refresh_originals():
 
 def bake():
     refresh_originals()
+    Image.new("RGB",(1,1),"white").save(ASSETS/"textures/wear/solid.png")
     # The four original headpieces use the same cutout renderer as the expanded catalog.
     for key,i in [('aurora',0),('ember',6),('corona',3),('binary',18)]:
         atlas,icon,_=painted.make('Headwear',i,key,ASSETS)
-        atlas.save(ASSETS/'textures/wear'/f'{key}.png')
         icon.thumbnail((58,58),Image.Resampling.LANCZOS)
         thumb=blank((64,64));thumb.paste(icon,((64-icon.width)//2,(64-icon.height)//2))
         for path in [ROOT/'resources/wardrobe-icons',ASSETS/'textures/gui/sprites/wardrobe']:thumb.save(path/f'{key}.png')

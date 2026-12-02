@@ -110,11 +110,12 @@ public final class Wardrobe {
         URI wanted=online?endpoint():null;
         if(connection!=network || !Objects.equals(self,id) || !Objects.equals(service,wanted)){
             if(service!=null)Presence.leave(service);
-            next=0;expires=0;peers=Map.of();pending=null;paths.clear();
+            next=0;expires=0;peers=Map.of();pending=null;paths.clear();WorldTrails.clear();
             connection=network;self=id;service=wanted;
         }
         if(mc.field_1724!=null && mc.field_1687!=null && ++ticks%2==0){
-            if(enabled())emitTrails(mc);else paths.clear();
+            WorldTrails.advance(ticks);
+            if(enabled())emitTrails(mc);else {paths.clear();WorldTrails.clear();}
         }
         if(network==null)return;
         if(service==null){
@@ -165,15 +166,19 @@ public final class Wardrobe {
     }
     private static final Map<class_1297,PathSample> paths=new WeakHashMap<>();
     private static void emitTrails(class_310 mc){
-        int budget=48;
+        int budget=emitTrail(mc,mc.field_1724,48);
         for(var player:mc.field_1687.method_18456()){
+            if(player!=mc.field_1724 && budget>0)budget=emitTrail(mc,player,budget);
+        }
+    }
+    private static int emitTrail(class_310 mc,class_1657 player,int budget){
             if(player.method_5767() || player.method_5715() || player.method_7325()
-                    || mc.field_1724.method_5858(player)>400)continue;
+                    || mc.field_1724.method_5858(player)>400)return budget;
             var style=styleFor(player.method_5667());
-            if(style==null || style.equals("badge"))continue;
+            if(style==null || style.equals("badge"))return budget;
             var id=Closet.slot(style,"Trails");
             var stroke=strokes.get(id);
-            if(stroke==null)continue;
+            if(stroke==null)return budget;
             var path=paths.computeIfAbsent(player,k->new PathSample());
             double x=player.method_23317(),y=player.method_23318(),z=player.method_23321();
             double dx=x-path.x,dy=y-path.y,dz=z-path.z,length=Math.sqrt(dx*dx+dy*dy+dz*dz);
@@ -192,6 +197,8 @@ public final class Wardrobe {
                         default -> 0;
                     };
                     double lift=stroke.height+(stroke.pattern==4?.27*Math.sin(phase):stroke.pattern==2?.16*Math.cos(phase):0);
+                    WorldTrails.add(player.method_5667(),id,path.x+dx*t+nx*side,path.y+dy*t+lift,
+                        path.z+dz*t+nz*side,ticks);
                     mc.field_1713.method_3056(stroke.particle,path.x+dx*t+nx*side,path.y+dy*t+lift,
                         path.z+dz*t+nz*side,0,.013,0);
                     budget--;
@@ -199,6 +206,6 @@ public final class Wardrobe {
                 path.remainder=(path.remainder+length)%stroke.spacing;
             }
             path.x=x;path.y=y;path.z=z;path.style=id;path.lastTick=ticks;
-        }
+            return budget;
     }
 }

@@ -35,28 +35,12 @@ public final class Wearables {
         return class_5607.method_32110(data,48,24).method_32109();
     }
 
-    private static final Set<class_2350> faces=Set.of(class_2350.field_11043,class_2350.field_11035);
-    private static class_630 cutout(boolean curved){
-        var data=new class_5609();
-        int count=curved?4:1,width=16/count;
-        for(int i=0;i<count;i++){
-            float yaw=curved?(1.5f-i)*.27f:0;
-            float x=curved?(i-1.5f)*3.88f:0;
-            float z=curved?(Math.abs(i-1.5f)-.5f)*.98f:0;
-            var plane=class_5606.method_32108().method_32101(2*i*width,0)
-                .method_49304(-width/2f,-8,0,width,16,0,faces);
-            data.method_32111().method_32117("panel"+i,plane,class_5603.method_32091(x,0,z,0,yaw,0));
-        }
-        return class_5607.method_32110(data,32,16).method_32109();
-    }
-    private static final class_630 headLayer=cutout(true), flatLayer=cutout(false);
     private static List<Piece> load(String id) {
         var texture=class_2960.method_60655("vesper","textures/wear/"+id+".png");
         return switch(Closet.byId.get(id).group()){
             case "Capes" -> List.of(new Piece(capeMesh,texture,0));
             case "Wings" -> List.of(new Piece(wingMesh,texture,-1),new Piece(wingMesh,texture,1));
-            case "Headwear" -> List.of(new Piece(headLayer,texture,0));
-            default -> List.of(new Piece(flatLayer,texture,0));
+            default -> throw new IllegalArgumentException(id);
         };
     }
 
@@ -80,21 +64,10 @@ public final class Wearables {
             matrices.method_22903();
             model.method_63512().method_22703(matrices);
             ((item.group().equals("Headwear") || item.group().equals("Halos"))?model.field_3398:model.field_3391).method_22703(matrices);
-            switch(item.group()){
-                case "Headwear" -> matrices.method_22904(0,-.66,-.28);
-                case "Halos" -> {
-                    matrices.method_22904(0,-.85,0);
-                    matrices.method_22907(class_7833.field_40714.rotationDegrees(76));
-                    matrices.method_22905(.88f,.88f,.88f);
-                }
-                case "Companions" -> {
-                    matrices.method_22904(.44,-.18,.015);
-                    if(!(mc.field_1755 instanceof WardrobeScreen) && mc.field_1724!=null){
-                        var camera=mc.field_1773.method_19418();
-                        matrices.method_22907(class_7833.field_40716.rotationDegrees(state.field_53446-camera.method_19330()));
-                    }
-                    matrices.method_22905(.45f,.45f,.45f);
-                }
+            if(!item.group().equals("Wings") && !item.group().equals("Capes")){
+                SolidMesh.draw(id,matrices,queue,light);
+                matrices.method_22909();
+                continue;
             }
             if (item.group().equals("Capes")) {
                 matrices.method_22904(0,0,.21);
