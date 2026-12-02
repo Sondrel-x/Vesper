@@ -30,7 +30,7 @@ public final class Hud {
             case PLAYERS:{var net=mc.method_1562();return List.of("Players  "+(net==null?1:net.method_2880().size()));}
             case ADDRESS:{var server=mc.method_1558();return List.of(server==null?"Local world":server.field_3761);}
             case HEARTS:return List.of("Hearts  "+Math.ceil(player.method_6032())/2);
-            case SATURATION:return List.of("Saturation  "+Math.round(player.method_7344().method_3522()));
+            case SATURATION:return List.of("Saturation  "+Math.round(player.method_7344().method_7589()));
             case SPRINT:return List.of(player.method_5624()?"Sprinting":"Walking");
             case CLOCK:return List.of(java.time.LocalTime.now().format(CLOCK_FORMAT));
             case FPS:return List.of(mc.method_47599()+" FPS");
