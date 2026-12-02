@@ -31,6 +31,19 @@ test('verified clients see the same outfit until leave or expiry',async()=>{
     for(const style of ['tide,rose','no-such-item','corona,','badge,wisp']){
       assert.equal((await post('/sync',{style,players:[]},a))[0],400);
     }
+    const extended='twilight,v104,v205,v319,v411,v519';
+    const publish=(style,outfit)=>post('/sync',{catalog:2,style,outfit,players:[]},a);
+    assert.equal((await publish('twilight',extended))[0],200);
+    assert.equal((await observe())[alice],'twilight');
+    const readNew=async()=> (await post('/sync',{catalog:2,style:'badge',outfit:'badge',players:[alice]},b))[1].players[alice];
+    assert.equal(await readNew(),extended);
+    assert.equal((await publish('badge','v411,v519'))[0],200);
+    assert.equal((await observe())[alice],'badge');
+    assert.equal(await readNew(),'v411,v519');
+    assert.equal((await publish('badge','v411,v419'))[0],400);
+    assert.equal((await publish('badge','v520'))[0],400);
+    assert.equal((await publish('badge','nug_hoard,v411'))[0],400);
+    assert.equal((await publish('nug_hoard','nug_hoard,v411'))[0],403);
     time+=46000;
     assert.deepEqual(await observe(),{[bob]:'badge'});
     await post('/sync',{style:'ember',players:[]},a);
