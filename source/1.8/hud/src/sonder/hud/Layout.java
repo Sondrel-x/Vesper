@@ -5,14 +5,14 @@ import java.util.*;
 import net.fabricmc.loader.api.FabricLoader;
 
 public final class Layout {
-    enum Widget { FPS, PING, CPS, EFFECTS, ARMOR, COORDS, KEYS, FACING, SCOREBOARD }
+    enum Widget { FPS, PING, CPS, EFFECTS, ARMOR, COORDS, KEYS, FACING, SCOREBOARD, SPEED, PLAYERS, ADDRESS, HEARTS, SATURATION, SPRINT, CLOCK }
     static final Layout INSTANCE=new Layout(FabricLoader.getInstance().getConfigDir().resolve("sonder-hud.properties"));
     final Path file;
     final Properties values=new Properties();
     final Set<String> hidden=new HashSet<>();
     final double[][] positions=new double[Widget.values().length][2];
     final int[] scales=new int[Widget.values().length];
-    static final Set<String> OFF_BY_DEFAULT=Set.of("ARMOR","COORDS","KEYS","FACING");
+    static final Set<String> OFF_BY_DEFAULT=Set.of("ARMOR","COORDS","KEYS","FACING","SPEED","PLAYERS","ADDRESS","HEARTS","SATURATION","SPRINT","CLOCK");
     Layout(Path file){
         this.file=file;
         if(Files.isRegularFile(file))try(var in=Files.newInputStream(file)){values.load(in);}catch(IOException|IllegalArgumentException ex){System.err.println("Sonder HUD settings: "+ex.getMessage());}
