@@ -39,7 +39,7 @@ public final class Menu extends class_437 {
             button(g,x+10,y+142,w-20,17,"Widgets  "+(widgetPage+1)+" / "+pages+"   ›",false,mx,my,()->widgetPage=(widgetPage+1)%pages);
             button(g,x+10,y+163,col,22,"Move / resize HUD",true,mx,my,()->page=Page.MOVE);
             button(g,x+16+col,y+163,col,22,"Panel background",Hud.cfg.flag("background"),mx,my,()->Hud.cfg.toggle("background"));
-            Hud.text(g,"Right Shift opens or closes this menu.",x+10,y+188,Hud.MUTED);
+            button(g,x+10,y+186,w-20,15,"Layout: "+Hud.cfg.layoutName()+"   ›",true,mx,my,Hud.cfg::cycleLayout);
         }else{
             for(int i=0;i<2;i++){String key=i==0?"level":"timer";boolean on=Hud.cfg.flag(key);
                 button(g,x+10+i*(col+6),y+52,col,19,(on?"✓ ":"– ")+(i==0?"Effect levels":"Time remaining"),on,mx,my,()->Hud.cfg.toggle(key));}
