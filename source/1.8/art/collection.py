@@ -1,4 +1,5 @@
 """Bake the Constellation collection. Runtime only loads meshes for equipped pieces."""
+import atelier
 import colorsys
 import math
 import struct
@@ -85,53 +86,6 @@ def wings(i,c):
     pair=blank((192,96));pair.paste(ImageOps.mirror(side));pair.paste(side,(96,0))
     return atlas,pair
 
-def accessory(group,i,c):
-    boxes=[]
-    def box(col,x,y,z,w,h,depth):boxes.append((col,x,y,z,w,h,depth))
-    k=i//4
-    if group=='Halos':
-        n=10+2*(i%4)
-        for j in range(n):
-            a=j*math.tau/n
-            x,z=5.3*math.cos(a),4.8*math.sin(a)
-            y=-12-.4*math.sin(a*(1+i//5))
-            box(1+j%3,x-.6,y,z-.6,1.3,.55+(j%3==0)*.55,1.3)
-            if j%4==0:box(4,x-.3,y-.65,z-.3,.65,.65,.65)
-    elif group=='Headwear':
-        for s in (-1,1):
-            for j in range(4+k%3):
-                if i%4==0:x,y,z=4+j*.65,-8-j*.94,-.2+j*.28
-                elif i%4==1:x,y,z=1.2+j*.85,-8-abs(math.sin(j*2))*(2+k*.32),-4.15
-                elif i%4==2:x,y,z=2.4+j*.48,-8-j*.78,-1.5
-                else:x,y,z=1+j*.78,-8-math.sin(j*.8)*1.6,-4.35+j*.23
-                width=max(.65,2.4-j*.34)
-                box(min(4,1+j//2),s*x-width/2,y-1,z,width,2.1,1.4)
-                if i%4==0 and j==2:box(3,s*x-1,y-2.5,z,1,2.6,1)
-        if i%2:box(4,-.85,-9,-4.65,1.7,1.8,1)
-    else:
-        # Anchored on the shoulder, clear of the helmet and outside the torso.
-        x,y,z=6,-1.2,-.6
-        kind=i%5
-        box(1,x-1.45,y-2,z-1,2.9,2.5,2.2)
-        box(2,x-1.65,y-4.5,z-1.5,3.3,2.8,2.6)
-        for s in (-1,1):
-            box(4,x+s*.9-.22,y-3.6,z-1.65,.48,.55,.25)
-            if kind in (0,1,3):box(3,x+s*1.05-.38,y-5.15-(kind==3)*1.35,z-.7,.8,1+(kind==3)*1.35,.85)
-            if kind in (0,2,4):box(2,x+s*1.8-.45,y-2.9,z,.95,1.7+(kind==2)*.7,1.2)
-        if kind==0:box(3,x-.32,y-3.2,z-2,.64,.65,.8)
-        if kind in (1,2,3):box(3,x-.65,y-.9,z+1,1.3,1.2,1.2+kind*.45)
-        if kind==4:box(4,x-.55,y-5.5,z-.45,1.1,1.3,1.1)
-        box(3,x-.62,y-1.85,z-1.15,1.24,.85,.3)
-    atlas=Image.new('RGB',(128,256))
-    for j,color in enumerate(c):ImageDraw.Draw(atlas).rectangle((0,j*8,127,j*8+7),fill=color)
-    # Draw the icon from the same boxes as the in-game model using an orthographic view.
-    icon=blank((160,160));d=ImageDraw.Draw(icon)
-    def proj(x,y,z):return (80+6*x-2*z,90+6*y+2*z)
-    for color,x,y,z,w,h,l in sorted(boxes,key=lambda b:-b[3]):
-        for coords,n in [([(x,y,z),(x,y,z+l),(x+w,y,z+l),(x+w,y,z)],min(4,color+1)), ([(x+w,y,z),(x+w,y,z+l),(x+w,y+h,z+l),(x+w,y+h,z)],max(0,color-1)), ([(x,y,z),(x+w,y,z),(x+w,y+h,z),(x,y+h,z)],color)]:
-            d.polygon([proj(*p) for p in coords],fill=c[n])
-    return atlas,icon.crop(icon.getbbox()), boxes
-
 def refresh_originals():
     from flight import paint
     wing_styles = [
@@ -184,19 +138,14 @@ def bake():
     refresh_originals()
     catalog=[]
     for g,(group,names) in enumerate(GROUPS.items()):
-        names=names.split('|')
+        names=atelier.NAMES.get(group,names).split('|')
         assert len(names)==len(set(names))==20
         for i,name in enumerate(names):
             key=f'v{g}{i:02}';c=palette(i,g)
             if group=='Capes':atlas,icon=cape(i,c)
             elif group=='Wings':atlas,icon=wings(i,c)
-            elif group=='Trails':
-                atlas=None;icon=blank((32,32));d=ImageDraw.Draw(icon)
-                for j in range(3+i//5):mark(d,4+j*4,25-j*3+(j%2)*2,2+j%3,i,c)
             else:
-                atlas,icon,boxes=accessory(group,i,c)
-                mesh=struct.pack('>BbH',1,0,len(boxes))+b''.join(struct.pack('>B6f',*b) for b in boxes)
-                (ASSETS/'models/wear'/f'{key}.bin').write_bytes(mesh)
+                atlas,icon,c=atelier.bake_item(group,i,key,ASSETS)
             if atlas:atlas.save(ASSETS/'textures/wear'/f'{key}.png')
             icon=icon.crop(icon.getbbox())
             icon.thumbnail((58,58),Image.Resampling.LANCZOS)

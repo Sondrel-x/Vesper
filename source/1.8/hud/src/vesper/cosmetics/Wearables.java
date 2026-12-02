@@ -35,6 +35,22 @@ public final class Wearables {
         return class_5607.method_32110(data,48,24).method_32109();
     }
 
+    private static Piece sculpted(DataInputStream stream,class_2960 texture) throws IOException {
+        if(stream.readUnsignedByte()!=1)throw new IOException("Unknown wardrobe mesh version");
+        int count=stream.readUnsignedShort();
+        var data=new class_5609();
+        for(int i=0;i<count;i++){
+            int palette=stream.readUnsignedByte();
+            float x=stream.readFloat(), y=stream.readFloat(), z=stream.readFloat();
+            float w=stream.readFloat(), h=stream.readFloat(), d=stream.readFloat();
+            float pitch=stream.readFloat(), yaw=stream.readFloat(), roll=stream.readFloat();
+            var shape=class_5606.method_32108().method_32101(0,palette*8)
+                    .method_32097(-w/2,-h/2,-d/2,w,h,d);
+            data.method_32111().method_32117("piece"+i,shape,class_5603.method_32091(x,y,z,pitch,yaw,roll));
+        }
+        return new Piece(class_5607.method_32110(data,128,256).method_32109(),texture,0);
+    }
+
     private static List<Piece> load(String id) {
         var result = new ArrayList<Piece>();
         var texture = class_2960.method_60655("vesper","textures/wear/"+id+".png");
@@ -43,6 +59,7 @@ public final class Wearables {
         try (var stream = new DataInputStream(new BufferedInputStream(
                 Objects.requireNonNull(Wearables.class.getResourceAsStream("/assets/vesper/models/wear/"+id+".bin"))))) {
             int groups = stream.readUnsignedByte();
+            if(groups==0)return List.of(sculpted(stream,texture));
             for (int group=0; group<groups; group++) {
                 int side=stream.readByte();
                 var data=new class_5609();
