@@ -14,7 +14,11 @@ public final class Hud {
     static String label(Widget w){return switch(w){case SCOREBOARD->"Server scoreboard";case PING->"Server ping";case EFFECTS->"Potion effects";case KEYS->"Movement keys";case COORDS->"Coordinates";case FACING->"Direction";case ARMOR->"Armor durability";default->w.name();};}
     static List<class_1293> effects(){
         if(game().field_1724==null)return List.of();
-        return game().field_1724.method_6026().stream().sorted(Comparator.comparing(Hud::effectName)).toList();
+        var active=game().field_1724.method_6026();
+        // Keep Speed on the first row even when a server grants many effects.
+        return active.stream().sorted(Comparator
+            .comparing((class_1293 effect)->!effect.method_5579().equals(class_1294.field_5904))
+            .thenComparing(Hud::effectName)).toList();
     }
     static String effectName(class_1293 ef){return ef.method_5579().comp_349().method_5560().getString();}
     static String duration(int ticks){int seconds=Math.max(0,ticks)/20;return seconds/60+":"+(seconds%60<10?"0":"")+seconds%60;}
@@ -71,11 +75,14 @@ public final class Hud {
         if(preview&&result.isEmpty())result.add(Row.text(label(w)));
         return result;
     }
+    // Draw effects above the scoreboard when the two widgets overlap.
+    private static final List<Widget> DRAW_ORDER=java.util.stream.Stream.concat(
+        Arrays.stream(Widget.values()).filter(w->w!=Widget.EFFECTS),java.util.stream.Stream.of(Widget.EFFECTS)).toList();
     static void text(class_332 g,String s,int x,int y,int color){g.method_25303(game().field_1772,s,x,y,color);}
     public static boolean replaceBoard(){return !cfg.flag("SCOREBOARD")||cfg.customBoard()||game().field_1755 instanceof Menu menu&&menu.page==Menu.Page.MOVE;}
     public static EnumMap<Widget,Box> draw(class_332 g,boolean preview){
         var boxes=new EnumMap<Widget,Box>(Widget.class);int width=g.method_51421(),height=g.method_51443();
-        for(Widget w:Widget.values()){
+        for(Widget w:DRAW_ORDER){
             if(!cfg.flag(w.name()))continue;var rows=rows(w,preview);if(rows.isEmpty())continue;
             int bw=12+rows.stream().mapToInt(Row::width).max().orElse(48),bh=6+rows.stream().mapToInt(Row::height).sum();
             float scale=cfg.percent(w)/100f;int sw=(int)Math.ceil(bw*scale),sh=(int)Math.ceil(bh*scale);
