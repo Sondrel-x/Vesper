@@ -1,0 +1,17 @@
+name: Check Vesper wardrobe host
+on:
+  push:
+    paths: ['.github/workflows/check-wardrobe-host.yml']
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify wardrobe protocol
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://vesper-wardrobe.onrender.com
+          curl --silent --show-error --fail --retry 3 --max-time 100 --json '{}' "$base/challenge" | jq -e '.nonce | type == "string" and test("^[0-9a-f0-9]{40}$")'
+          status=$(curl --silent --show-error --max-time 30 --output /dev/null --write-out '%{http_code}' --json '{"style":"badge","players":[]}' "$base/sync")
+          test "$status" = 401
