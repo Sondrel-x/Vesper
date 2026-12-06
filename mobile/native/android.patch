@@ -2,7 +2,7 @@ diff --git a/app_pojavlauncher/build.gradle b/app_pojavlauncher/build.gradle
 index 11a696b..5921a91 100644
 --- a/app_pojavlauncher/build.gradle
 +++ b/app_pojavlauncher/build.gradle
-@@ -100,7 +100,7 @@ android {
+@@ -100,11 +100,11 @@ android {
      }
  
      defaultConfig {
@@ -10,7 +10,13 @@ index 11a696b..5921a91 100644
 +        applicationId "dev.sondrel.vesper"
          minSdkVersion 21
          targetSdkVersion 34
-         versionCode 10000000
+-        versionCode 10000000
++        versionCode 10000001
+-        versionName getVersionName()
++        versionName "1.9.0"
+         multiDexEnabled true //important
+         resValue 'string', 'curseforge_api_key', getCFApiKey()
+         externalNativeBuild {
 @@ -122,11 +122,11 @@ android {
              shrinkResources false
              proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
@@ -341,10 +347,10 @@ index 8a24841..e50248b 100644
 +        }
 +        if (new File(target.getPath() + ".removed").exists() || new File(target.getPath() + ".disabled").exists()) return;
 +        if (target.exists()) {
-+            if (!asset.equals("vesper/mods/sonder-hud.jar") && !asset.equals("vesper/mods/vesper-mobile-menu.jar")) return;
-+            try (InputStream old = ctx.getAssets().open(asset.equals("vesper/mods/sonder-hud.jar") ? "vesper-legacy-hud.bin" : asset);
++            if (!asset.equals("vesper/mods/sonder-hud.jar") && !asset.equals("vesper/mods/vesper-mobile-menu.jar") && !asset.equals("vesper/vesper-library/catalog.properties") && !asset.equals("vesper/vesper-library/dependencies.properties")) return;
++            try (InputStream old = ctx.getAssets().open(asset);
 +                 InputStream installed = new java.io.FileInputStream(target)) {
-+                if (org.apache.commons.io.IOUtils.contentEquals(old, installed) != asset.equals("vesper/mods/vesper-mobile-menu.jar")) return;
++                if (org.apache.commons.io.IOUtils.contentEquals(old, installed)) return;
 +            }
 +        }
 +        // The temp file and destination are on the same filesystem.
@@ -379,3 +385,51 @@ index 8a24841..e50248b 100644
  		
  
  		// Joystick(s) first, to workaround the touch dispatch
+diff --git a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/customcontrols/handleview/EditControlSideDialog.java b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/customcontrols/handleview/EditControlSideDialog.java
+index 47b9b68..3b9f152 100644
+--- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/customcontrols/handleview/EditControlSideDialog.java
++++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/customcontrols/handleview/EditControlSideDialog.java
+@@ -90,6 +90,12 @@ public class EditControlSideDialog extends SideDialogView {
+         buildColorSelector();
+         loadAdapter();
+         setupRealTimeListeners();
++        mDialogContent.findViewById(R.id.vesper_smaller).setOnClickListener(v -> scaleButton(0.8f));
++        mDialogContent.findViewById(R.id.vesper_larger).setOnClickListener(v -> scaleButton(1.25f));
++        mDialogContent.findViewById(R.id.vesper_hide).setOnClickListener(v -> {
++            mDisplayInGameCheckbox.setChecked(false);
++            mDisplayInMenuCheckbox.setChecked(false);
++        });
+     }
+ 
+     @Override
+@@ -97,6 +103,15 @@ public class EditControlSideDialog extends SideDialogView {
+         mColorSelector.disappear(true);
+     }
+ 
++    private void scaleButton(float scale) {
++        if (mCurrentlyEditedButton == null) return;
++        ControlData data = mCurrentlyEditedButton.getProperties();
++        int width = Math.max(1, Math.round(data.getWidth() * scale));
++        int height = Math.max(1, Math.round(data.getHeight() * scale));
++        mWidthEditText.setText(String.valueOf(width));
++        mHeightEditText.setText(String.valueOf(height));
++    }
++
+     private void buildColorSelector() {
+         mColorSelector = new ColorSelector(mParent.getContext(), mParent, null);
+     }
+diff --git a/app_pojavlauncher/src/main/res/layout/dialog_control_button_setting.xml b/app_pojavlauncher/src/main/res/layout/dialog_control_button_setting.xml
+index 048d12c..f38e8b7 100644
+--- a/app_pojavlauncher/src/main/res/layout/dialog_control_button_setting.xml
++++ b/app_pojavlauncher/src/main/res/layout/dialog_control_button_setting.xml
+@@ -496,5 +496,10 @@
+         app:layout_constraintTop_toBottomOf="@+id/visibility_game_checkbox" />
+ 
+ 
++    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" app:layout_constraintTop_toBottomOf="@id/visibility_menu_checkbox">
++        <Button android:id="@+id/vesper_smaller" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Smaller" android:textAllCaps="false"/>
++        <Button android:id="@+id/vesper_larger" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Larger" android:textAllCaps="false"/>
++        <Button android:id="@+id/vesper_hide" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Hide" android:textAllCaps="false"/>
++    </LinearLayout>
+ </androidx.constraintlayout.widget.ConstraintLayout>
+ 

@@ -14,7 +14,7 @@
                 <ImageView android:layout_width="56dp" android:layout_height="56dp"
                     android:src="@mipmap/ic_launcher" android:contentDescription="Vesper logo"/>
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:text="VESPER  /  MOBILE" android:textColor="#85E8C4"
+                    android:text="VESPER  /  MOBILE 1.9" android:textColor="#85E8C4"
                     android:textStyle="bold" android:letterSpacing="0.13" android:textSize="12sp" android:layout_marginTop="12dp"/>
                 <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:text="Your game. Your way." android:textSize="27sp" android:textStyle="bold"
@@ -53,7 +53,7 @@
                 android:textSize="12sp" android:layout_marginTop="20dp" android:layout_marginBottom="8dp"/>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
                 <Button android:id="@+id/custom_control_button" android:layout_width="0dp" android:layout_weight="1" android:layout_height="52dp"
-                    android:layout_marginEnd="4dp" android:background="@drawable/vesper_action" android:text="Touch controls"
+                    android:layout_marginEnd="4dp" android:background="@drawable/vesper_action" android:text="Edit touch buttons"
                     android:textColor="@color/primary_text" android:textAllCaps="false"/>
                 <Button android:id="@+id/open_files_button" android:layout_width="0dp" android:layout_weight="1" android:layout_height="52dp"
                     android:layout_marginStart="4dp" android:background="@drawable/vesper_action" android:text="Game files"

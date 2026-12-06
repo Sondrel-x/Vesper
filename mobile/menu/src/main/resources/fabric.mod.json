@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "vesper_mobile_menu",
-  "version": "1.0.3",
+  "version": "1.9.0",
   "name": "Vesper Mobile Menu",
   "environment": "client",
   "mixins": [

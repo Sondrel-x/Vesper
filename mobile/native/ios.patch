@@ -128,9 +128,9 @@ index b2a29e2..910ff0f 100644
 +        if ([fm fileExistsAtPath:[to stringByAppendingString:@".disabled"]] ||
 +            [fm fileExistsAtPath:[to stringByAppendingString:@".removed"]]) continue;
 +        if ([fm fileExistsAtPath:to]) {
-+            if (![relative isEqualToString:@"mods/sonder-hud.jar"] && ![relative isEqualToString:@"mods/vesper-mobile-menu.jar"]) continue;
-+            NSString *legacy = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"vesper-legacy-hud.bin"];
-+            if ([relative isEqualToString:@"mods/sonder-hud.jar"] ? ![fm contentsEqualAtPath:to andPath:legacy] : [fm contentsEqualAtPath:to andPath:from]) continue;
++            if (![relative isEqualToString:@"mods/sonder-hud.jar"] && ![relative isEqualToString:@"mods/vesper-mobile-menu.jar"] && ![relative isEqualToString:@"vesper-library/catalog.properties"] && ![relative isEqualToString:@"vesper-library/dependencies.properties"]) continue;
++            // Compare all launcher-managed assets against the current bundle.
++            if ([fm contentsEqualAtPath:to andPath:from]) continue;
 +        }
 +        // Upgrade the bundled menu and only the unmodified legacy HUD.
 +        NSError *error = nil;

@@ -15,7 +15,6 @@ import net.minecraft.client.gui.screens.packs.PackSelectionScreen;
 import net.minecraft.network.chat.Component;
 import sonder.hud.Menu;
 import vesper.cosmetics.WardrobeScreen;
-import vesper.cosmetics.MobileCape;
 
 public final class MobileMenu extends Screen {
     private final Screen parent;
@@ -63,7 +62,7 @@ public final class MobileMenu extends Screen {
                 performance = true;
                 rebuildWidgets();
             }).active = !inventory.isEmpty();
-            button("Import custom cape", x, y + 88, 200, this::importCape);
+
         } else {
             List<String> mods = inventory.stringPropertyNames().stream().sorted().toList();
             int rows = Math.max(1, (height - 95) / 21);
@@ -76,20 +75,6 @@ public final class MobileMenu extends Screen {
             button("Next", x + 102, height - 66, 98, () -> { page++; rebuildWidgets(); }).active = (page + 1) * rows < mods.size();
         }
         button("Back", x, height - 24, 200, this::onClose);
-    }
-
-    private void importCape() {
-        Path png = game.resolve("resourcepacks/vesper-cape.png");
-        if (!Files.isRegularFile(png)) {
-            status = "Place vesper-cape.png in resourcepacks";
-            return;
-        }
-        try {
-            MobileCape.equip(png);
-            status = "Custom cape equipped";
-        } catch (IOException ex) {
-            status = ex.getMessage();
-        }
     }
 
     private Path target(String slug) { return game.resolve("mods").resolve(inventory.getProperty(slug)); }

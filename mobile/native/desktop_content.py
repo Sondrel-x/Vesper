@@ -12,19 +12,23 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[2]
 OUTPUT = ROOT / "mobile/desktop-content"
-INSTALLER = "Vesper-Launcher-Setup-1.6-Windows-x64.exe"
-HASH = "68afed7107db052c3a216590e5d54828632b34da32e9c6c9c42d165d27e63a6d"
+INSTALLER = "Vesper-Launcher-Setup-1.9-Windows-x64.exe"
+HASH = "d509a3505ade71180e3acb5ae1855b9d12e72f6b9c446d1d924b46a336ba1471"
 
 
 def stage_packs(work):
     installer = work / INSTALLER
     subprocess.run(["curl", "-fLSs", "--retry", "3", "-o", installer,
-                    "https://github.com/Sondrel-x/Vesper/releases/download/v1.6/" + INSTALLER],
+                    "https://github.com/Sondrel-x/Vesper/releases/download/v1.9/" + INSTALLER],
                    check=True)
     if hashlib.sha256(installer.read_bytes()).hexdigest() != HASH:
         raise ValueError("Desktop installer checksum mismatch")
-    subprocess.run(["7z", "x", "-y", "-o" + str(work), installer, "packs/*.zip"], check=True)
-    setup = (ROOT / "source/1.6/installer/setup.nsi").read_text()
+    subprocess.run(["7z", "x", "-y", "-o" + str(work), installer, "packs/*.zip", "Source.zip"], check=True)
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    with ZipFile(work / "Source.zip") as release:
+        setup = release.read("installer/setup.nsi").decode()
+        for asset in ("sonder-hud.jar", "catalog.tsv"):
+            (OUTPUT / asset).write_bytes(release.read("resources/" + asset))
     names = re.findall(r'^\s*File "../../upload/([^"]+\.zip)"', setup, re.MULTILINE)
     if not names:
         raise ValueError("Desktop pack inventory is empty")

@@ -58,8 +58,8 @@ def stage(platform, root):
     (version_dir / (VERSION + ".json")).write_bytes(manifest)
     mods = payload / "mods"
     mods.mkdir(exist_ok=True)
-    shutil.copyfile(RES / "sonder-hud.jar", dest / "vesper-legacy-hud.bin")
-    shutil.copyfile(MOBILE / "native/wardrobe/sonder-hud.jar", mods / "sonder-hud.jar")
+    shared = MOBILE / "desktop-content"
+    shutil.copyfile(shared / "sonder-hud.jar", mods / "sonder-hud.jar")
     shutil.copyfile(MOBILE / "options.txt", payload / "options.txt")
     # Graphics backends differ across phones. Keep renderer replacements optional.
     enabled = {"fabric-api", "lithium", "ferrite-core", "krypton", "fast-ip-ping", "modmenu", "appleskin",
@@ -67,13 +67,13 @@ def stage(platform, root):
                "fzzy_config", "zconfig", "fabric-language-kotlin"}
     optional = {"sodium", "sodium-relief", "moreculling", "immediatelyfast",
                 "better-block-entities", "badoptimizations", "threadtweak",
-                "c2me-fabric", "modernfix", "particle_core", "zfastnoise", "iris"}
+                "c2me-fabric", "modernfix", "rrls", "ohNO6lps", "fadeless", "particle_core", "zfastnoise", "iris"}
     library = payload / "vesper-library"
     library.mkdir()
     inventory = {}
     metadata = {}
     wanted = enabled | optional
-    with (RES / "catalog.tsv").open() as f:
+    with (shared / "catalog.tsv").open() as f:
         for _, slug, _, name, sha, url, *_ in csv.reader(f, delimiter="\t"):
             if slug in wanted:
                 jar = download(url)
@@ -98,13 +98,12 @@ def stage(platform, root):
     (library / "dependencies.properties").write_text("".join(
         f"{slug}={','.join(required)}\n" for slug, required in sorted(dependencies.items())
     ), encoding="ascii")
-    shared = MOBILE / "desktop-content"
     for folder in ("resourcepacks", "shaderpacks"):
         shutil.copytree(shared / folder, payload / folder, dirs_exist_ok=True)
     shutil.copyfile(shared / "vesper-mobile-ui.jar", mods / "vesper-mobile-ui.jar")
     shutil.copyfile(shared / "vesper-mobile-menu.jar", mods / "vesper-mobile-menu.jar")
     with ZipFile(mods / "sonder-hud.jar") as hud:
-        for asset in ("vesper/cosmetics/WardrobeScreen.class", "vesper/cosmetics/CustomCloth.class",
+        for asset in ("vesper/cosmetics/WardrobeScreen.class", "vesper/cosmetics/WorldTrails.class", "assets/vesper/models/solid/v132.bin",
                       "assets/vesper/textures/gui/sprites/wardrobe/sin_wrath.png",
                       "assets/vesper/textures/font/badge.png"):
             if asset not in hud.namelist():
