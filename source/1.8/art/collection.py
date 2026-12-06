@@ -64,31 +64,7 @@ def cape(i,c):
     atlas=Image.new('RGBA',(256,128),c[0]);atlas.paste(face,(4,4));atlas.paste(ImageOps.mirror(face),(48,4))
     return atlas,face
 
-def wings(i,c):
-    side=blank((96,96));d=ImageDraw.Draw(side);n=4+i//4;kind=i%4
-    for j in reversed(range(n)):
-        t=(j+1)/n
-        end=(int(22+71*t),int(89-64*t+(8 if kind==1 else 0)*math.sin(j)))
-        if kind==0:
-            root=(int(6+25*t),int(40-16*t)); points=[root,(end[0]-9,end[1]-12),end,(end[0]-16,end[1]+2),(1,47)]
-        elif kind==1:
-            points=[(1,46),(42,10+i//4),(end[0],end[1]-8),(end[0]-6,end[1]-1),(end[0]-12,end[1]+8)]
-        elif kind==2:
-            root=(2,48); end=(int(42+50*t),int(88-84*t))
-            points=[root,(end[0]-21,end[1]-3),(end[0]-7,end[1]-6),end,(end[0]+1,end[1]+9),(end[0]-10,end[1]+16)]
-        else:
-            points=[(2,47),(end[0]-14,end[1]-9),end,(end[0]-10,end[1]+12)]
-        d.polygon(points,fill=c[1+j%2],outline=c[0]);d.line([(4,46),end],fill=c[3])
-        if kind==2:mark(d,end[0]-10,end[1]+4,3,j,c)
-    atlas=blank((192,96))
-    for j in range(3):
-        strip=ImageOps.mirror(side.crop((32*j,0,32*j+32,96)))
-        for k in (0,32):atlas.paste(strip,(64*j+k,0))
-    pair=blank((192,96));pair.paste(ImageOps.mirror(side));pair.paste(side,(96,0))
-    return atlas,pair
-
 def refresh_originals():
-    from flight import paint
     wing_styles = [
         ('luna', ['171722','333044','514765','82789c','bec8e2']),
         ('koi', ['311d2a','73323a','ad5043','ee8854','ffdd93']),
@@ -102,20 +78,8 @@ def refresh_originals():
         for path in [ROOT/'resources/wardrobe-icons',ASSETS/'textures/gui/sprites/wardrobe']:thumb.save(path/f'{key}.png')
     for j,(key,hexes) in enumerate(wing_styles):
         c=[tuple(bytes.fromhex(h)) for h in hexes]
-        _,pair=paint(j+6,c)
-        side=pair.crop((192,0,384,192))
-        # Embroidered markings follow the carved edge and stay within the original silhouette.
-        ink=ImageDraw.Draw(side)
-        mask=side.getchannel('A')
-        for k in range(5):
-            mark(ink,41+k*16,68-k*4,2+(k%2),j,c)
-        side.putalpha(mask)
-        atlas=blank((384,192))
-        for k in range(3):
-            strip=ImageOps.mirror(side.crop((64*k,0,64*k+64,192)))
-            for offset in (0,64):atlas.paste(strip,(128*k+offset,0))
-        atlas.save(ASSETS/'textures/wear'/f'{key}.png')
-        pair.paste(ImageOps.mirror(side));pair.paste(side,(192,0))
+        from wing_models import bake as bake_wing
+        pair=bake_wing(j,'moth' if key=='prism' else 'bird',key,c,ASSETS)
         save_icon(key,pair)
     for i,key in enumerate(['frost','petal','comet','wisp']):
         icon=blank((40,40));d=ImageDraw.Draw(icon)
@@ -168,7 +132,9 @@ def bake():
         for i,name in enumerate(names):
             key=f'v{g}{i:02}';c=palette(i,g)
             if group=='Capes':atlas,icon=cape(i,c)
-            elif group=='Wings':atlas,icon=wings(i,c)
+            elif group=='Wings':
+                from wing_models import bake as bake_wing
+                atlas,icon=None,bake_wing(i,('bird','dragon','moth','crystal')[i%4],key,c,ASSETS)
             elif group=='Companions':atlas,icon=None,portrait(i)
             else:
                 atlas,icon,c=painted.make(group,i,key,ASSETS)

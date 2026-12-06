@@ -6,10 +6,7 @@ import net.minecraft.*;
 
 /** Armor-independent player feature. The row meshes are baked once, then posed with the avatar. */
 public final class Wearables {
-    private record Piece(class_630 mesh, class_2960 texture, int side) {}
-    private static final Map<String,List<Piece>> meshes = new HashMap<>();
-
-    private static final class_630 wingMesh = makeWings();
+    private static final Map<String,class_2960> capeTextures=new HashMap<>();
     private static final class_630 capeMesh = makeCape();
 
     private static class_630 makeCape() {
@@ -23,25 +20,15 @@ public final class Wearables {
         if (!Closet.slot(Wardrobe.styleFor(owner),"Capes").isEmpty()) state.field_53532=false;
     }
 
-    private static class_630 makeWings() {
-        var data=new class_5609();
-        var parent=data.method_32111();
-        float[] bends={-.24f,.46f,.25f};
-        for(int i=0;i<bends.length;i++) {
-            var face=class_5606.method_32108().method_32101(i*16,0)
-                .method_49304(0,0,0,8,24,0,Set.of(class_2350.field_11035));
-            parent=parent.method_32117("panel"+i,face,class_5603.method_32091(i==0?1:8,i==0?-8:0,i==0?6.3f:0,0,bends[i],0));
+    private static void drawWings(String id,class_4587 matrices,class_11659 queue,int light,float age){
+        float sweep=10+(float)Math.sin(age*.12)*6;
+        for(int side=-1;side<=1;side+=2){
+            matrices.method_22903();
+            matrices.method_22904(side*.105,.12,.205);
+            matrices.method_22907(class_7833.field_40716.rotationDegrees(-side*sweep));
+            SolidMesh.draw(side<0?id+"_left":id,matrices,queue,light,false);
+            matrices.method_22909();
         }
-        return class_5607.method_32110(data,48,24).method_32109();
-    }
-
-    private static List<Piece> load(String id) {
-        var texture=class_2960.method_60655("vesper","textures/wear/"+id+".png");
-        return switch(Closet.byId.get(id).group()){
-            case "Capes" -> List.of(new Piece(capeMesh,texture,0));
-            case "Wings" -> List.of(new Piece(wingMesh,texture,-1),new Piece(wingMesh,texture,1));
-            default -> throw new IllegalArgumentException(id);
-        };
     }
 
     private record Outfit(String style,List<Closet.Item> items,float haloLift) {}
@@ -309,16 +296,11 @@ public final class Wearables {
                 float lean = Math.clamp(7f+state.field_53536+state.field_53537*.5f,5f,75f);
                 matrices.method_22907(class_7833.field_40714.rotationDegrees(lean));
             }
-            for (var piece:meshes.computeIfAbsent(id,Wearables::load)) {
-                matrices.method_22903();
-                if (piece.side!=0) {
-                    matrices.method_22905(piece.side,1,1);
-                    matrices.method_22904(0,0,.38);
-                    matrices.method_22907(class_7833.field_40716.rotationDegrees((float)(6+6*Math.sin(state.field_53328*.12))));
-                    matrices.method_22904(0,0,-.38);
-                }
-                queue.method_73491(piece.mesh,matrices,class_12249.method_75994(piece.texture),light,class_4608.field_21444,null);
-                matrices.method_22909();
+            if(item.group().equals("Wings")){
+                drawWings(id,matrices,queue,light,state.field_53328);
+            }else{
+                var texture=capeTextures.computeIfAbsent(id,key->class_2960.method_60655("vesper","textures/wear/"+key+".png"));
+                queue.method_73491(capeMesh,matrices,class_12249.method_75994(texture),light,class_4608.field_21444,null);
             }
             matrices.method_22909();
         }
