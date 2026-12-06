@@ -20,11 +20,78 @@ def feather(d, root, tip, width, ink):
     d.point(pt(.26,-.6),fill=4)
 
 
+def membrane(index):
+    # Width, height and rake of the outer spars give each species its own outline.
+    wrist, peak, edge, spur, finger, heel = {
+        1: ((24,13),(34,3),(46,21),(43,33),(29,39),(11,35)),
+        5: ((26,17),(36,0),(46,19),(46,32),(33,40),(14,37)),
+        9: ((19,9),(27,1),(43,20),(39,38),(25,45),(9,35)),
+        13:((17,12),(23,2),(45,18),(42,29),(29,44),(12,40)),
+        17:((23,15),(30,1),(45,16),(43,37),(26,41),(8,34)),
+    }[index]
+    root=(0,29)
+    im=Image.new('L',(SIZE,SIZE),CLEAR)
+    d=ImageDraw.Draw(im)
+    d.polygon([root,wrist,peak,edge,spur,(40,30),finger,(24,33),heel,(8,30),(1,33)],
+              fill=2)
+    # Broad patches give the leather depth on a coarse Minecraft pixel grid.
+    for y in range(SIZE):
+        for x in range(SIZE):
+            if im.getpixel((x,y))==CLEAR: continue
+            panel=(x//4+2*(y//4)+index)%7
+            shade=1 if y<7 or (x+y//2)%19<3 else 2
+            if y>11 and panel in (1,2): shade=3
+            im.putpixel((x,y),shade)
+    for a,b in [(root,wrist),(wrist,peak),(wrist,edge),(wrist,spur),(wrist,finger),(wrist,heel)]:
+        d.line([a,b],fill=0,width=2 if b==edge else 3)
+    d.line([peak,edge],fill=1,width=1)
+    d.line([root,(9,24),wrist],fill=1,width=1)
+    return im
+
+
+def crest(index):
+    # Two tiers of broad, recurved feathers, with a coiled covert over the quills.
+    im=Image.new('L',(SIZE,SIZE),CLEAR)
+    d=ImageDraw.Draw(im)
+    lift=index%5
+    for j in range(5):
+        y=4+j*4
+        d.polygon([(1,22),(9,y+8),(23,y+7),(46-j*3,y-lift),(41-j*3,y+6),
+                   (24,y+13),(11,y+13)],fill=1+j%2,outline=0)
+        d.line([(7,y+9),(23,y+9),(41-j*3,y+3-lift)],fill=3)
+    for j in range(3):
+        feather(d,(6+j*3,23),(15+j*5,41-j*2),3.6,2)
+    d.arc((4,16,20,30),15,325,fill=3,width=2)
+    return im
+
+
+def blades(index):
+    im=Image.new('L',(SIZE,SIZE),CLEAR)
+    d=ImageDraw.Draw(im)
+    pivot=(13,15)
+    for j,(u,v) in enumerate([(46,10),(44,22),(37,34),(26,42)]):
+        base=(pivot[0]+j,pivot[1]+2*j)
+        d.line([(1,21),base,(u-7,v-2)],fill=0,width=5)
+        d.line([base,(u-6,v-2)],fill=1,width=2)
+        dx,dy=u-base[0],v-base[1]
+        length=(dx*dx+dy*dy)**.5
+        def point(t,w):
+            return (round(base[0]+t*dx-w*dy/length),round(base[1]+t*dy+w*dx/length))
+        d.polygon([point(.43,-1.4),point(.88,-2.5),point(1,0),point(.96,1.8),point(.43,1)],fill=3)
+        d.line([point(.52,-.7),point(.93,-1)],fill=4)
+    d.polygon([(2,23),(7,11),(18,9),(21,15),(15,19),(8,18)],fill=1,outline=0)
+    d.line([(5,19),(10,13),(17,12)],fill=2,width=2)
+    return im
+
+
 def paint(index,family):
     im=Image.new('L',(SIZE,SIZE),CLEAR)
     d=ImageDraw.Draw(im)
     spread=index%4
     sweep=index//4%4
+    if family=='dragon': return membrane(index)
+    if family=='crystal' and index in (3,15): return blades(index)
+    if family=='bird' and index in (0,8,12): return crest(index)
     if family=='bird':
         # The distal primaries overlap like shingles. Gaps remain between their tips.
         for j in reversed(range(7)):
@@ -33,17 +100,6 @@ def paint(index,family):
             feather(d,(1+2*j,17-j),(7+j*5,30-j*4),3,2)
         for j in reversed(range(5)):
             feather(d,(2+j,16-j),(8+j*4,20-j*3),2.5,2)
-    elif family=='dragon':
-        wrist=(19,5+sweep)
-        tips=[(46,2+spread),(43,16),(36,28+sweep),(25,36),(13,41-spread),(1,23)]
-        for j,(a,b) in enumerate(zip(tips,tips[1:])):
-            notch=((a[0]+b[0]+wrist[0])//3,(a[1]+b[1]+wrist[1])//3)
-            d.polygon([wrist,a,notch,b],fill=1+j%2,outline=0)
-            mid=((wrist[0]*2+a[0])//3,(wrist[1]*2+a[1])//3)
-            d.line([wrist,mid,a],fill=3)
-            d.point((mid[0]+1,mid[1]),fill=4)
-        d.line([(0,19),(9,9),wrist,tips[0]],fill=3,width=2)
-        d.line([(8,10),(16,4+sweep),wrist],fill=4)
     elif family=='moth':
         for poly in [[(0,19),(10,12),(25,5),(45,1+spread),(43,12),(36,20),(24,25),(9,25)],
                      [(0,20),(13,20),(26,22),(37,29),(32,34),(23,36),(18,44-sweep),(14,36),(6,32)]]:
@@ -97,7 +153,13 @@ def rectangles(cells):
 
 
 def bake(index,family,key,colors,assets):
-    mask=paint(index,family)
+    if key=="v105":
+        colors=[(20,16,26),(43,32,57),(65,44,84),(85,58,107),(109,83,131)]
+    if key=="v107":
+        colors=[(56,40,37),(112,75,47),(169,119,66),(225,184,115),(255,229,166)]
+        mask=crest(index)
+    else:
+        mask=paint(index,family)
     pixels={(x,y):c for y in range(SIZE) for x in range(SIZE) if (c:=mask.getpixel((x,y)))!=CLEAR}
     atlas=Image.new('RGBA',(64,64))
     for pos,c in pixels.items(): atlas.putpixel(pos,(*colors[c],255))

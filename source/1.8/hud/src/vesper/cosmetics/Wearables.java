@@ -28,6 +28,7 @@ public final class Wearables {
             matrices.method_22903();
             matrices.method_22904(side*.105,.12,.205);
             matrices.method_22907(class_7833.field_40716.rotationDegrees(-side*sweep));
+            if(id.equals("v105")) matrices.method_22905(.81f,1.12f,.86f);
             SolidMesh.drawWing(side<0?id+"_left":id,id,matrices,queue,light);
             matrices.method_22909();
         }
