@@ -1,7 +1,19 @@
 # Vesper
 Vesper is a performance-focused Minecraft Java launcher for Windows with fast launches, account switching, customizable profiles, and built-in Modrinth browsing.
 
-## What’s new in 1.8
+## What’s new in 1.9
+
+Launch a **Fabric 1.21.11** profile with **Vesper HUD enabled**, then press **Right Shift → Wardrobe**.
+
+- **37 wing designs.** Open **Wings** for Aurora Bat’s peaked violet membranes, Glass Seraph’s gold feathers, and Star Blades’ mechanical spokes. Thirteen new pairs include Twin Seraph, Wildwood, Graveborn, Deep Echo, Astral Rook, and Red Lightning. Wings fold closer while standing and spread during movement or gliding.
+- **20 animal companions.** Open **Companions** to equip a cat resting across your helmet, a curled fox, a rabbit with tucked paws, or a shoulder parrot. Look for paw stretches, ear twitches, hops, and wing flutters.
+- **Armor and cosmetic placement.** Headwear fits above the vanilla helmet crown. Halos rise over head-mounted pets, with extra room for rabbit ears. Equipped wardrobe items stay visible during invisibility. Movement trails pause while sneaking.
+- **Capes, outfits, and sharing.** Browse all six categories in the wardrobe and save combinations in **Outfits**. The updated wardrobe service supports the 13 additional wing IDs while preserving compatible outfits and Tab badges for older clients. Multiplayer display of the new pairs requires the updated service and client.
+- **Right Shift HUD.** Open **Widgets** for speed, online players, server address, hearts, saturation, sprint, and clock. Use **Move / resize HUD** to place them and **Potion effects** to choose what appears.
+
+Download the **Windows x64 EXE**, accept the launcher’s update prompt, or extract and run the same installer from the ZIP.
+
+## Previous update · 1.8
 
 Open **Right Shift → Wardrobe** in a Fabric 1.21.11 profile with Vesper HUD enabled.
 
@@ -33,21 +45,21 @@ Open **Right Shift → Wardrobe** in a Fabric 1.21.11 profile with Vesper HUD en
 
 ## Review the code before installing
 
-You're welcome to inspect Vesper before deciding whether to run it. The links below open the source files from the `Source.zip` bundled with the Vesper 1.8 installer. You can read them right here on GitHub.
+You're welcome to inspect Vesper before deciding whether to run it. The links below open the source files from the `Source.zip` bundled with the Vesper 1.9 installer. You can read them right here on GitHub.
 
-- [Windows launcher and Java runtime download](source/1.8/windows/main.go)
-- [Windows installer script](source/1.8/installer/setup.nsi)
-- [Minecraft account sign-in](source/1.8/src/Accounts.java) and [Windows credential protection](source/1.8/windows/vault_windows.go)
-- [Launcher update checks](source/1.8/src/ReleaseUpdates.java) and [all included launcher and HUD source files](source/1.8)
+- [Windows launcher and Java runtime download](source/1.9/windows/main.go)
+- [Windows installer script](source/1.9/installer/setup.nsi)
+- [Minecraft account sign-in](source/1.9/src/Accounts.java) and [Windows credential protection](source/1.9/windows/vault_windows.go)
+- [Launcher update checks](source/1.9/src/ReleaseUpdates.java) and [all included launcher and HUD source files](source/1.9)
 
 ## Windows SmartScreen and download verification
 
 Windows may show **“Windows protected your PC”** when SmartScreen has limited reputation information about a download or its publisher. If you see that warning, you can close the installer while you review the code and check your download. [How Microsoft Defender SmartScreen works](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
 
-Download the installer from the [official Vesper 1.8 release](https://github.com/Sondrel-x/Vesper/releases/tag/v1.8). To check your copy, open PowerShell in the folder containing the file and run:
+Download the installer from the [official Vesper 1.9 release](https://github.com/Sondrel-x/Vesper/releases/tag/v1.9). To check your copy, open PowerShell in the folder containing the file and run:
 
 ```powershell
-Get-FileHash .\Vesper-Launcher-Setup-1.8-Windows-x64.exe -Algorithm SHA256
+Get-FileHash .\Vesper-Launcher-Setup-1.9-Windows-x64.exe -Algorithm SHA256
 ```
 
-Compare the result with the installer checksum on the [Vesper 1.8 release page](https://github.com/Sondrel-x/Vesper/releases/tag/v1.8).
+Compare the result with the installer checksum on the [Vesper 1.9 release page](https://github.com/Sondrel-x/Vesper/releases/tag/v1.9).

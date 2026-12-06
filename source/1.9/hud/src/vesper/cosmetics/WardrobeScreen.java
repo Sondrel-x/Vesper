@@ -1,0 +1,120 @@
+package vesper.cosmetics;
+
+import net.minecraft.*;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Right Alt opens the wardrobe over the current world. */
+public final class WardrobeScreen extends class_437 {
+    private static final int INK=0xfff5ecff, SOFT=0xffb9aec8, ACCENT=0xffccadff;
+    private static final List<String> tabs=List.of("Capes","Wings","Headwear","Trails","Halos","Companions","Outfits");
+    private record Hit(int x,int y,int w,int h,Runnable action){
+        boolean contains(double px,double py){return px>=x && px<x+w && py>=y && py<y+h;}
+    }
+    private final List<Hit> hits=new ArrayList<>();
+    private String category="Capes";
+    private int mx,my;
+    private int view, page;
+    private String piece="twilight";
+    public WardrobeScreen(){super(class_2561.method_43470("Vesper wardrobe"));}
+    @Override public boolean method_25421(){return false;}
+    @Override public void method_25419(){class_310.method_1551().method_1507(new sonder.hud.Menu());}
+    private void text(class_332 g,String s,int x,int y,int color){g.method_25303(field_22793,s,x,y,color);}
+    private void tile(class_332 g,int x,int y,int w,int h,boolean active,Runnable action){
+        var hit=new Hit(x,y,w,h,action); hits.add(hit);
+        g.method_25294(x,y,x+w,y+h,active?0xff493d60:hit.contains(mx,my)?0xff393343:0xff2b2635);
+        if(active)g.method_25294(x,y,x+2,y+h,ACCENT);
+    }
+    private void button(class_332 g,int x,int y,int w,String s,boolean active,Runnable action){
+        tile(g,x,y,w,17,active,action);text(g,s,x+5,y+4,INK);
+    }
+    private void icon(class_332 g,String id,int x,int y,int size){
+        g.method_52706(class_10799.field_56883,class_2960.method_60655("vesper","wardrobe/"+id),x,y,size,size);
+    }
+    @Override public void method_25394(class_332 g,int mouseX,int mouseY,float delta){
+        hits.clear(); mx=mouseX;my=mouseY;
+        int w=Math.min(480,field_22789-6),h=Math.min(219,field_22790-6);
+        int x=(field_22789-w)/2,y=(field_22790-h)/2;
+        int rail=w>=370?74:67, preview=w>=370?108:75;
+        int body=x+rail+8, right=x+w-preview, grid=right-body-5;
+        g.method_25294(x,y,x+w,y+h,0xf41c1824);
+        g.method_25294(x,y,x+rail,y+h,0xf5221b2c);
+        g.method_25294(x,y,x+w,y+2,0xffa484ce);
+        text(g,"VESPER",x+6,y+10,ACCENT);
+        for(int i=0;i<tabs.size();i++){
+            String tab=tabs.get(i);button(g,x+3,y+26+i*Math.min(20,Math.max(17,(h-28)/7)),rail-6,tab,category.equals(tab),()->{category=tab;page=0;});
+        }
+        text(g,category,body,y+10,INK);
+        int rowY=y+28,available=h-66;
+        if(category.equals("Outfits")){
+            for(int i=0;i<3;i++){
+                final int slot=i;int line=y+30+i*36;String saved=Wardrobe.saved(i);
+                text(g,"Look "+(i+1)+(saved.isEmpty()?"  ·  Empty":""),body,line,SOFT);
+                int half=(grid-3)/2;
+                button(g,body,line+11,half,"Save",false,()->Wardrobe.set("look"+slot,Wardrobe.selected()));
+                if(Closet.valid(saved))button(g,body+half+3,line+11,half,"Wear",false,()->Wardrobe.set("style",saved));
+            }
+        }else{
+            var items=Closet.items.stream().filter(i->i.group().equals(category) && CapeAccess.allows(i.id(),Wardrobe.account())).toList();
+            int cols=2,cw=(grid-3)/cols,ch=Math.min(49,(available-6)/3);
+            int pages=(items.size()+5)/6;
+            if(pages>1){
+                int left=body+grid-64;
+                button(g,left,y+5,18,"<",false,()->page=(page+pages-1)%pages);
+                text(g,(page+1)+"/"+pages,left+21,y+9,SOFT);
+                button(g,left+46,y+5,18,">",false,()->page=(page+1)%pages);
+            }
+            for(int i=0;i<Math.min(6,items.size()-page*6);i++){
+                var item=items.get(page*6+i);int cx=body+(i%cols)*(cw+3),cy=rowY+(i/cols)*(ch+3);
+                boolean worn=Closet.slot(Wardrobe.selected(),category).equals(item.id());
+                tile(g,cx,cy,cw,ch,worn,()->{piece=item.id();Wardrobe.set("style",Closet.toggle(Wardrobe.selected(),item));});
+                int size=Math.max(10,Math.min(29,ch-13));
+                icon(g,item.id(),cx+(cw-size)/2,cy+2,size);
+                text(g,item.name(),cx+Math.max(2,(cw-field_22793.method_1727(item.name()))/2),cy+ch-10,worn?INK:SOFT);
+            }
+        }
+        var player=class_310.method_1551().field_1724;
+        g.method_25294(right,y+25,x+w-4,y+h-34,0xff24202f);
+        text(g,"Fitting room",right+5,y+10,SOFT);
+        if(view==2){
+            int size=Math.min(preview-12,h-91);
+            icon(g,piece,right+(preview-size)/2,y+32,size);
+        }else if(player!=null){
+            int bottom=y+h-54;
+            if(view==1){
+                var state=class_310.method_1551().method_1561().method_3953(player).method_62425(player,1f);
+                state.field_61820=0xf000f0; state.field_61823.clear(); state.field_61821=0;
+                if(state instanceof class_10042 living){living.field_53446=16;living.field_53447=0;living.field_53448=0;}
+                g.method_70856(state,Math.max(18,(bottom-y-36)/2),new org.joml.Vector3f(0,state.field_53330/2+.0625f,0),new org.joml.Quaternionf().rotateZ((float)Math.PI),new org.joml.Quaternionf(),right,y+27,x+w-4,bottom);
+            }else class_490.method_2486(g,right,y+27,x+w-4,bottom,Math.max(18,(bottom-y-36)/2),.0625f,mx,my,player);
+        }
+        if(view!=2 && Wardrobe.enabled() && player!=null){
+            var trail=Closet.byId.get(Closet.slot(Wardrobe.selected(),"Trails"));
+            if(trail!=null){
+                double time=(System.nanoTime()%2400000000L)/2400000000.0;
+                for(int i=0;i<5;i++){
+                    double t=(time+i*.2)%1;
+                    int px=right+6+(int)(t*(preview-24));
+                    int py=y+h-68+(int)(6*Math.sin(t*Math.PI*2));
+                    icon(g,trail.id(),px,py,8);
+                }
+            }
+        }
+        hits.add(new Hit(right,y+25,preview-4,h-60,()->view=(view+1)%3));
+        text(g,new String[]{"View back","View item","View front"}[view],right+5,y+h-66,SOFT);
+        int ix=right+3, iconSize=Math.min(16,(preview-8)/Closet.groups.size()-1);
+        for(String group:Closet.groups){
+            String id=Closet.slot(Wardrobe.selected(),group);if(!id.isEmpty()){icon(g,id,ix,y+h-52,iconSize);ix+=iconSize+1;}
+        }
+        button(g,body,y+h-27,grid,"Cosmetics: "+(Wardrobe.enabled()?"On":"Off"),Wardrobe.enabled(),
+            ()->Wardrobe.set("cosmeticsEnabled",Boolean.toString(!Wardrobe.enabled())));
+        button(g,right,y+h-27,preview-4,"Back",false,this::method_25419);
+        if(Wardrobe.enabled() && hits.get(hits.size()-2).contains(mx,my))
+            text(g,Wardrobe.status,body,y+h-10,SOFT);
+    }
+    @Override public boolean method_25402(class_11909 click,boolean twice){
+        if(click.method_74245()!=0)return false;
+        for(var hit:hits)if(hit.contains(click.comp_4798(),click.comp_4799())){hit.action.run();return true;}
+        return false;
+    }
+}

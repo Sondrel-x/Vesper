@@ -1,0 +1,1 @@
+{"required":true,"package":"vesper.cosmetics.mixin","compatibilityLevel":"JAVA_21","client":["TabMixin","TickMixin","WorldTrailMixin","WearableLayerMixin","WardrobeAssetsMixin","CapeSkinMixin"],"injectors":{"defaultRequire":1}}
