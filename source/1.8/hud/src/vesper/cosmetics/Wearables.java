@@ -20,13 +20,15 @@ public final class Wearables {
         if (!Closet.slot(Wardrobe.styleFor(owner),"Capes").isEmpty()) state.field_53532=false;
     }
 
-    private static void drawWings(String id,class_4587 matrices,class_11659 queue,int light,float age){
-        float sweep=10+(float)Math.sin(age*.12)*6;
+    private static void drawWings(String id,class_4587 matrices,class_11659 queue,int light,class_10055 player){
+        float activity=Math.clamp(player.field_53451,0f,1f);
+        float sweep=player.field_53411?5:27-activity*14;
+        sweep+=(float)Math.sin(player.field_53328*.12)*(3+activity*3);
         for(int side=-1;side<=1;side+=2){
             matrices.method_22903();
             matrices.method_22904(side*.105,.12,.205);
             matrices.method_22907(class_7833.field_40716.rotationDegrees(-side*sweep));
-            SolidMesh.draw(side<0?id+"_left":id,matrices,queue,light,false);
+            SolidMesh.drawWing(side<0?id+"_left":id,id,matrices,queue,light);
             matrices.method_22909();
         }
     }
@@ -297,7 +299,7 @@ public final class Wearables {
                 matrices.method_22907(class_7833.field_40714.rotationDegrees(lean));
             }
             if(item.group().equals("Wings")){
-                drawWings(id,matrices,queue,light,state.field_53328);
+                drawWings(id,matrices,queue,light,state);
             }else{
                 var texture=capeTextures.computeIfAbsent(id,key->class_2960.method_60655("vesper","textures/wear/"+key+".png"));
                 queue.method_73491(capeMesh,matrices,class_12249.method_75994(texture),light,class_4608.field_21444,null);
