@@ -136,6 +136,8 @@ def refresh_originals():
         atlas.save(ASSETS/'textures/wear'/f'{key}.png')
 
 def bake():
+    from familiars import ANIMALS, portrait
+    (ASSETS/"animals.tsv").write_text("".join(f"v5{i:02}\t{path}\n" for i, (_, path, _) in enumerate(ANIMALS)))
     refresh_originals()
     Image.new("RGB",(1,1),"white").save(ASSETS/"textures/wear/solid.png")
     # The four original headpieces use the same cutout renderer as the expanded catalog.
@@ -152,6 +154,7 @@ def bake():
             key=f'v{g}{i:02}';c=palette(i,g)
             if group=='Capes':atlas,icon=cape(i,c)
             elif group=='Wings':atlas,icon=wings(i,c)
+            elif group=='Companions':atlas,icon=None,portrait(i)
             else:
                 atlas,icon,c=painted.make(group,i,key,ASSETS)
             if atlas:atlas.save(ASSETS/'textures/wear'/f'{key}.png')

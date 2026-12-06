@@ -92,13 +92,6 @@ def halo(m,i):
 def bake(group,i,key,assets):
     mesh=Mesh()
     folder=assets/'models/solid';folder.mkdir(parents=True,exist_ok=True)
-    if group=='Companions':
-        from familiars import sculpt,palette
-        moving=Mesh();sculpt(mesh,moving,i);pal=palette(i)
-        mesh.save(folder/f'{key}.bin',pal)
-        moving.save(folder/f'{key}_detail.bin',pal)
-        mesh.faces.extend(moving.faces)
-        return mesh.image(pal)
     {'Headwear':head,'Halos':halo}[group](mesh,i)
     mesh.save(folder/f'{key}.bin',colors(i))
     return mesh.image(colors(i))
