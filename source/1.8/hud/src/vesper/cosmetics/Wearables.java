@@ -299,7 +299,8 @@ public final class Wearables {
                 continue;
             }
             if(!item.group().equals("Wings") && !item.group().equals("Capes")){
-                SolidMesh.draw(id,matrices,queue,light);
+                boolean onHelmet=item.group().equals("Headwear") && !state.field_55309.method_7960();
+                SolidMesh.draw(id,matrices,queue,light,onHelmet);
                 matrices.method_22909();
                 continue;
             }
