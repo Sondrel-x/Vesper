@@ -172,7 +172,7 @@ public final class Wardrobe {
         }
     }
     private static int emitTrail(class_310 mc,class_1657 player,int budget){
-            if(player.method_5767() || player.method_5715() || player.method_7325()
+            if(player.method_5715() || player.method_7325()
                     || mc.field_1724.method_5858(player)>400)return budget;
             var style=styleFor(player.method_5667());
             if(style==null || style.equals("badge"))return budget;

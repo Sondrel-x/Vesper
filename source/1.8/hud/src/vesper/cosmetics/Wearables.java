@@ -44,7 +44,18 @@ public final class Wearables {
         };
     }
 
-    private record Outfit(String style,List<Closet.Item> items){}
+    private record Outfit(String style,List<Closet.Item> items,float haloLift) {}
+    // Extra clearance above the default halo in model pixels, including rabbit ears at peak hop.
+    private static float haloLift(String style){
+        var companion=animals.get(Closet.slot(style,"Companions"));
+        if(companion==null) return 0;
+        return switch(companion.kind){
+            case "cat" -> 8f;
+            case "fox" -> 8f;
+            case "rabbit" -> 15f;
+            default -> 0f; // Shoulder pets sit outside the head stack.
+        };
+    }
     private static final Map<class_1297,Outfit> outfits=new WeakHashMap<>();
     private record Animal(String kind,class_2960 skin) {}
     private static final Map<String,Animal> animals=loadAnimals();
@@ -270,17 +281,18 @@ public final class Wearables {
         if (style==null || style.equals("badge")) return;
         var outfit=outfits.get(entity);
         if(outfit==null || !outfit.style.equals(style)){
-            outfit=new Outfit(style,Arrays.stream(style.split(",")).map(Closet.byId::get).filter(Objects::nonNull).toList());
+            outfit=new Outfit(style,Arrays.stream(style.split(",")).map(Closet.byId::get).filter(Objects::nonNull).toList(),haloLift(style));
             outfits.put(entity,outfit);
         }
         for(var item:outfit.items){
             var id=item.id();
             var pet=animals.get(id);
-            if (item.group().equals("Trails") || (state.field_53333 && pet==null)) continue;
+            if (item.group().equals("Trails")) continue;
             matrices.method_22903();
             model.method_63512().method_22703(matrices);
             boolean onHead=pet!=null && !pet.kind.equals("parrot");
             ((onHead || item.group().equals("Headwear") || item.group().equals("Halos"))?model.field_3398:model.field_3391).method_22703(matrices);
+            if(item.group().equals("Halos")) matrices.method_22904(0,-outfit.haloLift/16,0);
             if(pet!=null){
                 drawCompanion(pet,matrices,queue,light,state,!entity.method_24828());
                 matrices.method_22909();

@@ -28,7 +28,7 @@ public final class WorldTrails {
         for(var mark:marks){
             String equipped=visible.computeIfAbsent(mark.owner,id->{
                 var player=mc.field_1687.method_18470(id);
-                if(player==null || player.method_5767() || player.method_5715() || player.method_7325())return "";
+                if(player==null || player.method_5715() || player.method_7325())return "";
                 return Closet.slot(Wardrobe.styleFor(id),"Trails");
             });
             if(!mark.id.equals(equipped))continue;
