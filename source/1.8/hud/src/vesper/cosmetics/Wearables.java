@@ -69,20 +69,48 @@ public final class Wearables {
         static final class_584 parrot=new class_584(class_584.method_32023().method_32109());
         static final class_596 rabbit=new class_596(class_596.method_32034(false).method_32109());
     }
-    private static void drawCompanion(Animal pet,class_4587 matrices,class_11659 queue,int light,class_10055 player){
+    // A short ease-in/ease-out clip followed by a still interval, measured in game ticks.
+    private static float gesture(float clock,int period,int duration){
+        float phase=(clock%period)/duration;
+        if(phase>=1) return 0;
+        float wave=(float)Math.sin(Math.PI*phase);
+        return wave*wave;
+    }
+
+    private static void drawCompanion(Animal pet,class_4587 matrices,class_11659 queue,int light,class_10055 player,boolean airborne){
         boolean shoulder=pet.kind.equals("parrot");
-        float scale=shoulder?.52f:.44f;
-        matrices.method_22904(shoulder?.39:0,shoulder?0:-.53,0);
+        float scale=switch(pet.kind){
+            case "parrot" -> .70f;
+            case "rabbit" -> .76f;
+            case "fox" -> .58f;
+            default -> .64f;
+        };
+        float age=player.field_53328;
+        // Offset idle clips by player so a row of pets does not move in unison.
+        float clock=age+Math.floorMod(player.field_53528*37,200);
+        float stride=Math.clamp(player.field_53451,0f,1f);
+        boolean crouched=player.field_53410;
+        float idle=1-stride;
+        float look=gesture(clock,146,52);
+        float sniff=gesture(clock+59,146,26);
+        float glance=(float)Math.sin(clock*.045)*7 + look*24 - sniff*16;
+        float step=(float)Math.sin(player.field_53450*.8f)*stride;
+        float hop=pet.kind.equals("rabbit") && !crouched
+            ? Math.max(gesture(clock+22,109,14)*idle,Math.max(0,step)*.62f) : 0;
+        float perchY=shoulder?-.035f:-.57f;
+        matrices.method_22904(shoulder?.45:0,perchY-hop*.095f,0);
+        matrices.method_22907(class_7833.field_40714.rotationDegrees(
+            crouched?4f:step*3f));
         matrices.method_22905(scale,scale,scale);
         matrices.method_22904(0,-1.5,0); // Vanilla mob feet are at model Y=24.
         var layer=class_12249.method_75994(pet.skin);
         int overlay=class_4608.field_21444;
-        float age=player.field_53328;
-        float glance=(float)Math.sin((age+player.field_53528)*.045)*10;
         switch(pet.kind){
             case "cat" -> {
                 var pose=new class_10008();
                 pose.field_53363=true;
+                pose.field_53366=crouched?.78f:sniff*idle*.9f; // Lower chin to paws.
+                pose.field_53448=-look*11+step*4;
                 pose.field_53447=glance;
                 pose.field_53328=age;
                 queue.method_73489(PetModels.cat,pose,matrices,layer,light,overlay,0,null);
@@ -90,20 +118,29 @@ public final class Wearables {
             case "fox" -> {
                 var pose=new class_10027();
                 pose.field_53375=true;
-                pose.field_53371=glance*.009f;
+                pose.field_53371=(look*.43f-sniff*.25f)*idle;
+                pose.field_53448=crouched?16:sniff*17-step*5;
                 pose.field_53447=glance;
                 pose.field_53328=age;
                 queue.method_73489(PetModels.fox,pose,matrices,layer,light,overlay,0,null);
             }
             case "rabbit" -> {
                 var pose=new class_10059();
+                // Vanilla interprets jumpProgress as a half-sine over [0,1].
+                pose.field_53552=(float)Math.asin(hop)/((float)Math.PI);
+                pose.field_53448=sniff*12-hop*14;
                 pose.field_53447=glance;
                 pose.field_53328=age;
                 queue.method_73489(PetModels.rabbit,pose,matrices,layer,light,overlay,0,null);
             }
             case "parrot" -> {
                 var pose=new class_10051();
-                pose.field_53512=class_584.class_585.field_3464;
+                float flutter=gesture(clock+11,101,20)*idle;
+                boolean spread=airborne || (!crouched && (stride>.62f || flutter>.04f));
+                pose.field_53512=spread?class_584.class_585.field_3462:class_584.class_585.field_3464;
+                float wingBeat=(1+(float)Math.sin(clock*.93f))*.5f;
+                pose.field_53511=wingBeat*(airborne?1:Math.max(stride,flutter));
+                pose.field_53448=crouched?14:sniff*18-step*4;
                 pose.field_53447=glance;
                 pose.field_53328=age;
                 queue.method_73489(PetModels.parrot,pose,matrices,layer,light,overlay,0,null);
@@ -131,7 +168,7 @@ public final class Wearables {
             boolean onHead=pet!=null && !pet.kind.equals("parrot");
             ((onHead || item.group().equals("Headwear") || item.group().equals("Halos"))?model.field_3398:model.field_3391).method_22703(matrices);
             if(pet!=null){
-                drawCompanion(pet,matrices,queue,light,state);
+                drawCompanion(pet,matrices,queue,light,state,!entity.method_24828());
                 matrices.method_22909();
                 continue;
             }
