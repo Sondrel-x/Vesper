@@ -263,7 +263,7 @@ public final class Wearables {
     }
     public static void draw(class_4587 matrices,class_11659 queue,int light,class_10055 state,class_591 model) {
         var mc=class_310.method_1551();
-        if (state.field_53333 || mc.field_1687==null) return;
+        if (mc.field_1687==null) return;
         var entity=mc.field_1687.method_8469(state.field_53528);
         if (entity==null || entity.method_7325()) return;
         var style=Wardrobe.styleFor(entity.method_5667());
@@ -275,10 +275,10 @@ public final class Wearables {
         }
         for(var item:outfit.items){
             var id=item.id();
-            if (item.group().equals("Trails"))continue;
+            var pet=animals.get(id);
+            if (item.group().equals("Trails") || (state.field_53333 && pet==null)) continue;
             matrices.method_22903();
             model.method_63512().method_22703(matrices);
-            var pet=animals.get(id);
             boolean onHead=pet!=null && !pet.kind.equals("parrot");
             ((onHead || item.group().equals("Headwear") || item.group().equals("Halos"))?model.field_3398:model.field_3391).method_22703(matrices);
             if(pet!=null){
