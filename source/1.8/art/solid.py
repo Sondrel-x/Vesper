@@ -89,48 +89,16 @@ def halo(m,i):
         else:m.tube([(x,y,z),point(a+.12,6.35),(x*1.23,y-.85,z*1.23)],[.27,.24,0],3,5)
     if kind in (0,3):m.tube([point(j*math.tau/n,4.6) for j in range(n)],[.13]*n,3,4,True)
 
-def companion(m,i):
-    def ball(x,y,z,w,h,d,c,n=8,b=4,lean=0):m.oval(6.7+x,y-.4,z,w,h,d,c,n,b,lean)
-    def stroke(pts,rs,c):m.tube([(6.7+x,y-.4,z) for x,y,z in pts],rs,c,6)
-    if i in (4,9,14,19):
-        ball(0,-2.6,0,1.15,1.4,1,3);ball(0,-2.65,-.65,.62,.86,.55,4)
-        if i in (4,14):
-            for h in (-4,-1.2):ball(0,h,0,1.45,.36,1.27,1)
-            for s in (-1,1):stroke([(s,-1.4,0),(s*1.3,-2.6,0),(s,-3.9,0),(0,-4.8,0)],[.13,.13,.14,.1],2)
-        else:
-            for s in (-1,1):stroke([(s*.6,-1.9,0),(s*1.5,-2.9,.1),(s*1.1,-4.3,0)],[.45,.28,0],2)
-        return
-    if i in (5,7,8,18):
-        ball(0,-2,0,.62,.65,1.75,1)
-        for s in (-1,1):
-            for j in range(2 if i!=18 else 1):
-                ball(s*(1.05+j*.46),-2-j*.42,-.42+j*1.15,1.25,.28 if i!=5 else .63,1.3-j*.18,2+j,7,4,s*.48)
-            stroke([(s*.28,-2.4,-1),(s*.75,-2.9,-1.65)],[.12,.04],3)
-        if i==7:stroke([(0,-2,1),(0,-2.1,2.4),(.4,-2,3.2)],[.27,.16,0],2)
-        return
-    bird=i in (0,10,15);dragon=i in (2,6,12,17);hare=i in (3,13)
-    ball(0,-1.55,.45,1.35,1.6,1.47,2);ball(0,-1.47,-.65,.9,1.13,.48,3)
-    ball(0,-3.26,-.36,1.53,1.19,1.26,2,10)
-    for s in (-1,1):
-        if bird:ball(s*.7,-3.35,-1.26,.65,.61,.32,3)
-        ball(s*.69,-3.45,-1.51,.24,.27,.18,0);ball(s*.67,-3.56,-1.64,.085,.09,.06,4,5,3)
-        ball(s*.62,-.18,-.33,.44,.26,.55,1)
-        if bird:ball(s*1.22,-1.7,.57,.48,1.3,.86,1,7,4,s*.17)
-        elif dragon:
-            stroke([(s*.8,-4,-.2),(s*1.1,-4.65,.35),(s*1.24,-4.94,.78)],[.37,.21,0],3)
-            if i==12:ball(s*1.4,-1.9,1,.72,.32,1.2,3)
-        else:
-            h=2.2 if hare or i==11 else 1.4
-            stroke([(s*.74,-4.03,-.1),(s*.98,-4.4,0),(s*1.27,-4.03-h,.24)],[.61,.44,0],2)
-        if i==13:stroke([(s*.82,-4.2,.15),(s*1.45,-4.9,.72),(s*1.3,-5.5,1)],[.22,.16,0],3)
-    if bird:stroke([(0,-3,-1.35),(0,-2.89,-2.05)],[.35,0],3)
-    else:
-        ball(0,-2.98,-1.46,.72,.44,.79,3);ball(0,-3,-2.13,.3,.2,.19,0)
-        if hare:ball(0,-.95,1.9,.59,.57,.6,4)
-        else:stroke([(0,-1,1.25),(.35,-1.18,2.25),(1.1,-1.74,2.75),(1.65,-2.15,2.64)],[.56,.52,.37,0],2)
-
 def bake(group,i,key,assets):
-    mesh=Mesh();{'Headwear':head,'Halos':halo,'Companions':companion}[group](mesh,i)
+    mesh=Mesh()
     folder=assets/'models/solid';folder.mkdir(parents=True,exist_ok=True)
+    if group=='Companions':
+        from familiars import sculpt,palette
+        moving=Mesh();sculpt(mesh,moving,i);pal=palette(i)
+        mesh.save(folder/f'{key}.bin',pal)
+        moving.save(folder/f'{key}_detail.bin',pal)
+        mesh.faces.extend(moving.faces)
+        return mesh.image(pal)
+    {'Headwear':head,'Halos':halo}[group](mesh,i)
     mesh.save(folder/f'{key}.bin',colors(i))
     return mesh.image(colors(i))

@@ -3,10 +3,12 @@ import math
 import struct
 from PIL import Image, ImageDraw, ImageColor, ImageOps
 
+from familiars import NAMES as FAMILIAR_NAMES
+
 NAMES={
  'Headwear':'Widow Antlers|Thorn Diadem|Temple Jackal|Crescent Tiara|Rose Trellis|Polar Spires|Ember Oni|Tide Fins|Royal Hart|Garnet Comb|Dusk Lynx|Solar Laurel|Broken Tines|Jade Pagoda|Frost Hare|Veiled Duchess|Copper Ibex|Pearl Fan|Onyx Kitsune|Star Sovereign',
  'Halos':'Astral Compass|Cinder Fracture|Glass Rosary|Solar Dial|Moon Cradle|Thorn Covenant|Glacier Needles|Jade Orrery|Dusk Eclipse|Amber Lanterns|Violet Hour|Copper Sundial|Lotus Shrine|Tidal Current|Golden Astrolabe|Witch Spindle|Blood Crescent|Opal Tiara|Snowflake Seal|Void Meridian',
- 'Companions':'Dusk Owl|Amber Fox|Jade Wyrm|Snow Hare|Rose Lantern|Frost Moth|Cinder Newt|Tide Ray|Velvet Bat|Astral Familiar|Barn Owl|Pearl Fennec|Copper Wyvern|Briar Jackalope|Witch Lantern|Night Raven|Silver Wolf|Amethyst Serpent|Dune Scarab|Ember Sprite',
+ 'Companions':FAMILIAR_NAMES,
  'Trails':'Fireflies|Rune Sparks|Moon Dust|Petal Drift|Cold Stars|Golden Needles|Eclipse Dust|Lotus Wake|Starlings|Frost Shards|Halo Wake|Briar Bloom|Amber Stars|Tide Runes|Silver Bubbles|Ash Blossom|Violet Flare|Garnet Rain|Jade Rings|Dawn Petals'
 }
 # Materials pair a deep silhouette with a contrasting enamel, metal and glint.

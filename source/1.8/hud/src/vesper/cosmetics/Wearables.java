@@ -46,6 +46,21 @@ public final class Wearables {
 
     private record Outfit(String style,List<Closet.Item> items){}
     private static final Map<class_1297,Outfit> outfits=new WeakHashMap<>();
+    private static void drawCompanion(String id,class_4587 matrices,class_11659 queue,int light,class_10055 state){
+        matrices.method_22904(.46,-.035,0);
+        float age=state.field_53328;
+        SolidMesh.draw(id,matrices,queue,light);
+        // Only the articulated detail moves. Its pivot is local to the shoulder.
+        switch(id){
+            case "v509" -> matrices.method_22907(class_7833.field_40716.rotationDegrees((age*1.8f)%360));
+            case "v504","v514","v518" -> matrices.method_22904(0,Math.sin(age*.10)*.015,0);
+            case "v500","v505","v507","v508","v510","v512","v519" ->
+                matrices.method_22907(class_7833.field_40714.rotationDegrees((float)Math.sin(age*.15)*7));
+            default -> matrices.method_22907(class_7833.field_40716.rotationDegrees((float)Math.sin(age*.09)*8));
+        }
+        SolidMesh.draw(id+"_detail",matrices,queue,light);
+    }
+
     public static void draw(class_4587 matrices,class_11659 queue,int light,class_10055 state,class_591 model) {
         var mc=class_310.method_1551();
         if (state.field_53333 || mc.field_1687==null) return;
@@ -64,6 +79,11 @@ public final class Wearables {
             matrices.method_22903();
             model.method_63512().method_22703(matrices);
             ((item.group().equals("Headwear") || item.group().equals("Halos"))?model.field_3398:model.field_3391).method_22703(matrices);
+            if(item.group().equals("Companions")){
+                drawCompanion(id,matrices,queue,light,state);
+                matrices.method_22909();
+                continue;
+            }
             if(!item.group().equals("Wings") && !item.group().equals("Capes")){
                 SolidMesh.draw(id,matrices,queue,light);
                 matrices.method_22909();
