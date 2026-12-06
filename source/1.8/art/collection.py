@@ -135,7 +135,22 @@ def refresh_originals():
                 pen.line((0,j*8+y,127,j*8+y),fill=tuple(min(255,int(n*(1.12-y*.025))) for n in rgb))
         atlas.save(ASSETS/'textures/wear'/f'{key}.png')
 
+def midnight_kitten():
+    # UV front of the 5x4 vanilla cat head begins at (5,5).
+    skin=Image.new("RGB",(64,32),(32,30,40))
+    pen=ImageDraw.Draw(skin)
+    pen.rectangle((5,5,9,8),fill=(37,34,45))
+    for x in (5,8):
+        pen.line((x,6,x+1,6),fill=(66,196,96))
+        pen.point((x,6),fill=(123,222,125))
+    pen.rectangle((2,26,4,27),fill=(52,45,54))
+    pen.point((3,26),fill=(173,105,123))
+    for x in (2,8):
+        pen.point((x,12),fill=(115,80,96))
+    return skin
+
 def bake():
+    midnight_kitten().save(ASSETS/"textures/wear/midnight_kitten.png")
     from familiars import ANIMALS, portrait
     (ASSETS/"animals.tsv").write_text("".join(f"v5{i:02}\t{path}\n" for i, (_, path, _) in enumerate(ANIMALS)))
     refresh_originals()

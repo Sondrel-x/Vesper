@@ -56,18 +56,67 @@ public final class Wearables {
                 var fields=line.split("\t");
                 var path=fields[1];
                 result.put(fields[0],new Animal(path.substring(0,path.indexOf('/')),
-                    class_2960.method_60655("minecraft","textures/entity/"+path+".png")));
+                    path.equals("cat/all_black") ? class_2960.method_60655("vesper","textures/wear/midnight_kitten.png")
+                        : class_2960.method_60655("minecraft","textures/entity/"+path+".png")));
             }
         }catch(IOException e){throw new UncheckedIOException(e);}
         return Map.copyOf(result);
     }
     // Bake each vanilla skeleton once. Each submission owns its pose until the queue flushes.
     private static final class PetModels {
-        static final class_3680 cat=new class_3680(class_5607.method_32110(
-            class_582.method_32021(class_5605.field_27715),64,32).method_32109());
         static final class_4041 fox=new class_4041(class_4041.method_31999().method_32109());
         static final class_584 parrot=new class_584(class_584.method_32023().method_32109());
         static final class_596 rabbit=new class_596(class_596.method_32034(false).method_32109());
+    }
+    // Local pixel coordinates use the helmet crown as Y=0 and its front brim as Z=-4.5.
+    // The torso rests on the crown and the forepaws extend past the brim.
+    private static final class PerchedCat {
+        private static class_5606 box(int u,int v,float x,float y,float z,int w,int h,int d){
+            return class_5606.method_32108().method_32101(u,v).method_32097(x,y,z,w,h,d);
+        }
+        private static class_630 bakePart(class_5606 shape){
+            var data=new class_5609();
+            data.method_32111().method_32117("part",shape,class_5603.field_27701);
+            return class_5607.method_32110(data,64,32).method_32109();
+        }
+        static final class_630 head=bakePart(box(0,0,-2.5f,-3.5f,-3,5,4,5)
+            .method_32101(0,24).method_32097(-1.5f,-1.46f,-3.7f,3,2,2)
+            .method_32101(0,10).method_32097(-2.4f,-4.5f,-.9f,1,1,2)
+            .method_32101(6,10).method_32097(1.4f,-4.5f,-.9f,1,1,2));
+        static final class_630 body;
+        static {
+            var data=new class_5609();
+            var root=data.method_32111();
+            root.method_32117("back",box(20,0,-2,-3,-3,4,9,5),
+                class_5603.method_32091(0,-2,-1,(float)Math.PI/2,0,0));
+            root.method_32117("chest",box(20,3,-3,-2.5f,-5,6,2,3),class_5603.field_27701);
+            for(int side:new int[]{-1,1}){
+                root.method_32117("paw"+side,box(40,0,-1,0,-1,2,3,2),
+                    class_5603.method_32091(side*3,-1,-4.9f,-.12f,0,side*-.09f));
+                root.method_32117("haunch"+side,box(8,13,-1,-2,-1,2,2,3),
+                    class_5603.method_32091(side*2,0,2.1f,0,0,0));
+            }
+            body=class_5607.method_32110(data,64,32).method_32109();
+        }
+        static final class_630 tail=bakePart(box(0,15,-.5f,0,-.5f,1,7,1));
+        static void draw(class_4587 m,class_11659 q,int light,class_2960 skin,float clock,
+                         float glance,float dip,float step){
+            var layer=class_12249.method_75994(skin);
+            int overlay=class_4608.field_21444;
+            m.method_22904(0,-9.1/16,0);
+            q.method_73491(body,m,layer,light,overlay,null);
+            m.method_22903();
+            m.method_22904(0,(-1.8+dip*.4)/16,-3.75/16);
+            m.method_22907(class_7833.field_40716.rotationDegrees(glance*.48f));
+            m.method_22907(class_7833.field_40714.rotationDegrees(dip*10+step*2));
+            m.method_22905(1.16f,1.1f,1.05f);
+            q.method_73491(head,m,layer,light,overlay,null);
+            m.method_22909();
+            m.method_22904(0,-1.3/16,5.2/16);
+            m.method_22907(class_7833.field_40718.rotationDegrees((float)Math.sin(clock*.09)*22));
+            m.method_22907(class_7833.field_40714.rotationDegrees(19));
+            q.method_73491(tail,m,layer,light,overlay,null);
+        }
     }
     // A short ease-in/ease-out clip followed by a still interval, measured in game ticks.
     private static float gesture(float clock,int period,int duration){
@@ -95,6 +144,10 @@ public final class Wearables {
         float sniff=gesture(clock+59,146,26);
         float glance=(float)Math.sin(clock*.045)*7 + look*24 - sniff*16;
         float step=(float)Math.sin(player.field_53450*.8f)*stride;
+        if(pet.kind.equals("cat")){
+            PerchedCat.draw(matrices,queue,light,pet.skin,clock,glance,crouched?.9f:sniff*idle,step);
+            return;
+        }
         float hop=pet.kind.equals("rabbit") && !crouched
             ? Math.max(gesture(clock+22,109,14)*idle,Math.max(0,step)*.62f) : 0;
         float perchY=shoulder?-.035f:-.57f;
@@ -106,15 +159,6 @@ public final class Wearables {
         var layer=class_12249.method_75994(pet.skin);
         int overlay=class_4608.field_21444;
         switch(pet.kind){
-            case "cat" -> {
-                var pose=new class_10008();
-                pose.field_53363=true;
-                pose.field_53366=crouched?.78f:sniff*idle*.9f; // Lower chin to paws.
-                pose.field_53448=-look*11+step*4;
-                pose.field_53447=glance;
-                pose.field_53328=age;
-                queue.method_73489(PetModels.cat,pose,matrices,layer,light,overlay,0,null);
-            }
             case "fox" -> {
                 var pose=new class_10027();
                 pose.field_53375=true;
