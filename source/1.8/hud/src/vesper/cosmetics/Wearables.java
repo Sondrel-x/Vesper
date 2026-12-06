@@ -57,7 +57,7 @@ public final class Wearables {
                 var path=fields[1];
                 result.put(fields[0],new Animal(path.substring(0,path.indexOf('/')),
                     path.equals("cat/all_black") ? class_2960.method_60655("vesper","textures/wear/midnight_kitten.png")
-                        : class_2960.method_60655("minecraft","textures/entity/"+path+".png")));
+                        : class_2960.method_60655("minecraft","textures/entity/"+path+(path.startsWith("fox/")?"_sleep":"")+".png")));
             }
         }catch(IOException e){throw new UncheckedIOException(e);}
         return Map.copyOf(result);
@@ -65,8 +65,59 @@ public final class Wearables {
     // Bake each vanilla skeleton once. Each submission owns its pose until the queue flushes.
     private static final class PetModels {
         static final class_4041 fox=new class_4041(class_4041.method_31999().method_32109());
-        static final class_584 parrot=new class_584(class_584.method_32023().method_32109());
-        static final class_596 rabbit=new class_596(class_596.method_32034(false).method_32109());
+        static final class_584 parrot=new ShoulderParrot();
+        static final class_596 rabbit=new RestingRabbit();
+    }
+    // Model parts can be nested. Resolve them once when the vanilla rig is baked.
+    private static class_630 joint(class_630 root,String name){
+        for(var node:root.method_32088()){
+            if(node.method_41919(name)) return node.method_32086(name);
+        }
+        return null;
+    }
+    private static void addPitch(class_630 joint,float angle){
+        if(joint!=null) joint.field_3654+=angle;
+    }
+    private static final class RestingRabbit extends class_596 {
+        private final class_630 foreLeft,foreRight,earLeft,earRight;
+        RestingRabbit(){
+            super(class_596.method_32034(false).method_32109());
+            var root=method_63512();
+            foreLeft=joint(root,"left_front_leg"); foreRight=joint(root,"right_front_leg");
+            earLeft=joint(root,"left_ear"); earRight=joint(root,"right_ear");
+        }
+        @Override public void method_17117(class_10059 pose){
+            super.method_17117(pose);
+            float tuck=1-(float)Math.sin(Math.PI*pose.field_53552);
+            float twitch=gesture(pose.field_53328,83,16);
+            addPitch(foreLeft,.87f*tuck);
+            addPitch(foreRight,.87f*tuck);
+            addPitch(earLeft,-.93f*tuck+.55f*twitch);
+            addPitch(earRight,-.8f*tuck+.45f*gesture(pose.field_53328+11,83,16));
+        }
+    }
+    private static final class ShoulderParrot extends class_584 {
+        private final class_630 head,body,leftFoot,rightFoot,tail;
+        ShoulderParrot(){
+            super(class_584.method_32023().method_32109());
+            var root=method_63512();
+            head=joint(root,"head"); body=joint(root,"body"); tail=joint(root,"tail");
+            leftFoot=joint(root,"left_leg"); rightFoot=joint(root,"right_leg");
+        }
+        @Override public void method_17112(class_10051 pose){
+            super.method_17112(pose);
+            if(pose.field_53512!=class_584.class_585.field_3464) return;
+            float nuzzle=gesture(pose.field_53328,98,47);
+            addPitch(body,.20f);
+            addPitch(tail,.35f);
+            addPitch(leftFoot,-.30f);
+            addPitch(rightFoot,-.30f);
+            if(head!=null){
+                head.field_3656+=1.1f;
+                head.field_3675+=.62f*nuzzle;
+                head.field_3674+=.28f*nuzzle;
+            }
+        }
     }
     // Local pixel coordinates use the helmet crown as Y=0 and its front brim as Z=-4.5.
     // The torso rests on the crown and the forepaws extend past the brim.
@@ -165,8 +216,12 @@ public final class Wearables {
         }
         float hop=pet.kind.equals("rabbit") && !crouched
             ? Math.max(gesture(clock+22,64,21)*idle,Math.max(0,step)*.62f) : 0;
-        float perchY=shoulder?-.035f:-.57f;
-        matrices.method_22904(shoulder?.45:0,perchY-hop*.16f,0);
+        boolean rabbit=pet.kind.equals("rabbit");
+        float perchY=shoulder?-.045f:-.57f;
+        matrices.method_22904(shoulder?.48:0,perchY-hop*.16f,rabbit?-.07:0);
+        // Flatten around the contact plane so the feet stay on the helmet during the tuck.
+        if(rabbit) matrices.method_22905(1,.76f+.24f*hop,1);
+        if(shoulder) matrices.method_22907(class_7833.field_40716.rotationDegrees(17));
         matrices.method_22907(class_7833.field_40714.rotationDegrees(
             crouched?4f:step*3f));
         matrices.method_22905(scale,scale,scale);
@@ -176,7 +231,7 @@ public final class Wearables {
         switch(pet.kind){
             case "fox" -> {
                 var pose=new class_10027();
-                pose.field_53375=true;
+                pose.field_53374=true; // Vanilla curled sleeping pose, including its wrapped tail.
                 pose.field_53371=(look*.43f-sniff*.25f)*idle;
                 pose.field_53448=crouched?16:sniff*17-step*5;
                 pose.field_53447=glance;
