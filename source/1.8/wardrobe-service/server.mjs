@@ -79,11 +79,19 @@ export function createPresence(verify = verifyMinecraft, now = Date.now) {
       const legacy=outfit.split(',').filter(id=>slots.some(group=>group.includes(id))).join(',') || 'badge';
       if (legacy!==data.style) fail(400);
       if (outfit.split(',').some(id => owners.has(id) && owners.get(id)!==session.id && owners.get('sondrel_void')!==session.id)) fail(403);
-      online.set(session.id,{style:data.style,outfit,key,until:now()+45000});
+      let fullOutfit=outfit;
+      if(data.extraWing!==undefined){
+        if(data.catalog!==2 || data.wingCollection!==true || typeof data.extraWing!=='string' ||
+           !/^v1(?:2[0-9]|3[0-2])$/.test(data.extraWing) ||
+           outfit.split(',').some(id=>expandedSlots[1].includes(id)||slots[1].includes(id))) fail(400);
+        fullOutfit=outfit==='badge'?data.extraWing:outfit+','+data.extraWing;
+        if(fullOutfit.length>64) fail(400);
+      }
+      online.set(session.id,{style:data.style,outfit,fullOutfit,key,until:now()+45000});
       const players = {};
       for (const id of data.players) {
         const p = online.get(id);
-        if (p && p.until > now()) players[id] = data.catalog===2 ? p.outfit : p.style;
+        if (p && p.until > now()) players[id] = data.catalog===2 ? (data.wingCollection===true?p.fullOutfit:p.outfit) : p.style;
       }
       reply(200,{players});
     } catch (error) { reply(error.status || 503,{}); }

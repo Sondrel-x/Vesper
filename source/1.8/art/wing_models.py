@@ -155,7 +155,10 @@ def rectangles(cells):
 def bake(index,family,key,colors,assets):
     if key=="v105":
         colors=[(20,16,26),(43,32,57),(65,44,84),(85,58,107),(109,83,131)]
-    if key=="v107":
+    if index>=20:
+        from wing_set import draw
+        mask=draw(index-20)
+    elif key=="v107":
         colors=[(56,40,37),(112,75,47),(169,119,66),(225,184,115),(255,229,166)]
         mask=crest(index)
     else:

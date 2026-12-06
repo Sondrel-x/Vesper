@@ -44,6 +44,13 @@ test('verified clients see the same outfit until leave or expiry',async()=>{
     assert.equal((await publish('badge','v520'))[0],400);
     assert.equal((await publish('badge','nug_hoard,v411'))[0],400);
     assert.equal((await publish('nug_hoard','nug_hoard,v411'))[0],403);
+    const wings=(wing,outfit='v411')=>post('/sync',{catalog:2,wingCollection:true,extraWing:wing,style:'badge',outfit,players:[]},a);
+    for(let i=120;i<=132;i++) assert.equal((await wings('v'+i))[0],200);
+    assert.equal(await readNew(),'v411');
+    const [,seen]=await post('/sync',{catalog:2,wingCollection:true,style:'badge',outfit:'badge',players:[alice]},b);
+    assert.equal(seen.players[alice],'v411,v132');
+    assert.equal((await wings('v133'))[0],400);
+    assert.equal((await wings('v120','v103'))[0],400);
     time+=46000;
     assert.deepEqual(await observe(),{[bob]:'badge'});
     await post('/sync',{style:'ember',players:[]},a);

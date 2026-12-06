@@ -129,8 +129,13 @@ def bake():
     for g,(group,names) in enumerate(GROUPS.items()):
         names=atelier.NAMES.get(group,names).split('|')
         assert len(names)==len(set(names))==20
+        if group=='Wings':
+            from wing_set import STYLES
+            names += [name for name,_ in STYLES]
         for i,name in enumerate(names):
-            key=f'v{g}{i:02}';c=palette(i,g)
+            key=f'v{g}{i:02}'
+            c=([tuple(bytes.fromhex(color)) for color in STYLES[i-20][1].split()]
+               if group=='Wings' and i>=20 else palette(i,g))
             if group=='Capes':atlas,icon=cape(i,c)
             elif group=='Wings':
                 from wing_models import bake as bake_wing

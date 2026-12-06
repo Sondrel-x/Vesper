@@ -50,7 +50,16 @@ final class Presence {
                 for(int start=0;start<Math.max(1,roster.size());start+=160){
                     var batch=roster.subList(start, Math.min(start+160,roster.size()));
                     JsonObject request=new JsonObject();request.addProperty("style",Closet.legacy(style));
-                    request.addProperty("outfit",style);request.addProperty("catalog",2);
+                    String wing=Closet.slot(style,"Wings");
+                    boolean newWing=wing.matches("v1(2[0-9]|3[0-2])");
+                    String compatibleOutfit=style;
+                    if(newWing){
+                        compatibleOutfit=String.join(",",Arrays.stream(style.split(",")).filter(item->!item.equals(wing)).toList());
+                        if(compatibleOutfit.isEmpty()) compatibleOutfit="badge";
+                    }
+                    request.addProperty("outfit",compatibleOutfit);request.addProperty("catalog",2);
+                    request.addProperty("wingCollection",true);
+                    if(newWing) request.addProperty("extraWing",wing);
                     JsonArray players=new JsonArray();batch.forEach(players::add);request.add("players",players);
                     var data=post(service.resolve("/sync"),request,token).getAsJsonObject("players");
                     for(String raw:batch) if(data.has(raw)) {
