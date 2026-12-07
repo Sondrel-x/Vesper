@@ -27,10 +27,42 @@ public final class Wardrobe {
             finally{Files.deleteIfExists(tmp);}
         }catch(Exception ex){status="Could not save this choice";}
     }
+    // Only the Vesper repository can select the shared production host.
+    private static volatile URI published;
+    private static long nextLookup;
+    private static CompletableFuture<Void> lookup;
+    private static URI publishedEndpoint(){
+        if(published!=null)return published;
+        long now=System.nanoTime();
+        if((lookup==null || lookup.isDone()) && (nextLookup==0 || now>=nextLookup)){
+            nextLookup=now+TimeUnit.MINUTES.toNanos(2);
+            lookup=CompletableFuture.runAsync(()->{
+                try{
+                    URI manifest=URI.create("https://raw.githubusercontent.com/Sondrel-x/Vesper/main/wardrobe-service-url.txt");
+                    var connection=(java.net.HttpURLConnection)manifest.toURL().openConnection();
+                    connection.setConnectTimeout(5000);
+                    connection.setReadTimeout(5000);
+                    connection.setInstanceFollowRedirects(false);
+                    try{
+                        if(connection.getResponseCode()!=200)return;
+                        try(var input=connection.getInputStream()){
+                            byte[] bytes=input.readNBytes(513);
+                            if(bytes.length>512)return;
+                            URI host=URI.create(new String(bytes,java.nio.charset.StandardCharsets.UTF_8).strip());
+                            if("https".equals(host.getScheme()) && host.getHost()!=null && host.getUserInfo()==null
+                                && host.getQuery()==null && host.getFragment()==null
+                                && (host.getPath().isEmpty() || host.getPath().equals("/")))published=host;
+                        }
+                    }finally{connection.disconnect();}
+                }catch(Exception ignored){ /* Retry outside the game thread. */ }
+            });
+        }
+        return published;
+    }
     static URI endpoint(){
         try{
             String value=System.getProperty("vesper.presenceUrl",prefs.getProperty("service","")).strip();
-            if(value.isEmpty())return null;
+            if(value.isEmpty())return publishedEndpoint();
             URI url=URI.create(value);
             if(url.getHost()==null || url.getUserInfo()!=null || url.getFragment()!=null || url.getQuery()!=null)return null;
             if("https".equals(url.getScheme()) || ("http".equals(url.getScheme()) && Set.of("localhost","127.0.0.1").contains(url.getHost())))return url;
@@ -53,26 +85,25 @@ public final class Wardrobe {
         return id.equals(self)||(player!=null && id.equals(player.method_5667()));
     }
     public static String styleFor(UUID id){
-        if(!enabled())return null;
-        if(local(id))return selected();
+        if(local(id))return enabled()?selected():"badge";
         String wire=System.nanoTime()<expires ? peers.get(id):null;
         if(wire==null)return null;
+        if(!enabled())return "badge";
         int sep=wire.indexOf('|');return sep<0?wire:wire.substring(0,sep);
     }
     public static void tick(class_310 mc){
         var session=mc.method_1548();
         UUID id=session.method_44717();
         var network=mc.field_1724==null ? null : mc.method_1562();
-        boolean online=enabled() && mc.method_1558()!=null && network!=null && id!=null;
+        boolean online=mc.method_1558()!=null && network!=null && id!=null;
         URI wanted=online?endpoint():null;
         if(connection!=network || !Objects.equals(self,id) || !Objects.equals(service,wanted)){
             if(service!=null)Presence.leave(service);
             next=0;expires=0;peers=Map.of();pending=null;
             connection=network;self=id;service=wanted;
         }
-        if(!enabled()){status="Cosmetics off";return;}
+        if(mc.field_1724!=null && mc.field_1687!=null && ++ticks%4==0 && enabled())halos(mc);
         if(network==null)return;
-        if(++ticks%5==0)halos(mc);
         if(service==null){
             status=mc.method_1558()==null?"Local world":"Multiplayer wardrobe service unavailable";
             return;
@@ -86,28 +117,28 @@ public final class Wardrobe {
         if(now<next || pending!=null)return;
         next=now+TimeUnit.SECONDS.toNanos(15);
         var ids=network.method_2880().stream().map(p->p.method_2966().id().toString().replace("-","")).toList();
-        pending=Presence.sync(service,id,session.method_1676(),session.method_1674(),selected(),ids);
+        pending=Presence.sync(service,id,session.method_1676(),session.method_1674(),enabled()?selected():"badge",ids);
     }
     private static void halos(class_310 mc){
         if(mc.field_1687==null)return;
         for(var player:mc.field_1687.method_18456()){
             String style=styleFor(player.method_5667());
             if(style==null || style.equals("badge") || player.method_5767() || player.method_5715() || player.method_7325())continue;
-            if(player==mc.field_1724 && mc.field_1690.method_31044().method_31034())continue;
+            
             if(mc.field_1724.method_5858(player)>144 || (player!=mc.field_1724 && !mc.field_1724.method_6057(player)))continue;
             var trail=Closet.byId.get(Closet.slot(style,"Trails"));
             if(trail!=null){
                 var velocity=player.method_18798();
                 for(int i=0;i<2;i++){
-                    double t=ticks*.26+i*Math.PI, spread=trail.id().equals("petal")?.23:.12;
-                    double lift=switch(trail.id()){case "wisp"->.22+.12*Math.sin(t);case "comet"->i*.12;default->.04;};
+                    double t=ticks*.26+i*Math.PI, spread=trail.id().equals("petal")?.42:.31;
+                    double lift=switch(trail.id()){case "wisp"->.22+.12*Math.sin(t);case "comet"->.20+i*.18;default->.16;};
                     puff(mc,player,trail,Math.cos(t)*spread-velocity.field_1352*2,lift,Math.sin(t)*spread-velocity.field_1350*2);
                 }
             }
         }
     }
     private static void puff(class_310 mc,class_1297 player,Closet.Item item,double x,double y,double z){
-        mc.field_1687.method_8466(new class_2390(item.color(),.45f),false,false,player.method_23317()+x,
-            player.method_23318()+y,player.method_23321()+z,0,0,0);
+        mc.field_1713.method_3056(new class_2390(item.color(),1.15f),player.method_23317()+x,
+            player.method_23318()+y,player.method_23321()+z,0,.025,0);
     }
 }
