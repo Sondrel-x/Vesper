@@ -182,7 +182,11 @@ final class Studio {
         }cards.setPreferredSize(new Dimension(560,420));panel.add(cards,BorderLayout.NORTH);return panel;
     }
     JPanel player(Engine.Profile p)throws Exception{
-        var panel=sheet();var portrait=identity();portrait.setPreferredSize(new Dimension(320,320));panel.add(portrait,BorderLayout.EAST);
+        var panel=sheet();var portrait=identity();portrait.setPreferredSize(new Dimension(320,320));
+        var accountCard=sheet();accountCard.add(portrait);
+        var changeSkin=Sonder.action("Change skin",()->Desktop.getDesktop().browse(java.net.URI.create("https://www.minecraft.net/en-us/msaprofile/mygames/editskin")),app);
+        changeSkin.setToolTipText("Open Minecraft’s Java skin editor in your browser");
+        accountCard.add(changeSkin,BorderLayout.SOUTH);panel.add(accountCard,BorderLayout.EAST);
         var editor=card();editor.add(Sonder.label(accountCaption(),17,true),BorderLayout.NORTH);
         var story=new JTextArea(app.accountPrefs().getProperty("bio",""));story.setLineWrap(true);story.setWrapStyleWord(true);story.setMargin(new Insets(12,12,12,12));story.getAccessibleContext().setAccessibleName("Your story");story.putClientProperty("JTextField.placeholderText","Your story");
         var content=sheet();content.add(Sonder.label("Your story",14,true),BorderLayout.NORTH);content.add(Look.scroll(story));editor.add(content);
