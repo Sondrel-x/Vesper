@@ -45,7 +45,7 @@ static inline UILabel *VesperLabel(NSString *text, CGFloat size, UIFontWeight we
 }
 
 static inline UIView *VesperProfileHeader(CGFloat width, id target, SEL action) {
-    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, MAX(width, 200), 238)];
+    UIView *header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, MAX(width, 200), 290)];
     header.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     header.backgroundColor = VesperBackground();
     UIView *card = [UIView new];
@@ -66,8 +66,13 @@ static inline UIView *VesperProfileHeader(CGFloat width, id target, SEL action) 
     create.layer.cornerRadius = 10;
     [create addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
     [create.heightAnchor constraintEqualToConstant:44].active = YES;
+    UIButton *skin = [UIButton buttonWithType:UIButtonTypeSystem];
+    [skin setTitle:@"Change skin" forState:UIControlStateNormal];
+    [skin setTitleColor:VesperAccent() forState:UIControlStateNormal];
+    [skin addTarget:target action:NSSelectorFromString(@"vesperChangeSkin") forControlEvents:UIControlEventTouchUpInside];
+    [skin.heightAnchor constraintEqualToConstant:44].active = YES;
     UILabel *credit = VesperLabel(@"Open source • Amethyst runtime (LGPL-3.0)", 10, UIFontWeightRegular, VesperMuted());
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[brand,title,subtitle,create,credit]];
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[brand,title,subtitle,create,skin,credit]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 7;
     stack.translatesAutoresizingMaskIntoConstraints = NO;

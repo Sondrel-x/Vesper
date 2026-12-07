@@ -121,6 +121,7 @@ def apply_android_design(root):
             'mDiscordButton.setOnClickListener(v -> Tools.openURL(requireActivity(), "https://github.com/Sondrel-x/Vesper"));')
     replace(main, 'mEditProfileButton.setOnClickListener(v -> mVersionSpinner.openProfileEditor(requireActivity()));',
             'mEditProfileButton.setOnClickListener(v -> mVersionSpinner.openProfileEditor(requireActivity()));\n'
+            '        view.findViewById(R.id.vesper_change_skin).setOnClickListener(v -> Tools.openURL(requireActivity(), "https://www.minecraft.net/en-us/msaprofile/mygames/editskin"));\n'
             '        view.findViewById(R.id.vesper_new_profile).setOnClickListener(v ->\n'
             '            Tools.swapFragment(requireActivity(), ProfileTypeSelectFragment.class, ProfileTypeSelectFragment.TAG, null));')
     # MineButton sets its own stock nine-patch in init. The home Play button
@@ -179,7 +180,9 @@ def apply_ios_design(root):
          '    self.tableView.tintColor = VesperAccent();\n'
          '    self.tableView.tableHeaderView = VesperProfileHeader(self.tableView.bounds.size.width, self, @selector(vesperCreateProfile));'),
         ('- (void)actionCreateFabricProfile {',
-         '- (void)vesperCreateProfile {\n'
+         '- (void)vesperChangeSkin {\n'
+         '    [UIApplication.sharedApplication openURL:[NSURL URLWithString:@"https://www.minecraft.net/en-us/msaprofile/mygames/editskin"] options:@{} completionHandler:nil];\n'
+         '}\n\n- (void)vesperCreateProfile {\n'
          '    NSString *directory = [@"vesper-profiles" stringByAppendingPathComponent:NSUUID.UUID.UUIDString];\n'
          '    [self actionEditProfile:@{@"name":@"", @"gameDir":directory, @"lastVersionId":@"fabric-loader-0.19.5-1.21.11"}];\n'
          '}\n\n- (void)actionCreateFabricProfile {'),

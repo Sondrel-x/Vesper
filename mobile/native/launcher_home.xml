@@ -44,6 +44,9 @@
                 <Button android:id="@+id/vesper_content_button" android:layout_width="match_parent" android:layout_height="52dp"
                     android:layout_marginTop="8dp" android:background="@drawable/vesper_action"
                     android:text="Mods &amp; resource packs" android:textColor="@color/primary_text" android:textAllCaps="false"/>
+                <Button android:id="@+id/vesper_change_skin" android:layout_width="match_parent" android:layout_height="48dp"
+                    android:layout_marginTop="6dp" android:background="@drawable/vesper_action"
+                    android:text="Change skin" android:textColor="@color/primary_text" android:textAllCaps="false"/>
                 <Button android:id="@+id/vesper_new_profile" android:layout_width="match_parent" android:layout_height="48dp"
                     android:layout_marginTop="6dp" android:background="@drawable/vesper_action"
                     android:text="+ Create profile" android:textColor="#85E8C4" android:textAllCaps="false"/>
