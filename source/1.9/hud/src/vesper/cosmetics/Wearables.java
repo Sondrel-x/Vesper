@@ -120,7 +120,7 @@ public final class Wearables {
             }
         }
     }
-    // Local pixel coordinates use the helmet crown as Y=0 and its front brim as Z=-4.5.
+    // Local pixel coordinates use the current head surface as Y=0 and its front brim as Z=-4.5.
     // The torso rests on the crown and the forepaws extend past the brim.
     private static final class PerchedCat {
         private static class_5606 box(int u,int v,float x,float y,float z,int w,int h,int d){
@@ -154,7 +154,6 @@ public final class Wearables {
                          float glance,float dip,float step){
             var layer=class_12249.method_75994(skin);
             int overlay=class_4608.field_21444;
-            m.method_22904(0,-9.1/16,0);
             q.method_73491(body,m,layer,light,overlay,null);
             for(int side=-1;side<=1;side+=2){
                 float stretch=gesture(clock+(side==1?31:0),78,25);
@@ -211,6 +210,11 @@ public final class Wearables {
         float sniff=gesture(clock+45,92,28);
         float glance=(float)Math.sin(clock*.045)*7 + look*24 - sniff*16;
         float step=(float)Math.sin(player.field_53450*.8f)*stride;
+        if(!shoulder){
+            // Head-local Y increases downward. Re-evaluate the supporting surface each frame.
+            double crownPixels=player.field_55309.method_7960()?8.0:9.0;
+            matrices.method_22904(0,-crownPixels/16.0,0);
+        }
         if(pet.kind.equals("cat")){
             PerchedCat.draw(matrices,queue,light,pet.skin,clock,glance,crouched?.9f:sniff*idle,step);
             return;
@@ -218,7 +222,7 @@ public final class Wearables {
         float hop=pet.kind.equals("rabbit") && !crouched
             ? Math.max(gesture(clock+22,64,21)*idle,Math.max(0,step)*.62f) : 0;
         boolean rabbit=pet.kind.equals("rabbit");
-        float perchY=shoulder?-.045f:-.57f;
+        float perchY=shoulder?-.045f:0f;
         matrices.method_22904(shoulder?.48:0,perchY-hop*.16f,rabbit?-.07:0);
         // Flatten around the contact plane so the feet stay on the helmet during the tuck.
         if(rabbit) matrices.method_22905(1,.76f+.24f*hop,1);
