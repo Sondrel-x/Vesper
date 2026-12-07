@@ -29,6 +29,16 @@ def stage_packs(work):
         setup = release.read("installer/setup.nsi").decode()
         for asset in ("sonder-hud.jar", "catalog.tsv"):
             (OUTPUT / asset).write_bytes(release.read("resources/" + asset))
+    # Apply the shared 1.9 companion renderer until the next desktop installer ships it.
+    classes = work / "companion-classes"
+    with ZipFile(Path(__file__).with_name("wardrobe") / "companion-1.9.zip") as patch:
+        filenames = patch.namelist()
+        if "vesper/cosmetics/Wearables.class" not in filenames or not all(
+            re.fullmatch(r"vesper/cosmetics/Wearables(?:\$[A-Za-z0-9_]+)?\.class", name) for name in filenames
+        ):
+            raise ValueError("Unexpected companion patch contents")
+        patch.extractall(classes)
+    subprocess.run(["jar", "uf", OUTPUT / "sonder-hud.jar", "-C", classes, "."], check=True)
     names = re.findall(r'^\s*File "../../upload/([^"]+\.zip)"', setup, re.MULTILINE)
     if not names:
         raise ValueError("Desktop pack inventory is empty")
