@@ -185,13 +185,13 @@ func run() error {
 			return err
 		}
 	}
-	cmd := exec.Command(j, "-jar", jar)
+	cmd := exec.Command(j, fmt.Sprintf("-Dvesper.launcher.pid=%d", os.Getpid()), "-jar", jar)
 	self, err := os.Executable()
 	if err != nil {
 		return err
 	}
 	cmd.Env = append(os.Environ(), "SONDER_PACKS="+filepath.Join(filepath.Dir(self), "packs"), "SONDER_EXECUTABLE="+self, "JAVA_HOME="+filepath.Dir(filepath.Dir(j)))
-	return cmd.Start()
+	return cmd.Run()
 }
 func main() {
  if len(os.Args)==2 && os.Args[1]=="--game-java25" {

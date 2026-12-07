@@ -41,7 +41,10 @@ public final class Menu extends class_437 {
             for(int i=0;i<2;i++){String key=i==0?"level":"timer";boolean on=Hud.cfg.flag(key);
                 button(g,x+10+i*(col+6),y+52,col,19,(on?"✓ ":"– ")+(i==0?"Effect levels":"Time remaining"),on,mx,my,()->Hud.cfg.toggle(key));}
             Hud.text(g,"Visible effects",x+10,y+80,Hud.SOFT);
-            var entries=new LinkedHashMap<String,String>();for(var ef:Hud.effects())entries.put(ef.method_5579().method_55840(),Hud.effectName(ef));
+            var entries=new LinkedHashMap<String,String>();
+            var speed=class_1294.field_5904;
+            entries.put(speed.method_55840(),speed.comp_349().method_5560().getString());
+            for(var ef:Hud.effects())entries.put(ef.method_5579().method_55840(),Hud.effectName(ef));
             for(String id:new TreeSet<>(Hud.cfg.hidden))entries.putIfAbsent(id,id.substring(id.indexOf(':')+1));
             var ids=new ArrayList<>(entries.keySet());int count=(ids.size()+5)/6;effectPage=Math.clamp(effectPage,0,Math.max(0,count-1));
             if(ids.isEmpty())Hud.text(g,"Active effects appear here.",x+10,y+99,Hud.MUTED);
