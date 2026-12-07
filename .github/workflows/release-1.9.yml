@@ -1,11 +1,11 @@
-name: Publish Vesper 1.9
+name: Build Windows skin editor preview
 on:
   push:
-    branches: [main]
+    branches: [preview/change-skin]
     paths: ['.github/workflows/release-1.9.yml']
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
   preview:
     runs-on: ubuntu-24.04
@@ -49,23 +49,12 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y nsis p7zip-full
-          bash source/1.9/build-release.sh
+          VESPER_PREVIEW_ID=skin-${{ github.run_id }} bash source/1.9/build-release.sh
       - name: Test wardrobe service
         run: node --test source/1.9/wardrobe-service/test.mjs
-      - name: Publish verified downloads
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          installer=Vesper-Launcher-Setup-1.9-Windows-x64.exe
-          archive=Vesper-1.9-Windows-x64.zip
-          cp source/1.9/RELEASE.md "$RUNNER_TEMP/notes.md"
-          echo >> "$RUNNER_TEMP/notes.md"
-          sha256sum "$installer" "$archive" >> "$RUNNER_TEMP/notes.md"
-          gh release create v1.9 --target "$GITHUB_SHA" --draft --title 'Vesper 1.9' --notes-file "$RUNNER_TEMP/notes.md" "$installer" "$archive"
-          rid=$(gh release view v1.9 --json databaseId -q .databaseId)
-          for asset in "$installer" "$archive"; do
-            hash=$(sha256sum "$asset" | cut -d' ' -f1)
-            gh api "repos/$GITHUB_REPOSITORY/releases/$rid/assets" | jq -e --arg n "$asset" --arg d "sha256:$hash" 'any(.[]; .name==$n and .digest==$d)'
-          done
-          gh release edit v1.9 --draft=false --latest
+      - run: mv Vesper-Launcher-Setup-1.9-Windows-x64.exe Vesper-Skin-Preview-${{ github.run_id }}.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vesper-Windows-skin-preview
+          path: Vesper-Skin-Preview-*.exe
+          if-no-files-found: error
