@@ -58,3 +58,10 @@ jobs:
           name: Vesper-Windows-skin-preview
           path: Vesper-Skin-Preview-*.exe
           if-no-files-found: error
+      - run: |
+          cd "$RUNNER_TEMP/wardrobe/classes"
+          zip "$GITHUB_WORKSPACE/companion-classes.zip" vesper/cosmetics/Wearables*.class
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vesper-companion-classes
+          path: companion-classes.zip
