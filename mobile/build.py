@@ -9,9 +9,9 @@ import tempfile
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-ASSETS = ROOT / "source/1.6/resources"
-SELECTED = {"fabric-api", "lithium", "ferrite-core"}
-VERSION = "0.1.0-alpha.1"
+ASSETS = ROOT / "source/1.9/resources"
+from defaults import DEFAULT_MODS as SELECTED
+VERSION = "2.0.0-preview"
 
 
 def mods(catalog):
@@ -36,10 +36,13 @@ def mods(catalog):
 
 
 def build(output):
+    with ZipFile(ASSETS / "sonder-hud.jar") as hud:
+        if "assets/vesper/models/solid/v132.bin" not in hud.namelist():
+            raise ValueError("Build the shared wardrobe before packaging mobile profiles.")
     with (ASSETS / "catalog.tsv").open() as catalog:
         files = mods(csv.reader(catalog, delimiter="\t"))
     index = {"formatVersion": 1, "game": "minecraft", "name": "Vesper Mobile",
-             "versionId": VERSION, "dependencies": {"minecraft": "1.21.11", "fabric-loader": "0.18.4"},
+             "versionId": VERSION, "dependencies": {"minecraft": "1.21.11", "fabric-loader": "0.19.5"},
              "files": files}
     entries = {"modrinth.index.json": json.dumps(index, indent=2).encode(),
                "overrides/options.txt": Path(__file__).with_name("options.txt").read_bytes(),

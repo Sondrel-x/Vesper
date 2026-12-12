@@ -115,7 +115,7 @@ public final class WardrobeScreen extends class_437 {
             ()->Wardrobe.set("cosmeticsEnabled",Boolean.toString(!Wardrobe.enabled())));
         button(g,right,y+h-27,preview-4,"Back",false,this::method_25419);
         String sync=Wardrobe.status;
-        if(field_22793.method_1727(sync)>grid)sync=field_22793.method_5246(sync,grid);
+        while(!sync.isEmpty() && field_22793.method_1727(sync)>grid)sync=sync.substring(0,sync.length()-1);
         text(g,sync,body,y+h-10,SOFT);
         hits.add(new Hit(body,y+h-11,grid,11,Wardrobe::retry));
     }

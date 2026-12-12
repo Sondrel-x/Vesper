@@ -16,7 +16,7 @@ final class Engine {
     final List<Mod> catalog;
     record Mod(String group,String slug,String id,String file,String hash,String url,List<String> deps) {}
     record Profile(Path dir,String name,String kind,String version,String loader) {
-        boolean hud(){return !kind.equals("Competitive PvP")&&version.equals(MC)&&loader.equals("Fabric");}
+        boolean hud(){return version.equals(MC)&&loader.equals("Fabric");}
         String resource(String prefix){return "/"+prefix+(version.equals(MC)?"":"-"+version)+".json";}
         Path game(){return dir.resolve(".minecraft");}
         public String toString(){return name;}

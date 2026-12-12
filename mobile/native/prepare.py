@@ -11,7 +11,6 @@ from zipfile import ZipFile
 
 HERE = Path(__file__).resolve().parent
 MOBILE = HERE.parent
-RES = MOBILE.parent / "source/1.6/resources"
 VERSION = "fabric-loader-0.19.5-1.21.11"
 REVISIONS = {"android": "9423d6054115767b56de7ed0b83ed18fc1eba3c2",
              "ios": "f98c4133c72d39e06ceac42b57cc4477c52105fc"}
@@ -62,12 +61,9 @@ def stage(platform, root):
     shutil.copyfile(shared / "sonder-hud.jar", mods / "sonder-hud.jar")
     shutil.copyfile(MOBILE / "options.txt", payload / "options.txt")
     # Both profile seeders copy mods/ and respect .disabled and .removed markers.
-    enabled = {"fabric-api", "lithium", "ferrite-core", "krypton", "fast-ip-ping", "modmenu", "appleskin",
-               "dynamic-fps", "entityculling", "9s6osm5g",
-               "fzzy_config", "zconfig", "fabric-language-kotlin"}
-    enabled |= {"sodium", "sodium-relief", "moreculling", "immediatelyfast",
-                "better-block-entities", "badoptimizations", "threadtweak",
-                "c2me-fabric", "modernfix", "rrls", "ohNO6lps", "fadeless", "particle_core", "zfastnoise"}
+    sys.path.insert(0, str(MOBILE))
+    from defaults import DEFAULT_MODS
+    enabled = DEFAULT_MODS
     optional = {"iris"}  # Shader support remains opt-in.
     library = payload / "vesper-library"
     library.mkdir()
