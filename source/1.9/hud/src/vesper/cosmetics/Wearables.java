@@ -34,17 +34,10 @@ public final class Wearables {
         }
     }
 
-    private record Outfit(String style,List<Closet.Item> items,float haloLift,String headwear) {}
-    // Extra clearance above the default halo in model pixels, including rabbit ears at peak hop.
-    private static float haloLift(String style){
+    private record Outfit(String style,List<Closet.Item> items,float petHeight,String headwear) {}
+    private static float petHeight(String style){
         var companion=animals.get(Closet.slot(style,"Companions"));
-        if(companion==null) return 0;
-        return switch(companion.kind){
-            case "cat" -> 8f;
-            case "fox" -> 8f;
-            case "rabbit" -> 15f;
-            default -> 0f; // Shoulder pets sit outside the head stack.
-        };
+        return companion==null?0:WardrobeFit.petHeight(companion.kind);
     }
     private static final Map<class_1297,Outfit> outfits=new WeakHashMap<>();
     private record Animal(String kind,class_2960 skin) {}
@@ -212,7 +205,7 @@ public final class Wearables {
         float step=(float)Math.sin(player.field_53450*.8f)*stride;
         if(!shoulder){
             // Head-local Y increases downward. Re-evaluate the supporting surface each frame.
-            double crownPixels=player.field_55309.method_7960()?8.0:9.0;
+            double crownPixels=WardrobeFit.crown(!player.field_55309.method_7960());
             matrices.method_22904(0,-crownPixels/16.0,0);
         }
         if(pet.kind.equals("cat")){
@@ -222,15 +215,19 @@ public final class Wearables {
         float hop=pet.kind.equals("rabbit") && !crouched
             ? Math.max(gesture(clock+22,64,21)*idle,Math.max(0,step)*.62f) : 0;
         boolean rabbit=pet.kind.equals("rabbit");
-        float perchY=shoulder?-.045f:0f;
-        matrices.method_22904(shoulder?.48:0,perchY-hop*.16f,rabbit?-.07:0);
+        boolean fox=pet.kind.equals("fox");
+        // Center the curled fox over the crown. Parrot feet rest on the top of the left arm.
+        float perch=shoulder?WardrobeFit.shoulder(!player.field_53418.method_7960()):0;
+        matrices.method_22904((shoulder?6.5:fox?-1.6:0)/16,-perch/16-hop*.16f,
+            (rabbit?-1.1:fox?-1.35:shoulder?.8:0)/16);
         // Flatten around the contact plane so the feet stay on the helmet during the tuck.
         if(rabbit) matrices.method_22905(1,.76f+.24f*hop,1);
         if(shoulder) matrices.method_22907(class_7833.field_40716.rotationDegrees(17));
-        matrices.method_22907(class_7833.field_40714.rotationDegrees(
-            crouched?4f:step*3f));
+        // Animate the joints above the contact plane, never tilt the entire resting animal.
+        if(rabbit && hop>0)matrices.method_22907(class_7833.field_40714.rotationDegrees(step*3f*hop));
         matrices.method_22905(scale,scale,scale);
-        matrices.method_22904(0,-1.5,0); // Vanilla mob feet are at model Y=24.
+        double contact=shoulder?24.05:rabbit?24.01:24;
+        matrices.method_22904(0,-contact/16,0);
         var layer=class_12249.method_75994(pet.skin);
         int overlay=class_4608.field_21444;
         switch(pet.kind){
@@ -275,7 +272,7 @@ public final class Wearables {
         if (style==null || style.equals("badge")) return;
         var outfit=outfits.get(entity);
         if(outfit==null || !outfit.style.equals(style)){
-            outfit=new Outfit(style,Arrays.stream(style.split(",")).map(Closet.byId::get).filter(Objects::nonNull).toList(),haloLift(style),Closet.slot(style,"Headwear"));
+            outfit=new Outfit(style,Arrays.stream(style.split(",")).map(Closet.byId::get).filter(Objects::nonNull).toList(),petHeight(style),Closet.slot(style,"Headwear"));
             outfits.put(entity,outfit);
         }
         for(var item:outfit.items){
@@ -288,7 +285,7 @@ public final class Wearables {
             ((onHead || item.group().equals("Headwear") || item.group().equals("Halos"))?model.field_3398:model.field_3391).method_22703(matrices);
             if(item.group().equals("Halos")){
                 boolean helmet=!state.field_55309.method_7960();
-                float lift=Math.max(outfit.haloLift/16,SolidMesh.haloClearance(outfit.headwear,id,helmet));
+                float lift=SolidMesh.haloClearance(outfit.headwear,id,helmet,outfit.petHeight);
                 matrices.method_22904(0,-lift,0);
             }
             if(pet!=null){
@@ -297,8 +294,8 @@ public final class Wearables {
                 continue;
             }
             if(!item.group().equals("Wings") && !item.group().equals("Capes")){
-                boolean onHelmet=item.group().equals("Headwear") && !state.field_55309.method_7960();
-                SolidMesh.draw(id,matrices,queue,light,onHelmet);
+                boolean helmet=!state.field_55309.method_7960();
+                SolidMesh.draw(id,matrices,queue,light,item.group().equals("Headwear"),helmet);
                 matrices.method_22909();
                 continue;
             }

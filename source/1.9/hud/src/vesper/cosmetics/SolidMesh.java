@@ -11,14 +11,14 @@ final class SolidMesh {
     private final float[] wingUV;
     private final int[] colors;
     private final float[] vertices;
-    private final float lowestY,highestY;
+    private final float lowestY,highestY,bareContact;
 
     private SolidMesh(DataInputStream input,String wingSkin) throws IOException{
         int count=input.readUnsignedShort();
         layer=wingSkin==null?solidLayer:class_12249.method_75994(class_2960.method_60655("vesper","textures/wear/"+wingSkin+".png"));
         wingUV=wingSkin==null?null:new float[count*8];
         colors=new int[count];vertices=new float[count*15];
-        float bottom=Float.NEGATIVE_INFINITY,top=Float.POSITIVE_INFINITY;
+        float bottom=Float.NEGATIVE_INFINITY,top=Float.POSITIVE_INFINITY,contact=Float.NEGATIVE_INFINITY;
         for(int face=0;face<count;face++){
             colors[face]=input.readInt();
             for(int k=0;k<15;k++)vertices[face*15+k]=input.readFloat();
@@ -33,9 +33,11 @@ final class SolidMesh {
             for(int k=4;k<15;k+=3){
                 float y=vertices[face*15+k];
                 bottom=Math.max(bottom,y);top=Math.min(top,y);
+                if(Math.max(Math.abs(vertices[face*15+k-1]),Math.abs(vertices[face*15+k+1]))<=4f/16)
+                    contact=Math.max(contact,y);
             }
         }
-        lowestY=bottom;highestY=top;
+        lowestY=bottom;highestY=top;bareContact=Float.isFinite(contact)?contact:bottom;
     }
     private static SolidMesh read(String id,String wingSkin){
         try(var in=new DataInputStream(new BufferedInputStream(Objects.requireNonNull(
@@ -44,18 +46,21 @@ final class SolidMesh {
         }catch(IOException ex){throw new UncheckedIOException(ex);}
     }
     private float lift(boolean helmet){
-        return helmet?Math.max(0,lowestY+9.125f/16):0;
+        // The band touches the bare head. Dangling gems outside it must clear the wider helmet.
+        return WardrobeFit.headLift(-lowestY*16,-bareContact*16,helmet)/16;
     }
-    static float haloClearance(String head,String halo,boolean helmet){
-        if(head.isEmpty())return 0;
-        var hat=cache.computeIfAbsent(head,key->read(key,null));
+    static float haloClearance(String head,String halo,boolean helmet,float petHeight){
+        float headTop=0;
+        if(!head.isEmpty()){
+            var hat=cache.computeIfAbsent(head,key->read(key,null));
+            headTop=16*(hat.lift(helmet)-hat.highestY);
+        }
         var ring=cache.computeIfAbsent(halo,key->read(key,null));
-        return Math.max(0,ring.lowestY-hat.highestY+hat.lift(helmet)+.0625f);
+        return WardrobeFit.haloLift(-16*ring.lowestY,headTop,petHeight,helmet)/16;
     }
-    static void draw(String id,class_4587 matrices,class_11659 queue,int light,boolean onHelmet){
+    static void draw(String id,class_4587 matrices,class_11659 queue,int light,boolean headwear,boolean helmet){
         var mesh=cache.computeIfAbsent(id,key->read(key,null));
-        // Y increases down. Seat the lowest vertex just above the vanilla helmet crown.
-        if(onHelmet) matrices.method_22904(0,-mesh.lift(true),0);
+        if(headwear) matrices.method_22904(0,-mesh.lift(helmet),0);
         queue.method_73483(matrices,mesh.layer,(pose,out)->mesh.emit(pose,out,light));
     }
     static void drawWing(String meshId,String skin,class_4587 matrices,class_11659 queue,int light){

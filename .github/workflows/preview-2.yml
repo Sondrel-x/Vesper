@@ -39,8 +39,10 @@ jobs:
           jq -r '.libraries[] | select(.name|test("^(com.mojang:(authlib|brigadier|datafixerupper)|org.joml:joml|it.unimi.dsi:fastutil|com.google.guava:guava:|org.slf4j:slf4j-api|com.google.code.gson:gson)")) | .downloads.artifact.url' game.json | while read -r u; do curl -fsSL --retry 3 "$u" -o "libs/$(basename "$u")"; done
           curl -fsSL --retry 3 "https://maven.fabricmc.net/net/fabricmc/sponge-mixin/0.17.0+mixin.0.8.7/sponge-mixin-0.17.0+mixin.0.8.7.jar" -o libs/mixin.jar
           hud="$base/resources/sonder-hud.jar"
-          javac -proc:none --release 21 -cp "mapped.jar:loader.jar:libs/*:$hud" -d classes "$base"/hud/src/vesper/cosmetics/{CapeAccess,Closet,Presence,SolidMesh,Wearables,WorldTrails,Wardrobe,WardrobeScreen}.java "$base"/hud/src/vesper/cosmetics/mixin/WorldTrailMixin.java "$base"/hud/src/sonder/hud/{Layout,Hud,Menu}.java
+          javac -proc:none --release 21 -cp "mapped.jar:loader.jar:libs/*:$hud" -d classes "$base"/hud/src/vesper/cosmetics/{CapeAccess,Closet,Presence,SolidMesh,WardrobeFit,Wearables,WorldTrails,Wardrobe,WardrobeScreen}.java "$base"/hud/src/vesper/cosmetics/mixin/WorldTrailMixin.java "$base"/hud/src/sonder/hud/{Layout,Hud,Menu}.java
           jar uf "$hud" -C classes . -C "$base/hud/resources" assets/vesper -C "$base/hud/resources" vesper-wardrobe.mixins.json
+          javac -proc:none --release 21 -cp "$hud" -d tests "$base/hud/tests/FitCheck.java"
+          java -cp "tests:$hud" vesper.cosmetics.FitCheck
       - run: node --test source/1.9/wardrobe-service/test.mjs
       - uses: actions/upload-artifact@v4
         with:
@@ -214,7 +216,7 @@ jobs:
           xcode=$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' | sort | tail -1)
           test -n "$xcode"
           sudo xcode-select -s "$xcode/Contents/Developer"
-          brew install make ldid
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install make ldid
           gmake package PLATFORM=2 BOOTJDK="$JAVA_HOME/bin"
           cp artifacts/*-ios.ipa ../Vesper-Mobile.ipa
       - run: python3 mobile/native/package_content.py --verify ${{ matrix.platform }}
