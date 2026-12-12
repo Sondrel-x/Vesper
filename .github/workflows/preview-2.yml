@@ -3,6 +3,11 @@ on:
   push:
     branches: [preview/2.0]
   workflow_dispatch:
+    inputs:
+      ios_only:
+        type: boolean
+        default: false
+        description: Package just the iOS preview
 permissions:
   contents: read
 jobs:
@@ -71,6 +76,7 @@ jobs:
           path: stage.tar
           retention-days: 1
   package:
+    if: ${{ !inputs.ios_only && !contains(github.event.head_commit.message, '[ios-only]') }}
     needs: compile
     strategy:
       fail-fast: false
@@ -108,6 +114,7 @@ jobs:
           if-no-files-found: error
 
   windows:
+    if: ${{ !inputs.ios_only && !contains(github.event.head_commit.message, '[ios-only]') }}
     needs: compile
     runs-on: ubuntu-24.04
     steps:
@@ -168,30 +175,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: android
-            runner: ubuntu-24.04
-            repo: AngelAuraMC/Amethyst-Android
-            ref: 9423d6054115767b56de7ed0b83ed18fc1eba3c2
-            java: '21'
-          - platform: ios
-            runner: macos-15-intel
-            repo: AngelAuraMC/Amethyst-iOS
-            ref: f98c4133c72d39e06ceac42b57cc4477c52105fc
-            java: '8'
-    runs-on: ${{ matrix.runner }}
+        platform: ${{ fromJSON((inputs.ios_only || contains(github.event.head_commit.message, '[ios-only]')) && '["ios"]' || '["android","ios"]') }}
+    runs-on: ${{ matrix.platform == 'ios' && 'macos-15' || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          repository: ${{ matrix.repo }}
-          ref: ${{ matrix.ref }}
+          repository: ${{ matrix.platform == 'ios' && 'AngelAuraMC/Amethyst-iOS' || 'AngelAuraMC/Amethyst-Android' }}
+          ref: ${{ matrix.platform == 'ios' && 'f98c4133c72d39e06ceac42b57cc4477c52105fc' || '9423d6054115767b56de7ed0b83ed18fc1eba3c2' }}
           path: runtime
           submodules: recursive
       - uses: actions/setup-java@v4
         with:
           distribution: zulu
-          java-version: ${{ matrix.java }}
+          java-version: ${{ matrix.platform == 'ios' && '8' || '21' }}
       - uses: actions/download-artifact@v4
         with:
           name: Vesper-shared-content
