@@ -1,0 +1,197 @@
+name: Publish Vesper 2.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-2.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Bake wardrobe artwork
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-pil
+          /usr/bin/python3 source/1.9/art/collection.py
+      - name: Compile changed HUD against Fabric 1.21.11
+        shell: bash
+        run: |
+          set -eu
+          base="$PWD/source/1.9"
+          mkdir -p "$RUNNER_TEMP/wardrobe/classes"
+          cd "$RUNNER_TEMP/wardrobe"
+          fabric=https://maven.fabricmc.net/net/fabricmc
+          curl -fsSL --retry 3 "$fabric/tiny-remapper/0.12.0/tiny-remapper-0.12.0-fat.jar" -o remap.jar
+          curl -fsSL --retry 3 "$fabric/intermediary/1.21.11/intermediary-1.21.11-v2.jar" -o inter.jar
+          curl -fsSL --retry 3 "$fabric/fabric-loader/0.18.4/fabric-loader-0.18.4.jar" -o loader.jar
+          unzip -p inter.jar mappings/mappings.tiny > map.tiny
+          manifest=$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r '.versions[]|select(.id=="1.21.11")|.url')
+          curl -fsSL "$manifest" -o game.json
+          curl -fsSL --retry 3 "$(jq -r .downloads.client.url game.json)" -o mc.jar
+          java -jar remap.jar mc.jar mapped.jar map.tiny official intermediary
+          mkdir libs
+          jq -r '.libraries[] | select(.name|test("^(com.mojang:(authlib|brigadier|datafixerupper)|org.joml:joml|it.unimi.dsi:fastutil|com.google.guava:guava:|org.slf4j:slf4j-api|com.google.code.gson:gson)")) | .downloads.artifact.url' game.json | while read -r u; do curl -fsSL --retry 3 "$u" -o "libs/$(basename "$u")"; done
+          curl -fsSL --retry 3 "https://maven.fabricmc.net/net/fabricmc/sponge-mixin/0.17.0+mixin.0.8.7/sponge-mixin-0.17.0+mixin.0.8.7.jar" -o libs/mixin.jar
+          hud="$base/resources/sonder-hud.jar"
+          javac -proc:none --release 21 -cp "mapped.jar:loader.jar:libs/*:$hud" -d classes "$base"/hud/src/vesper/cosmetics/{CapeAccess,Closet,Presence,SolidMesh,WardrobeFit,Wearables,WorldTrails,Wardrobe,WardrobeScreen}.java "$base"/hud/src/vesper/cosmetics/mixin/WorldTrailMixin.java "$base"/hud/src/sonder/hud/{Layout,Hud,Menu}.java
+          jar uf "$hud" -C classes . -C "$base/hud/resources" assets/vesper -C "$base/hud/resources" vesper-wardrobe.mixins.json
+          javac -proc:none --release 21 -cp "$hud" -d tests "$base/hud/tests/FitCheck.java"
+          java -cp "tests:$hud" vesper.cosmetics.FitCheck
+      - run: node --test source/1.9/wardrobe-service/test.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shared-wardrobe
+          path: source/1.9/resources/
+          retention-days: 1
+      - name: Assemble launcher and bundled packs
+        run: |
+          set -euo pipefail
+          curl -fLsS --retry 3 https://github.com/Sondrel-x/Vesper/releases/download/v1.6/Vesper-Launcher-Setup-1.6-Windows-x64.exe -o base.exe
+          echo "68afed7107db052c3a216590e5d54828632b34da32e9c6c9c42d165d27e63a6d  base.exe" | sha256sum -c -
+          7z x -y base.exe -obase >/dev/null
+          unzip -q base/Source.zip 'resources/*' 'vendor/*'
+          cp -r source/1.9/resources/. resources/
+          cp 'base/$PROFILE/.sonder-client/game/libraries/net/fabricmc/intermediary/1.21.11/intermediary-1.21.11.jar' resources/
+          mkdir -p stage/input stage/tests classes
+          cp vendor/* stage/input/
+          mv base/packs stage/
+          javac --release 21 -proc:none -cp 'vendor/*' -d classes source/1.9/src/*.java
+          jar cf stage/input/Vesper.jar -C classes . -C resources .
+          javac --release 21 -proc:none -cp 'stage/input/*' -d stage/tests source/1.9/macos/MacSmoke.java
+          tar cf stage.tar stage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-input
+          path: stage.tar
+          retention-days: 1
+  package:
+    needs: compile
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: launcher-input
+      - run: tar xf stage.tar -C "$RUNNER_TEMP"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: echo "JAVA25=$JAVA_HOME" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: bash source/1.9/macos/package.sh
+        env:
+          ARCH: ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vesper-2.0-macOS-${{ matrix.arch }}
+          path: '*.dmg'
+          compression-level: 0
+          if-no-files-found: error
+
+  windows:
+    needs: compile
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.6'
+      - uses: actions/download-artifact@v4
+        with:
+          name: shared-wardrobe
+          path: source/1.9/resources
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y nsis p7zip-full
+          bash source/1.9/build-release.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vesper-2.0-Windows-x64
+          path: |
+            Vesper-Launcher-Setup-2.0-Windows-x64.exe
+            Vesper-2.0-Windows-x64.zip
+          if-no-files-found: error
+          compression-level: 0
+  phones:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the tested mobile packages against their pinned CI archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$1/zip" > "$1.zip"
+            echo "$2  $1.zip" | sha256sum -c -
+            unzip -q "$1.zip" "Vesper-Mobile.$3"
+            unzip -tq "Vesper-Mobile.$3"
+            unzip -p "Vesper-Mobile.$3" "*/vesper/mods/sonder-hud.jar" > "$4.jar"
+            unzip -tq "$4.jar"
+          }
+          fetch 16609820312 eff3704021f37a5026a91f9928547c68fd6d2d96752c5cce74187ba43f6aa679 apk android
+          fetch 16609397676 d7e4f6c698cc2fd41ef8aeb9f82020bbe4e7829c8b3eda45d98adba4b882d607 ipa ios
+          unzip -q android.jar -d android-hud
+          unzip -q ios.jar -d ios-hud
+          diff -qr android-hud ios-hud
+          node mobile/profiles/test-content.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vesper-2.0-Mobile
+          path: Vesper-Mobile.*
+          compression-level: 0
+          if-no-files-found: error
+  publish:
+    needs: [package, windows, phones]
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Vesper-2.0-*
+          merge-multiple: true
+          path: dist
+      - name: Verify all six downloads before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd dist
+          files=(Vesper-Launcher-Setup-2.0-Windows-x64.exe Vesper-2.0-Windows-x64.zip Vesper-2.0-macOS-{arm64,x64}.dmg Vesper-Mobile.{apk,ipa})
+          for file in "${files[@]}"; do test -s "$file"; done
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          gh release create v2.0 --target "$GITHUB_SHA" --draft --title 'Vesper 2.0' --notes-file ../RELEASE-2.0.md "${files[@]}" SHA256SUMS.txt
+          rid=$(gh release view v2.0 --json databaseId -q .databaseId)
+          gh api "repos/$GITHUB_REPOSITORY/releases/$rid/assets" > ../assets.json
+          for file in "${files[@]}" SHA256SUMS.txt; do
+            hash=$(sha256sum "$file" | cut -d' ' -f1)
+            jq -e --arg n "$file" --arg d "sha256:$hash" 'any(.[]; .name==$n and .digest==$d)' ../assets.json
+          done
+          gh release edit v2.0 --draft=false --latest

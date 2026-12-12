@@ -58,7 +58,7 @@ public final class Sonder extends JFrame {
     static JPanel row(){var p=new JPanel(new FlowLayout(FlowLayout.LEFT,8,5));p.setOpaque(false);return p;}
     void safe(Action a){try{a.run();}catch(Exception ex){JOptionPane.showMessageDialog(this,ex.getMessage(),"Vesper Client",JOptionPane.ERROR_MESSAGE);}}
     Sonder(Engine engine)throws Exception{
-        super("Vesper 2.0 Preview");e=engine;discordId=DiscordPresence.applicationId();shelf=new AccountShelf(e.base);accounts=shelf.current();
+        super("Vesper 2.0");e=engine;discordId=DiscordPresence.applicationId();shelf=new AccountShelf(e.base);accounts=shelf.current();
         setIconImage(new ImageIcon(getClass().getResource("/sonder.png")).getImage());setDefaultCloseOperation(EXIT_ON_CLOSE);setMinimumSize(new Dimension(870,680));
         var body=new JPanel(new BorderLayout());setContentPane(body);
         var mast=new JPanel(new BorderLayout(12,0));mast.setBackground(new Color(22,22,29));
