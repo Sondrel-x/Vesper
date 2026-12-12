@@ -1,0 +1,165 @@
+--- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/MainMenuFragment.java
++++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/MainMenuFragment.java
+@@ -40,7 +40,13 @@
+ public class MainMenuFragment extends Fragment {
+     public static final String TAG = "MainMenuFragment";
+ 
+-    private mcVersionSpinner mVersionSpinner;
++    private mcVersionSpinner mVersionSpinner;
++    private VesperContent contentManager;
++    private final androidx.activity.result.ActivityResultLauncher<String> contentImporter=registerForActivityResult(
++            new androidx.activity.result.contract.ActivityResultContracts.GetMultipleContents(), uris -> {
++                if(contentManager!=null)contentManager.picked(uris);
++                contentManager=null;
++            });
+ 
+     public MainMenuFragment(){
+         super(R.layout.fragment_launcher);
+@@ -69,7 +75,8 @@
+                 return true;
+             });
+         } else mInstallJarButton.setOnClickListener(v -> hasNoOnlineProfileDialog(requireActivity()));
+-        mEditProfileButton.setOnClickListener(v -> mVersionSpinner.openProfileEditor(requireActivity()));
++        mEditProfileButton.setOnClickListener(v -> mVersionSpinner.openProfileEditor(requireActivity()));
++        view.findViewById(R.id.vesper_content_button).setOnClickListener(v -> openVesperContent());
+ 
+         mPlayButton.setOnClickListener(v -> {
+             if (Tools.hasMods("sodium") && !(LauncherPreferences.DEFAULT_PREF.getBoolean("sodium_override", false))) {
+@@ -103,7 +110,39 @@
+         });
+     }
+ 
+-    private File getCurrentProfileDirectory() {
++    private void openVesperContent() {
++        if (ProgressKeeper.getTaskCount() != 0) {
++            Toast.makeText(requireContext(), R.string.tasks_ongoing, Toast.LENGTH_LONG).show();
++            return;
++        }
++        LauncherProfiles.load();
++        String selected=LauncherPreferences.DEFAULT_PREF.getString(LauncherPreferences.PREF_KEY_CURRENT_PROFILE, "");
++        MinecraftProfile profile=LauncherProfiles.mainProfileJson.profiles.get(selected);
++        if(profile==null){
++            Toast.makeText(requireContext(),"Choose a profile first",Toast.LENGTH_SHORT).show();
++            return;
++        }
++        File root=Tools.getGameDirPath(profile);
++        try {
++            for (java.util.Map.Entry<String,MinecraftProfile> entry:LauncherProfiles.mainProfileJson.profiles.entrySet()) {
++                if (!entry.getKey().equals(selected) && root.getCanonicalFile().equals(Tools.getGameDirPath(entry.getValue()).getCanonicalFile())) {
++                    new AlertDialog.Builder(requireContext()).setTitle("Shared game directory")
++                        .setMessage("This profile shares mods with another profile. Set a unique game directory in settings or create a Vesper profile.")
++                        .setNegativeButton("Cancel",null).setPositiveButton("Edit profile",(d,w)->mVersionSpinner.openProfileEditor(requireActivity())).show();
++                    return;
++                }
++            }
++        } catch(java.io.IOException e) {
++            Toast.makeText(requireContext(),"Cannot open profile directory",Toast.LENGTH_SHORT).show();
++            return;
++        }
++        VesperContent.open(requireContext(),root,profile.name,profile.lastVersionId,manager -> {
++            contentManager=manager;
++            contentImporter.launch("*/*");
++        });
++    }
++
++    private File getCurrentProfileDirectory() {
+         String currentProfile = LauncherPreferences.DEFAULT_PREF.getString(LauncherPreferences.PREF_KEY_CURRENT_PROFILE, null);
+         if(!Tools.isValidString(currentProfile)) return new File(Tools.DIR_GAME_NEW);
+         LauncherProfiles.load();
+--- a/app_pojavlauncher/src/main/res/layout/fragment_launcher.xml
++++ b/app_pojavlauncher/src/main/res/layout/fragment_launcher.xml
+@@ -24,20 +24,27 @@
+ 				android:layout_height="0dp"
+ 				android:orientation="vertical"
+ 				app:layout_constraintGuide_percent="0.5"/>
+-			<com.kdt.mcgui.LauncherMenuButton
+-				android:id="@+id/news_button"
++			<com.kdt.mcgui.LauncherMenuButton
++				android:id="@+id/vesper_content_button"
++				style="@style/LauncherMenuButton.Universal"
++				android:layout_width="match_parent"
++				android:text="Mods &amp; resource packs"
++				android:drawableStart="@drawable/ic_folder"
++				app:layout_constraintTop_toTopOf="parent" />
++			<com.kdt.mcgui.LauncherMenuButton
++				android:id="@+id/news_button"
+ 				style="@style/LauncherMenuButton.Universal"
+ 				android:layout_width="0dp"
+ 				android:text="@string/mcl_tab_wiki"
+-				android:drawableStart="@drawable/ic_menu_news"
+-				app:layout_constraintTop_toTopOf="parent"
++				android:drawableStart="@drawable/ic_menu_news"
++				app:layout_constraintTop_toBottomOf="@id/vesper_content_button"
+ 				app:layout_constraintStart_toStartOf="parent"
+ 				app:layout_constraintEnd_toStartOf="@id/social_divider" />
+ 			<View
+ 				android:id="@+id/social_divider"
+ 				style="@style/LauncherFragment_Divider"
+-				android:layout_marginVertical="@dimen/padding_large"
+-				app:layout_constraintTop_toTopOf="parent"
++				android:layout_marginVertical="@dimen/padding_large"
++				app:layout_constraintTop_toBottomOf="@id/vesper_content_button"
+ 				app:layout_constraintStart_toStartOf="@id/center_guideline"
+ 				app:layout_constraintEnd_toEndOf="@id/center_guideline"
+ 				app:layout_constraintBottom_toBottomOf="@id/news_button"/>
+@@ -46,8 +53,8 @@
+ 				style="@style/LauncherMenuButton.Universal"
+ 				android:layout_width="0dp"
+ 				android:text="@string/mcl_button_discord"
+-				android:drawableStart="@drawable/ic_discord"
+-				app:layout_constraintTop_toTopOf="parent"
++				android:drawableStart="@drawable/ic_discord"
++				app:layout_constraintTop_toBottomOf="@id/vesper_content_button"
+ 				app:layout_constraintStart_toEndOf="@id/social_divider"
+ 				app:layout_constraintEnd_toEndOf="parent"/>
+ 
+--- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/ProfileTypeSelectFragment.java
++++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/ProfileTypeSelectFragment.java
+@@ -27,6 +27,11 @@
+     @Override
+     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+         super.onViewCreated(view, savedInstanceState);
++        view.findViewById(R.id.vesper_profile).setOnClickListener(v -> {
++            Bundle args=new Bundle();
++            args.putBoolean("vesper",true);
++            Tools.swapFragment(requireActivity(),ProfileEditorFragment.class,ProfileEditorFragment.TAG,args);
++        });
+         view.findViewById(R.id.vanilla_profile).setOnClickListener(v -> Tools.swapFragment(requireActivity(), ProfileEditorFragment.class,
+                 ProfileEditorFragment.TAG, new Bundle(1)));
+ 
+--- a/app_pojavlauncher/src/main/res/layout/fragment_profile_type.xml
++++ b/app_pojavlauncher/src/main/res/layout/fragment_profile_type.xml
+@@ -14,6 +14,8 @@
+ 
+ 
+ 
++        <Button android:id="@+id/vesper_profile" android:text="Vesper profile"
++            android:layout_width="match_parent" android:layout_height="wrap_content"/>
+         <!-- Vanilla like version -->
+ 
+         <TextView
+--- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/ProfileEditorFragment.java
++++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments/ProfileEditorFragment.java
+@@ -223,6 +223,11 @@
+         }else{
+             minecraftProfile = MinecraftProfile.createTemplate();
+             mProfileKey = LauncherProfiles.getFreeProfileKey();
++            if(getArguments().getBoolean("vesper")){
++                minecraftProfile.name="Vesper profile";
++                minecraftProfile.lastVersionId="fabric-loader-0.19.5-1.21.11";
++                minecraftProfile.gameDir="vesper-profiles/"+java.util.UUID.randomUUID();
++            }
+         }
+         return minecraftProfile;
+     }
+--- a/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/Tools.java
++++ b/app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/Tools.java
+@@ -430,6 +430,8 @@
+         }
+         LauncherProfiles.load();
+         File gamedir = Tools.getGameDirPath(minecraftProfile);
++        if ("fabric-loader-0.19.5-1.21.11".equals(minecraftProfile.lastVersionId))
++            net.kdt.pojavlaunch.tasks.AsyncAssetManager.seedVesperProfile(activity, gamedir);
+         startControllableMitigation(activity, gamedir);
+         startOldLegacy4JMitigation(activity, gamedir);
+         if(affectedByLTWRenderDistanceIssue()) {

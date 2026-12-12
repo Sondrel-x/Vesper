@@ -86,3 +86,33 @@ test('signature capes are equip-restricted and visible to verified observers',as
     }
   } finally {await new Promise(resolve=>server.close(resolve));}
 });
+
+test('Windows, macOS, Android and iOS exchange outfits and badges in both directions',async()=>{
+  const clients=['Windows','Mac','Android','iOS'];
+  const ids=clients.map((_,i)=>String(i+1).repeat(32));
+  const server=createPresence(async name=>ids[clients.indexOf(name)]);
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  async function post(path,body,key=''){
+    const result=await fetch('http://127.0.0.1:'+server.address().port+path,{
+      method:'POST',headers:{authorization:'Bearer '+key},body:JSON.stringify(body)});
+    assert.equal(result.status,200);
+    return result.json();
+  }
+  try{
+    const keys=[], payloads=[], expected={};
+    for(const [i,name] of clients.entries()){
+      const check=await post('/challenge',{});
+      const {token}=await post('/verify',{name,...check});
+      keys.push(token);
+      const outfit='v00'+i+',v20'+i+',v30'+i+',v40'+i+',v50'+i;
+      const extraWing='v12'+i;
+      expected[ids[i]]=outfit+','+extraWing;
+      payloads.push({catalog:2,wingCollection:true,style:'badge',outfit,extraWing,players:ids});
+      await post('/sync',payloads[i],token);
+    }
+    for(const i of keys.keys())assert.deepEqual((await post('/sync',payloads[i],keys[i])).players,expected);
+    await post('/sync',{style:'badge',players:[]},keys[2]);
+    expected[ids[2]]='badge';
+    for(const i of [0,1,3])assert.deepEqual((await post('/sync',payloads[i],keys[i])).players,expected);
+  }finally{await new Promise(resolve=>server.close(resolve));}
+});

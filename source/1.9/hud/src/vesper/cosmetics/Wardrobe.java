@@ -28,9 +28,13 @@ public final class Wardrobe {
     }
     static String saved(int index){return CapeAccess.outfit(prefs.getProperty("look"+index,""),account());}
     static boolean enabled(){return Boolean.parseBoolean(prefs.getProperty("cosmeticsEnabled",prefs.getProperty("sharing","true")));}
-    static String status="Local preview";
+    static String status="Local world";
     static void set(String key,String value){
-        prefs.remove("customPixels");prefs.setProperty(key,value);next=0;
+        prefs.remove("customPixels");prefs.setProperty(key,value);
+        if(key.equals("style") || key.equals("cosmeticsEnabled")){
+            next=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(650);
+            if(service!=null)status="Updating outfit…";
+        }
         if(key.equals("cosmeticsEnabled"))prefs.remove("sharing");
         try {Files.createDirectories(dir);Path tmp=Files.createTempFile(dir,"wardrobe",".tmp");
             try{try(var out=Files.newOutputStream(tmp)){prefs.store(out,"Vesper cosmetics");}
@@ -38,42 +42,12 @@ public final class Wardrobe {
             finally{Files.deleteIfExists(tmp);}
         }catch(Exception ex){status="Could not save this choice";}
     }
-    // Only the Vesper repository can select the shared production host.
-    private static volatile URI published;
-    private static long nextLookup;
-    private static CompletableFuture<Void> lookup;
-    private static URI publishedEndpoint(){
-        if(published!=null)return published;
-        long now=System.nanoTime();
-        if((lookup==null || lookup.isDone()) && (nextLookup==0 || now>=nextLookup)){
-            nextLookup=now+TimeUnit.MINUTES.toNanos(2);
-            lookup=CompletableFuture.runAsync(()->{
-                try{
-                    URI manifest=URI.create("https://raw.githubusercontent.com/Sondrel-x/Vesper/main/wardrobe-service-url.txt");
-                    var connection=(java.net.HttpURLConnection)manifest.toURL().openConnection();
-                    connection.setConnectTimeout(5000);
-                    connection.setReadTimeout(5000);
-                    connection.setInstanceFollowRedirects(false);
-                    try{
-                        if(connection.getResponseCode()!=200)return;
-                        try(var input=connection.getInputStream()){
-                            byte[] bytes=input.readNBytes(513);
-                            if(bytes.length>512)return;
-                            URI host=URI.create(new String(bytes,java.nio.charset.StandardCharsets.UTF_8).strip());
-                            if("https".equals(host.getScheme()) && host.getHost()!=null && host.getUserInfo()==null
-                                && host.getQuery()==null && host.getFragment()==null
-                                && (host.getPath().isEmpty() || host.getPath().equals("/")))published=host;
-                        }
-                    }finally{connection.disconnect();}
-                }catch(Exception ignored){ /* Retry outside the game thread. */ }
-            });
-        }
-        return published;
-    }
+    // Ship the same endpoint on every platform. No GitHub DNS/HTTP dependency at join.
+    private static final URI defaultService=URI.create("https://vesper-wardrobe.onrender.com");
     static URI endpoint(){
         try{
             String value=System.getProperty("vesper.presenceUrl",prefs.getProperty("service","")).strip();
-            if(value.isEmpty())return publishedEndpoint();
+            if(value.isEmpty())return defaultService;
             URI url=URI.create(value);
             if(url.getHost()==null || url.getUserInfo()!=null || url.getFragment()!=null || url.getQuery()!=null)return null;
             if("https".equals(url.getScheme()) || ("http".equals(url.getScheme()) && Set.of("localhost","127.0.0.1").contains(url.getHost())))return url;
@@ -90,6 +64,10 @@ public final class Wardrobe {
     private static Map<UUID,String> peers=Map.of();
     private static CompletableFuture<Map<UUID,String>> pending;
     private static long next,expires;
+    private static Object world;
+    private static int failures;
+    static String syncStyle(){return enabled()?selected():"badge";}
+    static void retry(){if(pending==null && service!=null)next=0;}
     private static int ticks;
     static boolean local(UUID id){
         var player=class_310.method_1551().field_1724;
@@ -110,8 +88,12 @@ public final class Wardrobe {
         URI wanted=online?endpoint():null;
         if(connection!=network || !Objects.equals(self,id) || !Objects.equals(service,wanted)){
             if(service!=null)Presence.leave(service);
-            next=0;expires=0;peers=Map.of();pending=null;paths.clear();WorldTrails.clear();
+            next=0;expires=0;failures=0;peers=Map.of();pending=null;paths.clear();WorldTrails.clear();
+            status=wanted==null?"Local world":"Connecting…";
             connection=network;self=id;service=wanted;
+        }
+        if(world!=mc.field_1687){
+            world=mc.field_1687; paths.clear(); WorldTrails.clear();
         }
         if(mc.field_1724!=null && mc.field_1687!=null && ++ticks%2==0){
             WorldTrails.advance(ticks);
@@ -124,14 +106,31 @@ public final class Wardrobe {
         }
         long now=System.nanoTime();
         if(pending!=null && pending.isDone()){
-            try{peers=pending.join();expires=now+TimeUnit.SECONDS.toNanos(35);status="Sharing with Vesper players";}
-            catch(CompletionException ex){status="Service unavailable · retrying";}
+            try{
+                peers=pending.join();
+                expires=now+TimeUnit.SECONDS.toNanos(45);
+                failures=0;
+                String own=peers.get(id);
+                if(own==null)status="Sync unconfirmed";
+                else if(!Closet.slot(own,"Wings").equals(Closet.slot(syncStyle(),"Wings")))
+                    status="Wing local only";
+                else status="Synced · "+(peers.size()-1)+" others";
+            }catch(CompletionException ex){
+                failures=Math.min(4,failures+1);
+                next=now+TimeUnit.SECONDS.toNanos(1L<<failures);
+                status="Retrying sync…";
+            }
             pending=null;
         }
-        if(now<next || pending!=null)return;
-        next=now+TimeUnit.SECONDS.toNanos(15);
-        var ids=network.method_2880().stream().map(p->p.method_2966().id().toString().replace("-","")).toList();
-        pending=Presence.sync(service,id,session.method_1676(),session.method_1674(),enabled()?selected():"badge",ids);
+        if((next!=0 && now<next) || pending!=null)return;
+        next=now+TimeUnit.SECONDS.toNanos(10);
+        var roster=new LinkedHashSet<String>();
+        roster.add(id.toString().replace("-",""));
+        for(var entry:network.method_2880()){
+            UUID other=entry.method_2966().id();
+            if(other!=null)roster.add(other.toString().replace("-",""));
+        }
+        pending=Presence.sync(service,id,session.method_1676(),session.method_1674(),syncStyle(),List.copyOf(roster));
     }
     private record Stroke(class_2400 particle,int pattern,double spacing,double height){}
     private static final Map<String,Stroke> strokes=Map.ofEntries(
@@ -172,7 +171,7 @@ public final class Wardrobe {
         }
     }
     private static int emitTrail(class_310 mc,class_1657 player,int budget){
-            if(player.method_5715() || player.method_7325()
+            if(player.method_7325()
                     || mc.field_1724.method_5858(player)>400)return budget;
             var style=styleFor(player.method_5667());
             if(style==null || style.equals("badge"))return budget;

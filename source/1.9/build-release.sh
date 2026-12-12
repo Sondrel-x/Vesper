@@ -37,7 +37,7 @@ cp "$out/base/"'$PROFILE/.sonder-client/game/libraries/net/fabricmc/intermediary
 (cd "$src" && zip -qr "$out/Source.zip" . -x SonderLauncher.exe windows/Sonder.jar installer/Source.zip)
 cp "$out/Source.zip" "$src/installer/"
 cp -r "$out/base/runtime" "$src/installer/runtime-input"
-name=Vesper-Launcher-Setup-1.9-Windows-x64.exe
+name=Vesper-Launcher-Setup-2.0-Windows-x64.exe
 sed -i "s@^OutFile .*@OutFile \"$root/$name\"@" "$src/installer/setup.nsi"
 installer_flags=()
 if [[ -n "${VESPER_PREVIEW_ID:-}" ]]; then
@@ -66,4 +66,4 @@ for marker in re.finditer(b'PK\x05\x06', exe):
 else: raise SystemExit('Embedded launcher not found')
 CHECKHUD
 cmp "$src/installer/runtime-input/bin/javaw.exe" "$out/verify/runtime/bin/javaw.exe"
-zip -q -0 Vesper-1.9-Windows-x64.zip "$name"
+zip -q -0 Vesper-2.0-Windows-x64.zip "$name"

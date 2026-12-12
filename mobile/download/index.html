@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vesper Mobile</title>
+<style>
+:root{color-scheme:dark;font:17px system-ui;background:#100d17;color:#f4eefb}main{max-width:28rem;margin:12vh auto;padding:1.5rem}img{width:72px;height:72px}h1{font-size:2.6rem;margin:.6em 0 .2em}button,a{font:inherit;color:inherit}button{padding:.7em 1em;border:1px solid #766886;background:#292032;border-radius:.5em;cursor:pointer}button[aria-pressed=true]{background:#674487}p{line-height:1.5}a{color:#e7bdff}
+</style><main><img src="../../assets/vesper-logo.png" alt=""><h1>Vesper Mobile</h1><p>Choose your phone to download Vesper for Minecraft Java.</p>
+<button data-ext="ipa" aria-pressed="false">iPhone</button> <button data-ext="apk" aria-pressed="false">Android</button><p id="status" role="status"></p><a id="download" hidden></a></main>
+<script>
+const base='https://api.github.com/repos/Sondrel-x/Vesper/releases/tags/mobile-preview';
+const release=fetch(base).then(r=>r.status===404?{assets:[]}:r.ok?r.json():Promise.reject()).catch(()=>null);
+const repository='https://github.com/Sondrel-x/Vesper';
+const builds=fetch('https://api.github.com/repos/Sondrel-x/Vesper/actions/artifacts?per_page=100')
+  .then(r=>r.ok?r.json():null).catch(()=>null);
+const statusText=document.querySelector('#status'), link=document.querySelector('#download');
+let selected;
+async function choose(ext){
+  selected=ext;
+  document.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.ext===ext)));
+  link.hidden=true;
+  statusText.textContent='Checking download availability…';
+  const data=await release;
+  if(selected!==ext)return;
+  const name='Vesper-Mobile.'+ext, asset=data?.assets.find(a=>a.name===name);
+  if(!asset){
+    const result=await builds;
+    if(selected!==ext)return;
+    const platform=ext==='ipa'?'ios':'android';
+    const artifact=result?.artifacts.find(a=>!a.expired && a.name==='Vesper-Mobile-'+platform &&
+      a.workflow_run?.head_branch==='mobile/android-preview' && a.workflow_run.id>=46466471348);
+    if(!artifact){statusText.textContent=result?'A test build for this device is pending.':'Could not check downloads. Reload to try again.';return;}
+    statusText.textContent='Sign in to GitHub to download the test ZIP. Extract it, then '+(ext==='ipa'?'sideload the IPA. Gameplay requires JIT support on your device.':'open the APK and approve installation.');
+    link.href=repository+'/actions/runs/'+artifact.workflow_run.id+'/artifacts/'+artifact.id;
+    link.textContent='Download '+(ext==='ipa'?'iPhone':'Android')+' preview';link.hidden=false;return;
+  }
+  statusText.textContent=ext==='ipa'?'Install the IPA with your iPhone sideloading tool. Java gameplay requires JIT support on your device.':'Open the APK and approve installation when Android prompts you.';
+  link.textContent='Download '+name;link.href=asset.browser_download_url;link.hidden=false;
+}
+document.querySelectorAll('button').forEach(b=>b.onclick=()=>choose(b.dataset.ext));
+if(/Android/i.test(navigator.userAgent))choose('apk');
+else if(/iPhone|iPad/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1))choose('ipa');
+</script></html>

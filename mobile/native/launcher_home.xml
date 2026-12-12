@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/fragment_menu_main" android:layout_width="match_parent"
+    android:layout_height="match_parent" android:background="@color/background_app">
+    <ScrollView android:layout_width="0dp" android:layout_height="0dp"
+        android:fillViewport="true" android:clipToPadding="false"
+        app:layout_constraintStart_toStartOf="parent" app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="parent" app:layout_constraintBottom_toTopOf="@id/play_button">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:padding="16dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:background="@drawable/vesper_hero" android:orientation="vertical" android:padding="20dp">
+                <ImageView android:layout_width="56dp" android:layout_height="56dp"
+                    android:src="@mipmap/ic_launcher" android:contentDescription="Vesper logo"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="VESPER  /  MOBILE 1.9" android:textColor="#85E8C4"
+                    android:textStyle="bold" android:letterSpacing="0.13" android:textSize="12sp" android:layout_marginTop="12dp"/>
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="Your game. Your way." android:textSize="27sp" android:textStyle="bold"
+                    android:textColor="@color/primary_text" android:layout_marginTop="5dp"/>
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="Minecraft Java Edition • Mobile client" android:textSize="13sp"
+                    android:textColor="@color/secondary_text" android:layout_marginTop="6dp"/>
+            </LinearLayout>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="PROFILES" android:textStyle="bold" android:letterSpacing="0.10" android:textColor="#85E8C4"
+                android:textSize="12sp" android:layout_marginTop="20dp" android:layout_marginBottom="8dp"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:background="@drawable/vesper_panel" android:orientation="vertical" android:padding="10dp">
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="Active profile" android:textColor="@color/secondary_text" android:textSize="12sp" android:paddingStart="6dp"/>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:gravity="center_vertical" android:orientation="horizontal" android:layout_marginTop="4dp">
+                    <com.kdt.mcgui.mcVersionSpinner android:id="@+id/mc_version_spinner"
+                        android:layout_width="0dp" android:layout_weight="1" android:layout_height="58dp"
+                        android:background="@drawable/vesper_action" android:textColor="@color/primary_text"
+                        android:drawableEnd="@drawable/spinner_arrow" app:drawableEndSize="@dimen/padding_heavy"
+                        app:drawableStartIntegerScaling="true" app:drawableStartSize="@dimen/_36sdp" app:drawableEndPadding="@dimen/_1sdp"/>
+                    <ImageButton android:id="@+id/edit_profile_button" android:layout_width="52dp" android:layout_height="58dp"
+                        android:layout_marginStart="6dp" android:background="@drawable/vesper_action"
+                        android:src="@drawable/ic_edit_profile" android:contentDescription="Edit active profile"/>
+                </LinearLayout>
+                <Button android:id="@+id/vesper_content_button" android:layout_width="match_parent" android:layout_height="52dp"
+                    android:layout_marginTop="8dp" android:background="@drawable/vesper_action"
+                    android:text="Mods &amp; resource packs" android:textColor="@color/primary_text" android:textAllCaps="false"/>
+                <Button android:id="@+id/vesper_change_skin" android:layout_width="match_parent" android:layout_height="48dp"
+                    android:layout_marginTop="6dp" android:background="@drawable/vesper_action"
+                    android:text="Change skin" android:textColor="@color/primary_text" android:textAllCaps="false"/>
+                <Button android:id="@+id/vesper_new_profile" android:layout_width="match_parent" android:layout_height="48dp"
+                    android:layout_marginTop="6dp" android:background="@drawable/vesper_action"
+                    android:text="+ Create profile" android:textColor="#85E8C4" android:textAllCaps="false"/>
+            </LinearLayout>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="TOOLS" android:textStyle="bold" android:letterSpacing="0.10" android:textColor="#85E8C4"
+                android:textSize="12sp" android:layout_marginTop="20dp" android:layout_marginBottom="8dp"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                <Button android:id="@+id/custom_control_button" android:layout_width="0dp" android:layout_weight="1" android:layout_height="52dp"
+                    android:layout_marginEnd="4dp" android:background="@drawable/vesper_action" android:text="Edit touch buttons"
+                    android:textColor="@color/primary_text" android:textAllCaps="false"/>
+                <Button android:id="@+id/open_files_button" android:layout_width="0dp" android:layout_weight="1" android:layout_height="52dp"
+                    android:layout_marginStart="4dp" android:background="@drawable/vesper_action" android:text="Game files"
+                    android:textColor="@color/primary_text" android:textAllCaps="false"/>
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:layout_marginTop="8dp">
+                <Button android:id="@+id/install_jar_button" android:layout_width="0dp" android:layout_weight="1" android:layout_height="52dp"
+                    android:layout_marginEnd="4dp" android:background="@drawable/vesper_action" android:text="Install JAR"
+                    android:textColor="@color/primary_text" android:textAllCaps="false"/>
+                <Button android:id="@+id/share_logs_button" android:layout_width="0dp" android:layout_weight="1" android:layout_height="52dp"
+                    android:layout_marginStart="4dp" android:background="@drawable/vesper_action" android:text="Share logs"
+                    android:textColor="@color/primary_text" android:textAllCaps="false"/>
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:layout_marginTop="8dp">
+                <Button android:id="@+id/news_button" android:layout_width="0dp" android:layout_weight="1" android:layout_height="48dp"
+                    android:layout_marginEnd="4dp" android:background="@drawable/vesper_action" android:text="Updates"
+                    android:textColor="@color/primary_text" android:textAllCaps="false"/>
+                <Button android:id="@+id/discord_button" android:layout_width="0dp" android:layout_weight="1" android:layout_height="48dp"
+                    android:layout_marginStart="4dp" android:background="@drawable/vesper_action" android:text="GitHub"
+                    android:textColor="@color/primary_text" android:textAllCaps="false"/>
+            </LinearLayout>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="Open source • Amethyst runtime (LGPL-3.0)" android:textColor="@color/secondary_text"
+                android:textSize="11sp" android:gravity="center" android:layout_marginTop="16dp"/>
+        </LinearLayout>
+    </ScrollView>
+    <androidx.appcompat.widget.AppCompatButton android:id="@+id/play_button"
+        android:layout_width="0dp" android:layout_height="58dp" android:layout_margin="16dp"
+        android:background="@drawable/vesper_play" android:text="Play Minecraft" android:textStyle="bold"
+        android:textSize="18sp" android:textAllCaps="false" android:textColor="#0F191D"
+        app:layout_constraintStart_toStartOf="parent" app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintBottom_toBottomOf="parent"/>
+</androidx.constraintlayout.widget.ConstraintLayout>

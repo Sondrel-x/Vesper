@@ -1,0 +1,248 @@
+diff --git a/Natives/AccountListViewController.m b/Natives/AccountListViewController.m
+index f1d9dbf..a524d86 100644
+--- a/Natives/AccountListViewController.m
++++ b/Natives/AccountListViewController.m
+@@ -1,3 +1,4 @@
++#import <CommonCrypto/CommonDigest.h>
+ #import <AuthenticationServices/AuthenticationServices.h>
+ 
+ #import "authenticator/BaseAuthenticator.h"
+@@ -195,11 +196,17 @@
+ }
+ 
+ - (void)actionLoginMicrosoft:(UITableViewCell *)sender {
+-    NSURL *url = [NSURL URLWithString:@"https://login.live.com/oauth20_authorize.srf?client_id=00000000402b5328&response_type=code&scope=service%3A%3Auser.auth.xboxlive.com%3A%3AMBI_SSL&redirect_url=https%3A%2F%2Flogin.live.com%2Foauth20_desktop.srf"];
++    NSString *verifier = [NSUUID.UUID.UUIDString stringByAppendingString:NSUUID.UUID.UUIDString];
++    NSString *state = NSUUID.UUID.UUIDString;
++    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
++    CC_SHA256(verifier.UTF8String, (CC_LONG)verifier.length, digest);
++    NSString *challenge = [[NSData dataWithBytes:digest length:sizeof digest] base64EncodedStringWithOptions:0];
++    challenge = [[[challenge stringByReplacingOccurrencesOfString:@"+" withString:@"-"] stringByReplacingOccurrencesOfString:@"/" withString:@"_"] stringByReplacingOccurrencesOfString:@"=" withString:@""];
++    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize?client_id=588de1f6-0b32-43b0-a17e-69aac35fb4a4&response_type=code&scope=XboxLive.signin%%20offline_access&redirect_uri=dev.sondrel.vesper%%3A%%2F%%2Fauth&state=%@&code_challenge=%@&code_challenge_method=S256", state, challenge]];
+ 
+     self.authVC =
+         [[ASWebAuthenticationSession alloc] initWithURL:url
+-        callbackURLScheme:@"ms-xal-00000000402b5328"
++        callbackURLScheme:@"dev.sondrel.vesper"
+         completionHandler:^(NSURL * _Nullable callbackURL, NSError * _Nullable error)
+     {
+         if (callbackURL == nil) {
+@@ -211,7 +218,7 @@
+         // NSLog(@"URL returned = %@", [callbackURL absoluteString]);
+ 
+         NSDictionary *queryItems = [self parseQueryItems:callbackURL.absoluteString];
+-        if (queryItems[@"code"]) {
++        if ([callbackURL.host isEqualToString:@"auth"] && [queryItems[@"state"] isEqualToString:state] && queryItems[@"code"]) {
+             dispatch_async(dispatch_get_main_queue(), ^(){
+                 self.modalInPresentation = YES;
+                 self.tableView.userInteractionEnabled = NO;
+@@ -225,7 +232,9 @@
+                     [self callbackMicrosoftAuth:status success:success forCell:sender];
+                 });
+             };
+-            [[[MicrosoftAuthenticator alloc] initWithInput:queryItems[@"code"]] loginWithCallback:callback];
++            MicrosoftAuthenticator *auth = [[MicrosoftAuthenticator alloc] initWithInput:queryItems[@"code"]];
++            auth.verifier = verifier;
++            [auth loginWithCallback:callback];
+         } else {
+             if ([queryItems[@"error"] hasPrefix:@"access_denied"]) {
+                 // Ignore access denial responses
+diff --git a/Natives/Info.plist b/Natives/Info.plist
+index abd83a5..9238b95 100644
+--- a/Natives/Info.plist
++++ b/Natives/Info.plist
+@@ -9,7 +9,7 @@
+ 	<key>CFBundleDevelopmentRegion</key>
+ 	<string>en</string>
+ 	<key>CFBundleDisplayName</key>
+-	<string>Amethyst</string>
++	<string>Vesper Mobile</string>
+ 	<key>CFBundleExecutable</key>
+ 	<string>AngelAuraAmethyst</string>
+ 	<key>CFBundleIcons</key>
+@@ -74,7 +74,7 @@
+ 		</dict>
+ 	</dict>
+ 	<key>CFBundleIdentifier</key>
+-	<string>org.angelauramc.amethyst</string>
++	<string>dev.sondrel.vesper</string>
+ 	<key>CFBundleInfoDictionaryVersion</key>
+ 	<string>6.0</string>
+ 	<key>CFBundleName</key>
+@@ -89,10 +89,10 @@
+ 	<array>
+ 		<dict>
+ 			<key>CFBundleURLName</key>
+-			<string>org.angelauramc.amethyst.urlscheme</string>
++			<string>dev.sondrel.vesper.urlscheme</string>
+ 			<key>CFBundleURLSchemes</key>
+ 			<array>
+-				<string>amethyst</string>
++				<string>dev.sondrel.vesper</string>
+ 			</array>
+ 		</dict>
+ 	</array>
+diff --git a/Natives/JavaLauncher.m b/Natives/JavaLauncher.m
+index abc38cb..d5f4a59 100644
+--- a/Natives/JavaLauncher.m
++++ b/Natives/JavaLauncher.m
+@@ -1,3 +1,4 @@
++#include <mach/mach.h>
+ #include <dirent.h>
+ #include <dlfcn.h>
+ #include <errno.h>
+diff --git a/Natives/PLProfiles.m b/Natives/PLProfiles.m
+index b2a29e2..910ff0f 100644
+--- a/Natives/PLProfiles.m
++++ b/Natives/PLProfiles.m
+@@ -12,12 +12,12 @@ static PLProfiles* current;
+ + (id)defaultProfiles {
+     return @{
+         @"profiles": @{
+-            @"(Default)": @{
+-                @"name": @"(Default)",
+-                @"lastVersionId": @"latest-release"
++            @"Vesper Mobile": @{
++                @"name": @"Vesper Mobile",
++                @"lastVersionId": @"fabric-loader-0.19.5-1.21.11"
+             }
+         },
+-        @"selectedProfile": @"(Default)"
++        @"selectedProfile": @"Vesper Mobile"
+     }.mutableCopy;
+ }
+ 
+@@ -63,6 +63,35 @@ static PLProfiles* current;
+ - (id)initWithCurrentInstance {
+     self = [super init];
+     self.profilePath = [@(getenv("GAME_DIR")) stringByAppendingPathComponent:@"launcher_profiles.json"];
++    NSFileManager *fm = NSFileManager.defaultManager;
++    NSString *source = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"vesper"];
++    NSString *game = self.profilePath.stringByDeletingLastPathComponent;
++    for (NSString *relative in [fm enumeratorAtPath:source]) {
++        NSString *from = [source stringByAppendingPathComponent:relative];
++        NSString *to = [game stringByAppendingPathComponent:relative];
++        BOOL directory = NO;
++        [fm fileExistsAtPath:from isDirectory:&directory];
++        if (directory) continue;
++        if ([fm fileExistsAtPath:[to stringByAppendingString:@".disabled"]] ||
++            [fm fileExistsAtPath:[to stringByAppendingString:@".removed"]]) continue;
++        if ([fm fileExistsAtPath:to]) {
++            if (![relative isEqualToString:@"mods/sonder-hud.jar"] && ![relative isEqualToString:@"mods/vesper-mobile-menu.jar"] && ![relative isEqualToString:@"vesper-library/catalog.properties"] && ![relative isEqualToString:@"vesper-library/dependencies.properties"]) continue;
++            // Compare all launcher-managed assets against the current bundle.
++            if ([fm contentsEqualAtPath:to andPath:from]) continue;
++        }
++        // Upgrade the bundled menu and only the unmodified legacy HUD.
++        NSError *error = nil;
++        if (![fm createDirectoryAtPath:to.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:&error] ||
++            ![[NSData dataWithContentsOfFile:from options:NSDataReadingMappedIfSafe error:&error] writeToFile:to options:NSDataWritingAtomic error:&error]) {
++            NSLog(@"Vesper setup failed for %@: %@", relative, error);
++            return nil;
++        }
++    }
+     self.profileDict = parseJSONFromFile(self.profilePath);
++    NSMutableDictionary *vesper = self.profileDict[@"profiles"][@"Vesper Mobile"];
++    if ([vesper[@"lastVersionId"] isEqualToString:@"fabric-loader-0.18.4-1.21.11"]) {
++        vesper[@"lastVersionId"] = @"fabric-loader-0.19.5-1.21.11";
++        [self save];
++    }
+     if (self.profileDict[@"NSErrorObject"]) {
+         self.profileDict = PLProfiles.defaultProfiles;
+diff --git a/Natives/authenticator/BaseAuthenticator.h b/Natives/authenticator/BaseAuthenticator.h
+index 130a75f..0094de2 100644
+--- a/Natives/authenticator/BaseAuthenticator.h
++++ b/Natives/authenticator/BaseAuthenticator.h
+@@ -22,6 +22,7 @@ typedef void(^Callback)(id status, BOOL success);
+ @end
+ 
+ @interface MicrosoftAuthenticator : BaseAuthenticator
++@property(nonatomic, copy) NSString *verifier;
+ 
+ + (void)clearTokenDataOfProfile:(NSString *)profile;
+ 
+diff --git a/Natives/authenticator/MicrosoftAuthenticator.m b/Natives/authenticator/MicrosoftAuthenticator.m
+index 47d39d6..4cd9773 100644
+--- a/Natives/authenticator/MicrosoftAuthenticator.m
++++ b/Natives/authenticator/MicrosoftAuthenticator.m
+@@ -11,16 +11,17 @@ typedef void(^XSTSCallback)(NSString *xsts, NSString *uhs);
+ - (void)acquireAccessToken:(NSString *)authcode refresh:(BOOL)refresh callback:(Callback)callback {
+     callback(localize(@"login.msa.progress.acquireAccessToken", nil), YES);
+ 
+-    NSDictionary *data = @{
+-        @"client_id": @"00000000402b5328",
++    NSMutableDictionary *data = [@{
++        @"client_id": @"588de1f6-0b32-43b0-a17e-69aac35fb4a4",
+         (refresh ? @"refresh_token" : @"code"): authcode,
+         @"grant_type": refresh ? @"refresh_token" : @"authorization_code",
+-        @"redirect_url": @"https://login.live.com/oauth20_desktop.srf",
+-        @"scope": @"service::user.auth.xboxlive.com::MBI_SSL"
+-    };
++        @"redirect_uri": @"dev.sondrel.vesper://auth",
++        @"scope": @"XboxLive.signin offline_access"
++    } mutableCopy];
++    if (!refresh) data[@"code_verifier"] = self.verifier;
+ 
+     AFHTTPSessionManager *manager = AFHTTPSessionManager.manager;
+-    [manager GET:@"https://login.live.com/oauth20_token.srf" parameters:data headers:nil progress:nil success:^(NSURLSessionDataTask *task, NSDictionary *response) {
++    [manager POST:@"https://login.microsoftonline.com/consumers/oauth2/v2.0/token" parameters:data headers:nil progress:nil success:^(NSURLSessionDataTask *task, NSDictionary *response) {
+         self.authData[@"msaRefreshToken"] = response[@"refresh_token"];
+         [self acquireXBLToken:response[@"access_token"] callback:callback];
+     } failure:^(NSURLSessionDataTask *task, NSError *error) {
+@@ -41,7 +42,7 @@ typedef void(^XSTSCallback)(NSString *xsts, NSString *uhs);
+         @"Properties": @{
+             @"AuthMethod": @"RPS",
+             @"SiteName": @"user.auth.xboxlive.com",
+-            @"RpsTicket": accessToken
++            @"RpsTicket": [@"d=" stringByAppendingString:accessToken]
+         },
+         @"RelyingParty": @"http://auth.xboxlive.com",
+         @"TokenType": @"JWT"
+diff --git a/Natives/customcontrols/CustomControlsUtils.m b/Natives/customcontrols/CustomControlsUtils.m
+index 4941b34..7a190a6 100644
+--- a/Natives/customcontrols/CustomControlsUtils.m
++++ b/Natives/customcontrols/CustomControlsUtils.m
+@@ -226,6 +226,19 @@
+ void generateAndSaveDefaultControl() {
+     NSString *defaultPath = [NSString stringWithFormat:@"%s/controlmap/default.json", getenv("AME_HOME")];
+     if ([NSFileManager.defaultManager fileExistsAtPath:defaultPath]) {
++        NSMutableDictionary *saved=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:defaultPath] options:NSJSONReadingMutableContainers error:nil];
++        if ([saved isKindOfClass:NSMutableDictionary.class] && [saved[@"mControlDataList"] isKindOfClass:NSMutableArray.class] && [saved[@"version"] intValue]==8) {
++            BOOL found=NO;
++            for (NSDictionary *control in saved[@"mControlDataList"]) {
++                if ([control[@"name"] isEqual:@"Mic"] || [control[@"keycodes"] containsObject:@314]) {found=YES;break;}
++            }
++            if (!found && ![saved[@"vesperMicAdded"] boolValue]) {
++                [saved[@"mControlDataList"] addObject:createDefaultControlButton(@"Mic",(int[]){314,0,0,0}, @"0.5 * ${screen_width} - ${width}/2", @"${margin} * 2 + ${height}",60,36,NO,NO,YES,NO,0)];
++                saved[@"vesperMicAdded"]=@YES;
++                NSData *data=[NSJSONSerialization dataWithJSONObject:saved options:NSJSONWritingPrettyPrinted error:nil];
++                [data writeToFile:defaultPath atomically:YES];
++            }
++        }
+         return;
+     }
+ 
+@@ -236,6 +249,12 @@ void generateAndSaveDefaultControl() {
+     dict[@"mControlDataList"] = [NSMutableArray new];
+     dict[@"mDrawerDataList"] = [NSMutableArray new];
+     dict[@"mJoystickDataList"] = [NSMutableArray new];
++    [dict[@"mControlDataList"] addObject:createDefaultControlButton(@"Vesper",
++        (int[]){GLFW_KEY_RIGHT_SHIFT,0,0,0}, @"0.5 * ${screen_width} - ${width}/2",
++        @"${margin}", 60, 36, NO, NO, YES, NO, 0)];
++    [dict[@"mControlDataList"] addObject:createDefaultControlButton(@"Mic",
++        (int[]){314,0,0,0}, @"0.5 * ${screen_width} - ${width}/2",
++        @"${margin} * 2 + ${height}", 60, 36, NO, NO, YES, NO, 0)];
+     [dict[@"mControlDataList"] addObject:createDefaultControlButton(@"Jump",
+         (int[]){GLFW_KEY_SPACE,0,0,0},
+         @"0.94878495 * ${screen_width} - (px(69.6) / 100.0 * ${preferred_scale}) - (px(69.6) / 100.0 * ${preferred_scale}) - ${margin} + (px(69.6) / 100.0 * ${preferred_scale}) + ${margin} - (px(69.6) / 100.0 * ${preferred_scale}) - ${margin} + (px(69.6) / 100.0 * ${preferred_scale}) + ${margin}",
+diff --git a/Natives/LauncherProfilesViewController.m b/Natives/LauncherProfilesViewController.m
+--- a/Natives/LauncherProfilesViewController.m
++++ b/Natives/LauncherProfilesViewController.m
+@@ -32,7 +32,7 @@
+ - (id)init {
+     self = [super init];
+-    self.title = localize(@"Profiles", nil);
++    self.title = @"Vesper Mobile";
+     return self;
+ }
+ 
+ - (NSString *)imageName {

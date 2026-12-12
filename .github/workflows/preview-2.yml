@@ -1,0 +1,225 @@
+name: Vesper 2.0 preview
+on:
+  push:
+    branches: [preview/2.0]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Bake wardrobe artwork
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-pil
+          /usr/bin/python3 source/1.9/art/collection.py
+      - name: Compile changed HUD against Fabric 1.21.11
+        shell: bash
+        run: |
+          set -eu
+          base="$PWD/source/1.9"
+          mkdir -p "$RUNNER_TEMP/wardrobe/classes"
+          cd "$RUNNER_TEMP/wardrobe"
+          fabric=https://maven.fabricmc.net/net/fabricmc
+          curl -fsSL --retry 3 "$fabric/tiny-remapper/0.12.0/tiny-remapper-0.12.0-fat.jar" -o remap.jar
+          curl -fsSL --retry 3 "$fabric/intermediary/1.21.11/intermediary-1.21.11-v2.jar" -o inter.jar
+          curl -fsSL --retry 3 "$fabric/fabric-loader/0.18.4/fabric-loader-0.18.4.jar" -o loader.jar
+          unzip -p inter.jar mappings/mappings.tiny > map.tiny
+          manifest=$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r '.versions[]|select(.id=="1.21.11")|.url')
+          curl -fsSL "$manifest" -o game.json
+          curl -fsSL --retry 3 "$(jq -r .downloads.client.url game.json)" -o mc.jar
+          java -jar remap.jar mc.jar mapped.jar map.tiny official intermediary
+          mkdir libs
+          jq -r '.libraries[] | select(.name|test("^(com.mojang:(authlib|brigadier|datafixerupper)|org.joml:joml|it.unimi.dsi:fastutil|com.google.guava:guava:|org.slf4j:slf4j-api|com.google.code.gson:gson)")) | .downloads.artifact.url' game.json | while read -r u; do curl -fsSL --retry 3 "$u" -o "libs/$(basename "$u")"; done
+          curl -fsSL --retry 3 "https://maven.fabricmc.net/net/fabricmc/sponge-mixin/0.17.0+mixin.0.8.7/sponge-mixin-0.17.0+mixin.0.8.7.jar" -o libs/mixin.jar
+          hud="$base/resources/sonder-hud.jar"
+          javac -proc:none --release 21 -cp "mapped.jar:loader.jar:libs/*:$hud" -d classes "$base"/hud/src/vesper/cosmetics/{CapeAccess,Closet,Presence,SolidMesh,Wearables,WorldTrails,Wardrobe,WardrobeScreen}.java "$base"/hud/src/vesper/cosmetics/mixin/WorldTrailMixin.java "$base"/hud/src/sonder/hud/{Layout,Hud,Menu}.java
+          jar uf "$hud" -C classes . -C "$base/hud/resources" assets/vesper -C "$base/hud/resources" vesper-wardrobe.mixins.json
+      - run: node --test source/1.9/wardrobe-service/test.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shared-wardrobe
+          path: source/1.9/resources/
+          retention-days: 1
+      - name: Assemble launcher and bundled packs
+        run: |
+          set -euo pipefail
+          curl -fLsS --retry 3 https://github.com/Sondrel-x/Vesper/releases/download/v1.6/Vesper-Launcher-Setup-1.6-Windows-x64.exe -o base.exe
+          echo "68afed7107db052c3a216590e5d54828632b34da32e9c6c9c42d165d27e63a6d  base.exe" | sha256sum -c -
+          7z x -y base.exe -obase >/dev/null
+          unzip -q base/Source.zip 'resources/*' 'vendor/*'
+          cp -r source/1.9/resources/. resources/
+          cp 'base/$PROFILE/.sonder-client/game/libraries/net/fabricmc/intermediary/1.21.11/intermediary-1.21.11.jar' resources/
+          mkdir -p stage/input stage/tests classes
+          cp vendor/* stage/input/
+          mv base/packs stage/
+          javac --release 21 -proc:none -cp 'vendor/*' -d classes source/1.9/src/*.java
+          jar cf stage/input/Vesper.jar -C classes . -C resources .
+          javac --release 21 -proc:none -cp 'stage/input/*' -d stage/tests source/1.9/macos/MacSmoke.java
+          tar cf stage.tar stage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-input
+          path: stage.tar
+          retention-days: 1
+  package:
+    needs: compile
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: launcher-input
+      - run: tar xf stage.tar -C "$RUNNER_TEMP"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: echo "JAVA25=$JAVA_HOME" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: bash source/1.9/macos/package.sh
+        env:
+          ARCH: ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vesper-2.0-preview-macOS-${{ matrix.arch }}
+          path: '*.dmg'
+          compression-level: 0
+          if-no-files-found: error
+
+  windows:
+    needs: compile
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.6'
+      - uses: actions/download-artifact@v4
+        with:
+          name: shared-wardrobe
+          path: source/1.9/resources
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y nsis p7zip-full
+          VESPER_PREVIEW_ID=2.0 bash source/1.9/build-release.sh
+          mv Vesper-Launcher-Setup-2.0-Windows-x64.exe Vesper-2.0-preview-${{ github.run_number }}-Windows-x64.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vesper-2.0-preview-Windows-x64
+          path: Vesper-2.0-preview-*-Windows-x64.exe
+          if-no-files-found: error
+          compression-level: 0
+  desktop-content:
+    needs: compile
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.1'
+      - uses: actions/download-artifact@v4
+        with:
+          name: shared-wardrobe
+          path: source/1.9/resources
+      - run: node mobile/profiles/test-content.cjs
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y p7zip-full python3-pil fonts-dejavu-core
+          /usr/bin/python3 mobile/native/desktop_content.py
+      - run: gradle -p mobile/menu remapJar --no-daemon
+      - run: cp mobile/menu/build/libs/vesper-mobile-menu-1.0.jar mobile/desktop-content/vesper-mobile-menu.jar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vesper-shared-content
+          path: mobile/desktop-content/
+          if-no-files-found: error
+          retention-days: 1
+  mobile:
+    needs: desktop-content
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: android
+            runner: ubuntu-24.04
+            repo: AngelAuraMC/Amethyst-Android
+            ref: 9423d6054115767b56de7ed0b83ed18fc1eba3c2
+            java: '21'
+          - platform: ios
+            runner: macos-15-intel
+            repo: AngelAuraMC/Amethyst-iOS
+            ref: f98c4133c72d39e06ceac42b57cc4477c52105fc
+            java: '8'
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.repo }}
+          ref: ${{ matrix.ref }}
+          path: runtime
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: ${{ matrix.java }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: Vesper-shared-content
+          path: mobile/desktop-content
+      - run: python3 mobile/native/prepare.py ${{ matrix.platform }} runtime
+      - name: Verify staged mod dependencies
+        run: |
+          if [ "${{ matrix.platform }}" = android ]; then
+            python3 mobile/native/package_content.py --mods runtime/app_pojavlauncher/src/main/assets/vesper
+          else
+            python3 mobile/native/package_content.py --mods runtime/Natives/resources/vesper
+          fi
+      - if: matrix.platform == 'android'
+        working-directory: runtime
+        run: |
+          ./scripts/languagelist_updater.sh
+          bash gradlew :app_pojavlauncher:assembleDebug
+          cp app_pojavlauncher/build/outputs/apk/debug/*.apk ../Vesper-Mobile.apk
+      - if: matrix.platform == 'ios'
+        working-directory: runtime
+        run: |
+          xcode=$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' | sort | tail -1)
+          test -n "$xcode"
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          brew install make ldid
+          gmake package PLATFORM=2 BOOTJDK="$JAVA_HOME/bin"
+          cp artifacts/*-ios.ipa ../Vesper-Mobile.ipa
+      - run: python3 mobile/native/package_content.py --verify ${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vesper-2.0-preview-Mobile-${{ matrix.platform }}
+          path: Vesper-Mobile.*
+          if-no-files-found: error

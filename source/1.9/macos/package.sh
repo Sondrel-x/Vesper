@@ -12,7 +12,7 @@ done
 iconutil -c icns Vesper.iconset
 modules=java.se,jdk.crypto.ec,jdk.unsupported,jdk.httpserver,jdk.zipfs,jdk.management,jdk.naming.dns,jdk.charsets,jdk.localedata,jdk.net,jdk.security.auth,jdk.security.jgss,jdk.jfr,jdk.attach,jdk.jsobject
 jlink --add-modules "$modules" --strip-debug --no-header-files --no-man-pages --output runtime21
-jpackage --type app-image --input stage/input --dest disk --name Vesper --app-version 1.9 \
+jpackage --type app-image --input stage/input --dest disk --name Vesper --app-version 2.0 \
     --mac-package-identifier io.github.sondrel-x.vesper --icon Vesper.icns \
     --runtime-image runtime21 --main-jar Vesper.jar --main-class Sonder
 app=disk/Vesper.app/Contents
@@ -37,7 +37,7 @@ jcmd "$pid" Thread.print > threads.txt
 grep 'AWT-EventQueue' threads.txt
 kill "$pid"
 ln -s /Applications disk/Applications
-dmg="$GITHUB_WORKSPACE/Vesper-1.9-macOS-$ARCH.dmg"
+dmg="$GITHUB_WORKSPACE/Vesper-2.0-macOS-$ARCH.dmg"
 hdiutil create -volname Vesper -srcfolder disk -format UDZO -ov "$dmg"
 hdiutil verify "$dmg"
 shasum -a 256 "$dmg"

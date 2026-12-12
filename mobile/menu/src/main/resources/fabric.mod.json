@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "vesper_mobile_menu",
+  "version": "2.0.0",
+  "name": "Vesper Mobile Menu",
+  "environment": "client",
+  "mixins": [
+    "vesper-mobile.mixins.json"
+  ],
+  "depends": {
+    "sonderhud": "*",
+    "minecraft": "1.21.11"
+  }
+}

@@ -21,6 +21,7 @@ public final class WorldTrails {
     public static void draw(class_4587 matrices,class_11658 world,class_11659 queue){
         if(marks.isEmpty() || !Wardrobe.enabled())return;
         var camera=world.field_63082;
+        if(camera==null)return;
         var pos=camera.field_63078;
         var mc=class_310.method_1551();
         if(pos==null || mc.field_1687==null)return;
@@ -28,7 +29,7 @@ public final class WorldTrails {
         for(var mark:marks){
             String equipped=visible.computeIfAbsent(mark.owner,id->{
                 var player=mc.field_1687.method_18470(id);
-                if(player==null || player.method_5715() || player.method_7325())return "";
+                if(player==null || player.method_7325())return "";
                 return Closet.slot(Wardrobe.styleFor(id),"Trails");
             });
             if(!mark.id.equals(equipped))continue;

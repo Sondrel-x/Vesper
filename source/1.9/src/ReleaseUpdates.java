@@ -5,7 +5,7 @@ import java.nio.file.*;
 import java.time.Duration;
 
 final class ReleaseUpdates {
-    static final String VERSION="1.9", REPO="Sondrel-x/Vesper";
+    static final String VERSION="2.0", REPO="Sondrel-x/Vesper";
     record Release(String version,String name,String url,String hash){}
     static long numeric(String version){
         String[] parts=version.split("[.]");
@@ -16,7 +16,7 @@ final class ReleaseUpdates {
         String tag=Net.str(json,"tag_name");
         if(!tag.matches("v?[0-9]{1,5}(\\.[0-9]{1,5}){1,2}"))return null;
         String ver=tag.replaceFirst("^v","");
-        if(numeric(ver)<=numeric(VERSION))return null;
+        if(numeric(ver)<numeric(VERSION))return null;
         String installer=Mac.active?"Vesper-"+ver+"-macOS-"+(Mac.arm?"arm64":"x64")+".dmg":"Vesper-Launcher-Setup-"+ver+"-Windows-x64.exe";
         for(var el:json.getAsJsonArray("assets")){
             var asset=el.getAsJsonObject();String hash=Net.str(asset,"digest"),url=Net.str(asset,"browser_download_url");

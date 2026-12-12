@@ -80,13 +80,18 @@ public final class WardrobeScreen extends class_437 {
             int size=Math.min(preview-12,h-91);
             icon(g,piece,right+(preview-size)/2,y+32,size);
         }else if(player!=null){
-            int bottom=y+h-54;
+            int bottom=y+h-68;
+            String outfit=Wardrobe.selected();
+            int extra=!Closet.slot(outfit,"Companions").isEmpty()?20:
+                (!Closet.slot(outfit,"Halos").isEmpty() || !Closet.slot(outfit,"Headwear").isEmpty()?10:0);
+            int scale=Math.max(12,Math.min((bottom-y-32)*16/(32+extra),
+                (preview-8)*16/(Closet.slot(outfit,"Wings").isEmpty()?20:66)));
             if(view==1){
                 var state=class_310.method_1551().method_1561().method_3953(player).method_62425(player,1f);
                 state.field_61820=0xf000f0; state.field_61823.clear(); state.field_61821=0;
                 if(state instanceof class_10042 living){living.field_53446=16;living.field_53447=0;living.field_53448=0;}
-                g.method_70856(state,Math.max(18,(bottom-y-36)/2),new org.joml.Vector3f(0,state.field_53330/2+.0625f,0),new org.joml.Quaternionf().rotateZ((float)Math.PI),new org.joml.Quaternionf(),right,y+27,x+w-4,bottom);
-            }else class_490.method_2486(g,right,y+27,x+w-4,bottom,Math.max(18,(bottom-y-36)/2),.0625f,mx,my,player);
+                g.method_70856(state,scale,new org.joml.Vector3f(0,state.field_53330/2+.0625f,0),new org.joml.Quaternionf().rotateZ((float)Math.PI),new org.joml.Quaternionf(),right,y+27+extra*scale/16,x+w-4,bottom);
+            }else class_490.method_2486(g,right,y+27+extra*scale/16,x+w-4,bottom,scale,.0625f,mx,my,player);
         }
         if(view!=2 && Wardrobe.enabled() && player!=null){
             var trail=Closet.byId.get(Closet.slot(Wardrobe.selected(),"Trails"));
@@ -109,8 +114,10 @@ public final class WardrobeScreen extends class_437 {
         button(g,body,y+h-27,grid,"Cosmetics: "+(Wardrobe.enabled()?"On":"Off"),Wardrobe.enabled(),
             ()->Wardrobe.set("cosmeticsEnabled",Boolean.toString(!Wardrobe.enabled())));
         button(g,right,y+h-27,preview-4,"Back",false,this::method_25419);
-        if(Wardrobe.enabled() && hits.get(hits.size()-2).contains(mx,my))
-            text(g,Wardrobe.status,body,y+h-10,SOFT);
+        String sync=Wardrobe.status;
+        if(field_22793.method_1727(sync)>grid)sync=field_22793.method_5246(sync,grid);
+        text(g,sync,body,y+h-10,SOFT);
+        hits.add(new Hit(body,y+h-11,grid,11,Wardrobe::retry));
     }
     @Override public boolean method_25402(class_11909 click,boolean twice){
         if(click.method_74245()!=0)return false;

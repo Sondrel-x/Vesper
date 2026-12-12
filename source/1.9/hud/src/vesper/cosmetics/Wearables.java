@@ -34,7 +34,7 @@ public final class Wearables {
         }
     }
 
-    private record Outfit(String style,List<Closet.Item> items,float haloLift) {}
+    private record Outfit(String style,List<Closet.Item> items,float haloLift,String headwear) {}
     // Extra clearance above the default halo in model pixels, including rabbit ears at peak hop.
     private static float haloLift(String style){
         var companion=animals.get(Closet.slot(style,"Companions"));
@@ -275,7 +275,7 @@ public final class Wearables {
         if (style==null || style.equals("badge")) return;
         var outfit=outfits.get(entity);
         if(outfit==null || !outfit.style.equals(style)){
-            outfit=new Outfit(style,Arrays.stream(style.split(",")).map(Closet.byId::get).filter(Objects::nonNull).toList(),haloLift(style));
+            outfit=new Outfit(style,Arrays.stream(style.split(",")).map(Closet.byId::get).filter(Objects::nonNull).toList(),haloLift(style),Closet.slot(style,"Headwear"));
             outfits.put(entity,outfit);
         }
         for(var item:outfit.items){
@@ -286,7 +286,11 @@ public final class Wearables {
             model.method_63512().method_22703(matrices);
             boolean onHead=pet!=null && !pet.kind.equals("parrot");
             ((onHead || item.group().equals("Headwear") || item.group().equals("Halos"))?model.field_3398:model.field_3391).method_22703(matrices);
-            if(item.group().equals("Halos")) matrices.method_22904(0,-outfit.haloLift/16,0);
+            if(item.group().equals("Halos")){
+                boolean helmet=!state.field_55309.method_7960();
+                float lift=Math.max(outfit.haloLift/16,SolidMesh.haloClearance(outfit.headwear,id,helmet));
+                matrices.method_22904(0,-lift,0);
+            }
             if(pet!=null){
                 drawCompanion(pet,matrices,queue,light,state,!entity.method_24828());
                 matrices.method_22909();

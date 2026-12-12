@@ -16,7 +16,7 @@ final class Presence {
     // Only the worker accesses the service token. The Minecraft credential is sent exclusively to Mojang.
     private static String token;
     private static JsonObject post(URI uri, JsonObject data, String bearer) throws Exception {
-        var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(9))
+        var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(uri.getPath().equals("/challenge") ? 65 : 12))
             .header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(data.toString()));
         if (bearer != null) request.header("Authorization","Bearer "+bearer);
         var result = http.send(request.build(),HttpResponse.BodyHandlers.ofString());
@@ -64,7 +64,8 @@ final class Presence {
                     var data=post(service.resolve("/sync"),request,token).getAsJsonObject("players");
                     for(String raw:batch) if(data.has(raw)) {
                         String value=data.get(raw).getAsString();
-                        if(Closet.valid(value)) found.put(UUID.fromString(raw.substring(0,8)+"-"+raw.substring(8,12)+"-"+
+                        if(!Closet.valid(value))value="badge";
+                        found.put(UUID.fromString(raw.substring(0,8)+"-"+raw.substring(8,12)+"-"+
                             raw.substring(12,16)+"-"+raw.substring(16,20)+"-"+raw.substring(20)),value);
                     }
                 }

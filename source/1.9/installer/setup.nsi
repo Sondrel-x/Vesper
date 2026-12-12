@@ -12,16 +12,16 @@ RequestExecutionLevel user
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SonderLauncher"
 !endif
 Name "${APP_NAME}"
-OutFile "../../../Vesper-Launcher-Setup-1.9-Windows-x64.exe"
+OutFile "../../../Vesper-Launcher-Setup-2.0-Windows-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\${APP_FOLDER}"
 BrandingText "Vesper Client"
 SetCompressor zlib
 Icon "Sonder.ico"
 UninstallIcon "Sonder.ico"
-VIProductVersion "1.9.0.0"
+VIProductVersion "2.0.0.0"
 VIAddVersionKey /LANG=1033 "ProductName" "${APP_NAME}"
 VIAddVersionKey /LANG=1033 "FileDescription" "Vesper Launcher Setup"
-VIAddVersionKey /LANG=1033 "FileVersion" "1.9"
+VIAddVersionKey /LANG=1033 "FileVersion" "2.0"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "Vesper Client"
 !define MUI_ICON "Sonder.ico"
 !define MUI_UNICON "Sonder.ico"
@@ -80,7 +80,7 @@ Function SetupPage
  ${NSD_CreateButton} 74% 123u 16% 17u "Change…"
  Pop $1
  ${NSD_OnClick} $1 PickFolder
- ${NSD_CreateLabel} 10% 152u 83% 18u "Vesper 1.9  ·  Windows x64"
+ ${NSD_CreateLabel} 10% 152u 83% 18u "Vesper 2.0  ·  Windows x64"
  Pop $1
  SetCtlColors $1 ${MUTED} ${SURFACE}
  IfFileExists "$INSTDIR\SonderLauncher.exe" 0 +3
@@ -104,9 +104,9 @@ Function PickFolder
  ${EndIf}
 FunctionEnd
 Function .onInit
- StrCpy $InstalledText "Install the Vesper 1.9 for Windows."
+ StrCpy $InstalledText "Install the Vesper 2.0 for Windows."
  IfFileExists "$INSTDIR\SonderLauncher.exe" 0 +2
- StrCpy $InstalledText "Update your installed Vesper Launcher to Vesper 1.9."
+ StrCpy $InstalledText "Update your installed Vesper Launcher to Vesper 2.0."
  ${IfNot} ${RunningX64}
   MessageBox MB_ICONSTOP "Vesper Launcher requires 64-bit Windows."
   Abort
@@ -148,7 +148,7 @@ Section "Sonder Launcher"
  CreateShortcut "$SMPROGRAMS\${APP_NAME}.lnk" "$INSTDIR\SonderLauncher.exe" "" "$INSTDIR\Vesper.ico" 0
  WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP_NAME}"
- WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "1.9"
+ WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "2.0"
  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\Vesper.ico"
  WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 
