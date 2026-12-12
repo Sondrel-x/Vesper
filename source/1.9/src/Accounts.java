@@ -62,6 +62,7 @@ final class Accounts {
     }
     static final class SignInExpired extends IOException{SignInExpired(){super("Microsoft requires a new sign-in. Select Connect account.");}}
     static byte[] vaultCrypt(String mode,byte[] data)throws Exception{
+        if(Mac.active)return Mac.crypt(mode,data);
         String exe=Objects.requireNonNull(System.getenv("SONDER_EXECUTABLE"),"Windows credential protection requires the installed Vesper Launcher.");
         var proc=new ProcessBuilder(exe,mode).start();try(var out=proc.getOutputStream()){out.write(data);}
         byte[] value=proc.getInputStream().readAllBytes();if(proc.waitFor()!=0)throw new IOException("Windows could not access this account. Connect the account again.");return value;
@@ -157,7 +158,7 @@ final class Accounts {
             }catch(IOException ignored){}
         }
         if(!tag.isBlank())info.setProperty("gamertag",tag);
-        String root=System.getenv("APPDATA");var matched=root==null?null:LocalJavaProfile.match(Path.of(root,".minecraft"),info.getProperty("login",""),xid,tag);
+        String root=System.getenv("APPDATA");var matched=!Mac.active && root==null?null:LocalJavaProfile.match(Mac.active?Mac.minecraft:Path.of(root,".minecraft"),info.getProperty("login",""),xid,tag);
         if(matched!=null){
             if(!matched.uuid().equals(info.getProperty("uuid")))info.remove("skin");
             info.setProperty("uuid",matched.uuid());info.setProperty("name",matched.name());

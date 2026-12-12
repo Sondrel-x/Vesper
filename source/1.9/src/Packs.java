@@ -7,6 +7,7 @@ import java.awt.*;
 
 final class Packs {
     static Path library(){
+        if(Mac.active)return Mac.app().resolve("Resources/packs");
         String location=System.getenv("SONDER_PACKS");
         return location==null?Path.of(System.getProperty("user.dir"),"packs"):Path.of(location);
     }

@@ -52,7 +52,8 @@ final class ModDownload {
             folders.add(profile.dir().resolve("disabled-mods"));
         }
         String roaming=System.getenv("APPDATA");
-        if (roaming!=null) folders.add(Path.of(roaming,".minecraft","mods"));
+        if (Mac.active) folders.add(Mac.minecraft.resolve("mods"));
+        else if (roaming!=null) folders.add(Path.of(roaming,".minecraft","mods"));
         for (Path folder : folders) {
             if (!Files.isDirectory(folder)) continue;
             try (var entries=Files.newDirectoryStream(folder)) {

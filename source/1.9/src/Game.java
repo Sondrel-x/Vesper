@@ -10,7 +10,7 @@ import java.util.function.Consumer;
 final class Game {
     final Path root;
     final JsonObject vanilla,fabric;
-    final String os=System.getProperty("os.name").startsWith("Windows")?"windows":"linux";
+    final String os=Mac.active?"osx":System.getProperty("os.name").startsWith("Windows")?"windows":"linux";
     Game(Path data,Engine.Profile p)throws Exception{
         root=data.resolve("game");vanilla=resource(p.resource("game"));
         if(p.loader().equals("Fabric"))fabric=Modpack.loader(p,false);
@@ -19,6 +19,11 @@ final class Game {
     static JsonObject resource(String name)throws IOException{try(var in=Game.class.getResourceAsStream(name)){return JsonParser.parseString(new String(in.readAllBytes(),StandardCharsets.UTF_8)).getAsJsonObject();}}
     record Asset(String url,Path path,String sha){}
     static Asset file(JsonObject a,Path path){return new Asset(Net.str(a,"url"),path,Net.str(a,"sha1"));}
+    boolean includeLibrary(JsonObject lib){
+        if(!allowed(lib,false))return false;
+        String name=Net.str(lib,"name");
+        return !Mac.active || !name.contains(":natives-macos") || name.endsWith("-arm64")==Mac.arm;
+    }
     boolean allowed(JsonObject obj,boolean demo){
         if(!obj.has("rules"))return true;boolean allow=false;
         for(var item:obj.getAsJsonArray("rules")){var r=item.getAsJsonObject();boolean match=true;
@@ -86,8 +91,8 @@ final class Game {
                 }
             }
         }
-        if (!copied && appData != null) {
-            try { copied = reuseInstalled(a, Path.of(appData, ".minecraft")); }
+        if (!copied && (Mac.active || appData != null)) {
+            try { copied = reuseInstalled(a, Mac.active?Mac.minecraft:Path.of(appData, ".minecraft")); }
             catch (IOException ignored) { /* Use the network when the local copy is inaccessible. */ }
         }
         if (!copied) {
@@ -129,6 +134,7 @@ final class Game {
     Path runtime(Consumer<String> status)throws Exception{
         int required=vanilla.getAsJsonObject("javaVersion").get("majorVersion").getAsInt();
         if(required==Runtime.version().feature())return Path.of(System.getProperty("java.home"),"bin",os.equals("windows")?"javaw.exe":"java");
+        if(Mac.active && required==25)return Mac.app().resolve("runtime25/bin/java");
         if(required!=25||System.getenv("SONDER_EXECUTABLE")==null)throw new IOException("This game version needs Java "+required+". Use Play via Minecraft Launcher on this device.");
         status.accept("Preparing Java 25 for Minecraft…");
         var helper=new ProcessBuilder(System.getenv("SONDER_EXECUTABLE"),"--game-java25").redirectErrorStream(true).start();
@@ -144,7 +150,7 @@ final class Game {
         if(!verified(indexFile,stamps))fetch(indexFile,stamps);
         var downloads=new LinkedHashMap<Path,Asset>();var cp=new LinkedHashSet<String>();
         for(var manifest:List.of(fabric,vanilla))for(var el:manifest.getAsJsonArray("libraries")){
-            var l=el.getAsJsonObject();if(!allowed(l,false))continue;
+            var l=el.getAsJsonObject();if(!includeLibrary(l))continue;
             var meta=l.getAsJsonObject("downloads").getAsJsonObject("artifact");var a=file(meta,libs.resolve(Net.str(meta,"path")));downloads.put(a.path,a);cp.add(a.path.toString());
         }
         var client=file(vanilla.getAsJsonObject("downloads").getAsJsonObject("client"),root.resolve("versions/"+profile.version()+"/client.jar"));downloads.put(client.path,client);cp.add(client.path.toString());
@@ -162,7 +168,7 @@ final class Game {
                 try{for(var f:tasks)f.get();}catch(Exception ex){pool.shutdownNow();throw ex;}
             }}
         if(!previous.equals(stamps))Engine.save(saved,stamps);
-        Path natives=root.resolve("natives");Files.createDirectories(natives);
+        Path natives=root.resolve(Mac.active?"natives-"+System.getProperty("os.arch"):"natives");Files.createDirectories(natives);
         Map<String,String> vars=new HashMap<>(Map.of("auth_player_name",user.name(),"auth_uuid",user.uuid(),"auth_access_token",user.token(),"clientid",user.app(),"auth_xuid",user.xuid(),"version_name",profile.version(),"version_type","release","game_directory",profile.game().toString(),"assets_root",assets.toString(),"assets_index_name",id));
         vars.put("user_type","msa");vars.put("classpath",String.join(File.pathSeparator,cp));vars.put("natives_directory",natives.toString());vars.put("launcher_name","Vesper");vars.put("launcher_version",ReleaseUpdates.VERSION);
         var cmd=new ArrayList<String>();cmd.add(executable.toString());cmd.add("-Xmx"+memory+"G");

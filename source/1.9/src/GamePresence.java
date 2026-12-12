@@ -50,7 +50,7 @@ final class GamePresence {
         boolean windows = System.getProperty("os.name").startsWith("Windows");
         Path java = Path.of(System.getProperty("java.home"), "bin", windows ? "javaw.exe" : "java");
         new ProcessBuilder(java.toString(), "-Xms8m", "-Xmx32m", "-XX:+UseSerialGC", "-cp",
-                Path.of(GamePresence.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toString(),
+                Mac.active ? System.getProperty("java.class.path") : Path.of(GamePresence.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toString(),
                 "GamePresence", base.toString(), marker.getFileName().toString())
                 .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
     }

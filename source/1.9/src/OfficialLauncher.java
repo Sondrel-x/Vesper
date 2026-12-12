@@ -12,11 +12,18 @@ final class OfficialLauncher {
     record App(String storeId,Path executable){
         boolean store(){return storeId!=null;}
         void open()throws IOException{
-            if(store())new ProcessBuilder("explorer.exe","shell:AppsFolder\\"+storeId).start();
+            if(Mac.active)new ProcessBuilder("/usr/bin/open",executable.toString()).start();
+            else if(store())new ProcessBuilder("explorer.exe","shell:AppsFolder\\"+storeId).start();
             else new ProcessBuilder(executable.toString()).start();
         }
     }
     static App locate()throws Exception{
+        if(Mac.active){
+            for(Path dir:List.of(Path.of("/Applications"),Path.of(System.getProperty("user.home"),"Applications")))
+                for(String name:List.of("Minecraft.app","Minecraft Launcher.app"))
+                    if(Files.isDirectory(dir.resolve(name)))return new App(null,dir.resolve(name));
+            return null;
+        }
         String script="$ErrorActionPreference='Stop'; (Get-StartApps | Where-Object { $_.AppID -like 'Microsoft.4297127D64EC6_8wekyb3d8bbwe!*' } | Select-Object -First 1).AppID";
         Path windows=Path.of(System.getenv("SystemRoot"));
         var process=new ProcessBuilder(windows.resolve("System32/WindowsPowerShell/v1.0/powershell.exe").toString(),"-NoProfile","-NonInteractive","-Command",script).redirectError(ProcessBuilder.Redirect.DISCARD).start();
@@ -31,7 +38,7 @@ final class OfficialLauncher {
         Files.createDirectories(path.getParent());Path tmp=Files.createTempFile(path.getParent(),"sonder-",".tmp");
         try{Files.writeString(tmp,data.toString(),StandardCharsets.UTF_8);Engine.commit(tmp,path);}finally{Files.deleteIfExists(tmp);}
     }
-    static boolean running(){return ProcessHandle.allProcesses().anyMatch(p->p.info().command().map(c->Path.of(c).getFileName().toString().equalsIgnoreCase("MinecraftLauncher.exe")).orElse(false));}
+    static boolean running(){return ProcessHandle.allProcesses().anyMatch(p->p.info().command().map(c->Mac.active?(c.contains("/Minecraft.app/Contents/MacOS/")||c.contains("/Minecraft Launcher.app/Contents/MacOS/")):Path.of(c).getFileName().toString().equalsIgnoreCase("MinecraftLauncher.exe")).orElse(false));}
     static void configure(Path minecraft,Engine.Profile p,boolean store,boolean launcherRunning)throws Exception{
         boolean modded=p.loader().equals("Fabric");
         JsonObject fabric=modded?Modpack.loader(p,true):null;
@@ -63,7 +70,7 @@ final class OfficialLauncher {
         App app=locate();if(app==null){Desktop.getDesktop().browse(URI.create("https://www.minecraft.net/download"));throw new IOException("Install the official Minecraft Launcher from the download page, then click Play via Minecraft Launcher again.");}
         updates.accept("Preparing "+p.name()+"…");e.prepare(p,updates);Compatibility.check(e,p,updates);
         updates.accept("Setting up the official installation…");
-        configure(Path.of(System.getenv("APPDATA"),".minecraft"),p,app.store(),running());
+        configure(Mac.active?Mac.minecraft:Path.of(System.getenv("APPDATA"),".minecraft"),p,app.store(),running());
         app.open();return "In Minecraft Launcher, choose Java Edition → "+p.name()+" → Play.";
     }
 }

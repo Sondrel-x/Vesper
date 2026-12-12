@@ -17,7 +17,7 @@ final class ReleaseUpdates {
         if(!tag.matches("v?[0-9]{1,5}(\\.[0-9]{1,5}){1,2}"))return null;
         String ver=tag.replaceFirst("^v","");
         if(numeric(ver)<=numeric(VERSION))return null;
-        String installer="Vesper-Launcher-Setup-"+ver+"-Windows-x64.exe";
+        String installer=Mac.active?"Vesper-"+ver+"-macOS-"+(Mac.arm?"arm64":"x64")+".dmg":"Vesper-Launcher-Setup-"+ver+"-Windows-x64.exe";
         for(var el:json.getAsJsonArray("assets")){
             var asset=el.getAsJsonObject();String hash=Net.str(asset,"digest"),url=Net.str(asset,"browser_download_url");
             if(installer.equals(Net.str(asset,"name")) && hash.matches("sha256:[a-fA-F0-9]{64}")
@@ -47,7 +47,8 @@ final class ReleaseUpdates {
         app.work("Downloading Vesper "+release.version()+"…",progress->{
             Path target=app.e.base.resolve("updates").resolve(release.name());
             Net.download(release.url(),target,"SHA-256",release.hash());
-            new ProcessBuilder(target.toString()).start();
+            if(Mac.active)new ProcessBuilder("/usr/bin/open",target.toString()).start();
+            else new ProcessBuilder(target.toString()).start();
             SwingUtilities.invokeLater(()->app.dispatchEvent(new java.awt.event.WindowEvent(app,java.awt.event.WindowEvent.WINDOW_CLOSING)));
             return "Opening installer…";
         });

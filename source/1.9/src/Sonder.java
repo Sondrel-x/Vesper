@@ -461,7 +461,7 @@ public final class Sonder extends JFrame {
         UIManager.put("Component.arc",5);UIManager.put("Button.arc",5);
         UIManager.put("Component.focusColor",new Color(115,229,194));UIManager.put("Panel.background",BG);
         UIManager.put("OptionPane.background",BG);UIManager.put("Label.foreground",INK);
-        Path home=Path.of(System.getProperty("user.home"),".sonder-client");Files.createDirectories(home);
+        Path home=Mac.active?Mac.support.resolve("Vesper"):Path.of(System.getProperty("user.home"),".sonder-client");Files.createDirectories(home);
         var ch=FileChannel.open(home.resolve("launcher.lock"),StandardOpenOption.CREATE,StandardOpenOption.WRITE);var lock=ch.tryLock();
         if(lock==null){JOptionPane.showMessageDialog(null,"Vesper Client is already open.");ch.close();return;}
         Runtime.getRuntime().addShutdownHook(new Thread(()->{try{lock.release();ch.close();}catch(IOException ignored){}}));

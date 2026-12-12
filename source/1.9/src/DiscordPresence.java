@@ -18,7 +18,7 @@ final class DiscordPresence {
 
     private final String id;
     private Thread worker;
-    private RandomAccessFile pipe;
+    private Closeable pipe;
     DiscordPresence(String id) { this.id = id; }
 
     synchronized void active(boolean enabled) {
@@ -40,12 +40,27 @@ final class DiscordPresence {
         Thread self = Thread.currentThread();
         while (!self.isInterrupted()) {
             for (int slot = 0; slot < 10; slot++) {
-                try (var channel = new RandomAccessFile("\\\\.\\pipe\\discord-ipc-" + slot, "rw")) {
-                    synchronized (this) {
-                        if (worker != self) return;
-                        pipe = channel;
+                try {
+                    if (Mac.active) {
+                        var dir = System.getenv().getOrDefault("TMPDIR", System.getProperty("java.io.tmpdir"));
+                        var socket = java.net.UnixDomainSocketAddress.of(java.nio.file.Path.of(dir, "discord-ipc-" + slot));
+                        try (var channel = java.nio.channels.SocketChannel.open(socket)) {
+                            synchronized(this) {
+                                if (worker != self) return;
+                                pipe = channel;
+                            }
+                            session(new DataInputStream(java.nio.channels.Channels.newInputStream(channel)),
+                                    new DataOutputStream(java.nio.channels.Channels.newOutputStream(channel)), id);
+                        }
+                    } else {
+                        try (var channel = new RandomAccessFile("\\\\.\\pipe\\discord-ipc-" + slot, "rw")) {
+                            synchronized (this) {
+                                if (worker != self) return;
+                                pipe = channel;
+                            }
+                            session(channel, channel, id);
+                        }
                     }
-                    session(channel, channel, id);
                 } catch (IOException | JsonParseException ignored) {
                     // Discord may be closed or restarting.
                 } finally {
