@@ -26,7 +26,7 @@ final class Engine {
         Files.createDirectories(root.resolve("instances")); Files.createDirectories(cache);
         try(var r=new BufferedReader(new InputStreamReader(Objects.requireNonNull(getClass().getResourceAsStream("/catalog.tsv")),StandardCharsets.UTF_8))){
             catalog=r.lines().map(line->{String[] a=line.split("\t",-1);
-                return new Mod(a[0],a[1],a[2],a[3],a[4],a[5],a[6].isBlank()?List.of():List.of(a[6].split(",")));}).toList();
+                return new Mod(a[0],a[1],a[2],a[3],a[4],a[5],a.length==6||a[6].isBlank()?List.of():List.of(a[6].split(",")));}).toList();
         }
     }
     static Properties read(Path p)throws IOException{

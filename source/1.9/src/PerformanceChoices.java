@@ -11,16 +11,58 @@ final class PerformanceChoices {
         Map.entry("particle_core","Particle Core"),Map.entry("zfastnoise","ZFastNoise"),
         Map.entry("sodium","Sodium"),Map.entry("lithium","Lithium"),Map.entry("ferrite-core","FerriteCore"),
         Map.entry("entityculling","Entity Culling"),Map.entry("moreculling","More Culling"),
-        Map.entry("dynamic-fps","Dynamic FPS"),Map.entry("immediatelyfast","ImmediatelyFast"));
+        Map.entry("dynamic-fps","Dynamic FPS"),Map.entry("immediatelyfast","ImmediatelyFast"),
+        Map.entry("fast-ip-ping","Fast IP Ping"),Map.entry("fastquit","FastQuit"),
+        Map.entry("optis","Optis"),Map.entry("gnetum","Gnetum"),Map.entry("scalablelux","ScalableLux"),
+        Map.entry("lomka","Lomka"),Map.entry("asynclogger","Async Logger"),
+        Map.entry("asyncparticles","AsyncParticles"),Map.entry("ixeris","Ixeris"),
+        Map.entry("exordium","Exordium"),Map.entry("perceptiframe","PerceptiFrame"),Map.entry("ayg7iYUG","FPSFlow"));
+    static final Map<String,String> tips=Map.ofEntries(
+        Map.entry("fast-ip-ping","Skip reverse DNS lookups for server IPs"),
+        Map.entry("optis","Texture memory use (file name is osmium)"),
+        Map.entry("gnetum","Spread HUD updates over frames. Test separately from Exordium."),
+        Map.entry("scalablelux","Lighting updates"),Map.entry("lomka","CPU and memory optimizations"),
+        Map.entry("asynclogger","Background logging"),Map.entry("fastquit","Save singleplayer worlds in the background"),
+        Map.entry("asyncparticles","Beta • particle processing. Test with your particle settings."),
+        Map.entry("ixeris","Changes input polling"),Map.entry("exordium","GUI frame limiting. Leave Fast Crosshair off with ImmediatelyFast."),
+        Map.entry("perceptiframe","Adaptive entity detail"),Map.entry("ayg7iYUG","Entity rendering and culling"));
+    static boolean experimental(Engine.Mod m){return m.group().equals("experimental");}
+    static boolean added(Engine.Mod m){return experimental(m)||m.group().equals("optional-performance");}
+    static void enableStandard(Map<Engine.Mod,JCheckBox> checks){
+        checks.forEach((m,c)->{if(!experimental(m))c.setSelected(true);});
+    }
     static void open(Sonder app,Engine.Profile profile)throws Exception{
         if(!app.editable(profile))return;
         var checks=new LinkedHashMap<Engine.Mod,JCheckBox>();
-        var body=new JPanel(new java.awt.GridLayout(0,1,4,2));
-        for(var m:app.e.catalog)if(names.containsKey(m.slug())){
-            var box=new JCheckBox(names.get(m.slug())+(m.slug().equals("badoptimizations")?PVP_WARNING:""));checks.put(m,box);body.add(box);
+        var body=new JPanel();
+        body.setLayout(new BoxLayout(body,BoxLayout.Y_AXIS));
+        for(int section=0;section<3;section++){
+            if(section==2&&!profile.hud())break;
+            body.add(new JLabel(switch(section){
+                case 1 -> "Additional performance mods";
+                case 2 -> "Experimental • select individually and test one at a time";
+                default -> "Standard performance mods";
+            }));
+            for(var m:app.e.catalog){
+                String name=names.get(m.slug());
+                if(name==null||(added(m)&&!profile.hud())||section!=(experimental(m)?2:tips.containsKey(m.slug())?1:0))continue;
+                var box=new JCheckBox(name);
+                String hint=m.slug().equals("badoptimizations")?PVP_WARNING.strip():tips.get(m.slug());
+                checks.put(m,box);body.add(box);
+                if(hint!=null){
+                    var label=new JLabel(hint);
+                    label.setBorder(BorderFactory.createEmptyBorder(0,24,6,0));
+                    label.setFont(label.getFont().deriveFont(12f));
+                    body.add(label);
+                }
+            }
         }
-        var all=new JButton("Enable all");all.addActionListener(e->checks.values().forEach(c->c.setSelected(true)));
-        if(JOptionPane.showConfirmDialog(app,new Object[]{"Choose mods to enable in "+profile.name()+".",all,body},
+        var all=new JButton("Enable all standard and additional mods");
+        all.addActionListener(e->enableStandard(checks));
+        var scroll=new JScrollPane(body);
+        scroll.getVerticalScrollBar().setUnitIncrement(22);
+        scroll.setPreferredSize(new java.awt.Dimension(580,Math.min(460,app.getHeight()/2)));
+        if(JOptionPane.showConfirmDialog(app,new Object[]{"Choose mods to enable in "+profile.name()+".",all,scroll},
                 "Performance mods",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return;
         var picks=checks.entrySet().stream().filter(x->x.getValue().isSelected()).map(Map.Entry::getKey).toList();
         if(picks.isEmpty())return;
@@ -33,17 +75,21 @@ final class PerformanceChoices {
                     var managed=app.e.chosen(profile,app.e.extras(profile)).stream().filter(x->x.id().equals(m.id())).findFirst();
                     String file=managed.map(Engine.Mod::file).orElse(receipt.getProperty("file/mr/"+m.id()));
                     if(file==null||managed.isEmpty()&&!Files.isRegularFile(profile.game().resolve("mods").resolve(file))&&!Files.isRegularFile(Content.parked(profile,file))){
-                        var versions=catalog.versions(m.id());
-                        if(versions.isEmpty()){issues.add(name+" has no compatible release.");continue;}
-                        var release=versions.stream().filter(x->x.channel().equals("release")).findFirst().orElse(versions.get(0));
-                        catalog.install(new Catalog.Hit(m.id(),name,"",""),release.id(),update);
+                        if(profile.hud()&&tips.containsKey(m.slug())){
+                            catalog.installPerformance(m,update);
+                        }else{
+                            var versions=catalog.versions(m.id());
+                            if(versions.isEmpty()){issues.add(name+" has no compatible release.");continue;}
+                            var release=versions.stream().filter(x->x.channel().equals("release")).findFirst().orElse(versions.get(0));
+                            catalog.install(new Catalog.Hit(m.id(),name,"",""),release.id(),update);
+                        }
                         file=Engine.read(Content.stateFile(profile)).getProperty("file/mr/"+m.id());
                     }
                     if(file!=null&&!Content.active(Engine.read(Content.stateFile(profile)),file)){
                         var item=new Content.Item("mods",file,true,false,managed.isPresent());
                         Content.change(profile,item,true,false);
                     }
-                    enabled++;
+                    if(file==null)issues.add(name+" — installation could not be confirmed.");else enabled++;
                 }catch(Exception ex){issues.add(name+" — "+Sonder.message(ex));}
             }
             if(!issues.isEmpty())SwingUtilities.invokeLater(()->JOptionPane.showMessageDialog(app,String.join("\n",issues),"Performance mod results",JOptionPane.INFORMATION_MESSAGE));

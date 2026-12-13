@@ -58,6 +58,35 @@ final class Catalog {
     }
     String install(Hit hit,String version,Consumer<String> progress,boolean repairing)throws Exception{
         var files=new LinkedHashMap<String,Artifact>();resolve(hit.id(),version,files,new HashSet<>());
+        return installFiles(files,progress,repairing);
+    }
+    void installPerformance(Engine.Mod mod,Consumer<String> progress)throws Exception{
+        if(packs||!profile.hud())throw new IOException("Requires Fabric "+Engine.MC);
+        var files=new LinkedHashMap<String,Artifact>();
+        var presets=engine.chosen(profile,engine.extras(profile));
+        var controls=Engine.read(Content.stateFile(profile));
+        var pending=new ArrayDeque<Engine.Mod>();pending.add(mod);
+        while(!pending.isEmpty()){
+            var m=pending.remove();
+            if(files.containsKey(m.id()))continue;
+            var managed=presets.stream().filter(x->x.id().equals(m.id())).findFirst();
+            if(managed.isPresent()){
+                if(!Content.active(controls,managed.get().file()))throw new IOException("Enable "+managed.get().file()+" first.");
+                continue;
+            }
+            // Keep user-installed dependency versions. Fabric checks version ranges on launch.
+            if(!m.id().equals(mod.id())){
+                String file=controls.getProperty("file/mr/"+m.id());
+                if(file!=null&&Files.isRegularFile(profile.game().resolve("mods").resolve(file)))continue;
+                if(file!=null&&Files.isRegularFile(Content.parked(profile,file)))throw new IOException("Enable "+file+" first.");
+            }
+            files.put(m.id(),new Artifact(m.file(),m.url(),"SHA-512",m.hash()));
+            for(String id:m.deps())pending.add(engine.catalog.stream().filter(x->x.id().equals(id)).findFirst()
+                .orElseThrow(()->new IOException("Missing dependency "+id)));
+        }
+        if(!files.isEmpty())installFiles(files,progress,false);
+    }
+    private String installFiles(Map<String,Artifact> files,Consumer<String> progress,boolean repairing)throws Exception{
         Path dest=profile.game().resolve(packs?"resourcepacks":"mods");Files.createDirectories(dest);
         Path stage=Files.createTempDirectory(dest,".sonder-install-");var backups=new LinkedHashMap<Path,Path>();var created=new ArrayList<Path>();
         var state=Engine.read(Content.stateFile(profile));var items=Content.list(engine,profile,packs);var presets=engine.chosen(profile,engine.extras(profile));
