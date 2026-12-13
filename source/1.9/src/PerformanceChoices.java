@@ -31,6 +31,36 @@ final class PerformanceChoices {
     static void enableStandard(Map<Engine.Mod,JCheckBox> checks){
         checks.forEach((m,c)->{if(!experimental(m))c.setSelected(true);});
     }
+    static JScrollPane scroll(JPanel body,int width,int height){
+        var scroll=Look.scroll(body);
+        scroll.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_ALWAYS);
+        scroll.setPreferredSize(new java.awt.Dimension(Math.min(710,width-80),Math.min(440,height/2)));
+        return scroll;
+    }
+    static Map<Engine.Mod,Content.Item> installed(Engine engine,Engine.Profile p)throws Exception{
+        var state=Engine.read(Content.stateFile(p));
+        var items=Content.list(engine,p,false);
+        var result=new LinkedHashMap<Engine.Mod,Content.Item>();
+        for(var m:engine.catalog)if(tips.containsKey(m.slug())){
+            String file=state.getProperty("file/mr/"+m.id(),m.file());
+            for(var i:items)if(i.name().equals(file)||i.name().equals(m.file())){
+                result.put(m,i);break;
+            }
+        }
+        return result;
+    }
+    static void presetRows(Engine engine,Engine.Profile p,JPanel pane,Map<Engine.Mod,Content.Item> installed,
+                           Map<Engine.Mod,JCheckBox> checks){
+        if(!p.hud())return;
+        for(boolean experimental:new boolean[]{false,true}){
+            pane.add(new JLabel(experimental?"Experimental · test individually":"Additional performance mods · 2.1"));
+            for(var m:engine.catalog)if(added(m)&&experimental(m)==experimental){
+                var item=installed.get(m);
+                var box=new JCheckBox(names.get(m.slug()),item!=null&&item.on());
+                box.setToolTipText(tips.get(m.slug()));checks.put(m,box);pane.add(box);
+            }
+        }
+    }
     static void open(Sonder app,Engine.Profile profile)throws Exception{
         if(!app.editable(profile))return;
         var checks=new LinkedHashMap<Engine.Mod,JCheckBox>();
@@ -59,12 +89,13 @@ final class PerformanceChoices {
         }
         var all=new JButton("Enable all standard and additional mods");
         all.addActionListener(e->enableStandard(checks));
-        var scroll=new JScrollPane(body);
-        scroll.getVerticalScrollBar().setUnitIncrement(22);
-        scroll.setPreferredSize(new java.awt.Dimension(580,Math.min(460,app.getHeight()/2)));
+        var scroll=scroll(body,app.getWidth(),app.getHeight());
         if(JOptionPane.showConfirmDialog(app,new Object[]{"Choose mods to enable in "+profile.name()+".",all,scroll},
                 "Performance mods",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return;
         var picks=checks.entrySet().stream().filter(x->x.getValue().isSelected()).map(Map.Entry::getKey).toList();
+        install(app,profile,picks);
+    }
+    static void install(Sonder app,Engine.Profile profile,List<Engine.Mod> picks){
         if(picks.isEmpty())return;
         app.work("Checking compatible performance mods…",update->{
             var catalog=new Catalog(app.e,profile,false);var issues=new ArrayList<String>();int enabled=0;

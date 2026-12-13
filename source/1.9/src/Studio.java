@@ -192,7 +192,33 @@ final class Studio {
         var content=sheet();content.add(Sonder.label("Your story",14,true),BorderLayout.NORTH);content.add(Look.scroll(story));editor.add(content);
         editor.add(Sonder.action("Save story",()->{app.accountSetting("bio",story.getText().strip());app.status.setText("Story saved.");},app),BorderLayout.SOUTH);panel.add(editor);return panel;
     }
+    JScrollPane performanceScroll;
+    Engine.Profile performanceProfile;
     JComponent performance(Engine.Profile p)throws Exception{
+        int position=p.equals(performanceProfile)&&performanceScroll!=null?performanceScroll.getVerticalScrollBar().getValue():0;
+        var top=sheet();var buttons=Sonder.row();
+        if(p.loader().equals("Fabric"))buttons.add(Sonder.action("Choose performance mods…",()->PerformanceChoices.open(app,p),app));
+        if(!p.kind().equals("Custom"))buttons.add(Sonder.action("Preset options",app::options,app));
+        top.add(buttons,BorderLayout.NORTH);
+        top.add(Sonder.label(p.loader()+" "+p.version()+(p.hud()?"   ·   Vesper 2.1 performance mods":"   ·   Select Fabric 1.21.11 for the new performance mods"),14,true));
+        var extra=new JPanel(new GridLayout(0,3,8,8));extra.setOpaque(false);
+        if(p.hud()){
+            var installed=PerformanceChoices.installed(app.e,p);
+            for(boolean experimental:new boolean[]{false,true})for(var m:app.e.catalog){
+                if(!PerformanceChoices.tips.containsKey(m.slug())||PerformanceChoices.experimental(m)!=experimental)continue;
+                var item=installed.get(m);var c=card();
+                var title=Sonder.label(experimental?"EXPERIMENTAL":"PERFORMANCE",11,true);
+                title.setForeground(experimental?new Color(255,185,105):colour);c.add(title,BorderLayout.NORTH);
+                var label=Sonder.label(PerformanceChoices.names.get(m.slug()),17,true);
+                label.setToolTipText(PerformanceChoices.tips.get(m.slug()));c.add(label);
+                var action=Sonder.action(item==null?"Install":item.on()?"Disable":"Enable",()->{
+                    if(!app.editable(p))return;
+                    if(item==null)PerformanceChoices.install(app,p,List.of(m));
+                    else{Content.change(p,item,!item.on(),false);app.refresh();}
+                },app);
+                action.setToolTipText(PerformanceChoices.tips.get(m.slug()));c.add(action,BorderLayout.SOUTH);extra.add(c);
+            }
+        }
         var grid=new JPanel(new GridLayout(0,3,8,8));grid.setOpaque(false);var items=Content.list(app.e,p,false);
         var names=Map.of("sodium","Terrain rendering","lithium","Game logic","ferrite-core","Memory use","entityculling","Entity visibility","immediatelyfast","Immediate rendering","dynamic-fps","Background frame rate","krypton","Network processing","c2me-fabric","Chunk loading","moreculling","Block-face rendering");
         for(var m:app.e.catalog){if(!names.containsKey(m.slug()))continue;var item=items.stream().filter(x->x.name().equals(m.file())).findFirst().orElse(null);if(item==null){
@@ -230,8 +256,12 @@ final class Studio {
                 app.status.setText(enable?"Menu workaround enabled for the next launch.":"Previous mouse and menu settings restored.");});
         });
         choices.add(menuFix);display.add(choices);
-        var panel=sheet();panel.add(display,BorderLayout.NORTH);if(grid.getComponentCount()>0)panel.add(grid,BorderLayout.CENTER);else panel.add(Sonder.label("No performance mods are selected in this profile.",15,false),BorderLayout.CENTER);
-        var foot=Sonder.row();if(p.loader().equals("Fabric"))foot.add(Sonder.action("Choose performance mods…",()->PerformanceChoices.open(app,p),app));if(!p.kind().equals("Custom"))foot.add(Sonder.action("Preset options",app::options,app));panel.add(foot,BorderLayout.SOUTH);return Look.scroll(panel);
+        var panel=sheet();panel.add(display,BorderLayout.NORTH);if(grid.getComponentCount()>0)panel.add(grid,BorderLayout.CENTER);else if(!p.hud())panel.add(Sonder.label("No performance mods are selected in this profile.",15,false),BorderLayout.CENTER);
+        var content=sheet();if(p.hud())content.add(extra,BorderLayout.NORTH);content.add(panel);
+        var view=Look.scroll(content);performanceScroll=view;performanceProfile=p;
+        var pagePanel=sheet();pagePanel.add(top,BorderLayout.NORTH);pagePanel.add(view);
+        SwingUtilities.invokeLater(()->view.getVerticalScrollBar().setValue(position));
+        return pagePanel;
     }
     static class Scene extends Look.Art {
         Scene(int scene,Color accent){super(scene,145,false);}

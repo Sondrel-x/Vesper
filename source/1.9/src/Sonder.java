@@ -58,7 +58,7 @@ public final class Sonder extends JFrame {
     static JPanel row(){var p=new JPanel(new FlowLayout(FlowLayout.LEFT,8,5));p.setOpaque(false);return p;}
     void safe(Action a){try{a.run();}catch(Exception ex){JOptionPane.showMessageDialog(this,ex.getMessage(),"Vesper Client",JOptionPane.ERROR_MESSAGE);}}
     Sonder(Engine engine)throws Exception{
-        super("Vesper 2.1 Preview");e=engine;discordId=DiscordPresence.applicationId();shelf=new AccountShelf(e.base);accounts=shelf.current();
+        super("Vesper 2.1 Preview 2");e=engine;discordId=DiscordPresence.applicationId();shelf=new AccountShelf(e.base);accounts=shelf.current();
         setIconImage(new ImageIcon(getClass().getResource("/sonder.png")).getImage());setDefaultCloseOperation(EXIT_ON_CLOSE);setMinimumSize(new Dimension(870,680));
         var body=new JPanel(new BorderLayout());setContentPane(body);
         var mast=new JPanel(new BorderLayout(12,0));mast.setBackground(new Color(22,22,29));
@@ -285,19 +285,42 @@ public final class Sonder extends JFrame {
             if(chooser.showOpenDialog(this)==JFileChooser.APPROVE_OPTION){List<String> errors=new ArrayList<>();int imported=0;
                 for(File f:chooser.getSelectedFiles())try{for(Path src:e.importSources(f.toPath()))try{e.importMod(p,src);imported++;}catch(Exception ex){errors.add(ex.getMessage());}}catch(Exception ex){errors.add(ex.getMessage());}
                 status.setText("Imported "+imported+" mod JARs.");refresh();if(!errors.isEmpty())throw new IOException(String.join("\n",errors));}return;}
-        var groups=e.extras(p);var pane=new JPanel(new GridLayout(0,1));pane.add(label("Optional features for this profile",17,true));
+        if(!editable(p))return;
+        var groups=e.extras(p);var pane=new JPanel(new GridLayout(0,1,0,3));
+        var additions=new LinkedHashMap<Engine.Mod,JCheckBox>();
+        var installed=PerformanceChoices.installed(e,p);
+        PerformanceChoices.presetRows(e,p,pane,installed,additions);
+        pane.add(label("Preset features",15,true));
         var toggles=new LinkedHashMap<String,JCheckBox>();
-        String[][] options={{"extra-render","Additional rendering optimizations • Better Block Entities and BadOptimizations"+PerformanceChoices.PVP_WARNING},{"threadtweak","ThreadTweak • thread scheduling"},{"zoom","Zoomify • adjustable in-game zoom"},{"oneclient","OneClient performance mods • ModernFix, Particle Core, ZFastNoise"},{"terrain","Distant terrain • Voxy + LOD Server Support"},{"maps","Xaero’s world map and minimap (SMP)"},{"voxy-extra","Voxy Extra settings (also enables distant terrain)"},{"iris","Iris shader support"},{"essential","Essential social features"},{"krypton","Krypton networking"},{"fast-ip-ping","Fast IP Ping"},{"fadeless","Fadeless transitions"},{"c2me-fabric","C2ME parallel chunk processing"}};
+        String[][] options={{"extra-render","Better Block Entities + BadOptimizations (some PvP servers may ban you)"},{"threadtweak","ThreadTweak • thread scheduling"},{"zoom","Zoomify • adjustable in-game zoom"},{"oneclient","OneClient performance mods • ModernFix, Particle Core, ZFastNoise"},{"terrain","Distant terrain • Voxy + LOD Server Support"},{"maps","Xaero’s world map and minimap (SMP)"},{"voxy-extra","Voxy Extra settings (also enables distant terrain)"},{"iris","Iris shader support"},{"essential","Essential social features"},{"krypton","Krypton networking"},{"fast-ip-ping","Fast IP Ping"},{"fadeless","Fadeless transitions"},{"c2me-fabric","C2ME parallel chunk processing"}};
         for(var item:options){if(e.catalog.stream().noneMatch(m->m.group().equals(item[0])))continue;var cb=new JCheckBox(item[1],groups.contains(item[0]));toggles.put(item[0],cb);pane.add(cb);}
-        var enablePerformance=button("Enable all performance options",false);
-        enablePerformance.addActionListener(ev->{for(String group:List.of("extra-render","threadtweak","oneclient","krypton","fast-ip-ping","c2me-fabric")){
+        var ping=e.catalog.stream().filter(m->m.slug().equals("fast-ip-ping")).findFirst().orElseThrow();
+        var pingItem=installed.get(ping);
+        var pingBox=toggles.get("fast-ip-ping");
+        if(pingItem!=null)pingBox.setSelected(pingItem.on());
+        var enablePerformance=button("Enable all performance options except experimental",false);
+        enablePerformance.addActionListener(ev->{PerformanceChoices.enableStandard(additions);for(String group:List.of("extra-render","threadtweak","oneclient","krypton","fast-ip-ping","c2me-fabric")){
             var box=toggles.get(group);if(box!=null)box.setSelected(true);
         }});
-        pane.add(enablePerformance);
+        var scroll=PerformanceChoices.scroll(pane,getWidth(),getHeight());
         pane.add(label("Maps and far players depend on server rules and support.",12,false));
-        if(JOptionPane.showConfirmDialog(this,pane,"Profile options",JOptionPane.OK_CANCEL_OPTION)!=0)return;
+        if(JOptionPane.showConfirmDialog(this,new Object[]{p.name()+" · "+p.loader()+" "+p.version(),enablePerformance,scroll},
+                "Preset options",JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)!=0)return;
         var selected=new HashSet<String>(groups);selected.removeAll(toggles.keySet());toggles.forEach((k,v)->{if(v.isSelected())selected.add(k);});
-        if(selected.contains("voxy-extra"))selected.add("terrain");e.extras(p,selected);status.setText("Options saved for the next launch.");
+        if(pingItem!=null){
+            if(!pingItem.preset())selected.remove("fast-ip-ping");
+            if(pingBox.isSelected()!=pingItem.on())Content.change(p,pingItem,pingBox.isSelected(),false);
+        }
+        if(selected.contains("voxy-extra"))selected.add("terrain");e.extras(p,selected);
+        var picks=new ArrayList<Engine.Mod>();
+        for(var entry:additions.entrySet()){
+            var m=entry.getKey();var item=installed.get(m);
+            if(entry.getValue().isSelected()){
+                if(item==null||!item.on())picks.add(m);
+            }else if(item!=null&&item.on())Content.change(p,item,false,false);
+        }
+        refresh();status.setText("Options saved for the next launch.");
+        PerformanceChoices.install(this,p,picks);
     }
     void accountSetup()throws Exception{
         var file=e.base.resolve("launcher.properties");var pref=Engine.read(file);var id=new JTextField(accounts.client(),36);
