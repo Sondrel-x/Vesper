@@ -58,7 +58,7 @@ public final class Sonder extends JFrame {
     static JPanel row(){var p=new JPanel(new FlowLayout(FlowLayout.LEFT,8,5));p.setOpaque(false);return p;}
     void safe(Action a){try{a.run();}catch(Exception ex){JOptionPane.showMessageDialog(this,ex.getMessage(),"Vesper Client",JOptionPane.ERROR_MESSAGE);}}
     Sonder(Engine engine)throws Exception{
-        super("Vesper 2.1 Preview 2");e=engine;discordId=DiscordPresence.applicationId();shelf=new AccountShelf(e.base);accounts=shelf.current();
+        super("Vesper 2.1 Preview 3");e=engine;discordId=DiscordPresence.applicationId();shelf=new AccountShelf(e.base);accounts=shelf.current();
         setIconImage(new ImageIcon(getClass().getResource("/sonder.png")).getImage());setDefaultCloseOperation(EXIT_ON_CLOSE);setMinimumSize(new Dimension(870,680));
         var body=new JPanel(new BorderLayout());setContentPane(body);
         var mast=new JPanel(new BorderLayout(12,0));mast.setBackground(new Color(22,22,29));
@@ -383,7 +383,7 @@ public final class Sonder extends JFrame {
             protected void process(List<String> messages){status.setText(messages.getLast());}
             protected void done(){
                 busy=false;official.setEnabled(true);play.setEnabled(true);list.setEnabled(true);
-                try{status.setText(get());refresh();}
+                try{String result=get();if(result!=null)status.setText(result);refresh();}
                 catch(Exception ex){
                     safe(Sonder.this::refresh);
                     if(ex.getCause() instanceof Net.MinecraftAccessDenied denied && Files.isRegularFile(accounts.vault())){
@@ -428,17 +428,24 @@ public final class Sonder extends JFrame {
             var user=demo?Accounts.Session.trial():Files.exists(accounts.vault())?accounts.forPlay():accounts.connect(accounts.client());
             updates.accept("Preparing "+p.name()+"…");if(!demo)accountSetting("player",user.name());e.prepare(p,updates);Compatibility.check(e,p,updates);var proc=new Game(e.base,p).launch(p,user,ram,updates);
             try { GamePresence.register(e.base,proc); } catch(Exception ex){updates.accept("Discord activity: "+message(ex));}
-            if(proc.waitFor(2,java.util.concurrent.TimeUnit.SECONDS)&&proc.exitValue()!=0)throw new IOException("Minecraft stopped. Open the profile folder → logs → sonder-launch.log.");
-            if(!demo)PlayHistory.started(p);
             SwingUtilities.invokeLater(()->{
                 running.put(p.dir(),proc);
-
+                status.setText("Minecraft process started · "+p.name()+" · PID "+proc.pid());
                 proc.onExit().thenRun(()->SwingUtilities.invokeLater(()->{
-                    running.remove(p.dir(),proc);
-    
+                    if(!running.remove(p.dir(),proc)||!isDisplayable())return;
+                    int code=proc.exitValue();
+                    String result=p.name()+" closed"+(code==0?".":" with exit code "+code+".");
+                    if(!busy&&p.equals(profile()))status.setText(result);
+                    if(code!=0){
+                        int choice=JOptionPane.showOptionDialog(this,result+"\nCheck logs/vesper-launch.log for startup errors.",
+                            "Vesper Launcher",JOptionPane.DEFAULT_OPTION,JOptionPane.ERROR_MESSAGE,null,
+                            new String[]{"Open launch log","Close"},"Open launch log");
+                        if(choice==0)safe(()->Desktop.getDesktop().open(Game.launchLog(p).toFile()));
+                    }
                 }));
             });
-            return "Minecraft launched · "+p.name();
+            if(!demo)PlayHistory.started(p);
+            return null;
         },demo?null:p);
     }
     static class Landscape extends JPanel{

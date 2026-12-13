@@ -167,6 +167,8 @@ final class Studio {
         var body=sheet();var toolbar=new SignaturePanel(theme,colour);if(app.cover.image!=app.cover.art)toolbar.cover=app.cover.image;toolbar.setBorder(new EmptyBorder(14,15,14,15));var profileBadge=profileMark(p,theme);profileBadge.setPreferredSize(new Dimension(46,46));toolbar.add(profileBadge,BorderLayout.WEST);
         toolbar.add(Sonder.label(p.loader()+"   /   Minecraft "+p.version(),14,true));var commands=Sonder.row();
         commands.add(Sonder.action("Customize",app::customize,app));commands.add(Sonder.action("Open folder",()->Desktop.getDesktop().open(p.game().toFile()),app));
+        Path launchLog=Game.launchLog(p);
+        if(Files.isRegularFile(launchLog))commands.add(Sonder.action("Launch log",()->Desktop.getDesktop().open(launchLog.toFile()),app));
         Path log=p.game().resolve("logs/latest.log");if(Files.isRegularFile(log))commands.add(Sonder.action("Game log",()->Desktop.getDesktop().open(log.toFile()),app));
         commands.add(Sonder.action("Play profile",()->app.runGame(p,false),app));toolbar.add(commands,BorderLayout.EAST);
         body.add(toolbar,BorderLayout.NORTH);body.add(app.tabs);return body;
@@ -204,6 +206,16 @@ final class Studio {
         var extra=new JPanel(new GridLayout(0,3,8,8));extra.setOpaque(false);
         if(p.hud()){
             var installed=PerformanceChoices.installed(app.e,p);
+            var enabled=installed.entrySet().stream().filter(x->PerformanceChoices.added(x.getKey())&&x.getValue().on()).toList();
+            if(!enabled.isEmpty())buttons.add(Sonder.action("Disable 2.1 additions",()->{
+                if(!app.editable(p))return;
+                String names=enabled.stream().map(x->PerformanceChoices.names.get(x.getKey().slug())).collect(java.util.stream.Collectors.joining(", "));
+                if(JOptionPane.showConfirmDialog(app,"Disable these mods for "+p.name()+"?\n"+names+"\nYou can enable them again individually.",
+                        "Test startup",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return;
+                try{for(var entry:enabled)Content.change(p,entry.getValue(),false,false);}
+                finally{app.refresh();}
+                app.status.setText("Disabled "+enabled.size()+" mods for "+p.name()+". Try launching again.");
+            },app));
             for(boolean experimental:new boolean[]{false,true})for(var m:app.e.catalog){
                 if(!PerformanceChoices.tips.containsKey(m.slug())||PerformanceChoices.experimental(m)!=experimental)continue;
                 var item=installed.get(m);var c=card();

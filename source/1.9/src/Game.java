@@ -8,6 +8,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 final class Game {
+    static Path launchLog(Engine.Profile p){return p.game().resolve("logs/vesper-launch.log");}
+    static Process startProcess(Engine.Profile p,List<String> command)throws IOException{
+        var log=launchLog(p);
+        Files.createDirectories(log.getParent());
+        return new ProcessBuilder(command).directory(p.game().toFile()).redirectErrorStream(true)
+            .redirectOutput(log.toFile()).start();
+    }
     final Path root;
     final JsonObject vanilla,fabric;
     final String os=Mac.active?"osx":System.getProperty("os.name").startsWith("Windows")?"windows":"linux";
@@ -182,7 +189,7 @@ final class Game {
         var quoted=cmd.subList(1,main).stream().map(s->"\""+s.replace("\\","\\\\").replace("\"","\\\"")+"\"").toList();
         Files.write(argfile,quoted,StandardCharsets.UTF_8);var direct=new ArrayList<String>(List.of(cmd.getFirst(),"@"+argfile));
         direct.addAll(cmd.subList(main,cmd.size()));
-        try{var proc=new ProcessBuilder(direct).directory(profile.game().toFile()).redirectErrorStream(true).redirectOutput(profile.game().resolve("logs/sonder-launch.log").toFile()).start();
+        try{var proc=startProcess(profile,direct);
             proc.onExit().thenRun(()->{try{Files.deleteIfExists(argfile);}catch(IOException ignored){}});return proc;
         }catch(Exception ex){Files.deleteIfExists(argfile);throw ex;}
     }
