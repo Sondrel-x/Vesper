@@ -8,8 +8,8 @@ class RenderTest{
         var launch=RenderCompatibility.launchMods(p);
         if(!Engine.hash(file).equals(RenderCompatibility.BROKEN))throw new AssertionError();
         if(!Engine.hash(launch.dir().resolve("optis-fixed.jar")).equals(RenderCompatibility.FIXED))throw new AssertionError();
-        var active=Files.readAllLines(launch.dir().resolve("active.txt"));
-        if(active.contains(file.toAbsolutePath().toString())||active.isEmpty())throw new AssertionError();
+        var paths=Files.readAllLines(launch.dir().resolve("active.txt"));
+        if(paths.contains(file.toAbsolutePath().toString())||paths.isEmpty())throw new AssertionError();
         Files.write(p.game().resolve("launch.args"),launch.args());
         Path config=p.game().resolve("config");Files.createDirectories(config);
         Path flow=config.resolve("fpsflow.json");
