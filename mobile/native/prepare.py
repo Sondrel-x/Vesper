@@ -62,9 +62,9 @@ def stage(platform, root):
     shutil.copyfile(MOBILE / "options.txt", payload / "options.txt")
     # Both profile seeders copy mods/ and respect .disabled and .removed markers.
     sys.path.insert(0, str(MOBILE))
-    from defaults import DEFAULT_MODS
+    from defaults import DEFAULT_MODS, OPTIONAL_MODS
     enabled = DEFAULT_MODS
-    optional = {"iris"}  # Shader support remains opt-in.
+    optional = OPTIONAL_MODS
     library = payload / "vesper-library"
     library.mkdir()
     inventory = {}
@@ -112,10 +112,16 @@ def stage(platform, root):
     if platform == "ios":
         from launcher_design import apply_ios_design
         apply_ios_design(root)
+        import plistlib
+        info = root / "Natives/Info.plist"
+        props = plistlib.loads(info.read_bytes())
+        props.update(CFBundleShortVersionString="2.1.0", CFBundleVersion="210")
+        info.write_bytes(plistlib.dumps(props))
         for name in ("VesperContent.h", "VesperProfileSeed.h"):
             shutil.copyfile(manager / name, root / "Natives" / name)
     else:
         fragments = root / "app_pojavlauncher/src/main/java/net/kdt/pojavlaunch/fragments"
+        shutil.copyfile(manager / "VesperHome.java", fragments / "VesperHome.java")
         shutil.copyfile(manager / "VesperContent.java", fragments / "VesperContent.java")
     if platform == "android":
         from launcher_design import apply_android_design, improve_android_login_diagnostics

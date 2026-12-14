@@ -15,15 +15,16 @@ class Element {
   get lastElementChild() { return this.children.at(-1); }
 }
 async function test() {
-  const ids=Object.fromEntries(['title','versionLabel','modsTab','packsTab','modeLabel','installed','browse','importFile','kind','query','status','items'].map(id=>[id,new Element()]));
+  const ids=Object.fromEntries(['themeChoice','palette','savedColors','saveColors','title','versionLabel','modsTab','packsTab','modeLabel','installed','browse','importFile','kind','query','status','items'].map(id=>[id,new Element()]));
   ids.kind.value='mods';
-  const document={getElementById:id=>ids[id],createElement:()=>new Element(),querySelectorAll:()=>Object.values(ids)};
+  const document={documentElement:{style:{setProperty(){}}},getElementById:id=>ids[id],createElement:()=>new Element(),querySelectorAll:()=>Object.values(ids)};
   const state={mods:['base.jar','off.jar.disabled'],resourcepacks:['texture.zip'],catalog:{addon:{file:'addon.jar',deps:'support'},support:{file:'support.jar',deps:''}},calls:[]};
   const window={};
   window.Vesper={send(json) {
     const m=JSON.parse(json), local=state[m.folder];state.calls.push(m);
     let value=true;
     switch(m.action) {
+      case 'theme': state.palette=m.palette;break;
       case 'profile': value={name:'Test',game:'1.21.11'};break;
       case 'list': value=[...local];break;
       case 'builtins': value=state.catalog;break;
@@ -43,6 +44,9 @@ async function test() {
   const fetch=async url=>({ok:true,json:async()=>url.includes('/search?')?{hits:[{title:'Example',description:'Test',project_id:'project'}]}:url.includes('/project/project/')?[version('1','project',[{dependency_type:'required',project_id:'dependency',version_id:'2'}])]:[version('2','dependency')]});
   const app=new Function('document','window','fetch','clearTimeout','setTimeout','URLSearchParams',script+'\nreturn {refresh,action,install};')(document,window,fetch,()=>{},()=>0,URLSearchParams);
   await app.refresh();
+  assert.equal(ids.palette.children.length,5);
+  ids.themeChoice.selectedIndex=2;ids.themeChoice.onchange();await ids.saveColors.onclick();
+  assert.equal(state.palette,'#101929,#1c2b45,#91b0ff,#edf3ff,#adc3e8');
   const row=name=>ids.items.children.find(a=>a.children[0]?.textContent===name);
   async function click(name,label) {
     const button=row(name)?.children.find(x=>x.textContent===label);assert.ok(button,'Missing '+name+' '+label);await button.onclick();

@@ -125,9 +125,16 @@ public final class VesperContent {
     }
     private Object handle(JSONObject m)throws Exception{
         String op=m.getString("action");
+        android.content.SharedPreferences appearance=web.getContext().getSharedPreferences("vesperTheme",0);
+        if(op.equals("theme")){
+            String palette=m.getString("palette");
+            if(!palette.matches("#[0-9a-fA-F]{6}(,#[0-9a-fA-F]{6}){4}"))throw new IOException("Invalid colors");
+            appearance.edit().putString("palette",palette).apply();
+            return true;
+        }
         if(op.equals("profile")){
             if("1.21.11".equals(game))net.kdt.pojavlaunch.tasks.AsyncAssetManager.seedVesperProfile(web.getContext(),root);
-            return new JSONObject().put("name",name).put("game",game);
+            return new JSONObject().put("name",name).put("game",game).put("palette",appearance.getString("palette",""));
         }
         String folder=m.getString("folder");
         if(!folder.equals("mods")&&!folder.equals("resourcepacks"))throw new IOException("Unknown content folder");

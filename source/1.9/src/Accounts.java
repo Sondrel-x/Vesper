@@ -41,7 +41,7 @@ final class Accounts {
     record Cached(Session session,long until){}
     Path vault(){return base.resolve("microsoft-session.bin");}
     String client()throws Exception{
-        var id=System.getenv("SONDER_MICROSOFT_CLIENT_ID");
+        var id=System.getenv("VESPER_MICROSOFT_CLIENT_ID");if(id==null)id=System.getenv("SONDER_MICROSOFT_CLIENT_ID");
         if(id!=null&&!id.isBlank())return id;
         String local=Engine.read(launcher.resolve("launcher.properties")).getProperty("clientId","");
         if(!local.isBlank())return local;

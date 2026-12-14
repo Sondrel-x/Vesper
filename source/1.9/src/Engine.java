@@ -16,6 +16,7 @@ final class Engine {
     final List<Mod> catalog;
     record Mod(String group,String slug,String id,String file,String hash,String url,List<String> deps) {}
     record Profile(Path dir,String name,String kind,String version,String loader) {
+        String hudName(){return ProfileUpgrade.hud(dir,"Sonder-HUD.jar");}
         boolean hud(){return version.equals(MC)&&loader.equals("Fabric");}
         String resource(String prefix){return "/"+prefix+(version.equals(MC)?"":"-"+version)+".json";}
         Path game(){return dir.resolve(".minecraft");}
@@ -26,7 +27,7 @@ final class Engine {
         Files.createDirectories(root.resolve("instances")); Files.createDirectories(cache);
         try(var r=new BufferedReader(new InputStreamReader(Objects.requireNonNull(getClass().getResourceAsStream("/catalog.tsv")),StandardCharsets.UTF_8))){
             catalog=r.lines().map(line->{String[] a=line.split("\t",-1);
-                return new Mod(a[0],a[1],a[2],a[3],a[4],a[5],a[6].isBlank()?List.of():List.of(a[6].split(",")));}).toList();
+                return new Mod(a[0],a[1],a[2],a[3],a[4],a[5],a.length==6||a[6].isBlank()?List.of():List.of(a[6].split(",")));}).toList();
         }
     }
     static Properties read(Path p)throws IOException{
@@ -45,7 +46,7 @@ final class Engine {
         for(Path parent:List.of(root.resolve("instances"),base.resolve("Prism/instances"))){
             if(!Files.isDirectory(parent))continue;
             try(var dirs=Files.list(parent)){for(var dir:dirs.filter(Files::isDirectory).toList()){
-                var file=dir.resolve("sonder.properties");var props=read(file);
+                var file=ProfileUpgrade.settings(dir,"sonder.properties");var props=read(file);
                 if(!props.containsKey("kind"))continue;
                 list.add(new Profile(dir,props.getProperty("name"),props.getProperty("kind"),props.getProperty("version",MC),props.getProperty("loader","Fabric")));
             }}
@@ -59,7 +60,7 @@ final class Engine {
             if(next==null)continue;
             String title=next;
             for(int n=2;!used.add(title);n++)title=next+" ("+n+")";
-            Path file=p.dir.resolve("sonder.properties");
+            Path file=ProfileUpgrade.settings(p.dir,"sonder.properties");
             var props=read(file);props.setProperty("name",title);save(file,props);
             list.set(i,new Profile(p.dir,title,p.kind,p.version,p.loader));
         }
@@ -72,7 +73,7 @@ final class Engine {
         Path parent=dir.getParent();
         if(!(root.resolve("instances").toAbsolutePath().normalize().equals(parent)
                 ||base.resolve("Prism/instances").toAbsolutePath().normalize().equals(parent))
-                ||Files.isSymbolicLink(dir)||!Files.isRegularFile(dir.resolve("sonder.properties"))){
+                ||Files.isSymbolicLink(dir)||!Files.isRegularFile(ProfileUpgrade.settings(dir,"sonder.properties"))){
             throw new IOException("This profile folder could not be verified.");
         }
         Path archive=Files.createDirectories(deletedProfiles());
@@ -108,22 +109,25 @@ final class Engine {
         for(var p:profiles())if(p.name.equalsIgnoreCase(name))throw new IOException("That profile name already exists.");
         Path dir=root.resolve("instances/sonder-"+UUID.randomUUID());Profile p=new Profile(dir,name,kind,version,loader);
         Files.createDirectories(p.game().resolve("mods"));
-        var props=new Properties();props.setProperty("name",name);props.setProperty("kind",kind);props.setProperty("version",version);props.setProperty("loader",loader);save(dir.resolve("sonder.properties"),props);return p;
+        var props=new Properties();props.setProperty("name",name);props.setProperty("kind",kind);props.setProperty("version",version);props.setProperty("loader",loader);
+        if(kind.equals("FPS Boost")||kind.equals("FPS + QoL"))
+            props.setProperty("extras","fps-defaults,threadtweak,oneclient,c2me-fabric");
+        save(ProfileUpgrade.settings(dir,"sonder.properties"),props);return p;
     }
     Set<String> extras(Profile p)throws IOException{
-        var props=read(p.dir.resolve("sonder.properties"));
+        var props=read(ProfileUpgrade.settings(p.dir,"sonder.properties"));
         String value=props.getProperty("extras","");
         Set<String> groups=value.isBlank()?new HashSet<>():new HashSet<>(List.of(value.split(",")));
         if(!p.kind.equals("Custom")&&!p.kind.equals("Competitive PvP")&&!props.containsKey("visualDefaults"))groups.add("reload");
         return groups;
     }
     void extras(Profile p,Set<String> groups)throws IOException{
-        Path f=p.dir.resolve("sonder.properties");var props=read(f);props.setProperty("visualDefaults","2");props.setProperty("extras",String.join(",",groups));save(f,props);
+        Path f=ProfileUpgrade.settings(p.dir,"sonder.properties");var props=read(f);props.setProperty("visualDefaults","2");props.setProperty("extras",String.join(",",groups));save(f,props);
     }
     List<Mod> chosen(Profile p,Set<String> groups)throws IOException{
         if(p.kind.equals("Custom"))return List.of();
         var gs=new HashSet<>(groups);gs.add("core");if(p.kind.equals("FPS + QoL"))gs.add("qol");
-        Set<String> ids=new HashSet<>();for(var m:catalog)if(gs.contains(m.group)||(p.kind.equals("Competitive PvP")&&m.slug.equals("modernfix")))ids.add(m.id);
+        Set<String> ids=new HashSet<>();for(var m:catalog)if(gs.contains(m.group)||(gs.contains("fps-defaults")&&PerformanceChoices.FPS_MODS.contains(m.slug))||(p.kind.equals("Competitive PvP")&&m.slug.equals("modernfix")))ids.add(m.id);
         boolean added;do{added=false;for(var m:catalog)if(ids.contains(m.id))added|=ids.addAll(m.deps);}while(added);
         var state=read(Content.stateFile(p));var result=new ArrayList<Mod>();
         for(var m:catalog)if(ids.contains(m.id)){
@@ -138,13 +142,41 @@ final class Engine {
     Path download(Mod mod)throws Exception{
         return ModDownload.get(this,new ModDownload.Request(mod.file,mod.hash,-1,List.of(mod.url)));
     }
+    // Rebuilding the same HUD changes ZIP timestamps. Compare the decompressed
+    // entries before asking Windows to replace an otherwise identical JAR.
+    static boolean sameHud(Path installed,byte[] bundled)throws IOException{
+        try(var zip=new java.util.zip.ZipFile(installed.toFile());
+            var expected=new java.util.zip.ZipInputStream(new ByteArrayInputStream(bundled))){
+            Set<String> seen=new HashSet<>();
+            for(java.util.zip.ZipEntry entry;(entry=expected.getNextEntry())!=null;){
+                String name=entry.getName();
+                var actual=zip.getEntry(name);
+                if(actual==null||!seen.add(name))return false;
+                byte[] data=expected.readAllBytes();
+                if(actual.getSize()!=data.length)return false;
+                try(var stream=zip.getInputStream(actual)){
+                    if(!Arrays.equals(data,stream.readNBytes(data.length+1)))return false;
+                }
+            }
+            return !seen.isEmpty()&&seen.size()==zip.size();
+        }
+    }
+    static void replaceHud(Path tmp,Path dst)throws Exception{
+        for(int attempt=0;;attempt++){
+            try{commit(tmp,dst);return;}
+            catch(FileSystemException ex){
+                if(attempt>=3)throw new IOException("Vesper could not update the HUD. Close Minecraft for this profile, check that its mods folder is writable, then try again.\n"+dst,ex);
+                Thread.sleep(200L<<attempt);
+            }
+        }
+    }
     void installHud(Profile p)throws Exception{
         Path mods=p.game().resolve("mods");Files.createDirectories(mods);
-        Path dst=mods.resolve("Sonder-HUD.jar");
+        Path dst=mods.resolve(p.hudName());
         try(var in=Objects.requireNonNull(getClass().getResourceAsStream("/sonder-hud.jar"))){
             byte[] bytes=in.readAllBytes();String wanted=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-512").digest(bytes));
             String installed=Files.exists(dst)?hash(dst):null;
-            if(wanted.equals(installed)){retireWardrobePreview(p,mods);return;}
+            if(wanted.equals(installed)||(installed!=null&&sameHud(dst,bytes))){retireWardrobePreview(p,mods,read(Content.stateFile(p)));return;}
             if(installed!=null&&!"4ba922dcdbdb02d9b7b75b4606b17c5aa39e115948f916784b24ec541521042fc9d9ff9b6c21030e848ede2061328974c7d0919a262b7042824bd5f45873fd3b".equals(installed)&&!"d964efd49d926589b7a73282c9aac90f5f0af6759300bcb867c1b8ea880c500a57f35950575aa6766b038d6cbbc1b1f34e2754bff5f9170a58635fced4691d75".equals(installed)&&!"f2796a04d37d6d97a545460c135c4f6c5b115b39aafc20c94c61f91d3c7cc512db995fe7950e6b11bddc5187c45c2860a30a01721ef307a0995f49ceb5f12161".equals(installed)&&!"128418eda6d80ea66b62ed801aaac37fe895fccfc7b1aa57c2d1d998037dd65b9b7704d2ae62cac77ab58810695c370c25d619688c110d699f6966c560b0ada2".equals(installed)&&!"f4cd3919240f47357535ed3a059c8ad7b28da797870692b2c36e80506a28f6e48c7a5351dab7e93c1f15d7dbf16dd2ef11c3b4c21fc9d0e07b8709b7e81c0be9".equals(installed)){
                 try(var archive=new java.util.zip.ZipFile(dst.toFile())){
                     if(archive.getEntry("vesper/cosmetics/WardrobeScreen.class")==null || archive.getEntry("sonder/hud/Menu.class")==null || archive.getEntry("vesper-wardrobe.mixins.json")==null)
@@ -155,17 +187,17 @@ final class Engine {
                 if(!Files.exists(backup))Files.copy(dst,backup);
             }
             Path tmp=Files.createTempFile(mods,"hud",".part");
-            try{Files.write(tmp,bytes);commit(tmp,dst);}finally{Files.deleteIfExists(tmp);}
-            retireWardrobePreview(p,mods);
+            try{Files.write(tmp,bytes);replaceHud(tmp,dst);}finally{Files.deleteIfExists(tmp);}
+            retireWardrobePreview(p,mods,read(Content.stateFile(p)));
         }
     }
-    private void retireWardrobePreview(Profile p,Path mods)throws IOException{
+    private void retireWardrobePreview(Profile p,Path mods,Properties controls)throws IOException{
         Path marker=p.dir().resolve("wardrobe-preview-migrated");
         if(Files.exists(marker))return;
         try(var files=Files.newDirectoryStream(mods,"*.jar")){
             for(Path path:files){
                 String name=path.getFileName().toString();
-                if(name.equals("Sonder-HUD.jar"))continue;
+                if(ProfileUpgrade.isHud(name)||!Content.active(controls,name))continue;
                 try(var zip=new java.util.zip.ZipFile(path.toFile())){
                     var meta=zip.getEntry("fabric.mod.json");
                     if(meta==null||meta.getSize()>65536)continue;
@@ -189,9 +221,26 @@ final class Engine {
     }
     void prepare(Profile p,Consumer<String> status)throws Exception{
         SharedPacks.apply(this,p);
-        var controls=read(Content.stateFile(p));if(p.hud()&&Content.active(controls,"Sonder-HUD.jar"))installHud(p);
+        var controls=read(Content.stateFile(p));
+        if(p.hud()){
+            Path folder=Files.createDirectories(p.game().resolve("mods"));
+            if(Content.active(controls,p.hudName()))retireWardrobePreview(p,folder,controls);
+        }
         if(p.kind.equals("Custom"))return;
-        var selected=chosen(p,extras(p)).stream().filter(m->Content.active(controls,m.file)).toList();
+        var groups=extras(p);
+        // Exclude previously managed rendering jars without deleting a file held open by Windows.
+        var verifiedBefore=read(p.dir.resolve("verified-mods.properties"));
+        boolean changed=false;
+        for(var m:catalog)if(Set.of("voxy","voxy-extra","lKiXKLvv","better-block-entities","badoptimizations").contains(m.slug)){
+            String key="mods/"+m.file;
+            if(groups.contains(m.group)){
+                if("preset-off".equals(controls.getProperty(key))){controls.remove(key);changed=true;}
+            }else if(verifiedBefore.containsKey(m.file)&&!controls.containsKey(key)){
+                controls.setProperty(key,"preset-off");changed=true;
+            }
+        }
+        if(changed)save(Content.stateFile(p),controls);
+        var selected=chosen(p,groups).stream().filter(m->Content.active(controls,m.file)).toList();
         var activeIds=new HashSet<String>();for(var m:selected)activeIds.add(m.id);
         for(var m:selected)for(String id:m.deps)if(!activeIds.contains(id)){
             String name=catalog.stream().filter(v->v.id.equals(id)).map(v->v.file).findFirst().orElse(id);
@@ -199,7 +248,7 @@ final class Engine {
         }
         Path mods=p.game().resolve("mods");Files.createDirectories(mods);
         var wanted=new HashSet<String>();Path manifest=p.dir.resolve("verified-mods.properties");
-        var previous=read(manifest);var verified=new Properties();
+        var previous=verifiedBefore;var verified=new Properties();
         var tasks=new LinkedHashMap<Path,Future<Path>>();
         try(var pool=Executors.newFixedThreadPool(4)){
             for(Mod m:selected){
@@ -216,7 +265,7 @@ final class Engine {
                 try{Files.copy(entry.getValue(),tmp,StandardCopyOption.REPLACE_EXISTING);commit(tmp,entry.getKey());}finally{Files.deleteIfExists(tmp);}}
         }
         for(Mod m:selected)if(!verified.containsKey(m.file))verified.setProperty(m.file,stamp(m,mods.resolve(m.file)));
-        for(Mod m:catalog)if(!wanted.contains(m.file)&&previous.containsKey(m.file)){Path dst=mods.resolve(m.file);if(Files.exists(dst)&&hash(dst).equals(m.hash))Files.delete(dst);}
+        for(Mod m:catalog)if(Content.active(controls,m.file)&&!wanted.contains(m.file)&&previous.containsKey(m.file)){Path dst=mods.resolve(m.file);if(Files.exists(dst)&&hash(dst).equals(m.hash))Files.delete(dst);}
         if(!verified.equals(previous))save(manifest,verified);
     }
     List<Path> importSources(Path source)throws IOException{

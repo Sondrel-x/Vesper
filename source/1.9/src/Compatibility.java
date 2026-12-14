@@ -14,7 +14,7 @@ final class Compatibility {
         String version(){return Net.str(data,"version");}
     }
     record Issue(String text, String owner, String target) {}
-    record Result(List<Issue> issues,Map<String,Path> files) {}
+    record Result(List<Issue> issues,Map<String,Path> files,List<String> warnings) {}
     record Stamp(Path path,long size,java.nio.file.attribute.FileTime modified){}
     private static final Map<Stamp,List<Mod>> cache=Collections.synchronizedMap(new LinkedHashMap<>(256,.75f,true){
         protected boolean removeEldestEntry(Map.Entry<Stamp,List<Mod>> entry){return size()>512;}
@@ -63,8 +63,8 @@ final class Compatibility {
     }
 
     static Result inspect(Engine.Profile p,List<Mod> bundled)throws Exception{
-        var issues=new ArrayList<Issue>();var files=new TreeMap<String,Path>();
-        if(!p.loader().equals("Fabric"))return new Result(issues,files);
+        var warnings=new ArrayList<String>();var issues=new ArrayList<Issue>();var files=new TreeMap<String,Path>();
+        if(!p.loader().equals("Fabric"))return new Result(issues,files,warnings);
         var mods=new ArrayList<Mod>();var versions=new HashMap<String,List<String>>();
         var manifest=Modpack.loader(p,false);
         String loader=Net.str(manifest,"id");
@@ -77,8 +77,23 @@ final class Compatibility {
             if (mod.data().has("provides")) for (var id : mod.data().getAsJsonArray("provides"))
                 versions.computeIfAbsent(id.getAsString(), k -> new ArrayList<>()).add(mod.version());
         }
+        var controls=Engine.read(Content.stateFile(p));
+        if(p.hud()&&Content.active(controls,p.hudName())){
+            try(var zip=new ZipInputStream(Objects.requireNonNull(Compatibility.class.getResourceAsStream("/sonder-hud.jar")))){
+                ZipEntry entry;
+                while((entry=zip.getNextEntry())!=null){
+                    if(!entry.getName().equals("fabric.mod.json"))continue;
+                    var hud=new Mod(p.game().resolve("mods").resolve(p.hudName()),Modpack.json(zip,1<<20),false);
+                    mods.add(hud);
+                    versions.computeIfAbsent(hud.id(),k->new ArrayList<>()).add(hud.version());
+                    files.put(hud.id(),hud.jar());
+                    break;
+                }
+            }
+        }
         try(var paths=Files.list(p.game().resolve("mods"))){
             for(Path path:paths.filter(Files::isRegularFile).filter(f->f.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar")).sorted().toList()){
+                if(p.hud()&&(ProfileUpgrade.isHud(path.getFileName().toString())||!Content.active(controls,path.getFileName().toString())))continue;
                 for(var m:read(path)){
                     mods.add(m);var ids=new ArrayList<String>();ids.add(m.id());
                     if(m.data.has("provides"))for(var id:m.data.getAsJsonArray("provides"))ids.add(id.getAsString());
@@ -89,20 +104,29 @@ final class Compatibility {
         }
         for(var m:mods){
             if(m.nested)continue;
-            for(String rule:List.of("depends","breaks")){
+            for(String rule:List.of("depends","breaks","conflicts")){
                 if(!m.data.has(rule))continue;
                 for(var entry:m.data.getAsJsonObject(rule).entrySet()){
                     var found=versions.getOrDefault(entry.getKey(),List.of());
                     int matching=0;for(String v:found)if(matches(v,entry.getValue()))matching++;
+                    if(rule.equals("conflicts")){
+                        if(matching>0)warnings.add(m.id()+" "+m.version()+" declares a possible conflict with "+entry.getKey()+" "+String.join(", ",found)+".");
+                        continue;
+                    }
                     boolean broken=rule.equals("depends")?matching==0:matching>0&&matching==found.size();
                     if(broken)issues.add(new Issue(m.id()+" "+m.version()+(rule.equals("depends")?" requires ":" conflicts with ")+entry.getKey()+" "+entry.getValue()+" (installed: "+(found.isEmpty()?"none":String.join(", ",found))+")",m.id(),entry.getKey()));
                 }
             }
         }
-        return new Result(issues,files);
+        return new Result(issues,files,warnings);
     }
     static void check(Engine engine,Engine.Profile profile,Consumer<String> progress)throws Exception{
-        var bundled=loaderMods(engine,profile);Result r=inspect(profile,bundled);if(r.issues.isEmpty())return;
+        var bundled=loaderMods(engine,profile);Result r=inspect(profile,bundled);if(!r.warnings.isEmpty()){
+            boolean[] proceed={false};
+            SwingUtilities.invokeAndWait(()->proceed[0]=PerformanceWarnings.confirm(null,r.warnings));
+            if(!proceed[0])throw new IOException("Launch cancelled. Review the conflicting mods under Content.");
+        }
+        if(r.issues.isEmpty())return;
         String text=r.issues.stream().map(Issue::text).limit(10).reduce((a,b)->a+"\n"+b).orElse("");
         int[] answer={1};
         SwingUtilities.invokeAndWait(()->answer[0]=JOptionPane.showOptionDialog(null,text+"\n\nSearch Modrinth for compatible versions?", "Incompatible mods found",0,JOptionPane.WARNING_MESSAGE,null,new String[]{"Auto-fix","Cancel launch"},"Auto-fix"));
@@ -113,13 +137,15 @@ final class Compatibility {
     static Engine.Profile snapshot(Engine.Profile original,Path dir)throws IOException{
         var copy=new Engine.Profile(dir,original.name(),original.kind(),original.version(),original.loader());
         Files.createDirectories(copy.game().resolve("mods"));
-        for(String name:List.of("sonder.properties","content.properties","fabric-import.json","fabric-official-import.json")){
+        for(String name:List.of(ProfileUpgrade.settings(original.dir(),"sonder.properties").getFileName().toString(),"content.properties","fabric-import.json","fabric-official-import.json")){
             Path src=original.dir().resolve(name);if(Files.isRegularFile(src))Files.copy(src,dir.resolve(name));
         }
+        var controls=Engine.read(Content.stateFile(original));
         for(String rel:List.of(".minecraft/mods","disabled-mods")){
             Path src=original.dir().resolve(rel),dst=dir.resolve(rel);Files.createDirectories(dst);
             if(Files.isDirectory(src))try(var paths=Files.list(src)){
                 for(Path f:paths.filter(Files::isRegularFile).filter(x->x.toString().toLowerCase(Locale.ROOT).endsWith(".jar")).toList()){
+                    if(original.hud()&&rel.equals(".minecraft/mods")&&!Content.active(controls,f.getFileName().toString()))continue;
                     Path target=dst.resolve(f.getFileName());
                     try{Files.createLink(target,f);}catch(IOException|UnsupportedOperationException ex){Files.copy(f,target);}
                 }
@@ -180,7 +206,9 @@ final class Compatibility {
             }
         }
         try{
+            var controls=Engine.read(Content.stateFile(real));
             for(Path name:names){
+                if(real.hud()&&name.startsWith(".minecraft/mods")&&!Content.active(controls,name.getFileName().toString()))continue;
                 Path old=real.dir().resolve(name),fresh=fixed.dir().resolve(name);
                 if(Files.exists(old)&&Files.exists(fresh)&&Files.mismatch(old,fresh)==-1)continue;
                 if(Files.exists(old)){Path saved=backup.resolve(name);Files.createDirectories(saved.getParent());Files.move(old,saved);originals.put(old,saved);}

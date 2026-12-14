@@ -33,17 +33,18 @@ def check_menu(path):
 def check_mods(root):
     import csv, re, hashlib
     desktop = Path("source/1.9")
-    choices = (desktop / "src/PerformanceChoices.java").read_text().split("static void open")[0]
-    required = set(re.findall(r'Map.entry\("([^"]+)"', choices))
+    sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+    from defaults import DEFAULT_MODS, OPTIONAL_MODS
+    required = DEFAULT_MODS | OPTIONAL_MODS
     assert len(required) >= 16
     with (desktop / "resources/catalog.tsv").open() as catalog:
         for _,slug,_,name,digest,*_ in csv.reader(catalog, delimiter="\t"):
             if slug in required:
-                assert hashlib.sha512((root / "mods" / name).read_bytes()).hexdigest()==digest, slug
+                assert hashlib.sha512((root / ("mods" if slug in DEFAULT_MODS else "vesper-library") / name).read_bytes()).hexdigest()==digest, slug
                 required.remove(slug)
     if required: raise ValueError("Missing default performance mods: "+str(required))
     assert (root / "mods/sonder-hud.jar").read_bytes()==Path("mobile/desktop-content/sonder-hud.jar").read_bytes()
-    print("All desktop performance choices and shared HUD verified in",root)
+    print("Mobile defaults and optional choices and shared HUD verified in",root)
     check_menu(root / "mods" / "vesper-mobile-menu.jar")
     provided = {"minecraft", "java", "fabricloader"}
     dependencies = {}

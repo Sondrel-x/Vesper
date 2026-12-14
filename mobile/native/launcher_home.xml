@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<net.kdt.pojavlaunch.fragments.VesperHome xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/fragment_menu_main" android:layout_width="match_parent"
     android:layout_height="match_parent" android:background="@color/background_app">
@@ -85,10 +85,10 @@
                 android:textSize="11sp" android:gravity="center" android:layout_marginTop="16dp"/>
         </LinearLayout>
     </ScrollView>
-    <androidx.appcompat.widget.AppCompatButton android:id="@+id/play_button"
+    <androidx.appcompat.widget.AppCompatButton android:id="@+id/play_button" android:tag="vesper-play"
         android:layout_width="0dp" android:layout_height="58dp" android:layout_margin="16dp"
         android:background="@drawable/vesper_play" android:text="Play Minecraft" android:textStyle="bold"
         android:textSize="18sp" android:textAllCaps="false" android:textColor="#0F191D"
         app:layout_constraintStart_toStartOf="parent" app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintBottom_toBottomOf="parent"/>
-</androidx.constraintlayout.widget.ConstraintLayout>
+</net.kdt.pojavlaunch.fragments.VesperHome>

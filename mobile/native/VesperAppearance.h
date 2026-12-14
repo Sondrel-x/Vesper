@@ -6,11 +6,17 @@ static inline UIColor *VesperRGB(unsigned int rgb) {
                            green:((rgb >> 8) & 255)/255.0
                             blue:(rgb & 255)/255.0 alpha:1];
 }
-static inline UIColor *VesperBackground(void) { return VesperRGB(0x0F191D); }
-static inline UIColor *VesperSurface(void) { return VesperRGB(0x1B2D31); }
-static inline UIColor *VesperAccent(void) { return VesperRGB(0x85E8C4); }
-static inline UIColor *VesperInk(void) { return VesperRGB(0xF1F7EF); }
-static inline UIColor *VesperMuted(void) { return VesperRGB(0xB1C4C6); }
+static inline UIColor *VesperPaletteColor(NSUInteger index, unsigned int fallback) {
+    NSArray<NSString *> *parts=[[NSUserDefaults.standardUserDefaults stringForKey:@"VesperPalette"] componentsSeparatedByString:@","];
+    if (parts.count!=5 || parts[index].length!=7) return VesperRGB(fallback);
+    unsigned int value=0;
+    return [[NSScanner scannerWithString:[parts[index] substringFromIndex:1]] scanHexInt:&value] ? VesperRGB(value) : VesperRGB(fallback);
+}
+static inline UIColor *VesperBackground(void) { return VesperPaletteColor(0,0x0F191D); }
+static inline UIColor *VesperSurface(void) { return VesperPaletteColor(1,0x1B2D31); }
+static inline UIColor *VesperAccent(void) { return VesperPaletteColor(2,0x85E8C4); }
+static inline UIColor *VesperInk(void) { return VesperPaletteColor(3,0xF1F7EF); }
+static inline UIColor *VesperMuted(void) { return VesperPaletteColor(4,0xB1C4C6); }
 
 static inline void VesperStyleNavigation(UINavigationController *nav) {
     if (!nav) return;

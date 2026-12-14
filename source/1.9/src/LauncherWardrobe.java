@@ -8,7 +8,7 @@ import javax.swing.*;
 final class LauncherWardrobe {
     static JPanel page(Sonder app,Engine.Profile profile)throws Exception{
         var body=app.studio.sheet();
-        if(!profile.hud()||!Content.active(Engine.read(Content.stateFile(profile)),"Sonder-HUD.jar")){
+        if(!profile.hud()||!Content.active(Engine.read(Content.stateFile(profile)),profile.hudName())){
             body.add(Sonder.label("Choose a Fabric 1.21.11 profile with Vesper HUD enabled.",16,false),BorderLayout.NORTH);
             return body;
         }

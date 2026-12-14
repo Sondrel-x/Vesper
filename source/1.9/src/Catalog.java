@@ -58,6 +58,38 @@ final class Catalog {
     }
     String install(Hit hit,String version,Consumer<String> progress,boolean repairing)throws Exception{
         var files=new LinkedHashMap<String,Artifact>();resolve(hit.id(),version,files,new HashSet<>());
+        return installFiles(files,progress,repairing);
+    }
+    void installPerformance(Engine.Mod mod,Consumer<String> progress)throws Exception{
+        if(packs||!profile.hud())throw new IOException("Requires Fabric "+Engine.MC);
+        var files=new LinkedHashMap<String,Artifact>();
+        var presets=engine.chosen(profile,engine.extras(profile));
+        var controls=Engine.read(Content.stateFile(profile));
+        var pending=new ArrayDeque<Engine.Mod>();pending.add(mod);
+        while(!pending.isEmpty()){
+            var m=pending.remove();
+            if(files.containsKey(m.id()))continue;
+            var managed=presets.stream().filter(x->x.id().equals(m.id())).findFirst();
+            if(managed.isPresent()){
+                if(!Content.active(controls,managed.get().file()))throw new IOException("Enable "+managed.get().file()+" first.");
+                continue;
+            }
+            // Keep user-installed dependency versions. Fabric checks version ranges on launch.
+            if(!m.id().equals(mod.id())){
+                String file=controls.getProperty("file/mr/"+m.id());
+                if(file!=null&&Files.isRegularFile(profile.game().resolve("mods").resolve(file))){
+                    if(!Content.active(controls,file))throw new IOException("Enable "+file+" first.");
+                    continue;
+                }
+                if(file!=null&&Files.isRegularFile(Content.parked(profile,file)))throw new IOException("Enable "+file+" first.");
+            }
+            files.put(m.id(),new Artifact(m.file(),m.url(),"SHA-512",m.hash()));
+            for(String id:m.deps())pending.add(engine.catalog.stream().filter(x->x.id().equals(id)).findFirst()
+                .orElseThrow(()->new IOException("Missing dependency "+id)));
+        }
+        if(!files.isEmpty())installFiles(files,progress,false);
+    }
+    private String installFiles(Map<String,Artifact> files,Consumer<String> progress,boolean repairing)throws Exception{
         Path dest=profile.game().resolve(packs?"resourcepacks":"mods");Files.createDirectories(dest);
         Path stage=Files.createTempDirectory(dest,".sonder-install-");var backups=new LinkedHashMap<Path,Path>();var created=new ArrayList<Path>();
         var state=Engine.read(Content.stateFile(profile));var items=Content.list(engine,profile,packs);var presets=engine.chosen(profile,engine.extras(profile));
@@ -75,8 +107,10 @@ final class Catalog {
                 var f=entry.getValue();String id=entry.getKey();Path tmp=stage.resolve(f.filename());String fabric=packs?"":modId(tmp);
                 String project="mr/"+id;String old=state.getProperty("file/"+project,"");Engine.Mod preset=null;
                 if(!packs)for(var m:presets)if(m.id().equals(id)||m.file().equals(old)){preset=m;old=m.file();break;}
-                if(old.isEmpty()&&!packs)for(var item:items){Path path=item.on()?item.file(profile):Content.parked(profile,item.name());
-                    if(Files.isRegularFile(path)&&fabric.equals(modId(path))){old=item.name();break;}}
+                if(old.isEmpty()&&!packs)for(var item:items){Path path=Files.exists(item.file(profile))?item.file(profile):Content.parked(profile,item.name());
+                    if(ProfileUpgrade.isHud(item.name()))continue;
+                    try{if(Files.isRegularFile(path)&&fabric.equals(modId(path))){old=item.name();break;}}
+                    catch(IOException|RuntimeException unrelated){/* Launch validation reports unreadable mods. */}}
                 if(!packs&&preset==null)for(var m:presets)if(m.file().equals(old)){preset=m;break;}
                 if(old.isEmpty()&&packs&&files.size()==1){
                     // Recognize older installs by their provider filenames when there is no receipt yet.
@@ -87,7 +121,7 @@ final class Catalog {
                 if(!old.isEmpty()&&!Path.of(old).getFileName().toString().equals(old))throw new IOException("Invalid installed filename.");
                 boolean disabled=!packs&&"disabled".equals(state.getProperty("mods/"+old));
                 Path target=disabled?Content.parked(profile,f.filename()):dest.resolve(f.filename());Files.createDirectories(target.getParent());
-                Path previous=old.isEmpty()?null:disabled?Content.parked(profile,old):dest.resolve(old);
+                Path previous=old.isEmpty()?null:disabled&&!Files.exists(dest.resolve(old))?Content.parked(profile,old):dest.resolve(old);
                 if(Files.exists(target)&&!target.equals(previous)&&Files.mismatch(tmp,target)!=-1)throw new IOException("A different file already uses "+f.filename());
                 if(previous!=null&&Files.isRegularFile(previous)&&(!previous.equals(target)||Files.mismatch(tmp,previous)!=-1)){
                     Path backup=Files.createTempFile(stage,"old",".bak");Files.move(previous,backup,StandardCopyOption.REPLACE_EXISTING);backups.put(previous,backup);}

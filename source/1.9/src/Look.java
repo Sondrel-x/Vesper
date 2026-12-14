@@ -40,7 +40,9 @@ final class Look {
     static JPanel card(LayoutManager layout){
         var p=new JPanel(layout){
             protected void paintComponent(Graphics raw){
-                var g=brush(raw);g.setColor(getBackground());g.fillRoundRect(0,0,getWidth(),getHeight(),5,5);
+                var g=brush(raw);
+                if(CustomTheme.active!=null){CustomTheme.active.panel(g,getWidth(),getHeight());g.dispose();return;}
+                g.setColor(getBackground());g.fillRoundRect(0,0,getWidth(),getHeight(),5,5);
                 g.setColor(edge);g.drawRoundRect(0,0,getWidth()-1,getHeight()-1,5,5);g.dispose();
             }
         };p.setOpaque(false);p.setBackground(surface);return p;
@@ -48,14 +50,16 @@ final class Look {
     static JButton button(String title,boolean primary) {
         var b=new JButton(title){
             protected void paintComponent(Graphics raw){
-                var g=brush(raw);var base=getBackground();boolean nav=Boolean.TRUE.equals(getClientProperty("navigation"));
-                if(getModel().isPressed()||getModel().isRollover())base=base.brighter();
+                var g=brush(raw);var base=getBackground();var t=CustomTheme.active;
+                int arc=t==null?6:t.radius*2;
+                boolean nav=Boolean.TRUE.equals(getClientProperty("navigation"));
+                if(getModel().isPressed()||getModel().isRollover())base=t==null?base.brighter():t.colors[13];
                 if(!nav||Boolean.TRUE.equals(getClientProperty("selected"))||getModel().isRollover()){
-                    g.setColor(base);g.fillRoundRect(0,0,getWidth(),getHeight(),6,6);
+                    g.setColor(base);g.fillRoundRect(0,0,getWidth(),getHeight(),arc,arc);
                 }
                 if(nav&&Boolean.TRUE.equals(getClientProperty("selected"))){g.setColor(getForeground());g.fillRect(8,getHeight()-3,getWidth()-16,3);}
                 if(!nav||hasFocus()){
-                    g.setColor(hasFocus()?Sonder.INK:primary?base:edge);g.drawRoundRect(0,0,getWidth()-1,getHeight()-1,6,6);
+                    g.setColor(t!=null?(hasFocus()?t.colors[4]:t.colors[12]):hasFocus()?Sonder.INK:primary?base:edge);g.drawRoundRect(0,0,getWidth()-1,getHeight()-1,arc,arc);
                 }
                 g.dispose();super.paintComponent(raw);
             }

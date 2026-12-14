@@ -5,7 +5,7 @@ import java.nio.file.*;
 import java.time.Duration;
 
 final class ReleaseUpdates {
-    static final String VERSION="2.0", REPO="Sondrel-x/Vesper";
+    static final String VERSION="2.1", REPO="Sondrel-x/Vesper";
     record Release(String version,String name,String url,String hash){}
     static long numeric(String version){
         String[] parts=version.split("[.]");

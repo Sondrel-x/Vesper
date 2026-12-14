@@ -2,29 +2,24 @@ Unicode true
 RequestExecutionLevel user
 !include "MUI2.nsh"
 !include "x64.nsh"
-!ifdef PREVIEW_ID
-!define APP_NAME "Vesper Preview ${PREVIEW_ID}"
-!define APP_FOLDER "Vesper Previews\${PREVIEW_ID}"
-!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\VesperPreview-${PREVIEW_ID}"
-!else
+!include "installation.nsh"
 !define APP_NAME "Vesper Launcher"
-!define APP_FOLDER "Sonder Launcher"
-!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SonderLauncher"
-!endif
+!define APP_FOLDER "Vesper Launcher"
+!define UNINSTALL_KEY "${UNINSTALL_ROOT}\$Registration"
 Name "${APP_NAME}"
-OutFile "../../../Vesper-Launcher-Setup-2.0-Windows-x64.exe"
+OutFile "../../../Vesper-Launcher-Setup-2.1-Windows-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\${APP_FOLDER}"
 BrandingText "Vesper Client"
 SetCompressor zlib
-Icon "Sonder.ico"
-UninstallIcon "Sonder.ico"
-VIProductVersion "2.0.0.0"
+Icon "Vesper.ico"
+UninstallIcon "Vesper.ico"
+VIProductVersion "2.1.0.0"
 VIAddVersionKey /LANG=1033 "ProductName" "${APP_NAME}"
 VIAddVersionKey /LANG=1033 "FileDescription" "Vesper Launcher Setup"
-VIAddVersionKey /LANG=1033 "FileVersion" "2.0"
+VIAddVersionKey /LANG=1033 "FileVersion" "2.1"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "Vesper Client"
-!define MUI_ICON "Sonder.ico"
-!define MUI_UNICON "Sonder.ico"
+!define MUI_ICON "Vesper.ico"
+!define MUI_UNICON "Vesper.ico"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "Wizard.bmp"
 !include "nsDialogs.nsh"
 !define SURFACE 0x191522
@@ -34,14 +29,14 @@ Var FolderField
 Var InstallButton
 Var BannerHandle
 Var InstalledText
-InstallDirRegKey HKCU "${UNINSTALL_KEY}" "InstallLocation"
+
 ShowInstDetails nevershow
 Page custom SetupPage
 !define MUI_INSTFILESPAGE_PROGRESSBAR smooth
 !define MUI_HEADER_TEXT "Installing Vesper Launcher"
 !define MUI_HEADER_SUBTEXT "Copying the launcher, resource packs, and desktop shortcut."
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_RUN "$INSTDIR\SonderLauncher.exe"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\VesperLauncher.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Open Vesper Launcher"
 !define MUI_FINISHPAGE_TITLE "Vesper is ready"
 !define MUI_FINISHPAGE_TEXT "Select Finish to open the launcher. Your profiles are available from the sidebar."
@@ -77,19 +72,27 @@ Function SetupPage
  Pop $FolderField
  SendMessage $FolderField ${EM_SETREADONLY} 1 0
  SetCtlColors $FolderField ${FOREGROUND} 0x312A3C
+ !ifdef PREVIEW_ID
+ EnableWindow $FolderField 0
+ SendMessage $InstallButton ${WM_SETTEXT} 0 "STR:Update"
+ !else
  ${NSD_CreateButton} 74% 123u 16% 17u "Change…"
  Pop $1
  ${NSD_OnClick} $1 PickFolder
- ${NSD_CreateLabel} 10% 152u 83% 18u "Vesper 2.0  ·  Windows x64"
+ !endif
+ ${NSD_CreateLabel} 10% 152u 83% 18u "Vesper 2.1  ·  Windows x64"
  Pop $1
  SetCtlColors $1 ${MUTED} ${SURFACE}
- IfFileExists "$INSTDIR\SonderLauncher.exe" 0 +3
+ !ifndef PREVIEW_ID
+ IfFileExists "$INSTDIR\VesperLauncher.exe" 0 +3
  SendMessage $InstallButton ${WM_SETTEXT} 0 "STR:Update"
  Goto +2
  SendMessage $InstallButton ${WM_SETTEXT} 0 "STR:Install"
+ !endif
  nsDialogs::Show
  ${NSD_FreeImage} $BannerHandle
 FunctionEnd
+!ifndef PREVIEW_ID
 Function PickFolder
  nsDialogs::SelectFolderDialog "Choose the Vesper Launcher install folder" "$INSTDIR"
  Pop $0
@@ -97,27 +100,49 @@ Function PickFolder
  ${AndIf} $0 != ""
    StrCpy $INSTDIR $0
    ${NSD_SetText} $FolderField "$INSTDIR"
-   IfFileExists "$INSTDIR\SonderLauncher.exe" 0 +3
+   IfFileExists "$INSTDIR\VesperLauncher.exe" 0 +3
    SendMessage $InstallButton ${WM_SETTEXT} 0 "STR:Update"
    Goto +2
    SendMessage $InstallButton ${WM_SETTEXT} 0 "STR:Install"
  ${EndIf}
 FunctionEnd
+!endif
 Function .onInit
- StrCpy $InstalledText "Install the Vesper 2.0 for Windows."
- IfFileExists "$INSTDIR\SonderLauncher.exe" 0 +2
- StrCpy $InstalledText "Update your installed Vesper Launcher to Vesper 2.0."
+ Call FindInstallation
+ !ifdef PREVIEW_ID
+ ${If} $Registration == ""
+  MessageBox MB_ICONSTOP "No installed Vesper launcher was found. Install the full Windows launcher first."
+  Abort
+ ${EndIf}
+ StrCpy $InstalledText "Update this launcher to the 2.1 preview. Close Vesper and Minecraft first."
+ !else
+ ${If} $Registration == ""
+  StrCpy $Registration "VesperLauncher"
+  StrCpy $Shortcut "${APP_NAME}"
+  StrCpy $InstalledText "Install Vesper 2.1 for Windows."
+ ${Else}
+  StrCpy $InstalledText "Update your installed Vesper Launcher to Vesper 2.1."
+ ${EndIf}
+ !endif
  ${IfNot} ${RunningX64}
   MessageBox MB_ICONSTOP "Vesper Launcher requires 64-bit Windows."
   Abort
  ${EndIf}
 FunctionEnd
-Section "Sonder Launcher"
+Section "Vesper Launcher"
  SetShellVarContext current
+ !ifdef PREVIEW_ID
+ ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
+ StrCmp $0 $INSTDIR +3
+ MessageBox MB_ICONSTOP "Vesper's installation changed. Start the updater again."
+ Abort
+ !endif
  SetOutPath "$INSTDIR"
- File "..\SonderLauncher.exe"
- File /oname=Vesper.ico "Sonder.ico"
+ SetOverwrite on
+ File "..\VesperLauncher.exe"
+ File /oname=Vesper.ico "Vesper.ico"
  File "Source.zip"
+ !ifndef PREVIEW_ID
  File "../resources/Photo-Credits.txt"
  SetOutPath "$INSTDIR\runtime"
  File /r "runtime-input/*"
@@ -143,23 +168,43 @@ Section "Sonder Launcher"
  File "../../upload/reimagined_incendium_textures-v1.1.zip"
  File "../../upload/tgk @wend_rp.zip"
  SetOutPath "$INSTDIR"
+ !endif
  WriteUninstaller "$INSTDIR\Uninstall.exe"
- CreateShortcut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\SonderLauncher.exe" "" "$INSTDIR\Vesper.ico" 0
- CreateShortcut "$SMPROGRAMS\${APP_NAME}.lnk" "$INSTDIR\SonderLauncher.exe" "" "$INSTDIR\Vesper.ico" 0
+ !ifdef PREVIEW_ID
+ IfFileExists "$DESKTOP\$Shortcut.lnk" 0 +2
+ !endif
+ CreateShortcut "$DESKTOP\$Shortcut.lnk" "$INSTDIR\VesperLauncher.exe" "" "$INSTDIR\Vesper.ico" 0
+ !ifdef PREVIEW_ID
+ IfFileExists "$SMPROGRAMS\$Shortcut.lnk" 0 +2
+ !endif
+ CreateShortcut "$SMPROGRAMS\$Shortcut.lnk" "$INSTDIR\VesperLauncher.exe" "" "$INSTDIR\Vesper.ico" 0
+ !ifdef PREVIEW_ID
+ WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "2.1 Preview"
+ !else
  WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP_NAME}"
- WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "2.0"
+ WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "2.1"
+ !endif
  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\Vesper.ico"
  WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
-
-
+ StrCmp $Registration "VesperLauncher" +4
+ ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
+ StrCmp $0 $INSTDIR 0 +2
+ Delete "$INSTDIR\SonderLauncher.exe"
 SectionEnd
+Function un.onInit
+ Call un.FindInstallation
+ ${If} $Registration == ""
+  MessageBox MB_ICONSTOP "This folder is no longer the registered Vesper installation."
+  Abort
+ ${EndIf}
+FunctionEnd
 Section "Uninstall"
  SetShellVarContext current
- Delete "$DESKTOP\${APP_NAME}.lnk"
- Delete "$SMPROGRAMS\${APP_NAME}.lnk"
+ Delete "$DESKTOP\$Shortcut.lnk"
+ Delete "$SMPROGRAMS\$Shortcut.lnk"
  !include "remove-runtime.nsh"
- Delete "$INSTDIR\SonderLauncher.exe"
+ Delete "$INSTDIR\VesperLauncher.exe"
  Delete "$INSTDIR\Vesper.ico"
  Delete "$INSTDIR\Source.zip"
  Delete "$INSTDIR\Photo-Credits.txt"

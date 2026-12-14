@@ -11,7 +11,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "source/1.9/resources"
 from defaults import DEFAULT_MODS as SELECTED
-VERSION = "2.0.0-preview"
+VERSION = "2.1.0"
 
 
 def mods(catalog):

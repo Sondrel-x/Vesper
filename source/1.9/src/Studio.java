@@ -10,9 +10,10 @@ final class Studio {
     final Sonder app;
     final JPanel canvas=new JPanel(new BorderLayout(0,14));
     final Map<String,JButton> nav=new LinkedHashMap<>();
-    final String[] titles={"Tide","Solstice","Ion"};
+    final String[] titles={"Tide","Solstice","Ion","Custom"};
     final Color[] accents={new Color(115,229,194),new Color(255,180,86),new Color(145,176,255)};
     final String[] lines={"Sea glass","Burnished amber","Electric blue"};
+    CustomTheme custom;
     int theme,settingsIndex;
     Color colour=accents[0];
     final PlayHistory history=new PlayHistory();
@@ -20,7 +21,9 @@ final class Studio {
     JPanel browser;
     JScrollPane settings;
     Studio(Sonder app){this.app=app;canvas.setOpaque(false);}
-    void load(Properties prefs){theme=Math.max(0,List.of(titles).indexOf(prefs.getProperty("studioTheme",titles[0])));colour=accents[theme];}
+    void load(Properties prefs){theme=Math.max(0,List.of(titles).indexOf(prefs.getProperty("studioTheme",titles[0])));if(custom==null||theme==3)custom=CustomTheme.load(app.e.base,prefs,custom);
+        CustomTheme.active=theme==3?custom:null;
+        colour=theme==3?custom.colors[4]:accents[theme];}
     JPanel navigation(){
         var holder=sheet();var rail=new JPanel(new GridLayout(1,0,3,0));rail.setOpaque(false);
         var names=Map.of("Play","Home","Profiles","Profiles","Add-ons","Content","Player","Account","Performance","Performance","Themes","Themes","Settings","Settings","Wardrobe","Wardrobe");
@@ -90,7 +93,7 @@ final class Studio {
         version.addActionListener(a->{if(!app.busy)select.run();});loader.addActionListener(a->{if(!app.busy)select.run();});
         var hero=new SignaturePanel(theme,colour);hero.setBorder(new EmptyBorder(22,24,22,24));
         if(app.cover.image!=app.cover.art)hero.cover=app.cover.image;
-        var intro=sheet();intro.add(Sonder.label("ACTIVE PROFILE",12,true),BorderLayout.NORTH);
+        var intro=sheet();var tag=Sonder.label("ACTIVE PROFILE",12,true);if(theme==3)tag.setForeground(custom.colors[5]);intro.add(tag,BorderLayout.NORTH);
         intro.add(Sonder.label(app.cover.title,29,true));var meta=Sonder.label(Content.list(app.e,p,false).stream().filter(Content.Item::on).count()+" enabled mods    /    "+Content.list(app.e,p,true).stream().filter(Content.Item::on).count()+" active packs    /    "+app.personal(p).getProperty("ram","4")+" GB RAM",13,false);
         var summary=sheet();String story=app.personal(p).getProperty("story","").strip();if(!story.isEmpty())summary.add(Sonder.label(story,13,false),BorderLayout.NORTH);summary.add(meta);intro.add(summary,BorderLayout.SOUTH);hero.add(intro,BorderLayout.NORTH);
         var launch=sheet();launch.add(tools,BorderLayout.NORTH);var actions=Sonder.row();app.play.setText("Launch Minecraft");app.play.setIcon(Look.icon("Play"));actions.add(app.play);var playActions=sheet();playActions.add(actions,BorderLayout.WEST);app.official.setText("Official launcher");playActions.add(app.official,BorderLayout.EAST);launch.add(playActions,BorderLayout.SOUTH);hero.add(launch,BorderLayout.SOUTH);
@@ -124,7 +127,7 @@ final class Studio {
         var rows=new JPanel(new GridLayout(0,3,12,12));rows.setOpaque(false);
         for(int i=0;i<app.model.size();i++){
             var profile=app.model.get(i);
-            var tile=profileMark(profile,i%3);tile.setPreferredSize(new Dimension(210,156));
+            var tile=profileMark(profile,theme==3?3:i%3);tile.setPreferredSize(new Dimension(210,156));
             var open=Sonder.action(profile.name(),()->openProfile(profile),app);
             open.setFont(new Font("Dialog",Font.BOLD,21));open.setToolTipText("Open mods and resource packs");
             open.setHorizontalAlignment(SwingConstants.LEFT);
@@ -167,19 +170,41 @@ final class Studio {
         var body=sheet();var toolbar=new SignaturePanel(theme,colour);if(app.cover.image!=app.cover.art)toolbar.cover=app.cover.image;toolbar.setBorder(new EmptyBorder(14,15,14,15));var profileBadge=profileMark(p,theme);profileBadge.setPreferredSize(new Dimension(46,46));toolbar.add(profileBadge,BorderLayout.WEST);
         toolbar.add(Sonder.label(p.loader()+"   /   Minecraft "+p.version(),14,true));var commands=Sonder.row();
         commands.add(Sonder.action("Customize",app::customize,app));commands.add(Sonder.action("Open folder",()->Desktop.getDesktop().open(p.game().toFile()),app));
+        Path launchLog=Game.launchLog(p);
+        if(Files.isRegularFile(launchLog))commands.add(Sonder.action("Launch log",()->Desktop.getDesktop().open(launchLog.toFile()),app));
         Path log=p.game().resolve("logs/latest.log");if(Files.isRegularFile(log))commands.add(Sonder.action("Game log",()->Desktop.getDesktop().open(log.toFile()),app));
         commands.add(Sonder.action("Play profile",()->app.runGame(p,false),app));toolbar.add(commands,BorderLayout.EAST);
         body.add(toolbar,BorderLayout.NORTH);body.add(app.tabs);return body;
     }
     JPanel themes(){
-        var panel=sheet();var cards=new JPanel(new GridLayout(3,1,0,10));cards.setOpaque(false);
+        var cards=new JPanel(new GridLayout(2,2,14,14));cards.setOpaque(false);
         for(int i=0;i<titles.length;i++){
-            final int n=i;var preview=new SignaturePanel(i,accents[i]);preview.setBorder(new EmptyBorder(16,12,16,12));
-            preview.add(Sonder.label(lines[i],12,true),BorderLayout.NORTH);var block=sheet();block.add(Sonder.label(titles[i],21,true));
+            final int n=i;
+            var card=sheet();var preview=new SignaturePanel(i,i==3?custom.colors[4]:accents[i]);
+            preview.putClientProperty("themeSample",true);
+            preview.setBorder(new EmptyBorder(14,16,14,16));
+            if(i==3){
+                preview.sample=custom;
+                preview.setToolTipText("Drop a wallpaper here to customize Vesper");
+                preview.setTransferHandler(ThemeEditor.drop(()->!app.busy,path->app.safe(()->{
+                    var editor=new ThemeEditor(this);editor.picture(path);editor.setVisible(true);
+                })));
+            }
+            else{
+                var name=Sonder.label(lines[i],14,true);name.setForeground(accents[i]);
+                preview.add(name,BorderLayout.NORTH);
+            }
+            card.add(preview);
+            var bar=sheet();bar.add(Sonder.label(titles[i],18,true));
+            var actions=Sonder.row();
+            if(i==3)actions.add(Sonder.action("Customize…",()->new ThemeEditor(this).setVisible(true),app));
             var apply=Sonder.action(theme==i?"Selected":"Apply theme",()->{
-                var file=app.e.base.resolve("launcher.properties");var prefs=Engine.read(file);prefs.setProperty("studioTheme",titles[n]);Engine.save(file,prefs);app.refresh();
-            },app);apply.setEnabled(theme!=i);block.add(apply,BorderLayout.SOUTH);preview.add(block,BorderLayout.EAST);cards.add(preview);
-        }cards.setPreferredSize(new Dimension(560,420));panel.add(cards,BorderLayout.NORTH);return panel;
+                var file=app.e.base.resolve("launcher.properties");var prefs=Engine.read(file);
+                prefs.setProperty("studioTheme",titles[n]);Engine.save(file,prefs);app.refresh();
+            },app);apply.setEnabled(theme!=i);actions.add(apply);bar.add(actions,BorderLayout.EAST);
+            card.add(bar,BorderLayout.SOUTH);cards.add(card);
+        }
+        return cards;
     }
     JPanel player(Engine.Profile p)throws Exception{
         var panel=sheet();var portrait=identity();portrait.setPreferredSize(new Dimension(320,320));
@@ -192,7 +217,57 @@ final class Studio {
         var content=sheet();content.add(Sonder.label("Your story",14,true),BorderLayout.NORTH);content.add(Look.scroll(story));editor.add(content);
         editor.add(Sonder.action("Save story",()->{app.accountSetting("bio",story.getText().strip());app.status.setText("Story saved.");},app),BorderLayout.SOUTH);panel.add(editor);return panel;
     }
+    JScrollPane performanceScroll;
+    Engine.Profile performanceProfile;
     JComponent performance(Engine.Profile p)throws Exception{
+        int position=p.equals(performanceProfile)&&performanceScroll!=null?performanceScroll.getVerticalScrollBar().getValue():0;
+        var top=sheet();var buttons=Sonder.row();
+        if(p.loader().equals("Fabric"))buttons.add(Sonder.action("Choose performance mods…",()->PerformanceChoices.open(app,p),app));
+        if(!p.kind().equals("Custom"))buttons.add(Sonder.action("Preset options",app::options,app));
+        top.add(buttons,BorderLayout.NORTH);
+        top.add(Sonder.label(p.loader()+" "+p.version()+(p.hud()?"   ·   Vesper 2.1 performance mods":"   ·   Select Fabric 1.21.11 for the new performance mods"),14,true));
+        var extra=new JPanel(new GridLayout(0,3,8,8));extra.setOpaque(false);
+        if(p.hud()){
+            boolean restore=Files.isDirectory(RenderCompatibility.backup(p));
+            var tuning=Sonder.row();
+            tuning.add(Sonder.action(restore?"Restore rendering settings":"Tune rendering",()->{
+                if(!app.editable(p))return;
+                String prompt=restore?"Restore the original FPSFlow and Exordium settings? Later edits to those files will be lost.":
+                    "Use Gnetum instead of Exordium for HUD caching when both are installed.\nLet dedicated mods handle overlapping FPSFlow features.\nOriginal settings will be backed up for this profile.";
+                if(JOptionPane.showConfirmDialog(app,prompt,"Rendering · "+p.name(),JOptionPane.OK_CANCEL_OPTION)!=0)return;
+                app.work("Updating rendering settings…",progress->{
+                    if(restore)RenderCompatibility.restore(p);else RenderCompatibility.tune(p);
+                    return restore?"Original rendering settings restored.":"Rendering tuned. Launch to apply.";
+                });
+            },app));
+            tuning.add(Sonder.label("Optis 1.0.0 is repaired automatically on launch.",12,false));
+            top.add(tuning,BorderLayout.SOUTH);
+            var installed=PerformanceChoices.installed(app.e,p);
+            var enabled=installed.entrySet().stream().filter(x->PerformanceChoices.added(x.getKey())&&x.getValue().on()).toList();
+            if(!enabled.isEmpty())buttons.add(Sonder.action("Disable 2.1 additions",()->{
+                if(!app.editable(p))return;
+                String names=enabled.stream().map(x->PerformanceChoices.names.get(x.getKey().slug())).collect(java.util.stream.Collectors.joining(", "));
+                if(JOptionPane.showConfirmDialog(app,"Disable these mods for "+p.name()+"?\n"+names+"\nYou can enable them again individually.",
+                        "Test startup",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return;
+                try{for(var entry:enabled)Content.change(p,entry.getValue(),false,false);}
+                finally{app.refresh();}
+                app.status.setText("Disabled "+enabled.size()+" mods for "+p.name()+". Try launching again.");
+            },app));
+            for(boolean experimental:new boolean[]{false,true})for(var m:app.e.catalog){
+                if(!PerformanceChoices.tips.containsKey(m.slug())||PerformanceChoices.experimental(m)!=experimental)continue;
+                var item=installed.get(m);var c=card();
+                var title=Sonder.label(experimental?"EXPERIMENTAL":"PERFORMANCE",11,true);
+                title.setForeground(experimental?new Color(255,185,105):colour);c.add(title,BorderLayout.NORTH);
+                var label=Sonder.label(PerformanceChoices.names.get(m.slug()),17,true);
+                label.setToolTipText(PerformanceChoices.tips.get(m.slug()));c.add(label);
+                var action=Sonder.action(item==null?"Install":item.on()?"Disable":"Enable",()->{
+                    if(!app.editable(p))return;
+                    if(item==null)PerformanceChoices.install(app,p,List.of(m));
+                    else if(item.on()||PerformanceWarnings.confirmAdd(app.e,p,List.of(m))){Content.change(p,item,!item.on(),false);app.refresh();}
+                },app);
+                action.setToolTipText(PerformanceChoices.tips.get(m.slug()));c.add(action,BorderLayout.SOUTH);extra.add(c);
+            }
+        }
         var grid=new JPanel(new GridLayout(0,3,8,8));grid.setOpaque(false);var items=Content.list(app.e,p,false);
         var names=Map.of("sodium","Terrain rendering","lithium","Game logic","ferrite-core","Memory use","entityculling","Entity visibility","immediatelyfast","Immediate rendering","dynamic-fps","Background frame rate","krypton","Network processing","c2me-fabric","Chunk loading","moreculling","Block-face rendering");
         for(var m:app.e.catalog){if(!names.containsKey(m.slug()))continue;var item=items.stream().filter(x->x.name().equals(m.file())).findFirst().orElse(null);if(item==null){
@@ -230,8 +305,12 @@ final class Studio {
                 app.status.setText(enable?"Menu workaround enabled for the next launch.":"Previous mouse and menu settings restored.");});
         });
         choices.add(menuFix);display.add(choices);
-        var panel=sheet();panel.add(display,BorderLayout.NORTH);if(grid.getComponentCount()>0)panel.add(grid,BorderLayout.CENTER);else panel.add(Sonder.label("No performance mods are selected in this profile.",15,false),BorderLayout.CENTER);
-        var foot=Sonder.row();if(p.loader().equals("Fabric"))foot.add(Sonder.action("Choose performance mods…",()->PerformanceChoices.open(app,p),app));if(!p.kind().equals("Custom"))foot.add(Sonder.action("Preset options",app::options,app));panel.add(foot,BorderLayout.SOUTH);return Look.scroll(panel);
+        var panel=sheet();panel.add(display,BorderLayout.NORTH);if(grid.getComponentCount()>0)panel.add(grid,BorderLayout.CENTER);else if(!p.hud())panel.add(Sonder.label("No performance mods are selected in this profile.",15,false),BorderLayout.CENTER);
+        var content=sheet();if(p.hud())content.add(extra,BorderLayout.NORTH);content.add(panel);
+        var view=Look.scroll(content);performanceScroll=view;performanceProfile=p;
+        var pagePanel=sheet();pagePanel.add(top,BorderLayout.NORTH);pagePanel.add(view);
+        SwingUtilities.invokeLater(()->view.getVerticalScrollBar().setValue(position));
+        return pagePanel;
     }
     static class Scene extends Look.Art {
         Scene(int scene,Color accent){super(scene,145,false);}

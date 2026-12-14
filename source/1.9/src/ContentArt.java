@@ -40,13 +40,13 @@ final class ContentArt {
         }catch(Exception ignored){}
         try {
             String id = project!=null && project.startsWith("mr/") ? project.substring(3) : "";
-            if (id.isEmpty() && Files.isRegularFile(file) && !file.getFileName().toString().equals("Sonder-HUD.jar")) {
+            if (id.isEmpty() && Files.isRegularFile(file) && !ProfileUpgrade.isHud(file.getFileName().toString())) {
                 String hash=Engine.hash(file);
                 id=Net.str(Net.get(Catalog.MR+"version_file/"+hash+"?algorithm=sha512").getAsJsonObject(),"project_id");
             }
             if(!id.isEmpty()) return ProjectIcons.fetch(id,"");
         } catch(Exception ignored) { /* A private mod may have no matching Modrinth project. */ }
-        if(file.getFileName().toString().equals("Sonder-HUD.jar"))try(var in=ContentArt.class.getResourceAsStream("/sonder.png")){return decode(in);}catch(IOException ignored){}
+        if(ProfileUpgrade.isHud(file.getFileName().toString()))try(var in=ContentArt.class.getResourceAsStream("/sonder.png")){return decode(in);}catch(IOException ignored){}
         return null;
     }
     static Icon decode(InputStream stream)throws IOException{

@@ -5,12 +5,12 @@
 </style><main><img src="../../assets/vesper-logo.png" alt=""><h1>Vesper Mobile</h1><p>Choose your phone to download Vesper for Minecraft Java.</p>
 <button data-ext="ipa" aria-pressed="false">iPhone</button> <button data-ext="apk" aria-pressed="false">Android</button><p id="status" role="status"></p><a id="download" hidden></a></main>
 <script>
-const base='https://github.com/Sondrel-x/Vesper/releases/download/v2.0/';
+const base='https://github.com/Sondrel-x/Vesper/releases/download/v2.1/';
 const statusText=document.querySelector('#status'), link=document.querySelector('#download');
 function choose(ext){
   document.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.ext===ext)));
   statusText.textContent=ext==='ipa'?'iOS testing build. Sideload the IPA. Java gameplay requires JIT support.':'Android testing build. This APK uses debug signing. Back up your worlds first.';
-  link.textContent='Download Vesper Mobile 2.0 (.'+ext+')';
+  link.textContent='Download Vesper Mobile 2.1 (.'+ext+')';
   link.href=base+'Vesper-Mobile.'+ext;
   link.hidden=false;
 }

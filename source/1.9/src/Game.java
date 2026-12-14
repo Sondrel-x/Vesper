@@ -8,6 +8,17 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 final class Game {
+    static Path launchLog(Engine.Profile p){
+        if(Mac.active)return p.game().resolve("logs/vesper-launch.log");
+        String id=UUID.nameUUIDFromBytes(p.dir().toAbsolutePath().normalize().toString().getBytes(StandardCharsets.UTF_8)).toString();
+        return Path.of(System.getProperty("user.home"),".vesper-client","logs",id,"vesper-launch.log");
+    }
+    static Process startProcess(Engine.Profile p,List<String> command)throws IOException{
+        var log=launchLog(p);
+        Files.createDirectories(log.getParent());
+        return new ProcessBuilder(command).directory(p.game().toFile()).redirectErrorStream(true)
+            .redirectOutput(log.toFile()).start();
+    }
     final Path root;
     final JsonObject vanilla,fabric;
     final String os=Mac.active?"osx":System.getProperty("os.name").startsWith("Windows")?"windows":"linux";
@@ -178,12 +189,23 @@ final class Game {
         cmd.add(Net.str(fabric,"mainClass"));args(cmd,vanilla.getAsJsonObject("arguments").getAsJsonArray("game"),vars,this,user.demo());args(cmd,fabric.getAsJsonObject("arguments").getAsJsonArray("game"),vars,this,user.demo());
         status.accept("Starting Minecraft…");Files.createDirectories(profile.game().resolve("logs"));
         // Java argfiles avoid Windows' command-line length limit for long profile paths. Only JVM arguments go in this file.
-        int main=cmd.indexOf(Net.str(fabric,"mainClass"));var argfile=Files.createTempFile(root,"jvm-",".args");
-        var quoted=cmd.subList(1,main).stream().map(s->"\""+s.replace("\\","\\\\").replace("\"","\\\"")+"\"").toList();
-        Files.write(argfile,quoted,StandardCharsets.UTF_8);var direct=new ArrayList<String>(List.of(cmd.getFirst(),"@"+argfile));
-        direct.addAll(cmd.subList(main,cmd.size()));
-        try{var proc=new ProcessBuilder(direct).directory(profile.game().toFile()).redirectErrorStream(true).redirectOutput(profile.game().resolve("logs/sonder-launch.log").toFile()).start();
-            proc.onExit().thenRun(()->{try{Files.deleteIfExists(argfile);}catch(IOException ignored){}});return proc;
-        }catch(Exception ex){Files.deleteIfExists(argfile);throw ex;}
+        var launchMods=RenderCompatibility.launchMods(profile);
+        try{
+            cmd.addAll(1,launchMods.args());
+            int main=cmd.indexOf(Net.str(fabric,"mainClass"));
+            var argfile=Files.createTempFile(root,"jvm-",".args");
+            try{
+                var quoted=cmd.subList(1,main).stream().map(s->"\""+s.replace("\\","\\\\").replace("\"","\\\"")+"\"").toList();
+                Files.write(argfile,quoted,StandardCharsets.UTF_8);
+                var direct=new ArrayList<String>(List.of(cmd.getFirst(),"@"+argfile));
+                direct.addAll(cmd.subList(main,cmd.size()));
+                var proc=startProcess(profile,direct);
+                proc.onExit().thenRun(()->{
+                    launchMods.close();
+                    try{Files.deleteIfExists(argfile);}catch(IOException ignored){}
+                });
+                return proc;
+            }catch(Exception ex){Files.deleteIfExists(argfile);throw ex;}
+        }catch(Exception ex){launchMods.close();throw ex;}
     }
 }

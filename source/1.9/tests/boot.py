@@ -1,0 +1,45 @@
+"""Run the Fabric demo in a virtual display, using an isolated game directory."""
+import concurrent.futures,hashlib,json,os,shutil,subprocess,time
+from pathlib import Path
+home=Path('demo').absolute()
+game=home/'.minecraft'
+mods=game/'mods'
+libs=home/'libs'
+for d in (mods,libs,game/'assets/indexes'):d.mkdir(parents=True,exist_ok=True)
+(game/'assets/indexes/test.json').write_text('{"objects":{}}')
+downloads=[]
+for file in ['resources/fabric.json',os.environ['RUNNER_TEMP']+'/wardrobe/game.json']:
+    for lib in json.loads(Path(file).read_text())['libraries']:
+        if 'natives-' in lib['name'] and not lib['name'].endswith('natives-linux'):continue
+        a=lib['downloads']['artifact']
+        downloads.append((a['url'],libs/Path(a['path']).name,'sha1',a['sha1']))
+for row in Path('resources/catalog.tsv').read_text().splitlines():
+    group,slug,_,name,digest,url,*_=row.split('\t')
+    if group in {'core','extra-render','threadtweak','oneclient','krypton','fast-ip-ping','c2me-fabric','reload','optional-performance','experimental','fadeless','maps','iris','terrain','voxy-extra','qol'}:
+        downloads.append((url,mods/name,'sha512',digest))
+def get(entry):
+    url,dest,algorithm,digest=entry
+    subprocess.run(['curl','--retry','3','-fsSL',url,'-o',dest],check=True)
+    if hashlib.new(algorithm,dest.read_bytes()).hexdigest()!=digest:raise ValueError(dest)
+with concurrent.futures.ThreadPoolExecutor(6) as pool:list(pool.map(get,downloads))
+shutil.copy('resources/sonder-hud.jar',mods)
+shutil.copy(os.environ['RUNNER_TEMP']+'/wardrobe/mc.jar',libs/'mc.jar')
+subprocess.run(['java','-cp','stage/input/*:stage/tests','RenderTest',home],check=True)
+with (home/'boot.log').open('w') as out:
+    child=subprocess.Popen(['java','@launch.args','-Xmx4G','-XX:ActiveProcessorCount=4','-cp',str(libs)+'/*','net.fabricmc.loader.impl.launch.knot.KnotClient','--demo','--username','PreviewTest','--accessToken','0','--version','1.21.11','--gameDir','.', '--assetsDir','assets','--assetIndex','test'],cwd=game,stdout=out,stderr=subprocess.STDOUT)
+    try:
+        for _ in range(110):
+            time.sleep(1)
+            if child.poll() is not None:break
+            log=(home/'boot.log').read_text(errors='replace')
+            if 'Sound engine started' in log and 'textures/atlas/blocks' in log:
+                time.sleep(12)
+                if child.poll() is None:
+                    print('Fabric survived renderer and atlas initialization with',len(list(mods.glob('*.jar'))),'JARs')
+                    exit(0)
+                break
+        print((home/'boot.log').read_text(errors='replace')[-25000:])
+        for report in (game/'crash-reports').glob('*.txt'):print(report.read_text(errors='replace')[:6500])
+        raise RuntimeError('Demo startup failed')
+    finally:
+        if child.poll() is None:child.terminate()

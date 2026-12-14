@@ -40,8 +40,14 @@
 - (id)performRequest:(NSDictionary *)m error:(NSError **)error {
     NSFileManager *fm=NSFileManager.defaultManager;
     NSString *op=m[@"action"], *folder=m[@"folder"];
+    if ([op isEqual:@"theme"]) {
+        NSString *palette=m[@"palette"];
+        if (![palette isKindOfClass:NSString.class] || palette.length!=39 || [palette rangeOfString:@"^#[0-9a-fA-F]{6}(,#[0-9a-fA-F]{6}){4}$" options:NSRegularExpressionSearch].location==NSNotFound) return nil;
+        [NSUserDefaults.standardUserDefaults setObject:palette forKey:@"VesperPalette"];
+        return @YES;
+    }
     if ([op isEqual:@"profile"] && [self.game isEqual:@"1.21.11"] && !VesperSeed(self.root,error)) return nil;
-    if ([op isEqual:@"profile"]) return @{@"name":self.profileName,@"game":self.game};
+    if ([op isEqual:@"profile"]) return @{@"name":self.profileName,@"game":self.game,@"palette":([NSUserDefaults.standardUserDefaults stringForKey:@"VesperPalette"] ?: @"")};
     if (![@[@"mods",@"resourcepacks"] containsObject:folder]) return nil;
     NSString *root=self.root.stringByResolvingSymlinksInPath.stringByStandardizingPath;
     NSString *dir=[root stringByAppendingPathComponent:folder];

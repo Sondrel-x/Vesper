@@ -47,7 +47,11 @@ public final class Sonder extends JFrame {
         return toggle;
     }
     int activeTab;
-    static String message(Throwable ex){while(ex.getCause()!=null&&(ex instanceof java.util.concurrent.ExecutionException||ex instanceof java.util.concurrent.CompletionException))ex=ex.getCause();return ex.getMessage()==null?ex.toString():ex.getMessage();}
+    static String message(Throwable ex){while(ex.getCause()!=null&&(ex instanceof java.util.concurrent.ExecutionException||ex instanceof java.util.concurrent.CompletionException))ex=ex.getCause();if(ex instanceof FileSystemException err&&err.getFile()!=null){
+            String file=Path.of(err.getFile()).getFileName().toString();
+            return "Vesper could not access "+file+". "+Objects.toString(err.getReason(),"Check file permissions.");
+        }
+        return ProfileUpgrade.display(ex.getMessage()==null?ex.toString():ex.getMessage());}
     static JButton action(String name,Action a,Sonder owner){var b=button(name,false);b.addActionListener(v->owner.safe(()->{if(!owner.busy)a.run();}));return b;}
     Properties personal(Engine.Profile p)throws IOException{return Engine.personalSettings(p);}
     void personal(Engine.Profile p,Properties v)throws IOException{Engine.save(p.dir().resolve("personal.properties"),v);}
@@ -56,17 +60,17 @@ public final class Sonder extends JFrame {
     static JLabel label(String t,int size,boolean bold){var l=new JLabel(t);l.setFont(new Font(size>=22?"Dialog":"SansSerif",bold?Font.BOLD:Font.PLAIN,size));l.setForeground(bold?INK:MUTED);return l;}
     static JButton button(String text,boolean solid){return Look.button(text,solid);}
     static JPanel row(){var p=new JPanel(new FlowLayout(FlowLayout.LEFT,8,5));p.setOpaque(false);return p;}
-    void safe(Action a){try{a.run();}catch(Exception ex){JOptionPane.showMessageDialog(this,ex.getMessage(),"Vesper Client",JOptionPane.ERROR_MESSAGE);}}
+    void safe(Action a){try{a.run();}catch(Exception ex){JOptionPane.showMessageDialog(this,message(ex),"Vesper Client",JOptionPane.ERROR_MESSAGE);}}
     Sonder(Engine engine)throws Exception{
-        super("Vesper 2.0");e=engine;discordId=DiscordPresence.applicationId();shelf=new AccountShelf(e.base);accounts=shelf.current();
+        super("Vesper 2.1");e=engine;discordId=DiscordPresence.applicationId();shelf=new AccountShelf(e.base);accounts=shelf.current();
         setIconImage(new ImageIcon(getClass().getResource("/sonder.png")).getImage());setDefaultCloseOperation(EXIT_ON_CLOSE);setMinimumSize(new Dimension(870,680));
-        var body=new JPanel(new BorderLayout());setContentPane(body);
+        var body=new CustomTheme.Background();setContentPane(body);play.putClientProperty("launch",true);
         var mast=new JPanel(new BorderLayout(12,0));mast.setBackground(new Color(22,22,29));
         mast.setBorder(new EmptyBorder(9,20,9,20));
         var brand=label("VESPER",20,true);brand.setIcon(new ImageIcon(getIconImage().getScaledInstance(34,34,Image.SCALE_SMOOTH)));brand.setIconTextGap(10);
         brand.setForeground(INK);mast.setBackground(new Color(15,27,31));
         mast.setBorder(new EmptyBorder(8,17,8,12));mast.add(brand,BorderLayout.WEST);
-        mast.add(studio.navigation(),BorderLayout.CENTER);body.add(mast,BorderLayout.NORTH);
+        mast.putClientProperty("mast",true);mast.add(studio.navigation(),BorderLayout.CENTER);body.add(mast,BorderLayout.NORTH);
         var main=new JPanel(new BorderLayout(0,10));main.setOpaque(false);main.setBorder(new EmptyBorder(20,24,10,24));body.add(main);
         main.add(studio.canvas);tabs.addChangeListener(ev->{if(tabs.getSelectedIndex()>=0)activeTab=tabs.getSelectedIndex();});
         var foot=new JPanel(new BorderLayout(10,0));foot.setOpaque(false);foot.add(status);foot.add(accountState,BorderLayout.EAST);main.add(foot,BorderLayout.SOUTH);
@@ -88,8 +92,8 @@ public final class Sonder extends JFrame {
         Path settingsFile=e.base.resolve("launcher.properties");var prefs=Engine.read(settingsFile);
         if(!p.dir().getFileName().toString().equals(prefs.getProperty("lastProfile"))){prefs.setProperty("lastProfile",p.dir().getFileName().toString());Engine.save(settingsFile,prefs);}
         refreshAccount();var prefsProfile=personal(p);
-        studio.load(prefs);Color accent=studio.colour;
-        side.accent=accent;side.style=prefsProfile.getProperty("district",Neighborhood.styles[studio.theme]);cover.scene=studio.theme;side.repaint();cover.showProfile(p,prefsProfile,accent);play.setBackground(Color.decode(prefsProfile.getProperty("accent",String.format("#%06x",accent.getRGB()&0xffffff))));play.setForeground(play.getBackground().getRed()*.299+play.getBackground().getGreen()*.587+play.getBackground().getBlue()*.114>145?BG:Color.WHITE);list.setSelectionBackground(accent.darker().darker());
+        CustomTheme.active=null;CustomTheme.style(getContentPane());studio.load(prefs);Color accent=studio.colour;
+        side.accent=accent;side.style=prefsProfile.getProperty("district",Neighborhood.styles[studio.theme%3]);cover.scene=studio.theme%3;side.repaint();cover.showProfile(p,prefsProfile,accent);play.setBackground(Color.decode(prefsProfile.getProperty("accent",String.format("#%06x",accent.getRGB()&0xffffff))));play.setForeground(play.getBackground().getRed()*.299+play.getBackground().getGreen()*.587+play.getBackground().getBlue()*.114>145?BG:Color.WHITE);list.setSelectionBackground(accent.darker().darker());
         Color shade=new Color(17+accent.getRed()/20,17+accent.getGreen()/20,19+accent.getBlue()/20);
         UIManager.put("Panel.background",side.tint(7));UIManager.put("TabbedPane.background",side.tint(10));UIManager.put("Component.focusColor",accent);UIManager.put("ScrollPane.background",side.tint(7));getContentPane().setBackground(new Color(13,23,26));list.setBackground(shade);tabs.putClientProperty("JTabbedPane.showTabSeparators",false);tabs.putClientProperty("JTabbedPane.tabType","card");
         if(studio.page.equals("Add-ons")||studio.page.equals("Settings")){
@@ -106,7 +110,7 @@ public final class Sonder extends JFrame {
         appearance.add(action("Open folder",()->Desktop.getDesktop().open(p.game().toFile()),this));
         var memory=row();memory.setAlignmentX(Component.LEFT_ALIGNMENT);var ram=new JSpinner(new SpinnerNumberModel(Integer.parseInt(prefsProfile.getProperty("ram","4")),2,16,1));memory.add(label("Direct launch memory (GB)",14,true));memory.add(ram);ram.addChangeListener(ev->safe(()->{var values=personal(p);values.setProperty("ram",ram.getValue().toString());personal(p,values);}));
         var extras=row();extras.setAlignmentX(Component.LEFT_ALIGNMENT);extras.add(action("Play Minecraft demo",()->runGame(p,true),this));
-        var restore=row();restore.setAlignmentX(Component.LEFT_ALIGNMENT);restore.add(action("Restore removed preset entries",()->{if(!editable(p))return;var state=Engine.read(Content.stateFile(p));Set<String> keys=new HashSet<>();keys.add("mods/Sonder-HUD.jar");for(var m:e.chosen(p,e.extras(p)))keys.add("mods/"+m.file());for(String k:keys)if("removed".equals(state.getProperty(k)))state.remove(k);Engine.save(Content.stateFile(p),state);refresh();},this));
+        var restore=row();restore.setAlignmentX(Component.LEFT_ALIGNMENT);restore.add(action("Restore removed preset entries",()->{if(!editable(p))return;var state=Engine.read(Content.stateFile(p));Set<String> keys=new HashSet<>();keys.add("mods/"+p.hudName());for(var m:e.chosen(p,e.extras(p)))keys.add("mods/"+m.file());for(String k:keys)if("removed".equals(state.getProperty(k)))state.remove(k);Engine.save(Content.stateFile(p),state);refresh();},this));
         var groupsView=new JPanel();groupsView.setOpaque(false);groupsView.setLayout(new BoxLayout(groupsView,BoxLayout.Y_AXIS));
         for(var group:List.of("Game","Appearance","Maintenance")){
             var block=studio.card();var fields=new JPanel();fields.setOpaque(false);fields.setLayout(new BoxLayout(fields,BoxLayout.Y_AXIS));
@@ -127,7 +131,7 @@ public final class Sonder extends JFrame {
         play.setText("Launch "+p.name());
         play.setToolTipText("Launch "+p.name()+" directly with Vesper");
         play.getAccessibleContext().setAccessibleDescription(play.getToolTipText());
-        studio.show(p);tabs.revalidate();tabs.repaint();
+        studio.show(p);CustomTheme.style(getContentPane());getContentPane().repaint();tabs.revalidate();tabs.repaint();
     }
     JPanel contentTab(Engine.Profile p,boolean packs)throws Exception{
         var panel=new JPanel(new BorderLayout(0,8));if(!packs&&p.loader().equals("Vanilla")){panel.add(label("Vanilla profiles run without Fabric mods.",15,false));return panel;}panel.setBorder(new EmptyBorder(10,9,7,9));
@@ -148,12 +152,12 @@ public final class Sonder extends JFrame {
         for(var item:items){
             var line=Look.card(new BorderLayout(10,0));line.setBackground(side.tint(14));line.setBorder(new EmptyBorder(4,12,4,8));line.setMaximumSize(new Dimension(Integer.MAX_VALUE,62));
             var text=new JPanel(new GridLayout(2,1));text.setOpaque(false);
-            String name=item.name().equals("Sonder-HUD.jar")?"Vesper HUD":packs?item.name().replaceFirst("(?i)\\.zip$","").replace('_',' '):displayMod(item.name());
+            String name=ProfileUpgrade.isHud(item.name())?"Vesper HUD":packs?item.name().replaceFirst("(?i)\\.zip$","").replace('_',' '):displayMod(item.name());
             text.add(label(name+(item.name().toLowerCase(Locale.ROOT).contains("badoptimizations")?PerformanceChoices.PVP_WARNING:""),14,true));text.add(label((item.on()?(item.available()?"Enabled":"On next launch"):"Disabled")+(item.group().equals("shaderpacks")?"  ·  Shader":""),11,false));var tile=ContentArt.tile(p,item,sources.getProperty("source/"+item.name(),byFile.get(item.name())),side.accent);line.add(tile,BorderLayout.WEST);line.add(text);line.setToolTipText(item.name());
             var controls=row();var toggle=new JToggleButton(){protected void paintComponent(Graphics raw){var g=(Graphics2D)raw.create();g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);g.setColor(isSelected()?side.accent:new Color(92,86,99));g.fillRoundRect(3,6,33,17,17,17);g.setColor(isSelected()?side.tint(6):Color.WHITE);g.fillOval(isSelected()?21:6,9,11,11);if(hasFocus()){g.setColor(Color.WHITE);g.drawRoundRect(1,4,37,21,19,19);}g.dispose();}};
             toggle.setSelected(item.on());toggle.setPreferredSize(new Dimension(40,29));toggle.setToolTipText((item.on()?"Disable ":"Enable ")+name);toggle.getAccessibleContext().setAccessibleName(toggle.getToolTipText());
             toggle.addActionListener(a->{boolean desired=toggle.isSelected();toggle.setSelected(!desired);
-                safe(()->{if(!editable(p))return;Content.change(p,item,desired,false);
+                safe(()->{if(!editable(p)||desired&&!PresetCheck.toggle(e,p,item))return;Content.change(p,item,desired,false);
                     if(desired&&item.group().equals("shaderpacks"))for(var reset:syncRows)reset.run();
                     String state=desired?(item.available()?"Enabled":"On next launch"):"Disabled";
                     ((JLabel)text.getComponent(1)).setText(state+(item.group().equals("shaderpacks")?"  ·  Shader":""));
@@ -283,21 +287,77 @@ public final class Sonder extends JFrame {
             chooser.setFileSelectionMode(JFileChooser.FILES_AND_DIRECTORIES);
             chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Fabric mods (*.jar) or a profile folder","jar"));
             if(chooser.showOpenDialog(this)==JFileChooser.APPROVE_OPTION){List<String> errors=new ArrayList<>();int imported=0;
-                for(File f:chooser.getSelectedFiles())try{for(Path src:e.importSources(f.toPath()))try{e.importMod(p,src);imported++;}catch(Exception ex){errors.add(ex.getMessage());}}catch(Exception ex){errors.add(ex.getMessage());}
+                for(File f:chooser.getSelectedFiles())try{for(Path src:e.importSources(f.toPath()))try{e.importMod(p,src);imported++;}catch(Exception ex){errors.add(message(ex));}}catch(Exception ex){errors.add(message(ex));}
                 status.setText("Imported "+imported+" mod JARs.");refresh();if(!errors.isEmpty())throw new IOException(String.join("\n",errors));}return;}
-        var groups=e.extras(p);var pane=new JPanel(new GridLayout(0,1));pane.add(label("Optional features for this profile",17,true));
+        if(!editable(p))return;
+        var groups=e.extras(p);var pane=new JPanel(new GridLayout(0,1,0,3));
+        var additions=new LinkedHashMap<Engine.Mod,JCheckBox>();
+        var installed=PerformanceChoices.installed(e,p);
+        PerformanceChoices.presetRows(e,p,pane,installed,additions);
+        pane.add(label("Preset features",15,true));
         var toggles=new LinkedHashMap<String,JCheckBox>();
-        String[][] options={{"extra-render","Additional rendering optimizations • Better Block Entities and BadOptimizations"+PerformanceChoices.PVP_WARNING},{"threadtweak","ThreadTweak • thread scheduling"},{"zoom","Zoomify • adjustable in-game zoom"},{"oneclient","OneClient performance mods • ModernFix, Particle Core, ZFastNoise"},{"terrain","Distant terrain • Voxy + LOD Server Support"},{"maps","Xaero’s world map and minimap (SMP)"},{"voxy-extra","Voxy Extra settings (also enables distant terrain)"},{"iris","Iris shader support"},{"essential","Essential social features"},{"krypton","Krypton networking"},{"fast-ip-ping","Fast IP Ping"},{"fadeless","Fadeless transitions"},{"c2me-fabric","C2ME parallel chunk processing"}};
+        String[][] options={{"extra-render","Better Block Entities + BadOptimizations (some PvP servers may ban you)"},{"threadtweak","ThreadTweak • thread scheduling"},{"zoom","Zoomify • adjustable in-game zoom"},{"oneclient","OneClient performance mods • ModernFix, Particle Core, ZFastNoise"},{"terrain","Distant terrain • Voxy + LOD Server Support"},{"maps","Xaero’s world map and minimap (SMP)"},{"voxy-extra","Voxy Extra settings (also enables distant terrain)"},{"iris","Iris shader support"},{"essential","Essential social features"},{"krypton","Krypton networking"},{"fast-ip-ping","Fast IP Ping"},{"fadeless","Fadeless transitions"},{"c2me-fabric","C2ME parallel chunk processing"}};
         for(var item:options){if(e.catalog.stream().noneMatch(m->m.group().equals(item[0])))continue;var cb=new JCheckBox(item[1],groups.contains(item[0]));toggles.put(item[0],cb);pane.add(cb);}
-        var enablePerformance=button("Enable all performance options",false);
-        enablePerformance.addActionListener(ev->{for(String group:List.of("extra-render","threadtweak","oneclient","krypton","fast-ip-ping","c2me-fabric")){
+        var ping=e.catalog.stream().filter(m->m.slug().equals("fast-ip-ping")).findFirst().orElseThrow();
+        var pingItem=installed.get(ping);
+        var pingBox=toggles.get("fast-ip-ping");
+        if(pingItem!=null)pingBox.setSelected(pingItem.on());
+        var enablePerformance=button("Enable all standard options",false);
+        enablePerformance.addActionListener(ev->{PerformanceChoices.enableStandard(additions);toggles.get("extra-render").setSelected(false);for(String group:List.of("threadtweak","oneclient","krypton","fast-ip-ping","c2me-fabric")){
             var box=toggles.get(group);if(box!=null)box.setSelected(true);
         }});
-        pane.add(enablePerformance);
+        var scroll=PerformanceChoices.scroll(pane,getWidth(),getHeight());
         pane.add(label("Maps and far players depend on server rules and support.",12,false));
-        if(JOptionPane.showConfirmDialog(this,pane,"Profile options",JOptionPane.OK_CANCEL_OPTION)!=0)return;
+        boolean tuned=p.hud()&&Files.isDirectory(RenderCompatibility.backup(p));
+        var tune=new JCheckBox("Tune rendering",tuned);
+        var controls=new ArrayList<Object>();
+        controls.add(p.name()+" · "+p.loader()+" "+p.version());
+        if(p.hud()){
+            controls.add(tune);
+            controls.add(label(tuned?"Uncheck to restore saved FPSFlow and Exordium settings, replacing later edits.":
+                "Reduce overlapping HUD and entity effects. Original settings are backed up.",12,false));
+        }
+        var check=p.hud()?PresetCheck.read(e,p):new PresetCheck();
+        var optimal=PerformanceChoices.optimalButton(additions,toggles);
+        var distant=PerformanceChoices.optimalButton(additions,toggles,true);
+        var state=Engine.read(Content.stateFile(p));
+        if(p.hud()){
+            var actions=new JPanel(new GridLayout(1,2,8,0));actions.setOpaque(false);
+            for(var button:List.of(optimal,distant)){
+                actions.add(button);
+                button.addActionListener(ev->scroll.getVerticalScrollBar().setValue(0));
+            }
+            controls.add(actions);
+            var count=label("",13,true);
+            Runnable updateCount=()->count.setText(PerformanceChoices.selectionCount(additions));
+            additions.values().forEach(box->box.addItemListener(ev->updateCount.run()));
+            updateCount.run();controls.add(count);
+            controls.add(PerformanceWarnings.live(e,additions,toggles,state,check));
+        }
+        controls.add(enablePerformance);controls.add(scroll);
+        do{
+            if(JOptionPane.showConfirmDialog(this,controls.toArray(),
+                    "Preset options",JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)!=0)return;
+        }while(!PerformanceWarnings.confirm(this,check.preset(PerformanceWarnings.selection(e,additions,toggles,state))));
         var selected=new HashSet<String>(groups);selected.removeAll(toggles.keySet());toggles.forEach((k,v)->{if(v.isSelected())selected.add(k);});
-        if(selected.contains("voxy-extra"))selected.add("terrain");e.extras(p,selected);status.setText("Options saved for the next launch.");
+        if(pingItem!=null){
+            if(!pingItem.preset())selected.remove("fast-ip-ping");
+            if(pingBox.isSelected()!=pingItem.on())Content.change(p,pingItem,pingBox.isSelected(),false);
+        }
+        if(selected.contains("voxy-extra"))selected.add("terrain");
+        if(Boolean.TRUE.equals(optimal.getClientProperty("fpsApplied"))||Boolean.TRUE.equals(distant.getClientProperty("fpsApplied")))
+            PerformanceChoices.restoreFpsGroups(e,p,selected);
+        e.extras(p,selected);
+        var picks=new ArrayList<Engine.Mod>();
+        for(var entry:additions.entrySet()){
+            var m=entry.getKey();var item=installed.get(m);
+            if(entry.getValue().isSelected()){
+                if(item==null||!item.on()||!item.available()&&!item.preset())picks.add(m);
+            }else if(item!=null&&item.on())Content.change(p,item,false,false);
+        }
+        refresh();status.setText("Options saved for the next launch.");
+        int tuning=Boolean.compare(tune.isSelected(),tuned);
+        PerformanceChoices.install(this,p,picks,tuning);
     }
     void accountSetup()throws Exception{
         var file=e.base.resolve("launcher.properties");var pref=Engine.read(file);var id=new JTextField(accounts.client(),36);
@@ -360,7 +420,7 @@ public final class Sonder extends JFrame {
             protected void process(List<String> messages){status.setText(messages.getLast());}
             protected void done(){
                 busy=false;official.setEnabled(true);play.setEnabled(true);list.setEnabled(true);
-                try{status.setText(get());refresh();}
+                try{String result=get();if(result!=null)status.setText(result);refresh();}
                 catch(Exception ex){
                     safe(Sonder.this::refresh);
                     if(ex.getCause() instanceof Net.MinecraftAccessDenied denied && Files.isRegularFile(accounts.vault())){
@@ -376,7 +436,7 @@ public final class Sonder extends JFrame {
                     while (failure instanceof java.util.concurrent.ExecutionException && failure.getCause() != null)
                         failure = failure.getCause();
                     if (failure instanceof ModDownload.Failure modFailure) {
-                        int choice=JOptionPane.showOptionDialog(Sonder.this, modFailure.getMessage()+"\nSearch for an exact copy locally or on Modrinth?",
+                        int choice=JOptionPane.showOptionDialog(Sonder.this, message(modFailure)+"\nSearch for an exact copy locally or on Modrinth?",
                             "Mod download",JOptionPane.DEFAULT_OPTION,JOptionPane.WARNING_MESSAGE,null,new String[]{"Auto-fix","Cancel"},"Auto-fix");
                         if (choice==0) work("Repairing "+modFailure.request.filename(), updates->{
                             ModDownload.repair(e,modFailure.request);
@@ -386,7 +446,7 @@ public final class Sonder extends JFrame {
                     }
                     if (failure instanceof Game.DownloadFailure) {
                         status.setText("Game file download failed.");
-                        int choice = JOptionPane.showOptionDialog(Sonder.this, failure.getMessage(), "Game file download",
+                        int choice = JOptionPane.showOptionDialog(Sonder.this, message(failure), "Game file download",
                                 JOptionPane.DEFAULT_OPTION, JOptionPane.ERROR_MESSAGE, null, new String[]{"Retry", "Cancel"}, "Retry");
                         if (choice == 0) work(start, job, launchTarget);
                         return;
@@ -405,17 +465,24 @@ public final class Sonder extends JFrame {
             var user=demo?Accounts.Session.trial():Files.exists(accounts.vault())?accounts.forPlay():accounts.connect(accounts.client());
             updates.accept("Preparing "+p.name()+"…");if(!demo)accountSetting("player",user.name());e.prepare(p,updates);Compatibility.check(e,p,updates);var proc=new Game(e.base,p).launch(p,user,ram,updates);
             try { GamePresence.register(e.base,proc); } catch(Exception ex){updates.accept("Discord activity: "+message(ex));}
-            if(proc.waitFor(2,java.util.concurrent.TimeUnit.SECONDS)&&proc.exitValue()!=0)throw new IOException("Minecraft stopped. Open the profile folder → logs → sonder-launch.log.");
-            if(!demo)PlayHistory.started(p);
             SwingUtilities.invokeLater(()->{
                 running.put(p.dir(),proc);
-
+                status.setText("Minecraft process started · "+p.name()+" · PID "+proc.pid());
                 proc.onExit().thenRun(()->SwingUtilities.invokeLater(()->{
-                    running.remove(p.dir(),proc);
-    
+                    if(!running.remove(p.dir(),proc)||!isDisplayable())return;
+                    int code=proc.exitValue();
+                    String result=p.name()+" closed"+(code==0?".":" with exit code "+code+".");
+                    if(!busy&&p.equals(profile()))status.setText(result);
+                    if(code!=0){
+                        int choice=JOptionPane.showOptionDialog(this,result+"\nOpen the Vesper launch log for startup errors.",
+                            "Vesper Launcher",JOptionPane.DEFAULT_OPTION,JOptionPane.ERROR_MESSAGE,null,
+                            new String[]{"Open launch log","Close"},"Open launch log");
+                        if(choice==0)safe(()->Desktop.getDesktop().open(Game.launchLog(p).toFile()));
+                    }
                 }));
             });
-            return "Minecraft launched · "+p.name();
+            if(!demo)PlayHistory.started(p);
+            return null;
         },demo?null:p);
     }
     static class Landscape extends JPanel{
@@ -461,10 +528,19 @@ public final class Sonder extends JFrame {
         UIManager.put("Component.arc",5);UIManager.put("Button.arc",5);
         UIManager.put("Component.focusColor",new Color(115,229,194));UIManager.put("Panel.background",BG);
         UIManager.put("OptionPane.background",BG);UIManager.put("Label.foreground",INK);
-        Path home=Mac.active?Mac.support.resolve("Vesper"):Path.of(System.getProperty("user.home"),".sonder-client");Files.createDirectories(home);
-        var ch=FileChannel.open(home.resolve("launcher.lock"),StandardOpenOption.CREATE,StandardOpenOption.WRITE);var lock=ch.tryLock();
-        if(lock==null){JOptionPane.showMessageDialog(null,"Vesper Client is already open.");ch.close();return;}
-        Runtime.getRuntime().addShutdownHook(new Thread(()->{try{lock.release();ch.close();}catch(IOException ignored){}}));
+        Path current=Mac.active?Mac.support.resolve("Vesper"):Path.of(System.getProperty("user.home"),".vesper-client");
+        final Path home;
+        try{
+            if(!ProfileUpgrade.lock(current)){
+                JOptionPane.showMessageDialog(null,"Vesper is already running. Close the previous launcher or import window first.");return;
+            }
+            home=Mac.active?current:ProfileUpgrade.home(current);
+            if(!home.equals(current)&&!ProfileUpgrade.lock(home)){
+                JOptionPane.showMessageDialog(null,"An older Vesper launcher is using these profiles. Close it first.");return;
+            }
+        }catch(IOException ex){
+            JOptionPane.showMessageDialog(null,"Cannot open Vesper data folder.\n"+ex,"Vesper Launcher",JOptionPane.ERROR_MESSAGE);return;
+        }
         SwingUtilities.invokeLater(()->{try{new Sonder(new Engine(home)).setVisible(true);}catch(Exception ex){JOptionPane.showMessageDialog(null,ex.toString(),"Vesper Client",JOptionPane.ERROR_MESSAGE);System.exit(1);}});
     }
 }

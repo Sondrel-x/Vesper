@@ -68,7 +68,11 @@ final class OfficialLauncher {
     }
     static String handoff(Engine e,Engine.Profile p,Consumer<String> updates)throws Exception{
         App app=locate();if(app==null){Desktop.getDesktop().browse(URI.create("https://www.minecraft.net/download"));throw new IOException("Install the official Minecraft Launcher from the download page, then click Play via Minecraft Launcher again.");}
-        updates.accept("Preparing "+p.name()+"…");e.prepare(p,updates);Compatibility.check(e,p,updates);
+        updates.accept("Preparing "+p.name()+"…");e.prepare(p,updates);
+        Content.parkForOfficialLauncher(p);
+        // The official launcher does not receive Vesper's per-process Fabric arguments.
+        if(p.hud()&&Content.active(Engine.read(Content.stateFile(p)),p.hudName()))e.installHud(p);
+        Compatibility.check(e,p,updates);
         updates.accept("Setting up the official installation…");
         configure(Mac.active?Mac.minecraft:Path.of(System.getenv("APPDATA"),".minecraft"),p,app.store(),running());
         app.open();return "In Minecraft Launcher, choose Java Edition → "+p.name()+" → Play.";
