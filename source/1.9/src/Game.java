@@ -185,12 +185,23 @@ final class Game {
         cmd.add(Net.str(fabric,"mainClass"));args(cmd,vanilla.getAsJsonObject("arguments").getAsJsonArray("game"),vars,this,user.demo());args(cmd,fabric.getAsJsonObject("arguments").getAsJsonArray("game"),vars,this,user.demo());
         status.accept("Starting Minecraft…");Files.createDirectories(profile.game().resolve("logs"));
         // Java argfiles avoid Windows' command-line length limit for long profile paths. Only JVM arguments go in this file.
-        int main=cmd.indexOf(Net.str(fabric,"mainClass"));var argfile=Files.createTempFile(root,"jvm-",".args");
-        var quoted=cmd.subList(1,main).stream().map(s->"\""+s.replace("\\","\\\\").replace("\"","\\\"")+"\"").toList();
-        Files.write(argfile,quoted,StandardCharsets.UTF_8);var direct=new ArrayList<String>(List.of(cmd.getFirst(),"@"+argfile));
-        direct.addAll(cmd.subList(main,cmd.size()));
-        try{var proc=startProcess(profile,direct);
-            proc.onExit().thenRun(()->{try{Files.deleteIfExists(argfile);}catch(IOException ignored){}});return proc;
-        }catch(Exception ex){Files.deleteIfExists(argfile);throw ex;}
+        var launchMods=RenderCompatibility.launchMods(profile);
+        try{
+            cmd.addAll(1,launchMods.args());
+            int main=cmd.indexOf(Net.str(fabric,"mainClass"));
+            var argfile=Files.createTempFile(root,"jvm-",".args");
+            try{
+                var quoted=cmd.subList(1,main).stream().map(s->"\""+s.replace("\\","\\\\").replace("\"","\\\"")+"\"").toList();
+                Files.write(argfile,quoted,StandardCharsets.UTF_8);
+                var direct=new ArrayList<String>(List.of(cmd.getFirst(),"@"+argfile));
+                direct.addAll(cmd.subList(main,cmd.size()));
+                var proc=startProcess(profile,direct);
+                proc.onExit().thenRun(()->{
+                    launchMods.close();
+                    try{Files.deleteIfExists(argfile);}catch(IOException ignored){}
+                });
+                return proc;
+            }catch(Exception ex){Files.deleteIfExists(argfile);throw ex;}
+        }catch(Exception ex){launchMods.close();throw ex;}
     }
 }

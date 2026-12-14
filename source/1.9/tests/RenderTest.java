@@ -5,9 +5,12 @@ class RenderTest{
         var p=new Engine.Profile(Path.of(args[0]),"Test","Custom",Engine.MC,"Fabric");
         Path folder=p.game().resolve("mods"),file=folder.resolve("osmium-1.0.0.jar");
         if(!Engine.hash(file).equals(RenderCompatibility.BROKEN))throw new AssertionError();
-        RenderCompatibility.repair(p);
-        RenderCompatibility.repair(p);
-        if(!Engine.hash(file).equals(RenderCompatibility.FIXED))throw new AssertionError();
+        var launch=RenderCompatibility.launchMods(p);
+        if(!Engine.hash(file).equals(RenderCompatibility.BROKEN))throw new AssertionError();
+        if(!Engine.hash(launch.dir().resolve("optis-fixed.jar")).equals(RenderCompatibility.FIXED))throw new AssertionError();
+        var active=Files.readAllLines(launch.dir().resolve("active.txt"));
+        if(active.contains(file.toAbsolutePath().toString())||active.isEmpty())throw new AssertionError();
+        Files.write(p.game().resolve("launch.args"),launch.args());
         Path config=p.game().resolve("config");Files.createDirectories(config);
         Path flow=config.resolve("fpsflow.json");
         Files.writeString(flow,"{\"selectedProfile\":\"BALANCED\",\"customProfiles\":{\"existing\":{}}}");

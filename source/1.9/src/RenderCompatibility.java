@@ -7,28 +7,45 @@ final class RenderCompatibility {
     // Optis 1.0.0 (Osmium, CC0) was published with Yarn names. Never replace other builds.
     static final String BROKEN="2ee12e3afda354ebfce67edfdda7d26a67bd1c367b51dd75cadcb5cb77df72b4fbefda4902edb13a1479384e75f78086a46155005ce7b589ae75ccd2fce7be9c";
     static final String FIXED="968e9e4ba8954ec30704b65c2e4c6d152b5efe75e1d119e435829a207d9bc27838eaffaed35b380d0242c7ee99b74460b30af8bb1b4ca187a3cb0db0218a3555";
-    static void repair(Engine.Profile p)throws Exception{
-        if(!p.hud())return;
-        Path mods=p.game().resolve("mods");
-        if(!Files.isDirectory(mods))return;
-        try(var entries=Files.list(mods)){
-            for(Path file:entries.filter(x->x.toString().endsWith(".jar")).toList()){
-                if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||Files.size(file)!=51173||!BROKEN.equals(Engine.hash(file)))continue;
-                var backup=p.dir().resolve("vesper-backups/optis-1.0.0.original");
-                Files.createDirectories(backup.getParent());
-                if(!Files.exists(backup))Files.copy(file,backup);
-                if(!BROKEN.equals(Engine.hash(backup)))throw new IOException("Unable to verify Optis backup.");
-                try(var in=RenderCompatibility.class.getResourceAsStream("/optis-intermediary.jar")){
-                    if(in==null)throw new IOException("Vesper Optis repair is missing.");
-                    Path tmp=Files.createTempFile(mods,"optis-",".part");
-                    try{
-                        Files.copy(in,tmp,StandardCopyOption.REPLACE_EXISTING);
-                        if(!FIXED.equals(Engine.hash(tmp)))throw new IOException("Optis repair failed integrity check.");
-                        Engine.commit(tmp,file);
-                    }finally{Files.deleteIfExists(tmp);}
-                }
+    // Point Fabric at an isolated repair and an explicit list of original mod paths.
+    // No move or write access to the installed Optis jar is required.
+    record LaunchMods(Path dir) implements AutoCloseable {
+        List<String> args(){
+            if(dir==null)return List.of();
+            String root=dir.getFileName().toString();
+            return List.of("-Dfabric.modsFolder="+root,"-Dfabric.addMods=@"+root+"/active.txt");
+        }
+        public void close(){
+            if(dir==null)return;
+            for(Path f:List.of(dir.resolve("optis-fixed.jar"),dir.resolve("active.txt"),dir)){
+                try{Files.deleteIfExists(f);}catch(IOException ignored){}
             }
         }
+    }
+    static LaunchMods launchMods(Engine.Profile p)throws Exception{
+        Path mods=p.game().resolve("mods");
+        if(!p.hud()||!Files.isDirectory(mods))return new LaunchMods(null);
+        boolean repair=false;
+        var active=new ArrayList<String>();
+        try(var entries=Files.list(mods)){
+            for(Path file:entries.sorted().toList()){
+                String name=file.getFileName().toString();
+                if(!name.endsWith(".jar")||name.startsWith(".")||!Files.isRegularFile(file)||Files.isHidden(file))continue;
+                if(Files.size(file)==51173&&BROKEN.equals(Engine.hash(file))){repair=true;continue;}
+                active.add(file.toAbsolutePath().normalize().toString());
+            }
+        }
+        if(!repair)return new LaunchMods(null);
+        if(active.stream().anyMatch(x->x.contains("\n")||x.contains("\r")))throw new IOException("A mod path contains a line break.");
+        var stage=new LaunchMods(Files.createTempDirectory(p.game(),"vesper-runtime-"));
+        try(var in=RenderCompatibility.class.getResourceAsStream("/optis-intermediary.jar")){
+            if(in==null)throw new IOException("Vesper Optis repair is missing.");
+            Path fixed=stage.dir().resolve("optis-fixed.jar");
+            Files.copy(in,fixed);
+            if(!FIXED.equals(Engine.hash(fixed)))throw new IOException("Optis repair failed integrity check.");
+            Files.write(stage.dir().resolve("active.txt"),active);
+            return stage;
+        }catch(Exception ex){stage.close();throw ex;}
     }
     static JsonObject section(JsonObject o,String name){
         if(!o.has(name))o.add(name,new JsonObject());

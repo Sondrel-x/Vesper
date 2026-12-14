@@ -26,7 +26,7 @@ shutil.copy('resources/sonder-hud.jar',mods)
 shutil.copy(os.environ['RUNNER_TEMP']+'/wardrobe/mc.jar',libs/'mc.jar')
 subprocess.run(['java','-cp','stage/input/*:stage/tests','RenderTest',home],check=True)
 with (home/'boot.log').open('w') as out:
-    child=subprocess.Popen(['java','-Xmx4G','-XX:ActiveProcessorCount=4','-cp',str(libs)+'/*','net.fabricmc.loader.impl.launch.knot.KnotClient','--demo','--username','PreviewTest','--accessToken','0','--version','1.21.11','--gameDir','.', '--assetsDir','assets','--assetIndex','test'],cwd=game,stdout=out,stderr=subprocess.STDOUT)
+    child=subprocess.Popen(['java','@launch.args','-Xmx4G','-XX:ActiveProcessorCount=4','-cp',str(libs)+'/*','net.fabricmc.loader.impl.launch.knot.KnotClient','--demo','--username','PreviewTest','--accessToken','0','--version','1.21.11','--gameDir','.', '--assetsDir','assets','--assetIndex','test'],cwd=game,stdout=out,stderr=subprocess.STDOUT)
     try:
         for _ in range(110):
             time.sleep(1)
