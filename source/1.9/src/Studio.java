@@ -205,6 +205,20 @@ final class Studio {
         top.add(Sonder.label(p.loader()+" "+p.version()+(p.hud()?"   ·   Vesper 2.1 performance mods":"   ·   Select Fabric 1.21.11 for the new performance mods"),14,true));
         var extra=new JPanel(new GridLayout(0,3,8,8));extra.setOpaque(false);
         if(p.hud()){
+            boolean restore=Files.isDirectory(RenderCompatibility.backup(p));
+            var tuning=Sonder.row();
+            tuning.add(Sonder.action(restore?"Restore rendering settings":"Tune rendering",()->{
+                if(!app.editable(p))return;
+                String prompt=restore?"Restore the original FPSFlow and Exordium settings? Later edits to those files will be lost.":
+                    "Use Gnetum instead of Exordium for HUD caching when both are installed.\nLet dedicated mods handle overlapping FPSFlow features.\nOriginal settings will be backed up for this profile.";
+                if(JOptionPane.showConfirmDialog(app,prompt,"Rendering · "+p.name(),JOptionPane.OK_CANCEL_OPTION)!=0)return;
+                app.work("Updating rendering settings…",progress->{
+                    if(restore)RenderCompatibility.restore(p);else RenderCompatibility.tune(p);
+                    return restore?"Original rendering settings restored.":"Rendering tuned. Launch to apply.";
+                });
+            },app));
+            tuning.add(Sonder.label("Optis 1.0.0 is repaired automatically on launch.",12,false));
+            top.add(tuning,BorderLayout.SOUTH);
             var installed=PerformanceChoices.installed(app.e,p);
             var enabled=installed.entrySet().stream().filter(x->PerformanceChoices.added(x.getKey())&&x.getValue().on()).toList();
             if(!enabled.isEmpty())buttons.add(Sonder.action("Disable 2.1 additions",()->{

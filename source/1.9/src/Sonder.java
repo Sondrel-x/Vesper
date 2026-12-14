@@ -58,7 +58,7 @@ public final class Sonder extends JFrame {
     static JPanel row(){var p=new JPanel(new FlowLayout(FlowLayout.LEFT,8,5));p.setOpaque(false);return p;}
     void safe(Action a){try{a.run();}catch(Exception ex){JOptionPane.showMessageDialog(this,ex.getMessage(),"Vesper Client",JOptionPane.ERROR_MESSAGE);}}
     Sonder(Engine engine)throws Exception{
-        super("Vesper 2.1 Preview 3");e=engine;discordId=DiscordPresence.applicationId();shelf=new AccountShelf(e.base);accounts=shelf.current();
+        super("Vesper 2.1 Preview 4");e=engine;discordId=DiscordPresence.applicationId();shelf=new AccountShelf(e.base);accounts=shelf.current();
         setIconImage(new ImageIcon(getClass().getResource("/sonder.png")).getImage());setDefaultCloseOperation(EXIT_ON_CLOSE);setMinimumSize(new Dimension(870,680));
         var body=new JPanel(new BorderLayout());setContentPane(body);
         var mast=new JPanel(new BorderLayout(12,0));mast.setBackground(new Color(22,22,29));
@@ -426,7 +426,7 @@ public final class Sonder extends JFrame {
         int ram=Integer.parseInt(personal(p).getProperty("ram","4"));
         work(demo?"Preparing demo…":"Connecting your Minecraft account…",updates->{
             var user=demo?Accounts.Session.trial():Files.exists(accounts.vault())?accounts.forPlay():accounts.connect(accounts.client());
-            updates.accept("Preparing "+p.name()+"…");if(!demo)accountSetting("player",user.name());e.prepare(p,updates);Compatibility.check(e,p,updates);var proc=new Game(e.base,p).launch(p,user,ram,updates);
+            updates.accept("Preparing "+p.name()+"…");if(!demo)accountSetting("player",user.name());e.prepare(p,updates);RenderCompatibility.repair(p);Compatibility.check(e,p,updates);var proc=new Game(e.base,p).launch(p,user,ram,updates);
             try { GamePresence.register(e.base,proc); } catch(Exception ex){updates.accept("Discord activity: "+message(ex));}
             SwingUtilities.invokeLater(()->{
                 running.put(p.dir(),proc);

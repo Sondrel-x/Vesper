@@ -134,3 +134,30 @@ jobs:
           path: Vesper-2.1-preview-*-Windows-x64.exe
           if-no-files-found: error
           compression-level: 0
+  renderer-test:
+    needs: compile
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v4
+        with:
+          name: launcher-input
+      - name: Test Fabric in a virtual display
+        run: |
+          set -euo pipefail
+          tar xf stage.tar
+          mkdir -p "$RUNNER_TEMP/wardrobe"
+          unzip -qo stage/input/Vesper.jar -d resources
+          cp resources/game.json "$RUNNER_TEMP/wardrobe/"
+          curl -fsSL --retry 3 "$(jq -r .downloads.client.url resources/game.json)" -o "$RUNNER_TEMP/wardrobe/mc.jar"
+          echo "$(jq -r .downloads.client.sha1 resources/game.json)  $RUNNER_TEMP/wardrobe/mc.jar" | sha1sum -c -
+          javac -proc:none -cp 'stage/input/*' -d stage/tests source/1.9/tests/RenderTest.java
+          export LIBGL_ALWAYS_SOFTWARE=1 ALSOFT_DRIVERS=null
+          xvfb-run -a python3 source/1.9/tests/boot.py
