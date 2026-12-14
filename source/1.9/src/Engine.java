@@ -138,13 +138,41 @@ final class Engine {
     Path download(Mod mod)throws Exception{
         return ModDownload.get(this,new ModDownload.Request(mod.file,mod.hash,-1,List.of(mod.url)));
     }
+    // Rebuilding the same HUD changes ZIP timestamps. Compare the decompressed
+    // entries before asking Windows to replace an otherwise identical JAR.
+    static boolean sameHud(Path installed,byte[] bundled)throws IOException{
+        try(var zip=new java.util.zip.ZipFile(installed.toFile());
+            var expected=new java.util.zip.ZipInputStream(new ByteArrayInputStream(bundled))){
+            Set<String> seen=new HashSet<>();
+            for(java.util.zip.ZipEntry entry;(entry=expected.getNextEntry())!=null;){
+                String name=entry.getName();
+                var actual=zip.getEntry(name);
+                if(actual==null||!seen.add(name))return false;
+                byte[] data=expected.readAllBytes();
+                if(actual.getSize()!=data.length)return false;
+                try(var stream=zip.getInputStream(actual)){
+                    if(!Arrays.equals(data,stream.readNBytes(data.length+1)))return false;
+                }
+            }
+            return !seen.isEmpty()&&seen.size()==zip.size();
+        }
+    }
+    static void replaceHud(Path tmp,Path dst)throws Exception{
+        for(int attempt=0;;attempt++){
+            try{commit(tmp,dst);return;}
+            catch(FileSystemException ex){
+                if(attempt>=3)throw new IOException("Vesper could not update the HUD. Close Minecraft for this profile, check that its mods folder is writable, then try again.\n"+dst,ex);
+                Thread.sleep(200L<<attempt);
+            }
+        }
+    }
     void installHud(Profile p)throws Exception{
         Path mods=p.game().resolve("mods");Files.createDirectories(mods);
         Path dst=mods.resolve("Sonder-HUD.jar");
         try(var in=Objects.requireNonNull(getClass().getResourceAsStream("/sonder-hud.jar"))){
             byte[] bytes=in.readAllBytes();String wanted=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-512").digest(bytes));
             String installed=Files.exists(dst)?hash(dst):null;
-            if(wanted.equals(installed)){retireWardrobePreview(p,mods);return;}
+            if(wanted.equals(installed)||(installed!=null&&sameHud(dst,bytes))){retireWardrobePreview(p,mods);return;}
             if(installed!=null&&!"4ba922dcdbdb02d9b7b75b4606b17c5aa39e115948f916784b24ec541521042fc9d9ff9b6c21030e848ede2061328974c7d0919a262b7042824bd5f45873fd3b".equals(installed)&&!"d964efd49d926589b7a73282c9aac90f5f0af6759300bcb867c1b8ea880c500a57f35950575aa6766b038d6cbbc1b1f34e2754bff5f9170a58635fced4691d75".equals(installed)&&!"f2796a04d37d6d97a545460c135c4f6c5b115b39aafc20c94c61f91d3c7cc512db995fe7950e6b11bddc5187c45c2860a30a01721ef307a0995f49ceb5f12161".equals(installed)&&!"128418eda6d80ea66b62ed801aaac37fe895fccfc7b1aa57c2d1d998037dd65b9b7704d2ae62cac77ab58810695c370c25d619688c110d699f6966c560b0ada2".equals(installed)&&!"f4cd3919240f47357535ed3a059c8ad7b28da797870692b2c36e80506a28f6e48c7a5351dab7e93c1f15d7dbf16dd2ef11c3b4c21fc9d0e07b8709b7e81c0be9".equals(installed)){
                 try(var archive=new java.util.zip.ZipFile(dst.toFile())){
                     if(archive.getEntry("vesper/cosmetics/WardrobeScreen.class")==null || archive.getEntry("sonder/hud/Menu.class")==null || archive.getEntry("vesper-wardrobe.mixins.json")==null)
@@ -155,7 +183,7 @@ final class Engine {
                 if(!Files.exists(backup))Files.copy(dst,backup);
             }
             Path tmp=Files.createTempFile(mods,"hud",".part");
-            try{Files.write(tmp,bytes);commit(tmp,dst);}finally{Files.deleteIfExists(tmp);}
+            try{Files.write(tmp,bytes);replaceHud(tmp,dst);}finally{Files.deleteIfExists(tmp);}
             retireWardrobePreview(p,mods);
         }
     }

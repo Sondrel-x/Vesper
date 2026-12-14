@@ -96,7 +96,10 @@ final class PerformanceChoices {
         install(app,profile,picks);
     }
     static void install(Sonder app,Engine.Profile profile,List<Engine.Mod> picks){
-        if(picks.isEmpty())return;
+        install(app,profile,picks,0);
+    }
+    static void install(Sonder app,Engine.Profile profile,List<Engine.Mod> picks,int tuning){
+        if(picks.isEmpty()&&tuning==0)return;
         app.work("Checking compatible performance mods…",update->{
             var catalog=new Catalog(app.e,profile,false);var issues=new ArrayList<String>();int enabled=0;
             for(var m:picks){
@@ -123,8 +126,15 @@ final class PerformanceChoices {
                     if(file==null)issues.add(name+" — installation could not be confirmed.");else enabled++;
                 }catch(Exception ex){issues.add(name+" — "+Sonder.message(ex));}
             }
+            String result=picks.isEmpty()?"":"Enabled "+enabled+" of "+picks.size()+" performance mods. ";
+            if(tuning!=0){
+                try{
+                    if(tuning>0)RenderCompatibility.tune(profile);else RenderCompatibility.restore(profile);
+                    result+=tuning>0?"Rendering tuned.":"Rendering settings restored.";
+                }catch(Exception ex){issues.add("Rendering settings — "+Sonder.message(ex));result+="Check rendering settings.";}
+            }
             if(!issues.isEmpty())SwingUtilities.invokeLater(()->JOptionPane.showMessageDialog(app,String.join("\n",issues),"Performance mod results",JOptionPane.INFORMATION_MESSAGE));
-            return "Enabled "+enabled+" of "+picks.size()+" performance mods.";
+            return result;
         });
     }
 }
