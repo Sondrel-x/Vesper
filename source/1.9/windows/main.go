@@ -1,4 +1,4 @@
-// Sonder's Windows entry point provisions the Java runtime for the standalone launcher.
+// Vesper's Windows entry point provisions the Java runtime for the standalone launcher.
 package main
 
 import (
@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-//go:embed Sonder.jar
+//go:embed Vesper.jar
 var app []byte
 
 type component struct{ name, version, url, hash, executable string }
@@ -73,7 +73,7 @@ func extractFile(f *zip.File, path string) error {
 func provision(root string, c component) (string, error) {
 	dst := filepath.Join(root, c.version)
 	find := func(dir string) (string, error) {
-		raw, err := os.ReadFile(filepath.Join(dir, "sonder-entry.txt"))
+		raw, err := os.ReadFile(filepath.Join(dir, "vesper-entry.txt"))
 		if err != nil {
 			return "", err
 		}
@@ -120,7 +120,7 @@ func provision(root string, c component) (string, error) {
 	if hex.EncodeToString(hash.Sum(nil)) != c.hash {
 		return "", fmt.Errorf("%s checksum mismatch", c.name)
 	}
-	fmt.Println("Installing", c.name, "for Sonder...")
+	fmt.Println("Installing", c.name, "for Vesper...")
 	stage := filepath.Join(tmp, "unpacked")
 	if err = unpack(archive, stage); err != nil {
 		return "", err
@@ -142,7 +142,7 @@ func provision(root string, c component) (string, error) {
 	if entry == "" {
 		return "", fmt.Errorf("%s executable missing", c.name)
 	}
-	if err = os.WriteFile(filepath.Join(stage, "sonder-entry.txt"), []byte(entry), 0644); err != nil {
+	if err = os.WriteFile(filepath.Join(stage, "vesper-entry.txt"), []byte(entry), 0644); err != nil {
 		return "", err
 	}
 	if err = os.Rename(stage, dst); err != nil {
@@ -158,7 +158,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	root := filepath.Join(home, ".sonder-client", "runtime")
+	root := filepath.Join(home, ".vesper-client", "runtime")
 	if err = os.MkdirAll(root, 0755); err != nil {
 		return err
 	}
@@ -167,7 +167,7 @@ func run() error {
     j := filepath.Join(filepath.Dir(self), "runtime", "bin", "javaw.exe")
     if _, err := os.Stat(j); err != nil { return fmt.Errorf("Java runtime is missing. Run the Vesper installer again: %w", err) }
     sum := sha256.Sum256(app)
-	jar := filepath.Join(root, fmt.Sprintf("sonder-%x.jar", sum[:8]))
+	jar := filepath.Join(root, fmt.Sprintf("vesper-%x.jar", sum[:8]))
 	existing, err := os.ReadFile(jar)
 	if err != nil || sha256.Sum256(existing) != sum {
 		file, err := os.CreateTemp(root, "launcher-*.tmp")
@@ -194,7 +194,7 @@ func run() error {
     defer logfile.Close()
     cmd.Stderr=logfile
     cmd.Stdout=logfile
-    cmd.Env = append(os.Environ(), "SONDER_PACKS="+filepath.Join(filepath.Dir(self), "packs"), "SONDER_EXECUTABLE="+self, "JAVA_HOME="+filepath.Dir(filepath.Dir(j)))
+    cmd.Env = append(os.Environ(), "VESPER_PACKS="+filepath.Join(filepath.Dir(self), "packs"), "VESPER_EXECUTABLE="+self, "JAVA_HOME="+filepath.Dir(filepath.Dir(j)))
 	if err=cmd.Run();err!=nil {return fmt.Errorf("Vesper stopped during launch (%v). Startup log:\n%s",err,logPath)}
     logfile.Close()
     os.Remove(logPath)
@@ -204,7 +204,7 @@ func main() {
  if len(os.Args)==2 && os.Args[1]=="--game-java25" {
   home,err:=os.UserHomeDir()
   if err!=nil {os.Exit(1)}
-  root:=filepath.Join(home,".sonder-client","runtime")
+  root:=filepath.Join(home,".vesper-client","runtime")
   runtime:=component{"Java 25","zulu-25.0.5.1","https://cdn.azul.com/zulu/bin/zulu25.38.201-ca-jre25.0.5.1-win_x64.zip","6c2c84c1541ea2db58bf15387454b21911505ede8d02cfcb7afba2de680ae379","javaw.exe"}
   path,err:=provision(root,runtime)
   if err!=nil {fmt.Fprintln(os.Stderr,err);os.Exit(1)}
@@ -217,7 +217,7 @@ func main() {
 		}
 		return
 	}
-	fmt.Println("Sonder Client • Windows x64")
+	fmt.Println("Vesper Client • Windows x64")
 	if err := run(); err != nil {
 		title,_:=syscall.UTF16PtrFromString("Vesper Launcher")
         message,_:=syscall.UTF16PtrFromString(err.Error())

@@ -8,23 +8,23 @@ RequestExecutionLevel user
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\VesperPreview-${PREVIEW_ID}"
 !else
 !define APP_NAME "Vesper Launcher"
-!define APP_FOLDER "Sonder Launcher"
-!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SonderLauncher"
+!define APP_FOLDER "Vesper Launcher"
+!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\VesperLauncher"
 !endif
 Name "${APP_NAME}"
 OutFile "../../../Vesper-Launcher-Setup-2.1-Windows-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\${APP_FOLDER}"
 BrandingText "Vesper Client"
 SetCompressor zlib
-Icon "Sonder.ico"
-UninstallIcon "Sonder.ico"
+Icon "Vesper.ico"
+UninstallIcon "Vesper.ico"
 VIProductVersion "2.1.0.0"
 VIAddVersionKey /LANG=1033 "ProductName" "${APP_NAME}"
 VIAddVersionKey /LANG=1033 "FileDescription" "Vesper Launcher Setup"
 VIAddVersionKey /LANG=1033 "FileVersion" "2.1"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "Vesper Client"
-!define MUI_ICON "Sonder.ico"
-!define MUI_UNICON "Sonder.ico"
+!define MUI_ICON "Vesper.ico"
+!define MUI_UNICON "Vesper.ico"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "Wizard.bmp"
 !include "nsDialogs.nsh"
 !define SURFACE 0x191522
@@ -41,7 +41,7 @@ Page custom SetupPage
 !define MUI_HEADER_TEXT "Installing Vesper Launcher"
 !define MUI_HEADER_SUBTEXT "Copying the launcher, resource packs, and desktop shortcut."
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_RUN "$INSTDIR\SonderLauncher.exe"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\VesperLauncher.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Open Vesper Launcher"
 !define MUI_FINISHPAGE_TITLE "Vesper is ready"
 !define MUI_FINISHPAGE_TEXT "Select Finish to open the launcher. Your profiles are available from the sidebar."
@@ -83,7 +83,7 @@ Function SetupPage
  ${NSD_CreateLabel} 10% 152u 83% 18u "Vesper 2.1  ·  Windows x64"
  Pop $1
  SetCtlColors $1 ${MUTED} ${SURFACE}
- IfFileExists "$INSTDIR\SonderLauncher.exe" 0 +3
+ IfFileExists "$INSTDIR\VesperLauncher.exe" 0 +3
  SendMessage $InstallButton ${WM_SETTEXT} 0 "STR:Update"
  Goto +2
  SendMessage $InstallButton ${WM_SETTEXT} 0 "STR:Install"
@@ -97,7 +97,7 @@ Function PickFolder
  ${AndIf} $0 != ""
    StrCpy $INSTDIR $0
    ${NSD_SetText} $FolderField "$INSTDIR"
-   IfFileExists "$INSTDIR\SonderLauncher.exe" 0 +3
+   IfFileExists "$INSTDIR\VesperLauncher.exe" 0 +3
    SendMessage $InstallButton ${WM_SETTEXT} 0 "STR:Update"
    Goto +2
    SendMessage $InstallButton ${WM_SETTEXT} 0 "STR:Install"
@@ -105,18 +105,18 @@ Function PickFolder
 FunctionEnd
 Function .onInit
  StrCpy $InstalledText "Install the Vesper 2.1 for Windows."
- IfFileExists "$INSTDIR\SonderLauncher.exe" 0 +2
+ IfFileExists "$INSTDIR\VesperLauncher.exe" 0 +2
  StrCpy $InstalledText "Update your installed Vesper Launcher to Vesper 2.1."
  ${IfNot} ${RunningX64}
   MessageBox MB_ICONSTOP "Vesper Launcher requires 64-bit Windows."
   Abort
  ${EndIf}
 FunctionEnd
-Section "Sonder Launcher"
+Section "Vesper Launcher"
  SetShellVarContext current
  SetOutPath "$INSTDIR"
- File "..\SonderLauncher.exe"
- File /oname=Vesper.ico "Sonder.ico"
+ File "..\VesperLauncher.exe"
+ File /oname=Vesper.ico "Vesper.ico"
  File "Source.zip"
  File "../resources/Photo-Credits.txt"
  SetOutPath "$INSTDIR\runtime"
@@ -144,8 +144,8 @@ Section "Sonder Launcher"
  File "../../upload/tgk @wend_rp.zip"
  SetOutPath "$INSTDIR"
  WriteUninstaller "$INSTDIR\Uninstall.exe"
- CreateShortcut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\SonderLauncher.exe" "" "$INSTDIR\Vesper.ico" 0
- CreateShortcut "$SMPROGRAMS\${APP_NAME}.lnk" "$INSTDIR\SonderLauncher.exe" "" "$INSTDIR\Vesper.ico" 0
+ CreateShortcut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\VesperLauncher.exe" "" "$INSTDIR\Vesper.ico" 0
+ CreateShortcut "$SMPROGRAMS\${APP_NAME}.lnk" "$INSTDIR\VesperLauncher.exe" "" "$INSTDIR\Vesper.ico" 0
  WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP_NAME}"
  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "2.1"
@@ -159,7 +159,7 @@ Section "Uninstall"
  Delete "$DESKTOP\${APP_NAME}.lnk"
  Delete "$SMPROGRAMS\${APP_NAME}.lnk"
  !include "remove-runtime.nsh"
- Delete "$INSTDIR\SonderLauncher.exe"
+ Delete "$INSTDIR\VesperLauncher.exe"
  Delete "$INSTDIR\Vesper.ico"
  Delete "$INSTDIR\Source.zip"
  Delete "$INSTDIR\Photo-Credits.txt"

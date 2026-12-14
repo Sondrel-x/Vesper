@@ -6,7 +6,7 @@ import net.fabricmc.loader.api.FabricLoader;
 
 public final class Layout {
     enum Widget { FPS, PING, CPS, EFFECTS, ARMOR, COORDS, KEYS, FACING, SCOREBOARD, SPEED, PLAYERS, ADDRESS, HEARTS, SATURATION, SPRINT, CLOCK }
-    static final Layout INSTANCE=new Layout(FabricLoader.getInstance().getConfigDir().resolve("sonder-hud.properties"));
+    static final Layout INSTANCE=new Layout(FabricLoader.getInstance().getConfigDir().resolve("vesper-hud.properties"));
     final Path file;
     final Properties values=new Properties();
     final Set<String> hidden=new HashSet<>();
@@ -15,7 +15,8 @@ public final class Layout {
     static final Set<String> OFF_BY_DEFAULT=Set.of("ARMOR","COORDS","KEYS","FACING","SPEED","PLAYERS","ADDRESS","HEARTS","SATURATION","SPRINT","CLOCK");
     Layout(Path file){
         this.file=file;
-        if(Files.isRegularFile(file))try(var in=Files.newInputStream(file)){values.load(in);}catch(IOException|IllegalArgumentException ex){System.err.println("Sonder HUD settings: "+ex.getMessage());}
+        Path saved=Files.exists(file)?file:file.resolveSibling("sonder-hud.properties");
+        if(Files.isRegularFile(saved))try(var in=Files.newInputStream(saved)){values.load(in);}catch(IOException|IllegalArgumentException ex){System.err.println("Vesper HUD settings: "+ex.getMessage());}
         readGeometry();
         for(String id:values.getProperty("hidden","").split(","))if(!id.isBlank())hidden.add(id);
     }
@@ -74,10 +75,10 @@ public final class Layout {
         readGeometry();save();
     }
     void save(){
-        try{Files.createDirectories(file.getParent());Path tmp=Files.createTempFile(file.getParent(),"sonder-hud",".tmp");
-            try{values.setProperty("hidden",String.join(",",new TreeSet<>(hidden)));try(var out=Files.newOutputStream(tmp)){values.store(out,"Sonder HUD");}
+        try{Files.createDirectories(file.getParent());Path tmp=Files.createTempFile(file.getParent(),"vesper-hud",".tmp");
+            try{values.setProperty("hidden",String.join(",",new TreeSet<>(hidden)));try(var out=Files.newOutputStream(tmp)){values.store(out,"Vesper HUD");}
                 try{Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}catch(AtomicMoveNotSupportedException ex){Files.move(tmp,file,StandardCopyOption.REPLACE_EXISTING);}
             }finally{Files.deleteIfExists(tmp);}
-        }catch(IOException ex){System.err.println("Sonder HUD save: "+ex.getMessage());}
+        }catch(IOException ex){System.err.println("Vesper HUD save: "+ex.getMessage());}
     }
 }

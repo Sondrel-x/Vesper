@@ -125,7 +125,7 @@ jobs:
           path: source/1.9/resources
       - run: |
           sudo apt-get update -qq
-          sudo apt-get install -y nsis p7zip-full
+          sudo apt-get install -y nsis p7zip-full gcc-mingw-w64-x86-64-posix python3-pil
           VESPER_PREVIEW_ID=2.1-${{ github.run_number }} bash source/1.9/build-release.sh
           mv Vesper-Launcher-Setup-2.1-Windows-x64.exe Vesper-2.1-preview-${{ github.run_number }}-Windows-x64.exe
       - uses: actions/upload-artifact@v4
