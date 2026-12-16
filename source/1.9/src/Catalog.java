@@ -27,10 +27,18 @@ final class Catalog {
     }
     Catalog(Engine e,Engine.Profile p,boolean packs){engine=e;profile=p;this.packs=packs;}
     String type(){return packs?"resourcepack":"mod";}
+    // Browser filters. Sort values are Modrinth's search indexes.
+    static final String[] SORTS={"relevance","downloads","follows","newest","updated"};
+    static final String[] SORT_NAMES={"Most relevant","Most downloaded","Most followed","Newest","Recently updated"};
+    static final String[] MOD_CATEGORIES={"All","optimization","utility","decoration","adventure","magic","technology","storage","worldgen","food","library"};
+    static final String[] PACK_CATEGORIES={"All","16x","32x","64x","128x","simplistic","realistic","themed","combat","gui","audio","fonts"};
+    String sort="relevance",category="All";boolean clientOnly;
     List<Hit> search(String query)throws Exception{
         List<Hit> hits=new ArrayList<>();
         var facets=new ArrayList<List<String>>();facets.add(List.of("project_type:"+type()));facets.add(List.of("versions:"+profile.version()));if(!packs)facets.add(List.of("categories:fabric"));
-        var response=Net.get(MR+"search?limit=40&query="+Net.enc(query)+"&facets="+Net.enc(Net.JSON.toJson(facets))).getAsJsonObject();
+        if(!category.equals("All"))facets.add(List.of("categories:"+category));
+        if(clientOnly&&!packs)facets.add(List.of("client_side:required","client_side:optional"));
+        var response=Net.get(MR+"search?limit=40&index="+sort+"&query="+Net.enc(query)+"&facets="+Net.enc(Net.JSON.toJson(facets))).getAsJsonObject();
         for(var el:response.getAsJsonArray("hits")){var o=el.getAsJsonObject();hits.add(new Hit(Net.str(o,"project_id"),Net.str(o,"title"),Net.str(o,"description"),"https://modrinth.com/"+type()+"/"+Net.str(o,"slug"),Net.str(o,"icon_url")));}
         return hits;
     }
@@ -59,6 +67,25 @@ final class Catalog {
     String install(Hit hit,String version,Consumer<String> progress,boolean repairing)throws Exception{
         var files=new LinkedHashMap<String,Artifact>();resolve(hit.id(),version,files,new HashSet<>());
         return installFiles(files,progress,repairing);
+    }
+    // Updates Modrinth add-ons the user installed. Preset mods follow the tested set instead.
+    String updateAll(Consumer<String> progress)throws Exception{
+        var state=Engine.read(Content.stateFile(profile));var presetIds=new HashSet<String>();
+        if(!packs)for(var m:engine.chosen(profile,engine.extras(profile)))presetIds.add(m.id());
+        int updated=0,checked=0;var failed=new ArrayList<String>();
+        for(var item:Content.list(engine,profile,packs)){
+            String source=state.getProperty("source/"+item.name(),"");if(!source.startsWith("mr/"))continue;
+            String id=source.substring(3);if(presetIds.contains(id))continue;checked++;
+            try{
+                progress.accept("Checking "+item.name());
+                var newest=versions(id).stream().filter(r->"release".equals(r.channel())).findFirst();if(newest.isEmpty())continue;
+                var files=new LinkedHashMap<String,Artifact>();resolve(id,newest.get().id(),files,new HashSet<>());
+                var main=files.get(id);if(main==null||main.filename().equals(item.name()))continue;
+                installFiles(files,progress,false);updated++;state=Engine.read(Content.stateFile(profile));
+            }catch(Exception ex){failed.add(item.name());}
+        }
+        if(checked==0)return "No Modrinth "+(packs?"packs":"mods")+" to update. Preset mods update with Vesper.";
+        return (updated==0?"Everything is up to date.":"Updated "+updated+" of "+checked+".")+(failed.isEmpty()?"":" Could not update: "+String.join(", ",failed)+".");
     }
     void installPerformance(Engine.Mod mod,Consumer<String> progress)throws Exception{
         if(packs||!profile.hud())throw new IOException("Requires Fabric "+Engine.MC);
@@ -153,7 +180,14 @@ final class Catalog {
             if(source.startsWith("mr/"))installed.add(source.substring(3));else if(presetIds.containsKey(item.name()))installed.add(presetIds.get(item.name()));
         }
         var panel=new JPanel(new BorderLayout(8,8));panel.setBorder(new javax.swing.border.EmptyBorder(14,14,14,14));
-        var bar=new JPanel(new BorderLayout(6,0));var input=new JTextField();var search=Vesper.button("Search",true);bar.add(input);bar.add(search,BorderLayout.EAST);var heading=new JPanel(new BorderLayout(0,8));heading.setOpaque(false);
+        var bar=new JPanel(new BorderLayout(6,6));var input=new JTextField();var search=Vesper.button("Search",true);bar.add(input);bar.add(search,BorderLayout.EAST);
+        input.putClientProperty("JTextField.placeholderText",packs?"Search resource packs":"Search Fabric mods");
+        var filters=new JPanel(new FlowLayout(FlowLayout.LEFT,6,0));filters.setOpaque(false);
+        var sortBox=new JComboBox<>(SORT_NAMES);var categoryBox=new JComboBox<>(packs?PACK_CATEGORIES:MOD_CATEGORIES);
+        categoryBox.setRenderer(new DefaultListCellRenderer(){public java.awt.Component getListCellRendererComponent(JList<?> l,Object v,int i,boolean sel,boolean f){String t=String.valueOf(v);return super.getListCellRendererComponent(l,t.isEmpty()?t:Character.toUpperCase(t.charAt(0))+t.substring(1),i,sel,f);}});
+        var clientBox=new JCheckBox("Works on the client");clientBox.setOpaque(false);clientBox.setToolTipText("Hide server-only mods");
+        filters.add(Vesper.label("Sort",12,false));filters.add(sortBox);filters.add(Vesper.label("Category",12,false));filters.add(categoryBox);if(!packs)filters.add(clientBox);
+        bar.add(filters,BorderLayout.SOUTH);var heading=new JPanel(new BorderLayout(0,8));heading.setOpaque(false);
         var title=new JPanel(new BorderLayout());title.setOpaque(false);title.add(Vesper.label("Browse Modrinth",26,true));
         var back=Vesper.action("Back to profile",()->{app.studio.page="Add-ons";app.activeTab=packs?1:0;app.refresh();},app);title.add(back,BorderLayout.EAST);heading.add(title,BorderLayout.NORTH);heading.add(Vesper.label(profile.name()+"    /    "+profile.loader()+" "+profile.version()+"    /    "+(packs?"Resource packs":"Mods"),13,false));heading.add(bar,BorderLayout.SOUTH);panel.add(heading,BorderLayout.NORTH);
         var model=new DefaultListModel<Hit>();var list=new JList<>(model);var results=Look.scroll(list);panel.add(results);
@@ -222,6 +256,9 @@ final class Catalog {
             public void changedUpdate(javax.swing.event.DocumentEvent e){changed();}
         });
         search.addActionListener(a->lookup.run());input.addActionListener(a->lookup.run());
+        sortBox.addActionListener(a->{sort=SORTS[sortBox.getSelectedIndex()];lookup.run();});
+        categoryBox.addActionListener(a->{category=(String)categoryBox.getSelectedItem();lookup.run();});
+        clientBox.addActionListener(a->{clientOnly=clientBox.isSelected();lookup.run();});
         site.addActionListener(a->app.safe(()->{if(list.getSelectedValue()!=null)Desktop.getDesktop().browse(URI.create(list.getSelectedValue().web()));}));
         install.addActionListener(a->{if(!app.editable(profile))return;var selected=List.copyOf(checked);if(selected.isEmpty()){msg.setText("Check the projects you want to install.");return;}for(var control:List.of(list,releases,add,install,search,input))control.setEnabled(false);app.busy=true;
             background(()->{int count=0;var errors=new ArrayList<String>();for(var hit:selected)try{install(hit,null,s->SwingUtilities.invokeLater(()->msg.setText(s)));count++;SwingUtilities.invokeLater(()->{installed.add(hit.id());list.repaint();});}catch(Exception ex){errors.add(hit.name()+": "+Vesper.message(ex));}return count+" projects ready. "+String.join("\n",errors);},msg::setText,msg,()->{for(var control:List.of(list,releases,add,install,search,input))control.setEnabled(true);app.busy=false;app.safe(app::refresh);});});

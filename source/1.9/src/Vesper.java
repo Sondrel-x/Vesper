@@ -207,6 +207,7 @@ public final class Vesper extends JFrame {
             work("Saving shared packs…",updates->{SharedPacks.publish(e,p);return "Pack selection saved for all profiles.";});
         },this));
         if(packs)bar.add(action("Pack collection",()->{if(!editable(p))return;Packs.open(this,e,p);refresh();},this));
+        bar.add(action("Update all",()->{if(!editable(p))return;work("Checking for updates…",updates->new Catalog(e,p,packs).updateAll(updates));},this));
         bar.add(action("Import…",()->importFiles(packs),this));var search=new JTextField(16);search.putClientProperty("JTextField.placeholderText",packs?"Find a pack…":"Find a mod…");search.getAccessibleContext().setAccessibleName("Filter installed content");
         var toolbar=studio.sheet();toolbar.add(bar);toolbar.add(search,BorderLayout.EAST);panel.add(toolbar,BorderLayout.NORTH);
         var rows=new JPanel();rows.setLayout(new BoxLayout(rows,BoxLayout.Y_AXIS));rows.setBackground(side.tint(6));
