@@ -3,6 +3,9 @@ import vesper.hud.BenchStats;
 
 public class BenchmarkStatsTest{
     public static void main(String[] args){
+        assert BenchStats.scene("particles, f3,f3").equals("f3,particles");
+        assert BenchStats.scene("particles").equals("particles");
+        assert BenchStats.scene("nof3").isEmpty();
         long[] frames=new long[1000];Arrays.fill(frames,10_000_000);
         assert BenchStats.of(frames,1000).equals(new BenchStats(100,100,100,100,0,10,10));
         frames[0]=100_000_000;
