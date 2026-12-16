@@ -13,7 +13,7 @@ Setups (mods from resources/catalog.tsv, sha512-verified Modrinth downloads, cac
 The world folder is COPIED in (the original is never opened by the game).
 Prints the end of latest.log, Vesper lines, vesper-render.json and new benchmark rows.
 """
-import argparse, hashlib, json, os, shutil, subprocess, sys, time, urllib.request
+import argparse, hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -21,13 +21,32 @@ BASE = HERE.parent.parent                      # source/1.9
 CACHE = Path(os.environ.get("VESPER_DEV_CACHE", Path.home() / ".cache" / "vesper-dev"))
 HUD_CACHE = CACHE / "hud-1.21.11"              # filled by tools/build-hud.sh
 MC, LOADER = "1.21.11", "0.18.4"
+# Setups mirror the launcher's preset logic (Engine.chosen): groups = profile extras + core + OS group
+# (+ qol for "FPS + QoL"); "fps-defaults" adds PerformanceChoices.FPS_MODS; catalog dependencies are added.
+OS = ["os-windows"]
 SETUPS = {
-    "vanilla": {"fabric-api"},
-    "sodium": "core",
-    "velocity": ["core", "oneclient", "extra-render", "threadtweak", "krypton", "c2me-fabric", "fast-ip-ping",
-                 "fadeless", "reload", "optional-performance", "perf-visual", "perf-loading", "perf-dep"],
+    "vanilla":  {"slugs": ["fabric-api"]},                                   # Fabric API (+ HUD unless --no-hud)
+    "sodium":   {"groups": ["core"]},
+    # New "FPS Boost" profile as the launcher creates it: extras fps-defaults,krypton (+ reload).
+    "fps-boost": {"groups": ["core", "krypton", "reload"] + OS, "fps_defaults": True},
+    # New "FPS + QoL" profile: the same plus the qol group.
+    "fps-qol":  {"groups": ["core", "krypton", "reload", "qol"] + OS, "fps_defaults": True},
+    # Sondrel's real Velocity profile extras (essential left out: it needs an online account).
+    "velocity": {"groups": ["core", "threadtweak", "iris", "oneclient", "maps", "c2me-fabric", "fast-ip-ping", "fadeless",
+                            "reload", "extra-render", "krypton", "fullbright"] + OS},
+    # Velocity plus distant terrain (Voxy); pass the adaptive terrain switches with --prop.
+    "far":      {"groups": ["core", "threadtweak", "iris", "oneclient", "maps", "c2me-fabric", "fast-ip-ping", "fadeless",
+                            "reload", "extra-render", "krypton", "fullbright", "terrain", "voxy-extra"] + OS},
+    # Every standard group (no experimental, alternatives, other-OS or account-bound groups).
+    "full":     {"groups": ["core", "krypton", "reload", "qol", "oneclient", "extra-render", "threadtweak", "c2me-fabric",
+                            "fast-ip-ping", "fadeless", "optional-performance", "perf-visual", "perf-loading", "perf-dep",
+                            "perf-audio", "maps", "zoom", "fullbright"] + OS, "fps_defaults": True},
 }
 
+def fps_mods():
+    src = (BASE / "src" / "PerformanceChoices.java").read_text(encoding="utf-8")
+    m = re.search(r"FPS_MODS=Set\.of\((.*?)\);", src, re.S)
+    return set(re.findall(r'"([^"]+)"', m.group(1))) if m else set()
 
 LOCK = CACHE / "local-game" / ".run.lock"
 RESULTS = CACHE / "local-game" / "results"
@@ -184,27 +203,27 @@ def classpath():
     client = get(game["downloads"]["client"]["url"], CACHE / f"client-{MC}.jar", game["downloads"]["client"]["sha1"], "sha1")
     return jars + [client], fabric["mainClass"]
 
-def mods(setup, exclude=()):
-    want = SETUPS[setup]
+def mods(spec, exclude=()):
+    """spec: {"groups": [...], "slugs": [...], "fps_defaults": bool} (catalog names or Modrinth ids for slugs)."""
     rows = [r.split("\t") for r in (BASE / "resources" / "catalog.tsv").read_text(encoding="utf-8").splitlines() if r.strip()]
-    byslug = {r[2]: r for r in rows}
-    if isinstance(want, set):
-        picked = {r[2] for r in rows if r[1] in want}
-    else:
-        groups = {want} if isinstance(want, str) else set(want)
-        picked = {r[2] for r in rows if r[0] in groups}
+    byid = {r[2]: r for r in rows}
+    groups, names = set(spec.get("groups", [])), set(spec.get("slugs", []))
+    if spec.get("fps_defaults"): names |= fps_mods()
+    picked = {r[2] for r in rows if r[0] in groups or r[1] in names or r[2] in names}
     todo = list(picked)
-    while todo:  # dependencies, as boot.py resolves them
-        r = byslug.get(todo.pop())
+    while todo:  # dependencies, as the launcher and boot.py resolve them
+        r = byid.get(todo.pop())
         for dep in (r[6].split(",") if r and len(r) > 6 and r[6] else []):
-            if dep in byslug and dep not in picked:
+            if dep in byid and dep not in picked:
                 picked.add(dep); todo.append(dep)
     picked -= {r[2] for r in rows if r[1] in exclude or r[2] in exclude}
-    return [get(byslug[s][5], CACHE / "mods" / byslug[s][3], byslug[s][4]) for s in sorted(picked) if s in byslug]
+    return [get(byid[s][5], CACHE / "mods" / byid[s][3], byid[s][4]) for s in sorted(picked) if s in byid]
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--setup", choices=SETUPS, default="sodium")
+    ap.add_argument("--setup", choices=SETUPS, default="sodium", help="named setup (game folder local-game/<setup>)")
+    ap.add_argument("--setup-file", help='JSON {"name": "...", "groups": [...], "slugs": [...], "fps_defaults": false}; overrides --setup')
+    ap.add_argument("--list-mods", action="store_true", help="print the setup's mod files and exit (no game)")
     ap.add_argument("--world", help="world folder to copy in (e.g. a profile's saves/New World)")
     ap.add_argument("--hud", default=str(BASE / "build" / "vesper-hud.jar"))
     ap.add_argument("--no-hud", action="store_true")
@@ -218,12 +237,19 @@ def main():
                     help="catalog slug to leave out (repeatable). Default: dynamic-fps, which throttles unfocused windows")
     a = ap.parse_args()
 
+    spec = SETUPS[a.setup]
+    if a.setup_file:
+        spec = json.loads(Path(a.setup_file).read_text(encoding="utf-8"))
+        a.setup = re.sub(r"[^a-z0-9-]+", "-", spec.get("name", "custom").lower()).strip("-") or "custom"
+    exclude = a.exclude if a.exclude is not None else ["dynamic-fps"]
+    if a.list_mods:
+        for m in mods(spec, exclude): print(m.name)
+        return 0
     run = CACHE / "local-game" / a.setup
     (run / "mods").mkdir(parents=True, exist_ok=True)
     for old in (run / "mods").glob("*.jar"):
         old.unlink()
-    exclude = a.exclude if a.exclude is not None else ["dynamic-fps"]
-    for m in mods(a.setup, exclude):
+    for m in mods(spec, exclude):
         shutil.copy2(m, run / "mods" / m.name)
     if not a.no_hud:
         shutil.copy2(a.hud, run / "mods" / "Vesper-HUD.jar")
