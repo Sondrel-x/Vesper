@@ -80,12 +80,14 @@ public final class Vesper extends JFrame {
         var profiles=e.profiles();if(profiles.isEmpty()&&!Files.isDirectory(e.deletedProfiles())){e.create("Velocity","FPS Boost");e.create("Horizon","FPS + QoL");e.create("Workshop","Custom");profiles=e.profiles();}
         for(var p:profiles)model.addElement(p);var prefs=Engine.read(e.base.resolve("launcher.properties"));
         shareOnDiscord=Boolean.parseBoolean(prefs.getProperty("discordPresence","false"));
+        Gpu.enabled=Boolean.parseBoolean(prefs.getProperty("dedicatedGpu","true"));
         String last=prefs.getProperty("lastProfile","");int idx=0;
         for(int i=0;i<model.size();i++){var item=model.get(i);if(item.dir().getFileName().toString().equals(last)){idx=i;break;}if(item.kind().equals("FPS Boost"))idx=i;}
         if(model.isEmpty())refresh();else list.setSelectedIndex(idx);
         setSize(1160,760);setLocationRelativeTo(null);
         SwingUtilities.invokeLater(()->ReleaseUpdates.check(this));
         shortcuts();
+        SwingUtilities.invokeLater(()->safe(()->Welcome.show(this)));
 
     }
     Engine.Profile profile(){return list.getSelectedValue();}
@@ -142,12 +144,33 @@ public final class Vesper extends JFrame {
         var extras=row();extras.setAlignmentX(Component.LEFT_ALIGNMENT);extras.add(action("Play Minecraft demo",()->runGame(p,true),this));
         var restore=row();restore.setAlignmentX(Component.LEFT_ALIGNMENT);restore.add(action("Restore removed preset entries",()->{if(!editable(p))return;var state=Engine.read(Content.stateFile(p));Set<String> keys=new HashSet<>();keys.add("mods/"+p.hudName());for(var m:e.chosen(p,e.extras(p)))keys.add("mods/"+m.file());for(String k:keys)if("removed".equals(state.getProperty(k)))state.remove(k);Engine.save(Content.stateFile(p),state);refresh();},this));
         var groupsView=new JPanel();groupsView.setOpaque(false);groupsView.setLayout(new BoxLayout(groupsView,BoxLayout.Y_AXIS));
-        for(var group:List.of("Game","Appearance","Maintenance")){
+        for(var group:List.of("Game","Appearance","Worlds","Maintenance","Privacy")){
             var block=studio.card();var fields=new JPanel();fields.setOpaque(false);fields.setLayout(new BoxLayout(fields,BoxLayout.Y_AXIS));
             block.add(label(group,18,true),BorderLayout.WEST);
-            if(group.equals("Game")){fields.add(memory);fields.add(tuningRow);fields.add(discordToggle());fields.add(contents);fields.add(extras);}
+            if(group.equals("Game")){fields.add(memory);fields.add(tuningRow);
+                if(System.getProperty("os.name","").startsWith("Windows")){
+                    var gpu=new JCheckBox("Use the high-performance graphics card (laptops with two GPUs)",Gpu.enabled);gpu.setOpaque(false);
+                    gpu.addActionListener(ev->safe(()->{var f=e.base.resolve("launcher.properties");var pr=Engine.read(f);pr.setProperty("dedicatedGpu",Boolean.toString(gpu.isSelected()));Engine.save(f,pr);Gpu.enabled=gpu.isSelected();}));
+                    fields.add(gpu);
+                }fields.add(discordToggle());fields.add(contents);fields.add(extras);}
             if(group.equals("Appearance"))fields.add(appearance);
             if(group.equals("Maintenance"))fields.add(restore);
+            if(group.equals("Worlds")){
+                var worlds=row();worlds.setAlignmentX(Component.LEFT_ALIGNMENT);
+                worlds.add(action("Back up worlds",()->{if(!editable(p))return;work("Backing up worlds…",updates->"Saved "+Worlds.backup(p,updates).getFileName()+".");},this));
+                worlds.add(action("Restore a backup…",()->{if(!editable(p))return;var fc=new JFileChooser(Files.isDirectory(Worlds.folder(p))?Worlds.folder(p).toFile():null);
+                    fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("World backups (*.zip)","zip"));
+                    if(fc.showOpenDialog(this)!=JFileChooser.APPROVE_OPTION)return;Path zip=fc.getSelectedFile().toPath();
+                    work("Restoring worlds…",updates->"Restored "+Worlds.restore(p,zip)+" worlds. Existing worlds were kept.");},this));
+                worlds.add(action("Open backups",()->Desktop.getDesktop().open(Files.createDirectories(Worlds.folder(p)).toFile()),this));
+                fields.add(worlds);fields.add(label("Backups are zip files in this profile's folder. Restoring never overwrites a world.",12,false));
+            }
+            if(group.equals("Privacy")){
+                for(String line:new String[]{"No ads, no paid cosmetics and no tracking.",
+                    "Vesper only goes online to sign in, download the game and mods you choose, check GitHub for updates,",
+                    "and show wardrobe cosmetics to other Vesper players. Nothing runs in the background after you close it.",
+                    "The source code is public on GitHub."})fields.add(label(line,12,false));
+            }
             block.add(fields);block.setMaximumSize(new Dimension(Integer.MAX_VALUE,block.getPreferredSize().height));groupsView.add(block);groupsView.add(Box.createVerticalStrut(10));
         }
         studio.settings=Look.scroll(groupsView);
@@ -523,11 +546,20 @@ public final class Vesper extends JFrame {
                     if(code!=0){
                         var crash=CrashReport.find(p,started);
                         String detail=crash==null?"Open the Vesper launch log for startup errors.":crash.summary();
-                        String[] choices=crash==null?new String[]{"Open launch log","Close"}:new String[]{"Open crash report","Open launch log","Close"};
+                        String[] choices=crash==null?new String[]{"Open launch log","Copy cleaned log","Close"}:new String[]{"Open crash report","Open launch log","Copy cleaned log","Close"};
                         int choice=JOptionPane.showOptionDialog(this,result+"\n"+detail,
                             "Vesper Launcher",JOptionPane.DEFAULT_OPTION,JOptionPane.ERROR_MESSAGE,null,choices,choices[0]);
                         if(crash!=null&&choice==0)safe(()->Desktop.getDesktop().open(crash.file().toFile()));
                         else if(choice==(crash==null?0:1))safe(()->Desktop.getDesktop().open(Game.launchLog(p).toFile()));
+                        else if(choice==(crash==null?1:2))safe(()->{
+                            var text=new StringBuilder();
+                            if(crash!=null)text.append(Files.readString(crash.file(),java.nio.charset.StandardCharsets.UTF_8)).append("\n\n---- Launch log ----\n");
+                            Path log=Game.launchLog(p);
+                            if(Files.isRegularFile(log)){var all=Files.readAllLines(log,java.nio.charset.StandardCharsets.ISO_8859_1);text.append(String.join("\n",all.subList(Math.max(0,all.size()-400),all.size())));}
+                            var clean=LogCleaner.clean(text.toString(),accountPrefs().getProperty("player",""));
+                            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new java.awt.datatransfer.StringSelection(clean),null);
+                            status.setText("Cleaned log copied. Account details, server addresses and folders are hidden.");
+                        });
                     }
                 }));
             });
