@@ -92,7 +92,8 @@ jobs:
           hud="$base/resources/vesper-hud.jar"
           rm -f "$hud"
           (cd classes && zip -qr "$hud" .)
-          (cd "$base/hud/resources" && zip -qr "$hud" fabric.mod.json vesper-hud.mixins.json vesper-wardrobe.mixins.json vesper-render.mixins.json assets)
+          (cd "$base/hud/resources" && zip -qr "$hud" fabric.mod.json *.mixins.json assets)  # every mixin config fabric.mod.json names
+          for c in $(grep -o '"[a-z-]*\.mixins\.json"' "$base/hud/resources/fabric.mod.json" | tr -d '"'); do unzip -l "$hud" | grep -q " $c\$" || { echo "HUD jar is missing mixin config $c"; exit 1; }; done
           unzip -l "$hud" | tail -1
           if unzip -l "$hud" | grep -i sonder; then echo 'legacy names in HUD'; exit 1; fi
           javac -proc:none --release 21 -cp "$hud:libs/*" -d tests "$base/hud/tests/FitCheck.java"
