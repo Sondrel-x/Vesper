@@ -6,12 +6,14 @@ import net.fabricmc.loader.api.FabricLoader;
  * coarse timer, so frames arrive unevenly. Vesper keeps an exact cadence (see {@link PaceClock}) and reads input
  * right before the next frame starts, so the frame that follows uses the newest mouse and keyboard state.
  * Costs a little CPU on one core for the last fraction of a millisecond of each wait. No visual change.
- * Off when the FramePacer mod is installed (it does the same job). Switch: -Dvesper.render.pace=off.
+ * Off when the FramePacer mod is installed (it does the same job). OPT-IN: -Dvesper.render.pace=on.
+ * Measured (RTX 5060, core set, cap 144, 3 interleaved rounds each): avg 140 vs 140 FPS, 1% low 109 -> 112,
+ * 0.1% low 74 -> 80: all within run-to-run noise, so it is not on by default.
  * Test hook: -Dvesper.render.pace.cap=144 sets Max Framerate in the game once a world is loaded (benchmarks only).
  */
 public final class FramePacer{
     private FramePacer(){}
-    public static final boolean ON=vesper.render.VesperRender.ON&&!"off".equals(System.getProperty("vesper.render.pace"))
+    public static final boolean ON=vesper.render.VesperRender.ON&&"on".equals(System.getProperty("vesper.render.pace"))
         &&!FabricLoader.getInstance().isModLoaded("framepacer");
     private static final PaceClock clock=new PaceClock(new PaceClock.Clock(){
         public long now(){return System.nanoTime();}

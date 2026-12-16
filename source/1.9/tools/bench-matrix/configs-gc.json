@@ -1,0 +1,5 @@
+{"configs": [
+ {"name": "gc-plain", "setup": "velocity", "props": {"vesper.render": "on"}, "runner_args": ["--collector", "plain"], "note": "Velocity, engine on, -Xmx only (Java defaults: G1)"},
+ {"name": "gc-balanced", "setup": "velocity", "props": {"vesper.render": "on"}, "runner_args": ["--collector", "balanced"], "note": "Velocity, engine on, launcher's Balanced flags (tuned G1)"},
+ {"name": "gc-low-latency", "setup": "velocity", "props": {"vesper.render": "on"}, "runner_args": ["--collector", "low-latency"], "note": "Velocity, engine on, launcher's Low latency flags (generational ZGC)"}
+]}

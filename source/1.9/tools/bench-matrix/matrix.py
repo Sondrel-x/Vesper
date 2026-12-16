@@ -15,7 +15,7 @@ batch resumes where it stopped:
   py analyze.py <batch dir> --baseline velocity-off
 
 Config entry: {"name": "velocity-on", "setup": "velocity", "props": {"vesper.render": "on"}, "exclude": [], "no_hud": false,
-               "setup_file": null, "note": "..."}
+               "setup_file": null, "runner_args": [], "note": "..."}
 """
 import argparse, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
@@ -57,6 +57,7 @@ def command(cfg, world, hud, seconds, label, flags):
         props = {k: v for k, v in props.items() if not k.startswith("vesper.")}
     for k, v in props.items():
         cmd += ["--prop", f"{k}={v}"]
+    cmd += [str(x) for x in cfg.get("runner_args", [])]  # e.g. ["--collector", "low-latency"]
     return cmd
 
 def run_one(cfg, rnd, batch, args, flags):
@@ -92,7 +93,18 @@ def run_one(cfg, rnd, batch, args, flags):
     return {"status": status, "exit": proc.returncode, "dir": str(saved) if saved else None, "out": str(out),
             "seconds": round(time.time() - t0)}
 
+def keep_awake():
+    """Ask Windows not to sleep while this batch runs (ES_CONTINUOUS | ES_SYSTEM_REQUIRED). Released automatically when
+    the process exits; no power settings are changed. The display may still turn off (that does not pause the GPU runs)."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001)
+        except Exception:
+            pass
+
 def main():
+    keep_awake()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--configs", default=str(HERE / "configs.json"))
     ap.add_argument("--world", required=True); ap.add_argument("--hud", default=str(BASE / "build" / "vesper-hud.jar"))

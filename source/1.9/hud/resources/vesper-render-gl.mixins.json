@@ -1,1 +1,1 @@
-{"required":true,"package":"vesper.render.gl.mixin","compatibilityLevel":"JAVA_21","client":["GlStateStatsMixin"],"injectors":{"defaultRequire":0}}
+{"required":true,"package":"vesper.render.gl.mixin","plugin":"vesper.render.OptInMixinPlugin","compatibilityLevel":"JAVA_21","client":["GlStateStatsMixin"],"injectors":{"defaultRequire":0}}
