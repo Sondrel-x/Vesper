@@ -684,6 +684,7 @@ public final class Vesper extends JFrame {
                             safe(()->{GpuRenderer.disable(p);status.setText("Nvidium turned off for "+p.name()+". Press Play to try again.");});
                             return;
                         }
+                        if(CrashRepair.offer(this,e,p,started,result))return;
                         String detail=crash==null?"Open the Vesper launch log for startup errors.":crash.summary();
                         String[] choices=crash==null?new String[]{"Open launch log","Copy cleaned log","Close"}:new String[]{"Open crash report","Open launch log","Copy cleaned log","Close"};
                         int choice=JOptionPane.showOptionDialog(this,result+"\n"+detail,

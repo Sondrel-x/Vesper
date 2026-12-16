@@ -1,0 +1,9 @@
+[12:00:01] [main/INFO]: Loading Minecraft 1.21.11 with Fabric Loader 0.20.1
+[12:00:01] [main/ERROR]: Incompatible mods found!
+net.fabricmc.loader.impl.FormattedException: Some of your mods are incompatible with the game or each other!
+A potential solution has been determined, this may resolve your problem:
+	 - Install fabric-api, any version.
+More details:
+	 - Mod 'Zoomify' (zoomify) 2.15.2+1.21.11 requires any version of fabric-api, which is missing!
+	 - Mod 'Zoomify' (zoomify) 2.15.2+1.21.11 requires version 3.8.0 or later of yet_another_config_lib_v3, which is missing!
+	at net.fabricmc.loader.impl.FormattedException.ofLocalized(FormattedException.java:51)

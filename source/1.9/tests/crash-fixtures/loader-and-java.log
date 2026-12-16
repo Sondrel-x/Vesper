@@ -1,0 +1,30 @@
+[0.484s][info][jfr,startup] Started recording 1. No limit specified, using maxsize=250MB as default.
+[0.484s][info][jfr,startup] 
+[0.484s][info][jfr,startup] Use jcmd 15524 JFR.dump name=1 to copy recording data to file.
+[00:15:34] [main/INFO]: Loading Minecraft 1.21.11 with Fabric Loader 0.18.4
+[00:15:34] [main/INFO]: Fabric is preparing JARs on first launch, this may take a few seconds...
+[00:15:35] [main/WARN]: Mod resolution failed
+[00:15:35] [main/INFO]: Immediate reason: [HARD_DEP_NO_CANDIDATE betterbiomeblend 1.4.0 {depends fabricloader @ [>=0.19.1]}, ROOT_FORCELOAD_SINGLE betterbiomeblend 1.4.0]
+[00:15:35] [main/INFO]: Reason: [HARD_DEP betterbiomeblend 1.4.0 {depends fabricloader @ [>=0.19.1]}, HARD_DEP fabric-language-kotlin 1.14.4+kotlin.2.5.0 {depends fabricloader @ [>=0.19.5]}, HARD_DEP lomka 0.7.0 {depends fabricloader @ [>=0.19.0]}, HARD_DEP opack2reload 1.1.0 {depends fabricloader @ [>=0.20.1]}, HARD_DEP zconfig 1.0.0+1.21.x {depends fabricloader @ [>=0.19.3]}, HARD_DEP zfastnoise 1.1.2+1.21.11 {depends fabricloader @ [>=0.19.5]}, HARD_DEP c2me-opts-natives-math 0.4.0-alpha.0.28+1.21.11 {depends java @ [>=25]}, HARD_DEP zfastnoise-ocl 1.0.0-beta.1+1.21.11 {depends fabricloader @ [>=0.19.5]}, HARD_DEP zfastnoise-ocl 1.0.0-beta.1+1.21.11 {depends java @ [>=25]}]
+[00:15:35] [main/INFO]: Fix: add [], remove [], replace [[fabricloader 0.18.4] -> add:fabricloader 0.20.1 ([[0.20.1,∞)])]
+[00:15:35] [main/ERROR]: Incompatible mods found!
+net.fabricmc.loader.impl.FormattedException: Some of your mods are incompatible with the game or each other!
+A potential solution has been determined, this may resolve your problem:
+	 - Replace mod 'Fabric Loader' (fabricloader) 0.18.4 with version 0.20.1 or later.
+More details:
+	 - Mod 'Better Biome Blend' (betterbiomeblend) 1.4.0 requires version 0.19.1 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.18.4!
+	 - Mod 'Fabric Language Kotlin' (fabric-language-kotlin) 1.14.4+kotlin.2.5.0 requires version 0.19.5 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.18.4!
+	 - Mod 'Lomka' (lomka) 0.7.0 requires version 0.19.0 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.18.4!
+	 - Mod 'OPack2Reload' (opack2reload) 1.1.0 requires version 0.20.1 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.18.4!
+	 - Mod 'ZConfig' (zconfig) 1.0.0+1.21.x requires version 0.19.3 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.18.4!
+	 - Mod 'Fast Noise' (zfastnoise) 1.1.2+1.21.11 requires version 0.19.5 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.18.4!
+	 - Mod 'Concurrent Chunk Management Engine (Optimizations/Natives Math)' (c2me-opts-natives-math) 0.4.0-alpha.0.28+1.21.11 requires version 25 or later of 'OpenJDK 64-Bit Server VM' (java), but only the wrong version is present: 21!
+	 - Mod 'Fast Noise Ocl Integration' (zfastnoise-ocl) 1.0.0-beta.1+1.21.11 requires version 0.19.5 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.18.4!
+	 - Mod 'Fast Noise Ocl Integration' (zfastnoise-ocl) 1.0.0-beta.1+1.21.11 requires version 25 or later of 'OpenJDK 64-Bit Server VM' (java), but only the wrong version is present: 21!
+	at net.fabricmc.loader.impl.FormattedException.ofLocalized(FormattedException.java:51)
+	at net.fabricmc.loader.impl.FabricLoaderImpl.load(FabricLoaderImpl.java:202)
+	at net.fabricmc.loader.impl.launch.knot.Knot.init(Knot.java:142)
+	at net.fabricmc.loader.impl.launch.knot.Knot.launch(Knot.java:66)
+	at net.fabricmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:23)
+[90.391s][error][jfr        ] Missing chunkfile when writing recording "1" (1) to C:\Users\iveyf\.cache\vesper-dev\local-game\velocity\profile.jfr.
+[90.392s][error][jfr        ] Unable to complete I/O operation when dumping recording "1" (1)

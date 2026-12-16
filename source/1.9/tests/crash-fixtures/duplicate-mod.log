@@ -1,0 +1,7 @@
+[12:00:01] [main/INFO]: Loading Minecraft 1.21.11 with Fabric Loader 0.20.1
+[12:00:01] [main/ERROR]: Incompatible mods found!
+net.fabricmc.loader.impl.FormattedException: Mod resolution encountered an incompatible mod set!
+A potential solution has been determined, this may resolve your problem:
+	 - Remove mod 'Sodium' (sodium) 0.8.10+mc1.21.11.
+More details:
+	 - Mod 'Sodium' (sodium) 0.8.12+mc1.21.11 and Mod 'Sodium' (sodium) 0.8.10+mc1.21.11 are both present, but only one can be loaded. (duplicate mod id)

@@ -7,5 +7,5 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(class_310.class)
 class ClientReuseMixin{
     @Inject(method="method_1523",at=@At("TAIL"))
-    private void vesperReuseEnd(boolean tick,CallbackInfo ci){vesper.render.gui.WorldReuse.frameEnd();vesper.render.gui.GuiSelfTest.frame();}
+    private void vesperReuseEnd(boolean tick,CallbackInfo ci){vesper.render.gui.WorldReuse.frameEnd();vesper.render.gui.GuiSelfTest.frame();if(vesper.render.gl.GlStats.ON)vesper.render.gl.GlStats.frame();}
 }

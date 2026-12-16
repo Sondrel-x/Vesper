@@ -1,0 +1,2 @@
+[12:00:30] [Render thread/ERROR]: Failed to compile shader program minecraft:core/rendertype_solid
+[12:00:30] [Render thread/ERROR]: Couldn't compile fragment program (sodium:blocks/block_layer_opaque.fsh): 0(42) : error C1503: undefined variable "u_FogColor"

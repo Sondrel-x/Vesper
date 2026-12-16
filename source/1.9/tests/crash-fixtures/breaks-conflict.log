@@ -1,0 +1,7 @@
+[12:00:01] [main/INFO]: Loading Minecraft 1.21.11 with Fabric Loader 0.20.1
+[12:00:01] [main/ERROR]: Incompatible mods found!
+net.fabricmc.loader.impl.FormattedException: Some of your mods are incompatible with the game or each other!
+A potential solution has been determined, this may resolve your problem:
+	 - Remove mod 'Nvidium' (nvidium) 0.4.3-beta13.
+More details:
+	 - Mod 'Sodium' (sodium) 0.8.12+mc1.21.11 is incompatible with any version of mod 'Nvidium' (nvidium), but a matching version is present: 0.4.3-beta13!
