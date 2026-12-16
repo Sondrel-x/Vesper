@@ -124,6 +124,9 @@ final class GpuRenderer {
      * launcher wrote for that attempt, so the next launch keeps Vesper Render on.
      * Once a process has been returned, never call this: an early game crash must
      * leave the marker so the fallback can switch Vesper Render off.
+     * Known limits (review by Codex): two simultaneous launches of one profile
+     * share one token slot, and the read-then-delete is not atomic. Both need
+     * concurrent launches of the same game directory, which already conflict.
      */
     static void launchAborted(Engine.Profile p){
         Path mark=marker(p);
