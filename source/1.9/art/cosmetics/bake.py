@@ -144,6 +144,8 @@ def main(check_only=False):
                 cape_thumb(item)
     if not check_only:
         legacy_icons(catalog)
+    check_emotes(json.loads((HERE / 'emotes.json').read_text()))
+    shutil.copy(HERE / 'emotes.json', OUT / 'emotes.json')
     for a in (HERE / 'anims').glob('*.json'):
         json.loads(a.read_text())
         shutil.copy(a, OUT / 'anim' / a.name)
@@ -163,6 +165,20 @@ def main(check_only=False):
     total = sum(n for _, n in report)
     print(f'baked {len(report)} pieces, {total} quads total, largest '
           + ', '.join(f'{k} {n}' for k, n in sorted(report, key=lambda r: -r[1])[:5]))
+
+
+def check_emotes(data):
+    parts = {'head', 'body', 'rightArm', 'leftArm', 'rightLeg', 'leftLeg'}
+    seen = set()
+    for e in data['emotes']:
+        assert e['id'] not in seen and e['id'].replace('_', '').isalpha() and len(e['id']) <= 24, e['id']
+        seen.add(e['id'])
+        assert 0 < e['length'] <= 10, e['id']
+        for part, keys in e['parts'].items():
+            assert part in parts, (e['id'], part)
+            times = [k[0] for k in keys]
+            assert times == sorted(times) and times[0] == 0 and times[-1] <= e['length'], (e['id'], part)
+            assert all(len(k) == 4 and all(abs(v) <= 360 for v in k[1:]) for k in keys), (e['id'], part)
 
 
 def cape_quads(model):

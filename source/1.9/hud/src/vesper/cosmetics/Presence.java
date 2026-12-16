@@ -34,6 +34,8 @@ final class Presence {
     }
     /** True once the service has answered with full outfits (wardrobe service 2.2 or later). */
     static volatile boolean extended;
+    /** Emote ids of other Vesper players from the last sync (needs the 2.2 wardrobe service). */
+    static volatile Map<UUID,String> emotes=Map.of();
     // Vesper 2.1 and earlier only know these ids in "style"; "outfit" may also carry the v-ids.
     private static final Set<String> ORIGINAL=Set.of("slwi_rose","nug_hoard","rtg_crossroads","sondrel_void","sin_greed",
         "sin_wrath","sin_envy","sin_pride","sin_lust","sin_gluttony","sin_sloth","twilight","tide","solstice","rose",
@@ -64,6 +66,7 @@ final class Presence {
                     if(outfit.isEmpty())outfit="badge";
                 }
                 var found=new HashMap<UUID,Look>();
+                var moves=new HashMap<UUID,String>();
                 boolean full=false;
                 for(int start=0;start<Math.max(1,roster.size());start+=160){
                     var batch=roster.subList(start, Math.min(start+160,roster.size()));
@@ -72,11 +75,21 @@ final class Presence {
                     request.addProperty("wingCollection",true);
                     if(wing!=null) request.addProperty("extraWing",wing);
                     request.addProperty("look",look.toString());
+                    request.addProperty("emote",Emotes.wire());
                     JsonArray players=new JsonArray();batch.forEach(players::add);request.add("players",players);
                     var data=post(service.resolve("/sync"),request,token);
                     var legacy=data.getAsJsonObject("players");
                     var looks=data.has("looks")&&data.get("looks").isJsonObject()?data.getAsJsonObject("looks"):null;
                     full|=looks!=null;
+                    if(data.has("emotes")&&data.get("emotes").isJsonObject())
+                        for(var e:data.getAsJsonObject("emotes").entrySet()){
+                            String raw=e.getKey();
+                            if(!raw.matches("[0-9a-f]{32}")||!e.getValue().isJsonPrimitive())continue;
+                            String id=e.getValue().getAsString();
+                            if(!id.matches("[a-z_]{1,24}"))continue;
+                            moves.put(UUID.fromString(raw.substring(0,8)+"-"+raw.substring(8,12)+"-"+
+                                raw.substring(12,16)+"-"+raw.substring(16,20)+"-"+raw.substring(20)),id);
+                        }
                     for(String raw:batch){
                         if(!legacy.has(raw)&&(looks==null||!looks.has(raw)))continue;
                         UUID player=UUID.fromString(raw.substring(0,8)+"-"+raw.substring(8,12)+"-"+
@@ -90,6 +103,7 @@ final class Presence {
                     }
                 }
                 extended=full;
+                emotes=Map.copyOf(moves);
                 return Map.copyOf(found);
             } catch(Exception ex) {throw new CompletionException(ex);}
         }, worker);

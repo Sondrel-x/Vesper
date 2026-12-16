@@ -1,7 +1,7 @@
 name: Cosmetics check
 # Fast feedback for the cosmetics branch: bake the wardrobe art, compile the whole HUD against
 # Fabric 1.21.11, run the cosmetic catalog checks and the wardrobe service tests. Builds nothing
-# for release and publishes nothing.
+# for release; the showcase job posts screenshots to an internal draft release only.
 on:
   push:
     branches: ['claude/project-thread-8qoc6x']

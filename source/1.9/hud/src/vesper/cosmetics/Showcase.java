@@ -41,7 +41,18 @@ public final class Showcase {
                     }
                 }
                 case 2 -> {
-                    if(index>=shots.size()){phase=3;wait=0;Wardrobe.wear(Look.parse(shots.isEmpty()?"":shots.get(0).look(),null));return;}
+                    if(index>=shots.size()){
+                        // Emotes, front view, wearing the last (full) outfit.
+                        int k=index-shots.size();
+                        String[] emotes={"wave","cheer","dance","facepalm"};
+                        if(k>=emotes.length){phase=3;wait=0;Emotes.stop();Wardrobe.wear(Look.parse(shots.isEmpty()?"":shots.get(0).look(),null));return;}
+                        if(wait==0){mc.field_1690.method_31043(class_5498.values()[2]);Emotes.play(emotes[k]);}
+                        if(++wait==14){
+                            class_318.method_22690(mc.field_1697,"zz-emote-"+emotes[k]+".png",mc.method_1522(),1,t->{});
+                            Emotes.stop();index++;wait=0;
+                        }
+                        return;
+                    }
                     var shot=shots.get(index);
                     if(wait==0){
                         Wardrobe.wear(Look.parse(shot.look(),null));

@@ -984,6 +984,930 @@
    ],
    "blurb": "A short-lived trail of particles behind you.",
    "glyph": 17
+  },
+  {
+   "id": "celestial_halo",
+   "name": "Celestial Halo",
+   "slot": "halo",
+   "collection": "celestial",
+   "anim": "accessory",
+   "colors": {
+    "secondary": "#d6aa4a",
+    "glow": "#fff1b8"
+   },
+   "variants": [
+    {
+     "name": "Moonlit",
+     "colors": {
+      "secondary": "#9fb0d0",
+      "glow": "#d8ecff"
+     }
+    },
+    {
+     "name": "Rose Gold",
+     "colors": {
+      "secondary": "#c98a72",
+      "glow": "#ffd6c8"
+     }
+    }
+   ],
+   "legacy": [
+    "v400",
+    "v402",
+    "v403",
+    "v404",
+    "v406",
+    "v407",
+    "v410",
+    "v411",
+    "v412",
+    "v413",
+    "v414",
+    "v417",
+    "v418"
+   ],
+   "wire": "v400",
+   "tags": [
+    "angel",
+    "ring",
+    "glow"
+   ],
+   "blurb": "A softly glowing ring with gilt studs.",
+   "model": "celestial_halo",
+   "texture": "celestial_halo",
+   "scale": [
+    80,
+    120
+   ]
+  },
+  {
+   "id": "broken_halo",
+   "name": "Broken Halo",
+   "slot": "halo",
+   "collection": "fallen",
+   "anim": "accessory",
+   "colors": {
+    "primary": "#5d566b",
+    "glow": "#c79bff"
+   },
+   "variants": [
+    {
+     "name": "Ember",
+     "colors": {
+      "primary": "#4a3d3d",
+      "glow": "#ff8a4a"
+     }
+    },
+    {
+     "name": "Pale",
+     "colors": {
+      "primary": "#b8b2c4",
+      "glow": "#e8f4ff"
+     }
+    }
+   ],
+   "legacy": [
+    "v401",
+    "v405"
+   ],
+   "wire": "v401",
+   "tags": [
+    "fallen",
+    "cracked",
+    "ring"
+   ],
+   "blurb": "A tilted, shattered ring still leaking light.",
+   "model": "broken_halo",
+   "texture": "broken_halo",
+   "scale": [
+    80,
+    120
+   ]
+  },
+  {
+   "id": "eclipse_ring",
+   "name": "Eclipse Ring",
+   "slot": "halo",
+   "collection": "eclipse",
+   "anim": "accessory",
+   "colors": {
+    "primary": "#1d1b24",
+    "accent": "#4a4f63",
+    "glow": "#e8edf8"
+   },
+   "variants": [
+    {
+     "name": "Blood Moon",
+     "colors": {
+      "primary": "#1d1414",
+      "accent": "#5a2a2a",
+      "glow": "#ff5a4a"
+     }
+    },
+    {
+     "name": "Solar",
+     "colors": {
+      "primary": "#1d1a14",
+      "accent": "#5a4a2a",
+      "glow": "#ffd36a"
+     }
+    }
+   ],
+   "legacy": [
+    "v408",
+    "v409",
+    "v415",
+    "v416",
+    "v419"
+   ],
+   "wire": "v408",
+   "tags": [
+    "eclipse",
+    "corona",
+    "ring"
+   ],
+   "blurb": "A dark disc behind your head with a burning corona.",
+   "model": "eclipse_ring",
+   "texture": "eclipse_ring",
+   "scale": [
+    80,
+    120
+   ]
+  },
+  {
+   "id": "vesper_crown",
+   "name": "Vesper Crown",
+   "slot": "head",
+   "collection": "void",
+   "height": 6,
+   "colors": {
+    "secondary": "#c9a24a",
+    "accent": "#5b2aa8",
+    "glow": "#b77bff"
+   },
+   "variants": [
+    {
+     "name": "Silver",
+     "colors": {
+      "secondary": "#c8ccd6",
+      "accent": "#2a4aa8",
+      "glow": "#7bd0ff"
+     }
+    },
+    {
+     "name": "Obsidian",
+     "colors": {
+      "secondary": "#2b2733",
+      "accent": "#5a1a2a",
+      "glow": "#ff4a6a"
+     }
+    }
+   ],
+   "legacy": [
+    "v201",
+    "v203",
+    "v204",
+    "v209",
+    "v211",
+    "v217",
+    "v219",
+    "corona"
+   ],
+   "wire": "v219",
+   "tags": [
+    "royal",
+    "crown",
+    "gold"
+   ],
+   "blurb": "A gilded crown set with glowing void gems.",
+   "model": "vesper_crown",
+   "texture": "vesper_crown",
+   "scale": [
+    80,
+    120
+   ]
+  },
+  {
+   "id": "demon_horns",
+   "name": "Demon Horns",
+   "slot": "head",
+   "collection": "infernal",
+   "height": 6,
+   "colors": {
+    "primary": "#3a2a2e",
+    "secondary": "#ff7a3d"
+   },
+   "variants": [
+    {
+     "name": "Bone",
+     "colors": {
+      "primary": "#d8cdb8",
+      "secondary": "#8a7a62"
+     }
+    },
+    {
+     "name": "Obsidian",
+     "colors": {
+      "primary": "#1f1a24",
+      "secondary": "#9b5cff"
+     }
+    }
+   ],
+   "legacy": [
+    "v205",
+    "v206",
+    "v216",
+    "ember",
+    "aurora"
+   ],
+   "wire": "v206",
+   "tags": [
+    "demon",
+    "horns"
+   ],
+   "blurb": "Ridged horns that sweep back from the brow.",
+   "thumbYaw": 150,
+   "model": "demon_horns",
+   "texture": "demon_horns",
+   "scale": [
+    80,
+    120
+   ]
+  },
+  {
+   "id": "frost_antlers",
+   "name": "Frost Antlers",
+   "slot": "head",
+   "collection": "glacial",
+   "height": 7,
+   "colors": {
+    "primary": "#cfd8e6",
+    "glow": "#9fe4ff"
+   },
+   "variants": [
+    {
+     "name": "Oak",
+     "colors": {
+      "primary": "#7a5a3e",
+      "glow": "#bff28a"
+     }
+    },
+    {
+     "name": "Rose",
+     "colors": {
+      "primary": "#d9b3bd",
+      "glow": "#ffb3cf"
+     }
+    }
+   ],
+   "legacy": [
+    "v200",
+    "v208",
+    "v212"
+   ],
+   "wire": "v200",
+   "tags": [
+    "antlers",
+    "winter"
+   ],
+   "blurb": "Pale antlers tipped with ice.",
+   "thumbYaw": 160,
+   "model": "frost_antlers",
+   "texture": "frost_antlers",
+   "scale": [
+    80,
+    120
+   ]
+  },
+  {
+   "id": "witch_hat",
+   "name": "Arcane Hat",
+   "slot": "head",
+   "collection": "arcane",
+   "height": 13,
+   "colors": {
+    "primary": "#2c2440",
+    "secondary": "#7b4fc9",
+    "glow": "#ffd36a"
+   },
+   "variants": [
+    {
+     "name": "Moss",
+     "colors": {
+      "primary": "#2a3326",
+      "secondary": "#6b8f3a",
+      "glow": "#d6ff8a"
+     }
+    },
+    {
+     "name": "Crimson",
+     "colors": {
+      "primary": "#3a1a22",
+      "secondary": "#c93a4a",
+      "glow": "#ffc36a"
+     }
+    }
+   ],
+   "legacy": [
+    "v213",
+    "v215"
+   ],
+   "wire": "v215",
+   "conflicts": [
+    "companion"
+   ],
+   "tags": [
+    "witch",
+    "hat",
+    "magic"
+   ],
+   "blurb": "A crooked pointed hat with a glowing buckle.",
+   "thumbYaw": 150,
+   "model": "witch_hat",
+   "texture": "witch_hat",
+   "scale": [
+    80,
+    120
+   ]
+  },
+  {
+   "id": "headphones",
+   "name": "Studio Headphones",
+   "slot": "head",
+   "collection": "cyber",
+   "height": 2,
+   "colors": {
+    "primary": "#2a2d36",
+    "secondary": "#4a5060",
+    "glow": "#5fd4ff"
+   },
+   "variants": [
+    {
+     "name": "White",
+     "colors": {
+      "primary": "#e6e8ee",
+      "secondary": "#b8bcc8",
+      "glow": "#7bffd0"
+     }
+    },
+    {
+     "name": "Magenta",
+     "colors": {
+      "primary": "#2a2330",
+      "secondary": "#4a3a50",
+      "glow": "#ff5fd4"
+     }
+    }
+   ],
+   "tags": [
+    "music",
+    "tech"
+   ],
+   "blurb": "Over-ear headphones with glowing rings.",
+   "thumbYaw": 120,
+   "model": "headphones",
+   "texture": "headphones",
+   "scale": [
+    80,
+    120
+   ]
+  },
+  {
+   "id": "visor",
+   "name": "Neon Visor",
+   "slot": "face",
+   "collection": "cyber",
+   "colors": {
+    "primary": "#23262e",
+    "glow": "#5fd4ff"
+   },
+   "variants": [
+    {
+     "name": "Crimson",
+     "colors": {
+      "primary": "#23262e",
+      "glow": "#ff4a5a"
+     }
+    },
+    {
+     "name": "Toxic",
+     "colors": {
+      "primary": "#23262e",
+      "glow": "#8aff5a"
+     }
+    }
+   ],
+   "tags": [
+    "tech",
+    "glasses"
+   ],
+   "blurb": "A wraparound visor with a scanning glow.",
+   "thumbYaw": 150,
+   "model": "visor",
+   "texture": "visor",
+   "scale": [
+    80,
+    120
+   ]
+  },
+  {
+   "id": "round_glasses",
+   "name": "Round Glasses",
+   "slot": "face",
+   "collection": "minimalist",
+   "colors": {
+    "secondary": "#2a2630",
+    "accent": "#9fd8e6"
+   },
+   "variants": [
+    {
+     "name": "Gold",
+     "colors": {
+      "secondary": "#c9a24a",
+      "accent": "#ffe7a0"
+     }
+    },
+    {
+     "name": "Rose",
+     "colors": {
+      "secondary": "#c98a92",
+      "accent": "#ffc0d0"
+     }
+    }
+   ],
+   "tags": [
+    "glasses",
+    "simple"
+   ],
+   "blurb": "Thin round frames with tinted lenses.",
+   "thumbYaw": 150,
+   "model": "round_glasses",
+   "texture": "round_glasses",
+   "scale": [
+    80,
+    120
+   ]
+  },
+  {
+   "id": "phantom_mask",
+   "name": "Phantom Mask",
+   "slot": "face",
+   "collection": "phantom",
+   "colors": {
+    "primary": "#e8eef2",
+    "glow": "#9fd8e6"
+   },
+   "variants": [
+    {
+     "name": "Shade",
+     "colors": {
+      "primary": "#2a2a34",
+      "glow": "#c79bff"
+     }
+    },
+    {
+     "name": "Bone",
+     "colors": {
+      "primary": "#e0d6c0",
+      "glow": "#ff7a5a"
+     }
+    }
+   ],
+   "tags": [
+    "ghost",
+    "mask"
+   ],
+   "blurb": "A translucent porcelain mask with glowing eyes.",
+   "thumbYaw": 150,
+   "model": "phantom_mask",
+   "texture": "phantom_mask",
+   "scale": [
+    80,
+    120
+   ]
+  },
+  {
+   "id": "fox_ears",
+   "name": "Fox Ears",
+   "slot": "ears",
+   "collection": "minimalist",
+   "anim": "accessory",
+   "colors": {
+    "primary": "#e0823a",
+    "secondary": "#f4e6d6"
+   },
+   "variants": [
+    {
+     "name": "Arctic",
+     "colors": {
+      "primary": "#e8eef2",
+      "secondary": "#c8d0dc"
+     }
+    },
+    {
+     "name": "Midnight",
+     "colors": {
+      "primary": "#2a2433",
+      "secondary": "#8a6ac9"
+     }
+    }
+   ],
+   "legacy": [
+    "v202",
+    "v214",
+    "v218",
+    "binary"
+   ],
+   "wire": "v218",
+   "tags": [
+    "fox",
+    "ears",
+    "animal"
+   ],
+   "blurb": "Pointed fox ears that twitch now and then.",
+   "thumbYaw": 150,
+   "model": "fox_ears",
+   "texture": "fox_ears",
+   "scale": [
+    80,
+    120
+   ]
+  },
+  {
+   "id": "cat_ears",
+   "name": "Cat Ears",
+   "slot": "ears",
+   "collection": "minimalist",
+   "anim": "accessory",
+   "colors": {
+    "primary": "#3a3540",
+    "secondary": "#e6a8b8"
+   },
+   "variants": [
+    {
+     "name": "Ginger",
+     "colors": {
+      "primary": "#d98a4a",
+      "secondary": "#f4c8b8"
+     }
+    },
+    {
+     "name": "Snow",
+     "colors": {
+      "primary": "#ecebf0",
+      "secondary": "#f0b8c8"
+     }
+    }
+   ],
+   "legacy": [
+    "v207",
+    "v210"
+   ],
+   "wire": "v210",
+   "tags": [
+    "cat",
+    "ears",
+    "animal"
+   ],
+   "blurb": "Small cat ears with soft pink insides.",
+   "thumbYaw": 150,
+   "model": "cat_ears",
+   "texture": "cat_ears",
+   "scale": [
+    80,
+    120
+   ]
+  },
+  {
+   "id": "fox_tail",
+   "name": "Fox Tail",
+   "slot": "tail",
+   "collection": "minimalist",
+   "anim": "tail",
+   "colors": {
+    "primary": "#e0823a",
+    "secondary": "#f4ece2"
+   },
+   "variants": [
+    {
+     "name": "Arctic",
+     "colors": {
+      "primary": "#e8eef2",
+      "secondary": "#ffffff"
+     }
+    },
+    {
+     "name": "Midnight",
+     "colors": {
+      "primary": "#2a2433",
+      "secondary": "#b39bff"
+     }
+    }
+   ],
+   "tags": [
+    "fox",
+    "tail",
+    "animal"
+   ],
+   "blurb": "A bushy tail that sways as you move.",
+   "thumbYaw": 100,
+   "model": "fox_tail",
+   "texture": "fox_tail",
+   "scale": [
+    80,
+    120
+   ]
+  },
+  {
+   "id": "demon_tail",
+   "name": "Demon Tail",
+   "slot": "tail",
+   "collection": "infernal",
+   "anim": "tail",
+   "colors": {
+    "primary": "#3a2a2e",
+    "secondary": "#c93a3a",
+    "glow": "#ff7a3d"
+   },
+   "variants": [
+    {
+     "name": "Void",
+     "colors": {
+      "primary": "#1f1a2a",
+      "secondary": "#7b4fc9",
+      "glow": "#b77bff"
+     }
+    },
+    {
+     "name": "Ash",
+     "colors": {
+      "primary": "#4a4650",
+      "secondary": "#9a96a4",
+      "glow": "#ffd36a"
+     }
+    }
+   ],
+   "tags": [
+    "demon",
+    "tail"
+   ],
+   "blurb": "A whip-thin tail ending in a spade.",
+   "thumbYaw": 100,
+   "model": "demon_tail",
+   "texture": "demon_tail",
+   "scale": [
+    80,
+    120
+   ]
+  },
+  {
+   "id": "floating_crystal",
+   "name": "Floating Crystal",
+   "slot": "back",
+   "collection": "arcane",
+   "anim": "accessory",
+   "colors": {
+    "accent": "#7b4fc9",
+    "glow": "#d6b8ff"
+   },
+   "variants": [
+    {
+     "name": "Frost",
+     "colors": {
+      "accent": "#4a8fc9",
+      "glow": "#c8f0ff"
+     }
+    },
+    {
+     "name": "Emerald",
+     "colors": {
+      "accent": "#2a9a6a",
+      "glow": "#b8ffd8"
+     }
+    }
+   ],
+   "tags": [
+    "magic",
+    "floating",
+    "glow"
+   ],
+   "blurb": "A crystal that hovers by your shoulder with orbiting shards.",
+   "thumbYaw": 200,
+   "model": "floating_crystal",
+   "texture": "floating_crystal",
+   "scale": [
+    80,
+    120
+   ]
+  },
+  {
+   "id": "grimoire",
+   "name": "Grimoire",
+   "slot": "back",
+   "collection": "arcane",
+   "anim": "accessory",
+   "colors": {
+    "primary": "#4a2a3a",
+    "secondary": "#c9a24a",
+    "glow": "#ffd36a"
+   },
+   "variants": [
+    {
+     "name": "Abyss",
+     "colors": {
+      "primary": "#1f2a3a",
+      "secondary": "#8aa0c0",
+      "glow": "#7bd0ff"
+     }
+    },
+    {
+     "name": "Verdant",
+     "colors": {
+      "primary": "#2a3a26",
+      "secondary": "#c9a24a",
+      "glow": "#b8ff8a"
+     }
+    }
+   ],
+   "tags": [
+    "magic",
+    "book",
+    "floating"
+   ],
+   "blurb": "A rune-bound spellbook that floats beside you.",
+   "thumbYaw": 220,
+   "model": "grimoire",
+   "texture": "grimoire",
+   "scale": [
+    80,
+    120
+   ]
+  },
+  {
+   "id": "moon_blade",
+   "name": "Moon Blade",
+   "slot": "back",
+   "collection": "eclipse",
+   "colors": {
+    "primary": "#c8ccd6",
+    "secondary": "#2b2733",
+    "accent": "#5a4a6a",
+    "glow": "#e8f0ff"
+   },
+   "variants": [
+    {
+     "name": "Blood",
+     "colors": {
+      "primary": "#8a8f9a",
+      "secondary": "#2b1a1a",
+      "accent": "#5a2a2a",
+      "glow": "#ff5a4a"
+     }
+    },
+    {
+     "name": "Sun",
+     "colors": {
+      "primary": "#d6c8a8",
+      "secondary": "#3a2f1a",
+      "accent": "#6a4a2a",
+      "glow": "#ffd36a"
+     }
+    }
+   ],
+   "tags": [
+    "weapon",
+    "crescent"
+   ],
+   "blurb": "A crescent blade slung across your back.",
+   "thumbYaw": 20,
+   "model": "moon_blade",
+   "texture": "moon_blade",
+   "scale": [
+    80,
+    120
+   ]
+  },
+  {
+   "id": "satchel",
+   "name": "Wanderer Satchel",
+   "slot": "back",
+   "collection": "minimalist",
+   "colors": {
+    "primary": "#7a5a3e",
+    "secondary": "#4a3626",
+    "accent": "#c9a24a"
+   },
+   "variants": [
+    {
+     "name": "Canvas",
+     "colors": {
+      "primary": "#a8a48a",
+      "secondary": "#5a564a",
+      "accent": "#c8ccd6"
+     }
+    },
+    {
+     "name": "Midnight",
+     "colors": {
+      "primary": "#2a2d3a",
+      "secondary": "#1a1c24",
+      "accent": "#c9a24a"
+     }
+    }
+   ],
+   "tags": [
+    "bag",
+    "simple"
+   ],
+   "blurb": "A leather satchel on a cross-body strap.",
+   "thumbYaw": 300,
+   "model": "satchel",
+   "texture": "satchel",
+   "scale": [
+    80,
+    120
+   ]
+  },
+  {
+   "id": "scarf",
+   "name": "Knit Scarf",
+   "slot": "neck",
+   "collection": "minimalist",
+   "anim": "accessory",
+   "colors": {
+    "primary": "#b8423a",
+    "secondary": "#f0e6d6"
+   },
+   "variants": [
+    {
+     "name": "Frost",
+     "colors": {
+      "primary": "#3a6ab8",
+      "secondary": "#e6eef8"
+     }
+    },
+    {
+     "name": "Forest",
+     "colors": {
+      "primary": "#2f6a4a",
+      "secondary": "#e8d8a8"
+     }
+    }
+   ],
+   "tags": [
+    "scarf",
+    "winter",
+    "simple"
+   ],
+   "blurb": "A striped scarf whose ends trail in the wind.",
+   "thumbYaw": 20,
+   "model": "scarf",
+   "texture": "scarf",
+   "scale": [
+    80,
+    120
+   ]
+  },
+  {
+   "id": "rune_band",
+   "name": "Rune Band",
+   "slot": "wrist",
+   "collection": "arcane",
+   "colors": {
+    "primary": "#2c2440",
+    "accent": "#c9a24a",
+    "glow": "#b77bff"
+   },
+   "variants": [
+    {
+     "name": "Frost",
+     "colors": {
+      "primary": "#24303a",
+      "accent": "#c8ccd6",
+      "glow": "#7bd0ff"
+     }
+    },
+    {
+     "name": "Ember",
+     "colors": {
+      "primary": "#3a2424",
+      "accent": "#c9a24a",
+      "glow": "#ff8a4a"
+     }
+    }
+   ],
+   "tags": [
+    "magic",
+    "bracelet"
+   ],
+   "blurb": "A wrist band etched with glowing runes.",
+   "thumbYaw": 120,
+   "model": "rune_band",
+   "texture": "rune_band",
+   "scale": [
+    80,
+    120
+   ]
   }
  ]
 }

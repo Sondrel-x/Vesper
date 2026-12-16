@@ -142,5 +142,11 @@ test('2.2 clients exchange full looks; 2.1 clients keep seeing legacy outfits',a
       assert.equal((await send(a,{look:bad}))[0],400,String(bad));
     assert.equal((await send(a,{look:'sondrel_void'}))[0],403);
     assert.equal((await send(s,{look:'sondrel_void~h'}))[0],200);
+    assert.equal((await send(a,{look,emote:'wave'}))[0],200);
+    assert.equal((await send(b,{look:''}))[1].emotes[alice],'wave');
+    assert.equal((await send(a,{look,emote:''}))[0],200);
+    assert.equal((await send(b,{look:''}))[1].emotes[alice],undefined);
+    for(const bad of ['Wave','w'.repeat(25),'../x',7])
+      assert.equal((await send(a,{look,emote:bad}))[0],400,String(bad));
   }finally{await new Promise(resolve=>server.close(resolve));}
 });

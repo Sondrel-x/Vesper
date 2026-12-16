@@ -11,6 +11,6 @@ import vesper.cosmetics.Cosmetics;
 abstract class CapeSkinMixin {
     @Inject(method="method_62604",at=@At("TAIL"))
     private void vesperCape(class_11890 avatar, class_10055 state, float delta, CallbackInfo ci) {
-        if (!avatar.method_7325()) Cosmetics.extract(avatar,state);
+        if (!avatar.method_7325()) {Cosmetics.extract(avatar,state);vesper.cosmetics.Emotes.extract(avatar,state);}
     }
 }

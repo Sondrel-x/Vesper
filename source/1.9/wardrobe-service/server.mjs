@@ -42,7 +42,7 @@ export function createPresence(verify = verifyMinecraft, now = Date.now) {
       res.end(JSON.stringify(body));
     }
     try {
-      if (req.method === 'GET' && req.url === '/health') return reply(200,{version:'2.2',catalog:2,looks:true});
+      if (req.method === 'GET' && req.url === '/health') return reply(200,{version:'2.2',catalog:2,looks:true,emotes:true});
       if (req.method !== 'POST') fail(405);
       const ip = req.socket.remoteAddress;
       let quota = rate.get(ip);
@@ -90,6 +90,7 @@ export function createPresence(verify = verifyMinecraft, now = Date.now) {
       const legacy=outfit.split(',').filter(id=>slots.some(group=>group.includes(id))).join(',') || 'badge';
       if (legacy!==data.style) fail(400);
       if (!validLook(data.look)) fail(400);
+      if (data.emote !== undefined && (typeof data.emote !== 'string' || !/^[a-z_]{0,24}$/.test(data.emote))) fail(400);
       if (lookIds(data.look).some(id => owners.has(id) && owners.get(id)!==session.id && owners.get('sondrel_void')!==session.id)) fail(403);
       if (outfit.split(',').some(id => owners.has(id) && owners.get(id)!==session.id && owners.get('sondrel_void')!==session.id)) fail(403);
       let fullOutfit=outfit;
@@ -100,15 +101,16 @@ export function createPresence(verify = verifyMinecraft, now = Date.now) {
         fullOutfit=outfit==='badge'?data.extraWing:outfit+','+data.extraWing;
         if(fullOutfit.length>64) fail(400);
       }
-      online.set(session.id,{style:data.style,outfit,fullOutfit,look:typeof data.look==='string'?data.look:undefined,key,until:now()+45000});
-      const players = {}, looks = {};
+      online.set(session.id,{style:data.style,outfit,fullOutfit,look:typeof data.look==='string'?data.look:undefined,emote:data.emote||'',key,until:now()+45000});
+      const players = {}, looks = {}, emotes = {};
       for (const id of data.players) {
         const p = online.get(id);
         if (!p || p.until <= now()) continue;
         players[id] = data.catalog===2 ? (data.wingCollection===true?p.fullOutfit:p.outfit) : p.style;
         if (data.look !== undefined && p.look !== undefined) looks[id] = p.look;
+        if (data.look !== undefined && p.emote) emotes[id] = p.emote;
       }
-      reply(200, data.look !== undefined ? {players, looks} : {players});
+      reply(200, data.look !== undefined ? {players, looks, emotes} : {players});
     } catch (error) { reply(error.status || 503,{}); }
   });
   server.on('close',()=>clearInterval(timer));

@@ -41,3 +41,24 @@ v306	Eclipse Dust	Auras	Eclipse		aura
 v310	Halo Wake	Auras	Celestial		aura
 v316	Violet Flare	Auras	The Void		aura
 v317	Garnet Rain	Auras	Fallen		aura
+celestial_halo	Celestial Halo	Halos	Celestial		halo
+broken_halo	Broken Halo	Halos	Fallen		halo
+eclipse_ring	Eclipse Ring	Halos	Eclipse		halo
+vesper_crown	Vesper Crown	Headwear	The Void		head
+demon_horns	Demon Horns	Headwear	Infernal		head
+frost_antlers	Frost Antlers	Headwear	Glacial		head
+witch_hat	Arcane Hat	Headwear	Arcane		head
+headphones	Studio Headphones	Headwear	Cyber		head
+visor	Neon Visor	Face	Cyber		face
+round_glasses	Round Glasses	Face	Minimalist		face
+phantom_mask	Phantom Mask	Face	Phantom		face
+fox_ears	Fox Ears	Ears	Minimalist		ears
+cat_ears	Cat Ears	Ears	Minimalist		ears
+fox_tail	Fox Tail	Tails	Minimalist		tail
+demon_tail	Demon Tail	Tails	Infernal		tail
+floating_crystal	Floating Crystal	Back	Arcane		back
+grimoire	Grimoire	Back	Arcane		back
+moon_blade	Moon Blade	Back	Eclipse		back
+satchel	Wanderer Satchel	Back	Minimalist		back
+scarf	Knit Scarf	Scarves	Minimalist		neck
+rune_band	Rune Band	Wrist	Arcane		wrist

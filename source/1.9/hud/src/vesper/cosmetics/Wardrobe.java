@@ -155,6 +155,7 @@ public final class Wardrobe {
         return p==null||p.hidden()?null:p.item().id();
     }
     public static void tick(class_310 mc){
+        EmoteWheel.tick(mc);
         var session=mc.method_1548();
         UUID id=session.method_44717();
         var network=mc.field_1724==null ? null : mc.method_1562();
@@ -162,7 +163,7 @@ public final class Wardrobe {
         URI wanted=online?endpoint():null;
         if(connection!=network || !Objects.equals(self,id) || !Objects.equals(service,wanted)){
             if(service!=null)Presence.leave(service);
-            next=0;expires=0;failures=0;peers=Map.of();pending=null;paths.clear();WorldTrails.clear();
+            next=0;expires=0;failures=0;peers=Map.of();Emotes.peers(Map.of());pending=null;paths.clear();WorldTrails.clear();
             status=wanted==null?"Local world":"Connecting…";
             connection=network;self=id;service=wanted;
         }
@@ -182,6 +183,7 @@ public final class Wardrobe {
         if(pending!=null && pending.isDone()){
             try{
                 peers=pending.join();
+                Emotes.peers(Presence.emotes);
                 expires=now+TimeUnit.SECONDS.toNanos(45);
                 failures=0;
                 var own=peers.get(id);
@@ -196,7 +198,8 @@ public final class Wardrobe {
             pending=null;
         }
         if((next!=0 && now<next) || pending!=null)return;
-        next=now+TimeUnit.SECONDS.toNanos(10);
+        // Faster while other Vesper players are around, so their emotes and outfit changes show sooner.
+        next=now+TimeUnit.SECONDS.toNanos(peers.size()>1?5:10);
         var roster=new LinkedHashSet<String>();
         roster.add(id.toString().replace("-",""));
         for(var entry:network.method_2880()){
