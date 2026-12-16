@@ -39,6 +39,9 @@ public final class CrashDoctor {
     private String report;
     private final Set<String> shaders = new LinkedHashSet<>();
     private String culprit, culpritFrame;
+    /** A mixin aimed at a NAMED Minecraft class (net.minecraft.client.X, not net.minecraft.class_123): the jar was built
+     *  without remapping, so it cannot work in a normal install. Seen in the log even when the game hangs instead of crashing. */
+    private static final Pattern UNMAPPED = pattern("@Mixin target net[./]minecraft[./](?!class_)[a-z]\\w*[./]\\S+ was not found \\S+ from mod ([\\w-]+)");
     private static final Pattern FRAME = pattern("^\\s+at (?:[\\w.-]+//)?([\\w$]+(?:\\.[\\w$]+)+)\\.[\\w$<>]+\\(");
     private static final Pattern MOD_LINE = pattern("^\\t\\t+([a-z0-9_-]+): ");
     private static final Set<String> GENERIC = Set.of("core","common","client","util","utils","api","impl","mixin","mixins","main","base","render","config","lib","mods","world");
@@ -106,6 +109,9 @@ public final class CrashDoctor {
                 String id=remove.containsKey(m.group(1))?m.group(1):Objects.requireNonNullElse(m.group(2),m.group(3));
                 add("MOD_CONFLICT","Two installed mods cannot run together.",line,fix("REMOVE_MOD",id,1));
             }
+            m=UNMAPPED.matcher(line);
+            if(m.find())
+                add("UNMAPPED_MOD","A mod was built for a development setup and cannot load in a normal game: "+m.group(1)+".",line,fix("DISABLE_MOD",m.group(1),0));
             m=MIXIN.matcher(line);
             if(m.find() || (lower.contains("fail") || lower.contains("exception") || lower.contains("error"))
                     && (m=MIXIN_FILE.matcher(line)).find())
