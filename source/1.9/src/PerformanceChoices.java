@@ -48,8 +48,26 @@ final class PerformanceChoices {
         Map.entry("optis","Optis"),Map.entry("gnetum","Gnetum"),Map.entry("scalablelux","ScalableLux"),
         Map.entry("lomka","Lomka"),Map.entry("asynclogger","Async Logger"),
         Map.entry("asyncparticles","AsyncParticles"),Map.entry("ixeris","Ixeris"),
-        Map.entry("exordium","Exordium"),Map.entry("perceptiframe","PerceptiFrame"),Map.entry("ayg7iYUG","FPSFlow"));
+        Map.entry("exordium","Exordium"),
+        Map.entry("tekst","Tekst"),Map.entry("debugify","Debugify"),Map.entry("vmp","Very Many Players"),Map.entry("sspb","Sodium Shadowy Path Blocks"),
+        Map.entry("log-cleaner","Log Cleaner"),Map.entry("structure-layout-optimizer","Structure Layout Optimizer"),Map.entry("cull-fewer-leaves","Cull Fewer Leaves"),
+        Map.entry("fastershadowmapper","Faster Shadow Mapper"),Map.entry("sciophobia","Sciophobia"),Map.entry("windows-priority-boost","Windows Priority Boost"),
+        Map.entry("macos-input-fixes","macOS Input Fixes"),Map.entry("fix-keyboard-on-linux","Fix Keyboard on Linux"),Map.entry("gla","GLA"),Map.entry("slipstream","Slipstream"),Map.entry("perceptiframe","PerceptiFrame"),Map.entry("ayg7iYUG","FPSFlow"));
     static final Map<String,String> tips=Map.ofEntries(
+        Map.entry("tekst","Caches text so menus, chat and the HUD draw faster."),
+        Map.entry("debugify","Fixes dozens of vanilla bugs, some of which waste frames."),
+        Map.entry("vmp","Speeds up the built-in server that runs your singleplayer worlds."),
+        Map.entry("sspb","Fixes path block shading under Sodium."),
+        Map.entry("log-cleaner","Stops log spam that slows the game down."),
+        Map.entry("structure-layout-optimizer","Speeds up structure generation in new chunks."),
+        Map.entry("cull-fewer-leaves","Skips hidden leaf faces while keeping trees looking full."),
+        Map.entry("fastershadowmapper","Speeds up shader shadows (with Iris)."),
+        Map.entry("sciophobia","Text shadow options. Hiding shadows saves a little performance."),
+        Map.entry("windows-priority-boost","Gives Minecraft higher CPU priority on Windows."),
+        Map.entry("macos-input-fixes","Fixes scrolling and keyboard issues on macOS."),
+        Map.entry("fix-keyboard-on-linux","Fixes stuck and missed keys on Linux."),
+        Map.entry("gla","Modern OpenGL on Apple Silicon Macs (macOS 15.4+)."),
+        Map.entry("slipstream","Sends frames straight to the macOS compositor."),
         Map.entry("sodium-extra","Adds controls for animations, particles and rendering."),
         Map.entry("entity-view-distance","Set separate view distances for entities."),
         Map.entry("block-entity-rd","Limit distant block entity rendering."),
@@ -95,15 +113,19 @@ final class PerformanceChoices {
     // One tested default on top of the core group (Sodium, Lithium, FerriteCore, ImmediatelyFast,
     // Entity Culling, More Culling, Dynamic FPS). Each of these is widely used and does not
     // overlap with another entry. Everything else stays available under Advanced.
-    static final Set<String> FPS_MODS=Set.of("sodium-extra","scalablelux","fastquit","modernfix","krypton");
-    private static final Set<String> FPS_GROUPS=Set.of("krypton");
+    // The tested Optimal FPS set: Vesper's core plus the full client performance list
+    // that OneClient 2.15 ships for 1.21.11 (minus Polyfrost's own closed mods).
+    static final Set<String> FPS_MODS=Set.of("sodium-extra","scalablelux","fastquit","modernfix","krypton",
+        "gnetum","asynclogger","obe","fastserverpings","quick-pack","language-reload",
+        "particle_core","zfastnoise","ixeris","c2me-fabric","tekst","debugify","vmp","sspb","log-cleaner","structure-layout-optimizer");
+    private static final Set<String> FPS_GROUPS=Set.of("krypton","c2me-fabric","oneclient");
     static JButton optimalButton(Map<Engine.Mod,JCheckBox> additions,Map<String,JCheckBox> toggles){
         return optimalButton(additions,toggles,false);
     }
     static JButton optimalButton(Map<Engine.Mod,JCheckBox> additions,Map<String,JCheckBox> toggles,boolean distant){
         var button=Look.button(distant?"Optimal FPS + Distant Terrain":"Optimal FPS",true);
         button.setToolTipText(distant?"The recommended mods plus Voxy distant terrain. Distant terrain costs GPU time and memory."
-            :"Sodium Extra, ScalableLux, ModernFix, Krypton and FastQuit on top of the core mods. Other additions are switched off; Undo puts them back.");
+            :"The full tested set: core mods plus Sodium Extra, ModernFix, C2ME, Gnetum, Tekst, Debugify, VMP, Ixeris and more. Other additions are switched off; Undo puts them back.");
         button.addActionListener(event->{
             var before=new LinkedHashMap<JCheckBox,Boolean>();
             additions.values().forEach(box->before.put(box,box.isSelected()));
@@ -112,7 +134,7 @@ final class PerformanceChoices {
             additions.forEach((mod,box)->box.setSelected(FPS_MODS.contains(mod.slug())));
             toggles.forEach((group,box)->{
                 if(FPS_GROUPS.contains(group))box.setSelected(true);
-                else if(group.equals("extra-render"))box.setSelected(false);
+                else if(group.equals("extra-render")||group.equals("fast-ip-ping"))box.setSelected(false);
                 else if(group.equals("terrain")||group.equals("voxy-extra"))box.setSelected(distant);
             });
             button.putClientProperty("fpsApplied",Boolean.TRUE);

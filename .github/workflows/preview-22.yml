@@ -46,6 +46,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/vesper-mods
+          key: catalog-${{ hashFiles('source/1.9/resources/catalog.tsv') }}
+          restore-keys: catalog-
+      - name: Check preset metadata against the pinned catalog jars
+        run: python3 source/1.9/tools/preset_metadata.py ~/.cache/vesper-mods --check
       - name: Bake wardrobe artwork
         run: |
           sudo apt-get update -qq

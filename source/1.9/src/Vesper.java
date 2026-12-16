@@ -397,13 +397,13 @@ public final class Vesper extends JFrame {
         PerformanceChoices.presetRows(e,p,pane,installed,additions);
         pane.add(label("Preset features",15,true));
         var toggles=new LinkedHashMap<String,JCheckBox>();
-        String[][] options={{"extra-render","Better Block Entities + BadOptimizations (some PvP servers may ban you)"},{"threadtweak","ThreadTweak • thread scheduling"},{"zoom","Zoomify • adjustable in-game zoom"},{"oneclient","Extra performance pack • Particle Core, ZFastNoise (ModernFix is in Optimal FPS)"},{"terrain","Distant terrain • Voxy + LOD Server Support"},{"maps","Xaero’s world map and minimap (SMP)"},{"voxy-extra","Voxy Extra settings (also enables distant terrain)"},{"iris","Iris shader support"},{"essential","Essential social features"},{"krypton","Krypton networking"},{"fast-ip-ping","Fast IP Ping"},{"fadeless","Fadeless transitions"},{"c2me-fabric","C2ME parallel chunk processing"}};
+        String[][] options={{"extra-render","Better Block Entities + BadOptimizations (some PvP servers may ban you)"},{"threadtweak","ThreadTweak • thread scheduling"},{"zoom","Zoomify • adjustable in-game zoom"},{"oneclient","Extended performance set • Tekst, Debugify, VMP, Particle Core, ZFastNoise and more"},{"terrain","Distant terrain • Voxy + LOD Server Support"},{"maps","Xaero’s world map and minimap (SMP)"},{"voxy-extra","Voxy Extra settings (also enables distant terrain)"},{"iris","Iris shader support"},{"essential","Essential social features"},{"krypton","Krypton networking"},{"fast-ip-ping","Fast IP Ping"},{"fadeless","Fadeless transitions"},{"c2me-fabric","C2ME parallel chunk processing"}};
         for(var item:options){if(e.catalog.stream().noneMatch(m->m.group().equals(item[0])))continue;var cb=new JCheckBox(item[1],groups.contains(item[0]));toggles.put(item[0],cb);pane.add(cb);}
         var ping=e.catalog.stream().filter(m->m.slug().equals("fast-ip-ping")).findFirst().orElseThrow();
         var pingItem=installed.get(ping);
         var pingBox=toggles.get("fast-ip-ping");
         if(pingItem!=null)pingBox.setSelected(pingItem.on());
-        var enablePerformance=button("Enable all standard options",false);
+        var enablePerformance=button("Turn on all standard options",false);
         enablePerformance.addActionListener(ev->{PerformanceChoices.enableStandard(additions);toggles.get("extra-render").setSelected(false);for(String group:List.of("krypton","fast-ip-ping")){
             var box=toggles.get(group);if(box!=null)box.setSelected(true);
         }});

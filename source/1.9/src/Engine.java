@@ -145,9 +145,22 @@ final class Engine {
     void extras(Profile p,Set<String> groups)throws IOException{
         Path f=ProfileUpgrade.settings(p.dir,"vesper.properties");var props=read(f);props.setProperty("visualDefaults","2");props.setProperty("extras",String.join(",",groups));save(f,props);
     }
+    /** Fixes picked for this computer's operating system, like OneClient's bundle does. */
+    static Set<String> osGroups(boolean optimal){
+        String os=System.getProperty("os.name","").toLowerCase(Locale.ROOT);var out=new HashSet<String>();
+        if(os.contains("win"))out.add("os-windows");
+        else if(os.contains("mac")){out.add("os-mac");
+            // GLA and Slipstream need Apple Silicon on macOS 15.4 or newer.
+            if(optimal&&System.getProperty("os.arch","").equals("aarch64")&&macAtLeast(System.getProperty("os.version",""),15,4))out.add("mac-boost");}
+        else out.add("os-linux");
+        return out;
+    }
+    static boolean macAtLeast(String version,int major,int minor){
+        try{var parts=version.split("\\.");int a=Integer.parseInt(parts[0]),b=parts.length>1?Integer.parseInt(parts[1]):0;return a>major||(a==major&&b>=minor);}catch(RuntimeException e){return false;}
+    }
     List<Mod> chosen(Profile p,Set<String> groups)throws IOException{
         if(p.kind.equals("Custom"))return List.of();
-        var gs=new HashSet<>(groups);gs.add("core");if(p.kind.equals("FPS + QoL"))gs.add("qol");
+        var gs=new HashSet<>(groups);gs.add("core");if(p.kind.equals("FPS + QoL"))gs.add("qol");gs.addAll(osGroups(gs.contains("fps-defaults")));
         Set<String> ids=new HashSet<>();for(var m:catalog)if(gs.contains(m.group)||(gs.contains("fps-defaults")&&PerformanceChoices.FPS_MODS.contains(m.slug))||(p.kind.equals("Competitive PvP")&&m.slug.equals("modernfix")))ids.add(m.id);
         boolean added;do{added=false;for(var m:catalog)if(ids.contains(m.id))added|=ids.addAll(m.deps);}while(added);
         var state=read(Content.stateFile(p));var result=new ArrayList<Mod>();

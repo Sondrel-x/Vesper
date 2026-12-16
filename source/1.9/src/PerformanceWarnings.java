@@ -14,7 +14,7 @@ final class PerformanceWarnings {
         var out=new ArrayList<String>();
         overlap(out,s,"HUD caching","gnetum","exordium");
         overlap(out,s,"Block entity rendering","better-block-entities","fastchest-revived","obe");
-        overlap(out,s,"Leaf rendering","cull-leaves","optileaves-fabric");
+        overlap(out,s,"Leaf rendering","cull-leaves","cull-fewer-leaves","optileaves-fabric");
         overlap(out,s,"Language reload","language-reload","lazy-language-loader");
         overlap(out,s,"Adaptive particle limits","smart-particles","particull");
         if(s.contains("asyncparticles")&&s.contains("c2me-fabric"))out.add("AsyncParticles + C2ME can cause issues on some systems. Test separately if the game stalls.");
@@ -36,7 +36,7 @@ final class PerformanceWarnings {
         if(s.contains("ayg7iYUG")&&(s.contains("gnetum")||s.contains("exordium")||s.contains("entityculling")))
             out.add("FPSFlow overlaps HUD or entity optimizers. Use Tune rendering or disable FPSFlow.");
         if(s.contains("voxy")&&s.contains("iris"))out.add("If shaders are active, use a shader pack with explicit Voxy support.");
-        if(s.contains("moreculling")&&(s.contains("cull-leaves")||s.contains("optileaves-fabric")))
+        if(s.contains("moreculling")&&(s.contains("cull-leaves")||s.contains("cull-fewer-leaves")||s.contains("optileaves-fabric")))
             out.add("A leaf optimizer is selected with More Culling. Avoid enabling leaf culling in both.");
         return out;
     }
