@@ -53,6 +53,8 @@ final class CrashRepair {
                 case "USE_JAVA" -> "A mod needs Java "+fix.detail()+". Turn that mod off, or use a version of it made for Java 21.";
                 case "INSTALL_MOD" -> "A required mod is missing: "+fix.target()+". Use Auto-fix under Content to install it.";
                 case "UPDATE_DRIVER" -> "Update your graphics driver from your GPU maker's website.";
+                case "REMOVE_JVM_FLAGS" -> "Java itself crashed. Remove any extra Java arguments you added (experimental options), then try again.";
+                case "UPDATE_JAVA" -> "If it happens again, update Java (Vesper downloads its own Java when you reinstall the profile's runtime).";
                 case "USE_DEDICATED_GPU" -> "On laptops, set Vesper to use the dedicated graphics card.";
                 case "DISABLE_SHADERS" -> "Turn off the shader pack, then try again.";
                 case "REPLACE_MOD" -> "Replace "+fix.target()+" with the version made for Minecraft 1.21.11.";

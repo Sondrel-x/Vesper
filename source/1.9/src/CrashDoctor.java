@@ -137,9 +137,15 @@ public final class CrashDoctor {
         var lines=lines(path);
         String name=path.getFileName().toString();
         report=name;
-        if(name.startsWith("hs_err_pid"))
-            add("NATIVE_CRASH","Java crashed in native code.",lines.stream().filter(s->s.contains("EXCEPTION_") || s.contains("SIGSEGV")).findFirst().orElse(name),
-                    fix("UPDATE_DRIVER","",2));
+        if(name.startsWith("hs_err_pid")){
+            String evidence=lines.stream().filter(s->s.contains("EXCEPTION_") || s.contains("SIGSEGV")).findFirst().orElse(name);
+            // Crash inside the JVM itself (jvm.dll / libjvm, or a JIT compiler thread): a Java problem, not the graphics driver.
+            boolean jvm=lines.stream().anyMatch(s->s.matches("#\\s+V\\s+\\[(jvm\\.dll|libjvm\\.so|libjvm\\.dylib).*")
+                    || s.startsWith("Current thread") && s.contains("CompilerThread"));
+            if(jvm)add("JVM_CRASH","Java itself crashed (inside the JVM, not in a mod or the graphics driver).",evidence,
+                    fix("REMOVE_JVM_FLAGS","",0),fix("UPDATE_JAVA","",1));
+            else add("NATIVE_CRASH","Java crashed in native code.",evidence,fix("UPDATE_DRIVER","",2));
+        }
         scan(lines);
         if(culprit==null)culprit(lines);
     }

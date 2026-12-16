@@ -1,0 +1,108 @@
+#
+# A fatal error has been detected by the Java Runtime Environment:
+#
+#  EXCEPTION_ACCESS_VIOLATION (0xc0000005) at pc=0x00007ffcb4e7c2df, pid=4648, tid=46136
+#
+# JRE version: OpenJDK Runtime Environment Zulu25.38+201-CA (25.0.5.1+2) (build 25.0.5.1+2-LTS)
+# Java VM: OpenJDK 64-Bit Server VM Zulu25.38+201-CA (25.0.5.1+2-LTS, mixed mode, sharing, tiered, compressed oops, compact obj headers, g1 gc, windows-amd64)
+# Problematic frame:
+# V  [jvm.dll+0x27c2df]
+#
+# No core dump will be written. Minidumps are not enabled by default on client versions of Windows
+#
+# If you would like to submit a bug report, please visit:
+#   http://www.azul.com/support/
+#
+
+---------------  S U M M A R Y ------------
+
+Command Line: -Xmx4G -Xms4G -XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:MaxGCPauseMillis=40 -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:G1HeapRegionSize=16M -XX:+ParallelRefProcEnabled -XX:+UseStringDeduplication -XX:+UseCompactObjectHeaders -XX:+DisableExplicitGC -XX:+PerfDisableSharedMem -XX:AOTCache=C:\Users\player\.claude\jobs\3cf83823\tmp\aot\vesper.aot -Dvesper.render=on -Dvesper.bench.auto=10 -Dvesper.bench.length=10 -Dvesper.bench.path=spin -Dvesper.bench.quit=true -Dvesper.bench.label=aot-aot2 -Dvesper.bench.join=vesper-local-test net.fabricmc.loader.impl.launch.knot.KnotClient --username VesperLocalTest --accessToken 0 --version 1.21.11 --gameDir . --assetsDir assets --assetIndex local --width 1600 --height 900
+
+Host: AMD Ryzen 5 5600G with Radeon Graphics         , 12 cores, 31G,  Windows 11 , 64 bit Build 26100 (10.0.26100.9549)
+Time: Wed Dec 16 09:37:03 2026 Central Standard Time elapsed time: 10.087758 seconds (0d 0h 0m 10s)
+
+---------------  T H R E A D  ---------------
+
+Current thread (0x000001880517e5f0):  JavaThread "C2 CompilerThread2" daemon [_thread_in_vm, id=46136, stack(0x0000005af7900000,0x0000005af7a00000) (1024K)]
+
+
+Current CompileTask:
+C2:10087 15298       4       net.minecraft.class_7954::method_47683 (25 bytes)
+
+Stack: [0x0000005af7900000,0x0000005af7a00000],  sp=0x0000005af79fcd20,  free space=1011k
+Native frames: (J=compiled Java code, j=interpreted, Vv=VM code, C=native code)
+V  [jvm.dll+0x27c2df]  (no source info available)
+V  [jvm.dll+0x27bddf]  (no source info available)
+V  [jvm.dll+0x27aea0]  (no source info available)
+V  [jvm.dll+0x277dab]  (no source info available)
+V  [jvm.dll+0x7cc188]  (no source info available)
+V  [jvm.dll+0x2474f1]  (no source info available)
+V  [jvm.dll+0x2480a7]  (no source info available)
+V  [jvm.dll+0x2480a7]  (no source info available)
+V  [jvm.dll+0x39131e]  (no source info available)
+V  [jvm.dll+0x7d64ea]  (no source info available)
+V  [jvm.dll+0x7cefa0]  (no source info available)
+V  [jvm.dll+0x7ce3d7]  (no source info available)
+V  [jvm.dll+0x7cc58d]  (no source info available)
+V  [jvm.dll+0x2474f1]  (no source info available)
+V  [jvm.dll+0x2cec39]  (no source info available)
+V  [jvm.dll+0x2441ba]  (no source info available)
+V  [jvm.dll+0x2de931]  (no source info available)
+V  [jvm.dll+0x2dcb7a]  (no source info available)
+V  [jvm.dll+0x4a220e]  (no source info available)
+V  [jvm.dll+0x9a8d18]  (no source info available)
+V  [jvm.dll+0x7bb395]  (no source info available)
+C  [ucrtbase.dll+0x2cd30]  (no source info available)
+C  [KERNEL32.DLL+0x2cdf7]  (no source info available)
+C  [ntdll.dll+0x7ee4c]  (no source info available)
+
+
+siginfo: EXCEPTION_ACCESS_VIOLATION (0xc0000005), reading address 0x0000000016f21498
+
+
+Registers:
+RAX=0x0000018807e575c0, RBX=0x0000000016f21400, RCX=0x000000008956c138, RDX=0x0000000000000004
+RSP=0x0000005af79fcd20, RBP=0x0000018807e57588, RSI=0x0000000000000001, RDI=0x0000000000000002
+R8 =0x0000000000000002, R9 =0x00000188089442b8, R10=0x00000000000000c8, R11=0x00000000881b6a90
+R12=0x0000018805d3c818, R13=0x0000018804ae5580, R14=0x0000000016f21400, R15=0x0000018807e575d0
+RIP=0x00007ffcb4e7c2df, EFLAGS=0x0000000000010206
+
+XMM[0]=0x0000000000000000 0x00000000461c6400
+XMM[1]=0x0000000000000000 0x000000003f800000
+XMM[2]=0x000001880bd80b80 0x000001880bd807a0
+XMM[3]=0x0000000000000000 0x000000004648e400
+XMM[4]=0x00000188068d0a68 0x000001880c679a78
+XMM[5]=0x000001880bd813b8 0x000001880d42d100
+XMM[6]=0x0000000000000000 0x000000004648e400
+XMM[7]=0x0000000000000000 0x0000000000000000
+XMM[8]=0x0000000000000000 0x0000000000000000
+XMM[9]=0x0000000000000000 0x0000000000000000
+XMM[10]=0x0000000000000000 0x0000000000000000
+XMM[11]=0x0000000000000000 0x0000000000000000
+XMM[12]=0x0000000000000000 0x0000000000000000
+XMM[13]=0x0000000000000000 0x0000000000000000
+XMM[14]=0x0000000000000000 0x0000000000000000
+XMM[15]=0x0000000000000000 0x0000000000000000
+  MXCSR=0x00001fb2
+
+
+Register to memory mapping:
+
+RAX=0x0000018807e575c0 points into unknown readable memory: 0x00007ffcb575f228 | 28 f2 75 b5 fc 7f 00 00
+RBX=0x0000000016f21400 is an unknown value
+RCX=0x000000008956c138 is pointing into metadata
+RDX=0x0000000000000004 is an unknown value
+RSP=0x0000005af79fcd20 is pointing into the stack for thread: 0x000001880517e5f0
+RBP=0x0000018807e57588 points into unknown readable memory: 0x00007ffcb575f208 | 08 f2 75 b5 fc 7f 00 00
+RSI=0x0000000000000001 is an unknown value
+RDI=0x0000000000000002 is an unknown value
+R8 =0x0000000000000002 is an unknown value
+R9 =0x00000188089442b8 points into unknown readable memory: 0x000001880401e268 | 68 e2 01 04 88 01 00 00
+R10=0x00000000000000c8 is an unknown value
+R11={method} {0x00000000881b6a98} 'method_47674' '(Lnet/minecraft/class_2960;Lnet/minecraft/class_3298;)V' in 'net/minecraft/class_7948$class_7949'
+R12=0x0000018805d3c818 points into unknown readable memory: 0x8000001300000001 | 01 00 00 00 13 00 00 80
+R13=0x0000018804ae5580 points into unknown readable memory: 0x005c003f003f0007 | 07 00 3f 00 3f 00 5c 00
+R14=0x0000000016f21400 is an unknown value
+R15=0x0000018807e575d0 points into unknown readable memory: 0x00007ffcb575f208 | 08 f2 75 b5 fc 7f 00 00
+
+Top of Stack: (sp=0

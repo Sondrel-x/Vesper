@@ -43,6 +43,9 @@ public class CrashDoctorTest {
                 assert finding.fixes().stream().map(CrashDoctor.Fix::target).toList()
                         .equals(List.of("fabric-api","yet_another_config_lib_v3")):finding;
         }
+        // Native crash inside the JVM's JIT compiler (real hs_err from an AOT-cache run): Java advice, not the driver.
+        var jvm=CrashDoctor.diagnose(List.of(),List.of(dir.resolve("hs_err_pid1-jvm-c2.log")));
+        assert jvm.size()==1 && jvm.get(0).cause().equals("JVM_CRASH") && jvm.get(0).fixes().get(0).action().equals("REMOVE_JVM_FLAGS"):jvm;
         var ids=List.of("xaerominimap","xaerolib","sodium","fabric-api","c2me-base");
         assert "xaerolib".equals(CrashDoctor.modFor("xaero.lib.common.event.CommonEvents",ids));
         assert "sodium".equals(CrashDoctor.modFor("net.caffeinemc.mods.sodium.client.render.Foo",ids));
