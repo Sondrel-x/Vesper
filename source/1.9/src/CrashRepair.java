@@ -1,0 +1,142 @@
+import java.awt.Component;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.*;
+import javax.swing.JOptionPane;
+
+/**
+ * After a failed launch: explain the cause found by {@link CrashDoctor} in plain words and offer the one fix the
+ * launcher can apply safely. Nothing changes without the player's click, and a restore point is saved first
+ * (Restore points can undo it). Mods are only turned off, never deleted. Fixes Vesper cannot apply itself
+ * (Fabric Loader, Java, graphics driver) are shown as advice.
+ */
+final class CrashRepair {
+    /** What to offer: an applicable fix (action non-null) or advice only. */
+    record Plan(String cause,String text,String action,String target,String button){}
+
+    /** Pure decision, unit-tested: findings plus installed mods (mod id -> "version\tjar file name") -> plan. */
+    static Plan plan(List<CrashDoctor.Finding> findings,Map<String,String> mods,int ramMb,int maxRamMb){
+        if(findings.isEmpty())return null;
+        var why=new StringBuilder();
+        for(var f:findings)why.append("• ").append(f.summary()).append('\n');
+        for(var f:findings)for(var fix:f.fixes()){
+            switch(fix.action()){
+                case "DISABLE_MOD","REMOVE_MOD" -> {
+                    String id=fix.target().split(" ")[0],version=fix.target().contains(" ")?fix.target().substring(id.length()+1):null;
+                    String jar=jarFor(mods,id,version);
+                    if(jar!=null)return new Plan(f.cause(),why+"\nVesper can turn off "+jar+" for this profile.","DISABLE_MOD",jar,"Turn it off");
+                }
+                case "RAISE_MEMORY" -> {
+                    int next=Math.min(maxRamMb,ramMb+2048);
+                    if(next>ramMb)return new Plan(f.cause(),why+"\nVesper can give Minecraft "+next/1024+" GB of memory instead of "+ramMb/1024+" GB.","RAISE_MEMORY",Integer.toString(next),"Use "+next/1024+" GB");
+                }
+                case "RESET_CONFIG" -> {
+                    if(fix.target().startsWith("config/")&&!fix.target().contains(".."))
+                        return new Plan(f.cause(),why+"\nVesper can move the broken "+fix.target()+" aside so the mod writes a fresh one.","RESET_CONFIG",fix.target(),"Reset this file");
+                }
+                case "BISECT" -> {
+                    return new Plan(f.cause(),why+"\nNo single mod is named. Vesper's mod finder can test halves of your mods to find the cause.","BISECT","","Find the mod");
+                }
+                default -> {}
+            }
+        }
+        return new Plan(findings.get(0).cause(),why+"\n"+advice(findings),null,"",null);
+    }
+    static String advice(List<CrashDoctor.Finding> findings){
+        var out=new StringBuilder();
+        for(var f:findings)for(var fix:f.fixes()){
+            String line=switch(fix.action()){
+                case "UPDATE_LOADER" -> "A mod needs Fabric Loader "+fix.detail()+" or newer. Update Vesper, or turn off the newest mods you added.";
+                case "USE_JAVA" -> "A mod needs Java "+fix.detail()+". Turn that mod off, or use a version of it made for Java 21.";
+                case "INSTALL_MOD" -> "A required mod is missing: "+fix.target()+". Use Auto-fix under Content to install it.";
+                case "UPDATE_DRIVER" -> "Update your graphics driver from your GPU maker's website.";
+                case "USE_DEDICATED_GPU" -> "On laptops, set Vesper to use the dedicated graphics card.";
+                case "DISABLE_SHADERS" -> "Turn off the shader pack, then try again.";
+                case "REPLACE_MOD" -> "Replace "+fix.target()+" with the version made for Minecraft 1.21.11.";
+                default -> null;
+            };
+            if(line!=null&&out.indexOf(line)<0)out.append(line).append('\n');
+        }
+        return out.length()==0?"Open the crash report for details.":out.toString().strip();
+    }
+    static String jarFor(Map<String,String> mods,String id,String version){
+        String v=mods.get(id);
+        if(v==null)return null;
+        String[] parts=v.split("\t",2);
+        if(version!=null&&!version.equals(parts[0])){
+            String older=mods.get(id+"@"+version);
+            return older==null?null:older.split("\t",2)[1];
+        }
+        return parts[1];
+    }
+
+    /** Called from the failed-launch handler. Returns true when it handled the dialog. */
+    static boolean offer(Component parent,Engine engine,Engine.Profile p,long started,String result){
+        Plan plan;
+        try{
+            var lines=new ArrayList<String>();
+            Path log=Game.launchLog(p);
+            if(Files.isRegularFile(log))lines.addAll(CrashDoctor.lines(log));
+            var files=new ArrayList<Path>();
+            for(var dir:List.of(p.game(),p.game().resolve("crash-reports")))if(Files.isDirectory(dir))try(var s=Files.list(dir)){
+                for(Path f:s.toList()){String n=f.getFileName().toString();
+                    if((n.startsWith("hs_err_pid")||dir.endsWith("crash-reports")&&n.endsWith(".txt"))&&Files.getLastModifiedTime(f).toMillis()>started-2000)files.add(f);}
+            }
+            var props=Engine.personalSettings(p);
+            int ram=Integer.parseInt(props.getProperty("ram",Tuning.defaultMemory()));
+            int max=(int)Math.max(ram,Math.min(16384,Tuning.systemMemoryGb()*1024*3/4));
+            plan=plan(CrashDoctor.diagnose(lines,files),installed(p),ram,max);
+        }catch(Exception ex){return false;}
+        if(plan==null)return false;
+        String[] choices=plan.action()==null?new String[]{"Show crash details","Close"}:new String[]{plan.button(),"Show crash details","Close"};
+        int choice=JOptionPane.showOptionDialog(parent,result+"\n\n"+plan.text(),"Vesper Launcher",JOptionPane.DEFAULT_OPTION,
+            JOptionPane.ERROR_MESSAGE,null,choices,choices[0]);
+        if(choice<0||choices[choice].equals("Close"))return true;
+        if(choices[choice].equals("Show crash details"))return false;
+        try{
+            RestorePoints.create(p,"Before crash fix ("+plan.cause().toLowerCase(Locale.ROOT).replace('_',' ')+")");
+            String done=apply(engine,p,plan);
+            JOptionPane.showMessageDialog(parent,done+"\nPress Play to try again. Restore points can undo this.");
+        }catch(Exception ex){
+            JOptionPane.showMessageDialog(parent,"The fix could not be applied: "+ex.getMessage(),"Vesper Launcher",JOptionPane.ERROR_MESSAGE);
+        }
+        return true;
+    }
+    static String apply(Engine engine,Engine.Profile p,Plan plan)throws Exception{
+        switch(plan.action()){
+            case "DISABLE_MOD" -> {
+                // Same path as the Content page's switch: Vesper profiles select enabled files at launch, others park the jar.
+                Content.change(p,new Content.Item("mods",plan.target(),true,true,false),false,false);
+                return plan.target()+" is turned off for "+p.name()+".";
+            }
+            case "RAISE_MEMORY" -> {
+                Path file=p.dir().resolve("personal.properties");var props=Engine.read(file);props.setProperty("ram",plan.target());Engine.save(file,props);
+                return "Minecraft now gets "+Integer.parseInt(plan.target())/1024+" GB of memory.";
+            }
+            case "RESET_CONFIG" -> {
+                Path file=p.game().resolve(plan.target()).normalize();
+                if(!file.startsWith(p.game().resolve("config")))throw new IOException("not a config file");
+                if(Files.isRegularFile(file))Files.move(file,file.resolveSibling(file.getFileName()+".broken-"+System.currentTimeMillis()));
+                return plan.target()+" was moved aside; the mod will write a fresh one.";
+            }
+            case "BISECT" -> {return Bisect.start(engine,p);}
+            default -> throw new IOException("unknown fix "+plan.action());
+        }
+    }
+    /** Installed top-level mods: id -> "version\tjar", plus "id@version" entries so duplicates can be told apart. */
+    static Map<String,String> installed(Engine.Profile p){
+        var out=new LinkedHashMap<String,String>();
+        Path dir=p.game().resolve("mods");
+        if(!Files.isDirectory(dir))return out;
+        try(var s=Files.list(dir)){
+            for(Path jar:s.filter(f->f.toString().endsWith(".jar")).sorted().toList())try{
+                for(var m:Compatibility.read(jar))if(!m.nested()){
+                    String v=m.version()+"\t"+jar.getFileName();
+                    out.putIfAbsent(m.id(),v);out.put(m.id()+"@"+m.version(),v);
+                }
+            }catch(Exception ignored){}
+        }catch(IOException ignored){}
+        return out;
+    }
+}
