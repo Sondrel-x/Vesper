@@ -379,7 +379,10 @@ def _run_locked(a, spec, exclude):
     for old in (run / "mods").glob("*.jar"):
         old.unlink()
     for m in mods(spec, exclude):
-        shutil.copy2(m, run / "mods" / m.name)
+        # The launcher swaps Osmium's development jar (Yarn names in its mixins) for its remapped copy at launch
+        # (RenderCompatibility, resources/optis-intermediary.jar); do the same so tests match what players run.
+        fixed = BASE / "resources" / "optis-intermediary.jar"
+        shutil.copy2(fixed if m.name == "osmium-1.0.0.jar" and fixed.exists() else m, run / "mods" / m.name)
     if not a.no_hud:
         shutil.copy2(a.hud, run / "mods" / "Vesper-HUD.jar")
     world = None
