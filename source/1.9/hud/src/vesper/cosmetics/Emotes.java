@@ -20,7 +20,9 @@ public final class Emotes {
     static{for(var e:all)byId.put(e.id(),e);}
     private static final long LOOP_LIMIT=30_000_000_000L;   // loops stop on their own after 30 s
 
-    private static final class Active{Emote emote;long start;double x,z;boolean moved;long seen;}
+    private static final class Active{Emote emote;long start;double x,z;boolean moved;long seen,posed;Object posedState;
+        final float[] wrote=new float[6];}   // head and body rotation written this frame
+    private static boolean logged;
     private static final Map<Integer,Active> active=new HashMap<>();
     private static volatile String local="";
     private static volatile long localStart;
@@ -93,6 +95,7 @@ public final class Emotes {
             a=new Active();a.emote=e;a.start=start;a.x=x;a.z=z;active.put(state.field_53528,a);
         }
         if(Math.abs(x-a.x)>0.08||Math.abs(z-a.z)>0.08){
+            if(!a.moved)System.out.println("[Vesper] emote stopped: player moved");
             a.moved=true;
             if(mine)stop();
         }
@@ -105,6 +108,11 @@ public final class Emotes {
         var a=active.get(state.field_53528);
         if(a==null||a.moved)return;
         long now=System.nanoTime();
+        // The biped and the player model hooks can both run in one frame. Arms and legs are set absolutely,
+        // so a second pass is harmless; head and body are additive, so skip them if still as we left them.
+        boolean again=a.posedState==state&&now-a.posed<2_000_000L;
+        a.posedState=state;a.posed=now;
+        if(!logged){logged=true;System.out.println("[Vesper] emote pose applied: "+a.emote.id());}
         if(now-a.seen>500_000_000L){active.remove(state.field_53528);return;}
         float t=(now-a.start)/1e9f;
         var e=a.emote;
@@ -122,7 +130,12 @@ public final class Emotes {
             float[] v=sample(p.getValue(),time);
             final float d=(float)(Math.PI/180);
             boolean additive=p.getKey().equals("head")||p.getKey().equals("body");
-            if(additive){part.field_3654+=v[0]*d*w;part.field_3675+=v[1]*d*w;part.field_3674+=v[2]*d*w;}
+            if(additive){
+                int o=p.getKey().equals("head")?0:3;
+                if(again&&part.field_3654==a.wrote[o]&&part.field_3675==a.wrote[o+1]&&part.field_3674==a.wrote[o+2])continue;
+                part.field_3654+=v[0]*d*w;part.field_3675+=v[1]*d*w;part.field_3674+=v[2]*d*w;
+                a.wrote[o]=part.field_3654;a.wrote[o+1]=part.field_3675;a.wrote[o+2]=part.field_3674;
+            }
             else{
                 part.field_3654+=(v[0]*d-part.field_3654)*w;
                 part.field_3675+=(v[1]*d-part.field_3675)*w;
