@@ -16,6 +16,7 @@ public final class BenchJoin{
         long now=System.currentTimeMillis();if(since==0){since=now;return;}
         if(now-since<DELAY)return;
         done=true;
+        if(BenchWorld.createIfMissing(mc,WORLD))return;
         try{var m=Class.forName("net.minecraft.class_8496").getDeclaredMethod("method_51261",class_310.class,String.class);
             m.setAccessible(true);m.invoke(null,mc,WORLD);
             System.out.println("Vesper benchmark: joined world "+WORLD+" from the title screen");
