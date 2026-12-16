@@ -188,6 +188,9 @@ final class Game {
         var cmd=new ArrayList<String>();cmd.add(executable.toString());
         int javaFeature=vanilla.getAsJsonObject("javaVersion").get("majorVersion").getAsInt();
         String tuning=Tuning.mode(Engine.personalSettings(profile));cmd.addAll(Tuning.jvm(memory,javaFeature,tuning));cmd.add("-Dvesper.tuning="+tuning);cmd.add("-Dvesper.accent="+String.format("%06x",Look.accent.getRGB()&0xffffff));cmd.add("-Dvesper.base="+String.format("%06x",Look.base.getRGB()&0xffffff));
+        try{String preset=Engine.read(ProfileUpgrade.settings(profile.dir(),"vesper.properties")).getProperty("preset","custom");
+            cmd.add("-Dvesper.preset="+preset.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]+","-").replaceAll("^-|-$",""));}catch(IOException ignored){}
+        try{cmd.addAll(DistantTerrain.prepare(profile));}catch(Exception ex){status.accept("Distant terrain tuning skipped: "+Vesper.message(ex));}
         args(cmd,vanilla.getAsJsonObject("arguments").getAsJsonArray("jvm"),vars,this,user.demo());
         args(cmd,fabric.getAsJsonObject("arguments").getAsJsonArray("jvm"),vars,this,user.demo());
         cmd.add(Net.str(log,"argument").replace("${path}",logAsset.path.toString()));

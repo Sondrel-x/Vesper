@@ -117,26 +117,66 @@ final class PerformanceChoices {
     // that OneClient 2.15 ships for 1.21.11 (minus Polyfrost's own closed mods).
     static final Set<String> FPS_MODS=Set.of("sodium-extra","scalablelux","fastquit","modernfix","krypton",
         "gnetum","asynclogger","obe","fastserverpings","quick-pack","language-reload",
-        "particle_core","zfastnoise","ixeris","c2me-fabric","debugify","vmp","sspb","log-cleaner","structure-layout-optimizer");
+        "particle_core","zfastnoise","ixeris","debugify","vmp","sspb","log-cleaner","structure-layout-optimizer");
     private static final Set<String> FPS_GROUPS=Set.of("krypton","c2me-fabric","oneclient");
+    /** Mods for competitive play: proven performance fixes that change nothing you see or how the game plays. */
+    static final Set<String> COMPETITIVE_MODS=Set.of("fastquit","quick-pack","language-reload","asynclogger");
+    private static final Set<String> COMPETITIVE_GROUPS=Set.of("krypton","oneclient");
+    static final String COMPETITIVE_NOTE="Competitive leaves out mods some servers forbid (BadOptimizations, Better Block Entities), distant terrain and C2ME, "
+        +"so the game behaves like vanilla with better frame times. Vesper has no cheats, but each server sets its own rules: check them before you play.";
+    enum Preset{OPTIMAL("Optimal FPS"),DISTANT("Optimal FPS + Distant Terrain"),COMPETITIVE("Competitive");
+        final String label;Preset(String label){this.label=label;}}
+
     static JButton optimalButton(Map<Engine.Mod,JCheckBox> additions,Map<String,JCheckBox> toggles){
-        return optimalButton(additions,toggles,false);
+        return presetButton(additions,toggles,Preset.OPTIMAL);
     }
     static JButton optimalButton(Map<Engine.Mod,JCheckBox> additions,Map<String,JCheckBox> toggles,boolean distant){
-        var button=Look.button(distant?"Optimal FPS + Distant Terrain":"Optimal FPS",true);
-        button.setToolTipText(distant?"The recommended mods plus Voxy distant terrain. Distant terrain costs GPU time and memory."
-            :"The full tested set: core mods plus Sodium Extra, ModernFix, C2ME, Gnetum, Tekst, Debugify, VMP, Ixeris and more. Other additions are switched off; Undo puts them back.");
+        return presetButton(additions,toggles,distant?Preset.DISTANT:Preset.OPTIMAL);
+    }
+    /** Why a part of a preset was skipped on this computer, or null. */
+    static String skipReason(String what,Hardware.Info hw){
+        if(hw==null)return null;
+        return switch(what){
+            case "c2me-fabric" -> hw.cores()<=4?"C2ME left off: it needs more than 4 CPU threads to help.":null;
+            case "terrain" -> hw.distantTerrainOk()?null:"This computer may not keep distant terrain smooth ("
+                +(hw.ramGb()<8?"under 8 GB memory":hw.cores()<4?"under 4 CPU threads":hw.gpus().isEmpty()?"the graphics chip wasn't detected":"integrated graphics")+").";
+            default -> null;
+        };
+    }
+    static JButton presetButton(Map<Engine.Mod,JCheckBox> additions,Map<String,JCheckBox> toggles,Preset preset){
+        var button=Look.button(preset.label,preset!=Preset.COMPETITIVE);
+        button.setToolTipText(switch(preset){
+            case DISTANT -> "Optimal FPS plus Voxy distant terrain, sized for this computer, with worker threads that adapt while you play.";
+            case COMPETITIVE -> "<html><body style='width:320px'>"+COMPETITIVE_NOTE+"</body></html>";
+            default -> "The full tested set: core mods plus Sodium Extra, ModernFix, C2ME, Gnetum, Debugify, VMP, Ixeris and more, adjusted to this computer. Other additions are switched off; Undo puts them back.";
+        });
+        button.putClientProperty("preset",preset);
         button.addActionListener(event->{
+            var hw=Hardware.now();
+            if(preset==Preset.DISTANT&&skipReason("terrain",hw) instanceof String why
+                &&JOptionPane.showConfirmDialog(button,why+"\nTurn on distant terrain anyway?","Distant terrain",JOptionPane.YES_NO_OPTION)!=JOptionPane.YES_OPTION)return;
             var before=new LinkedHashMap<JCheckBox,Boolean>();
             additions.values().forEach(box->before.put(box,box.isSelected()));
             toggles.values().forEach(box->before.put(box,box.isSelected()));
             button.putClientProperty("undo",before);
-            additions.forEach((mod,box)->box.setSelected(FPS_MODS.contains(mod.slug())));
-            toggles.forEach((group,box)->{
-                if(FPS_GROUPS.contains(group))box.setSelected(true);
-                else if(group.equals("extra-render")||group.equals("fast-ip-ping"))box.setSelected(false);
-                else if(group.equals("terrain")||group.equals("voxy-extra"))box.setSelected(distant);
+            var notes=new ArrayList<String>();
+            boolean competitive=preset==Preset.COMPETITIVE;
+            additions.forEach((mod,box)->{
+                if(!box.isEnabled())return;
+                box.setSelected(competitive?COMPETITIVE_MODS.contains(mod.slug()):FPS_MODS.contains(mod.slug()));
             });
+            toggles.forEach((group,box)->{
+                if(competitive)box.setSelected(COMPETITIVE_GROUPS.contains(group)||box.isSelected()&&Set.of("zoom","maps","iris","essential","fadeless").contains(group));
+                else if(group.equals("c2me-fabric")){
+                    String why=skipReason(group,hw);box.setSelected(why==null);if(why!=null)notes.add(why);
+                }
+                else if(FPS_GROUPS.contains(group))box.setSelected(true);
+                else if(group.equals("extra-render")||group.equals("fast-ip-ping"))box.setSelected(false);
+                else if(group.equals("terrain")||group.equals("voxy-extra"))box.setSelected(preset==Preset.DISTANT&&(group.equals("terrain")||box.isSelected()));
+            });
+            if(competitive)notes.add(COMPETITIVE_NOTE);
+            if(preset==Preset.DISTANT&&hw!=null)notes.add(DistantTerrain.describe(hw));
+            button.putClientProperty("notes",notes);
             button.putClientProperty("fpsApplied",Boolean.TRUE);
             if(button.getClientProperty("undoButton") instanceof JButton undo)undo.setEnabled(true);
         });
@@ -307,25 +347,50 @@ final class PerformanceChoices {
         if(profile.hud()&&expected!=null&&!Net.str(expected,"id").equals(Catalog.modId(jar)))
             throw new java.io.IOException("Unexpected mod in "+file);
     }
-    static void install(Vesper app,Engine.Profile profile,List<Engine.Mod> picks,int tuning){
-        if(picks.isEmpty()&&tuning==0)return;
+    static void install(Vesper app,Engine.Profile profile,List<Engine.Mod> picks,int tuning){install(app,profile,picks,tuning,null,List.of(),List.of(),null);}
+    /**
+     * Enables the picked mods, checks each one is the jar it should be, then shows a
+     * summary: what was turned on, what was turned off, what failed, and how to undo.
+     */
+    static void install(Vesper app,Engine.Profile profile,List<Engine.Mod> picks,int tuning,String preset,List<String> turnedOff,List<String> notes,RestorePoints.Point point){
+        if(picks.isEmpty()&&tuning==0&&preset==null&&turnedOff.isEmpty())return;
         app.work("Checking compatible performance mods…",update->{
-            var issues=new ArrayList<String>();int enabled=0;
+            var issues=new ArrayList<String>();var enabled=new ArrayList<String>();
             for(var m:picks){
-                String name=names.get(m.slug());update.accept("Checking "+name+"…");
-                try{
-                    enableOne(app.e,profile,m,update);enabled++;
-                }catch(Exception ex){issues.add(name+" — "+Vesper.message(ex));}
+                String name=names.getOrDefault(m.slug(),m.slug());update.accept("Checking "+name+"…");
+                try{enableOne(app.e,profile,m,update);enabled.add(name);}
+                catch(Exception ex){issues.add(name+" — "+Vesper.message(ex));}
             }
-            String result=picks.isEmpty()?"":"Enabled "+enabled+" of "+picks.size()+" performance mods. ";
+            String rendering=null;
             if(tuning!=0){
                 try{
                     if(tuning>0)RenderCompatibility.tune(profile);else RenderCompatibility.restore(profile);
-                    result+=tuning>0?"Rendering tuned.":"Rendering settings restored.";
-                }catch(Exception ex){issues.add("Rendering settings — "+Vesper.message(ex));result+="Check rendering settings.";}
+                    rendering=tuning>0?"Rendering tuned.":"Rendering settings restored.";
+                }catch(Exception ex){issues.add("Rendering settings — "+Vesper.message(ex));}
             }
-            if(!issues.isEmpty())SwingUtilities.invokeLater(()->JOptionPane.showMessageDialog(app,String.join("\n",issues),"Performance mod results",JOptionPane.INFORMATION_MESSAGE));
-            return result;
+            String result=(preset!=null?preset+" applied. ":"")+(picks.isEmpty()?"":"Enabled "+enabled.size()+" of "+picks.size()+" performance mods. ")+(rendering==null?"":rendering);
+            if(preset!=null||!issues.isEmpty()||!turnedOff.isEmpty()){
+                String text=summary(preset,enabled,turnedOff,issues,rendering,notes,point);
+                SwingUtilities.invokeLater(()->JOptionPane.showMessageDialog(app,text,preset!=null?preset:"Performance mod results",
+                    issues.isEmpty()?JOptionPane.INFORMATION_MESSAGE:JOptionPane.WARNING_MESSAGE));
+            }
+            return result.strip();
         });
+    }
+    static String summary(String preset,List<String> enabled,List<String> turnedOff,List<String> issues,String rendering,List<String> notes,RestorePoints.Point point){
+        var out=new StringBuilder();
+        if(preset!=null)out.append(preset).append(" is set for the next launch.\n\n");
+        if(!enabled.isEmpty())out.append("Turned on (").append(enabled.size()).append("): ").append(shortList(enabled)).append("\n");
+        if(!turnedOff.isEmpty())out.append("Turned off, not deleted (").append(turnedOff.size()).append("): ").append(shortList(turnedOff)).append("\n");
+        if(rendering!=null)out.append(rendering).append("\n");
+        for(String note:notes)out.append("\n").append(note).append("\n");
+        if(!issues.isEmpty())out.append("\nNeeds attention:\n").append(String.join("\n",issues)).append("\n");
+        else if(!enabled.isEmpty())out.append("Every mod was checked against its pinned file.\n");
+        if(point!=null)out.append("\nTo undo, open Settings > Maintenance > Restore points and pick \"").append(point.label()).append("\".");
+        return out.toString().strip();
+    }
+    static String shortList(List<String> names){
+        if(names.size()<=8)return String.join(", ",names);
+        return String.join(", ",names.subList(0,8))+" and "+(names.size()-8)+" more";
     }
 }

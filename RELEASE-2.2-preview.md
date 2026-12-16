@@ -37,6 +37,36 @@ install in place: profiles, accounts, worlds and settings stay where they are.
 - Nightfall from Preview 01 is gone: Tide is the default again, and Solstice,
   Ion and fully custom themes with background images are unchanged.
 
+## New in Preview 03: performance booster rebuild
+- **Vesper reads your hardware**: CPU and threads, memory, every graphics chip
+  with its video memory and whether it's integrated or dedicated, OS, Java,
+  display refresh rate and whether it's a laptop. Settings > This computer shows
+  it with a suggested preset. Nothing leaves your computer.
+- **Optimal FPS adapts to it.** For example, C2ME stays off on 4-thread CPUs
+  where it costs more than it gives, and Distant Terrain warns first on
+  integrated graphics or under 8 GB of memory.
+- **Optimal FPS + Distant Terrain is its own tuning.** Each launch sizes Voxy's
+  distance, detail and worker threads for your computer. In game, the Vesper
+  HUD adapts those worker threads every second: fewer when frames drop or you
+  take damage, more when there's headroom, and all of them while you fly or
+  explore. Anything you change in Voxy's own settings is kept. Switch it off
+  under Settings > Game > Tune distant terrain. Distant terrain only shows what
+  your game has loaded or generated; servers that don't send far chunks don't
+  get more terrain.
+- **Competitive preset** (PvP-safe): proven frame-time fixes only. It leaves out
+  mods some servers forbid (BadOptimizations, Better Block Entities), distant
+  terrain and C2ME. Vesper has no cheats, but check each server's rules.
+- **Every preset change shows a summary**: what was turned on, what was turned
+  off (never deleted), anything that failed its check, and how to undo it.
+- **Restore points.** Vesper saves one before every preset change: which mods
+  are on, preset choices, options.txt and mod configs. Settings > Maintenance >
+  Restore points puts a profile back, and saves the current state first so a
+  restore can be undone too.
+- **Benchmark you can trust.** Right Shift > Benchmark now also records the 0.1%
+  low, frame-time spread (pacing) and the preset you used.
+  `tools/benchmark_report.py` compares the medians of your runs across
+  profiles, and BENCHMARK.md explains how to test fairly.
+
 ## New in Preview 02
 - **Ctrl/Cmd+K** jumps to search. Search boxes have a clear button.
 - **Packs from Minecraft:** "From Minecraft..." copies resource packs and
@@ -94,8 +124,10 @@ install in place: profiles, accounts, worlds and settings stay where they are.
 ## Please test
 0. Look over Settings and Performance > Preset options. Anything cramped or misaligned?
 1. Launch an existing profile. Does it still sign in and start?
-2. Open Performance > Preset options and press Optimal FPS, then Undo.
-3. Compare FPS and stutter with Java tuning on Balanced and on Java defaults.
+2. Open Preset options and try Optimal FPS, Optimal FPS + Distant Terrain and
+   Competitive. Check the summary, then Settings > Maintenance > Restore points.
+3. Run Right Shift > Benchmark three times per preset and compare them with
+   tools/benchmark_report.py (see BENCHMARK.md).
 4. Try a few headwear and halo pieces in the wardrobe (Right Shift > Wardrobe).
 5. Switch between Tide, Solstice, Ion and Custom.
 6. Try Update all on a profile with Modrinth mods, and the Screenshots page.

@@ -189,7 +189,8 @@ final class Studio {
         try{var lines=Files.readAllLines(p.game().resolve("vesper-benchmarks.csv"));var out=new ArrayList<String>();
             for(int i=lines.size()-1;i>=1&&out.size()<5;i--){var c=lines.get(i).split(",");if(c.length<6)continue;
                 String mode=switch(c[5]){case "low-latency"->"ZGC";case "plain"->"Java defaults";case "balanced"->"Balanced";default->c[5];};
-                out.add(c[0].replace('T',' ').substring(0,Math.min(16,c[0].length()))+"   "+c[1]+" FPS average   "+c[2]+" FPS 1% low   ·   "+mode);}
+                String preset=c.length>6&&!c[6].isBlank()&&!c[6].equals("custom")?"   ·   "+c[6].replace('-',' '):"";
+                out.add(c[0].replace('T',' ').substring(0,Math.min(16,c[0].length()))+"   "+c[1]+" FPS average   "+c[2]+" FPS 1% low   "+c[3]+" FPS 0.1% low   ·   "+mode+preset);}
             return out;}catch(Exception none){return List.of();}
     }
     JPanel content(Engine.Profile p){

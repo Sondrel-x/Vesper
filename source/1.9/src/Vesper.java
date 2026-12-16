@@ -187,7 +187,12 @@ public final class Vesper extends JFrame {
         game.add(Setting.row("Show Vesper on Discord","Shows that you're playing Minecraft with Vesper on your Discord profile.",discordSwitch));
         if(!p.kind().equals("Custom")){var groups=e.extras(p);
             game.add(quickSwitch(p,"fullbright","Fullbright","Press G in game to switch brightness.",groups));
-            game.add(quickSwitch(p,"reload","Hide Mojang loading screen","Show resource-loading progress instead.",groups));}
+            game.add(quickSwitch(p,"reload","Hide Mojang loading screen","Show resource-loading progress instead.",groups));
+            if(p.hud()){var tuneTerrain=Setting.toggle(DistantTerrain.enabled(Engine.personalSettings(p)));
+                tuneTerrain.addActionListener(a->safe(()->{var props=Engine.personalSettings(p);
+                    if(tuneTerrain.isSelected())props.remove("distantTerrainTuning");else props.setProperty("distantTerrainTuning","off");
+                    Engine.save(p.dir().resolve("personal.properties"),props);status.setText("Saved for next launch.");}));
+                game.add(Setting.row("Tune distant terrain","With distant terrain on, size Voxy for this computer and adapt its worker threads while you play. Changes you make in Voxy's own settings are kept.",tuneTerrain));}}
         game.add(Setting.row("Environment variables","Extra variables for the game, one KEY=value per line. This profile's override the ones for all profiles.",
             action("This profile…",()->editEnv(p,false),this),action("All profiles…",()->editEnv(p,true),this)));
         game.add(Setting.row("Minecraft demo","Play the free demo world without a Java account.",action("Play demo",()->runGame(p,true),this)));
@@ -213,7 +218,19 @@ public final class Vesper extends JFrame {
             action("Still happens",()->{if(!editable(p))return;String m=Bisect.answer(e,p,true);refresh();JOptionPane.showMessageDialog(this,m);},this),
             action("It's gone",()->{if(!editable(p))return;String m=Bisect.answer(e,p,false);refresh();JOptionPane.showMessageDialog(this,m);},this),
             action("Stop and restore",()->{if(!editable(p))return;Bisect.stop(e,p);refresh();status.setText("Mods restored.");},this));
-        groupsView.add(Setting.section("Maintenance",Setting.row("Restore removed preset entries","Bring back preset mods you removed from this profile.",restore.getComponent(0) instanceof JComponent c0?c0:restore),bisectRow));
+        var points=Setting.row("Restore points","Vesper saves one before every preset change: which mods are on, preset choices, options and mod configs. Restoring never deletes mods.",
+            action("Restore points…",()->restorePoints(p),this));
+        groupsView.add(Setting.section("Maintenance",points,Setting.row("Restore removed preset entries","Bring back preset mods you removed from this profile.",restore.getComponent(0) instanceof JComponent c0?c0:restore),bisectRow));
+        var hw=Hardware.now();
+        if(hw!=null){
+            groupsView.add(Box.createVerticalStrut(22));
+            var hwRows=new ArrayList<JComponent>();
+            hwRows.add(Setting.row(hw.tierName(),String.join("\n",hw.lines()).replace("\n","  ·  ")));
+            hwRows.add(Setting.row("Suggested preset",hw.distantTerrainOk()?"Optimal FPS + Distant Terrain runs well here. "+DistantTerrain.describe(hw)
+                :"Optimal FPS. "+(PerformanceChoices.skipReason("terrain",hw)==null?"":PerformanceChoices.skipReason("terrain",hw))));
+            if(!hw.gpus().isEmpty()&&!hw.dedicated()&&!hw.appleSilicon())hwRows.add(Setting.note("Integrated graphics share memory with the game: keep Game memory at the recommended value, not higher."));
+            groupsView.add(Setting.section("This computer",hwRows.toArray(JComponent[]::new)));
+        }
         groupsView.add(Box.createVerticalStrut(22));
         groupsView.add(Setting.section("Privacy",Setting.note("No ads, no paid cosmetics and no tracking. Vesper only goes online to sign in, download the game and the mods you choose, check GitHub for updates, and show wardrobe cosmetics to other Vesper players. Nothing runs in the background after you close it. The source code is public on GitHub.")));
         studio.settings=Look.scroll(groupsView);
@@ -344,6 +361,16 @@ public final class Vesper extends JFrame {
             e.extras(p,selected);status.setText("Saved for next launch.");}));
         return Setting.row(name,hint,check);
     }
+    void restorePoints(Engine.Profile p)throws Exception{
+        if(!editable(p))return;
+        var all=RestorePoints.list(p);
+        if(all.isEmpty()){JOptionPane.showMessageDialog(this,"No restore points yet. Vesper makes one the next time you change Preset options.","Restore points",JOptionPane.INFORMATION_MESSAGE);return;}
+        var list=new JList<>(all.toArray(RestorePoints.Point[]::new));list.setSelectedIndex(0);list.setVisibleRowCount(Math.min(8,all.size()));
+        if(JOptionPane.showConfirmDialog(this,new Object[]{"Put "+p.name()+" back as it was. Your current state is saved first, so you can undo this too.",Look.scroll(list)},
+            "Restore points",JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)!=0||list.getSelectedValue()==null)return;
+        var point=list.getSelectedValue();
+        work("Restoring "+point.label()+"…",u->{String m=RestorePoints.restore(p,point);SwingUtilities.invokeLater(()->safe(this::refresh));return m;});
+    }
     void editEnv(Engine.Profile p,boolean global)throws Exception{
         var launcherFile=e.base.resolve("launcher.properties");var prefs=global?Engine.read(launcherFile):personal(p);
         var area=new JTextArea(prefs.getProperty("env","").replace("\\n","\n"),8,40);area.setFont(new Font(Font.MONOSPACED,Font.PLAIN,13));
@@ -467,18 +494,22 @@ public final class Vesper extends JFrame {
                 "Reduce overlapping HUD and entity effects. Original settings are backed up.",12,false));
         }
         var check=p.hud()?PresetCheck.read(e,p):new PresetCheck();
-        var optimal=PerformanceChoices.optimalButton(additions,toggles);
-        var distant=PerformanceChoices.optimalButton(additions,toggles,true);
+        var optimal=PerformanceChoices.presetButton(additions,toggles,PerformanceChoices.Preset.OPTIMAL);
+        var distant=PerformanceChoices.presetButton(additions,toggles,PerformanceChoices.Preset.DISTANT);
+        var competitive=PerformanceChoices.presetButton(additions,toggles,PerformanceChoices.Preset.COMPETITIVE);
+        var presets=List.of(optimal,distant,competitive);
         var state=Engine.read(Content.stateFile(p));
         if(p.hud()){
             var actions=new JPanel(new GridLayout(1,2,8,0));actions.setOpaque(false);
             actions.setLayout(new BorderLayout(8,0));
-            var presetButtons=new JPanel(new GridLayout(1,2,8,0));presetButtons.setOpaque(false);
-            for(var button:List.of(optimal,distant)){
+            var presetButtons=new JPanel(new GridLayout(1,3,8,0));presetButtons.setOpaque(false);
+            for(var button:presets){
                 presetButtons.add(button);
                 button.addActionListener(ev->scroll.getVerticalScrollBar().setValue(0));
             }
-            actions.add(presetButtons);actions.add(PerformanceChoices.undoButton(optimal,distant),BorderLayout.EAST);
+            actions.add(presetButtons);actions.add(PerformanceChoices.undoButton(optimal,distant,competitive),BorderLayout.EAST);
+            var hw=Hardware.now();
+            if(hw!=null)controls.add(label("This computer: "+hw.tierName()+" · "+(hw.bestGpu()==null?"graphics not detected":hw.bestGpu().label())+" · "+hw.ramGb()+" GB · "+hw.cores()+" threads",12,false));
             controls.add(actions);
             var count=label("",13,true);
             Runnable updateCount=()->count.setText(PerformanceChoices.selectionCount(additions));
@@ -497,21 +528,27 @@ public final class Vesper extends JFrame {
             if(pingBox.isSelected()!=pingItem.on())Content.change(p,pingItem,pingBox.isSelected(),false);
         }
         if(selected.contains("voxy-extra"))selected.add("terrain");
-        if(Boolean.TRUE.equals(optimal.getClientProperty("fpsApplied"))||Boolean.TRUE.equals(distant.getClientProperty("fpsApplied"))){
+        JButton applied=null;for(var b:presets)if(Boolean.TRUE.equals(b.getClientProperty("fpsApplied")))applied=b;
+        var preset=applied==null?null:(PerformanceChoices.Preset)applied.getClientProperty("preset");
+        var point=RestorePoints.create(p,"Before "+(preset==null?"Preset options":preset.label));
+        if(preset==PerformanceChoices.Preset.COMPETITIVE)selected.remove("fps-defaults");
+        else if(preset!=null){
             selected.add("fps-defaults");
             PerformanceChoices.restoreFpsGroups(e,p,selected);
         }
         e.extras(p,selected);
-        var picks=new ArrayList<Engine.Mod>();
+        if(preset!=null){var settingsFile=ProfileUpgrade.settings(p.dir(),"vesper.properties");var props=Engine.read(settingsFile);props.setProperty("preset",preset.label);Engine.save(settingsFile,props);}
+        var picks=new ArrayList<Engine.Mod>();var turnedOff=new ArrayList<String>();
         for(var entry:additions.entrySet()){
             var m=entry.getKey();var item=installed.get(m);
             if(entry.getValue().isSelected()){
                 if(item==null||!item.on()||!item.available()&&!item.preset())picks.add(m);
-            }else if(item!=null&&item.on())Content.change(p,item,false,false);
+            }else if(item!=null&&item.on()){Content.change(p,item,false,false);turnedOff.add(PerformanceChoices.names.getOrDefault(m.slug(),m.slug()));}
         }
         refresh();status.setText("Options saved for the next launch.");
         int tuning=Boolean.compare(tune.isSelected(),tuned);
-        PerformanceChoices.install(this,p,picks,tuning);
+        @SuppressWarnings("unchecked") var notes=applied==null?List.<String>of():(List<String>)applied.getClientProperty("notes");
+        PerformanceChoices.install(this,p,picks,tuning,preset==null?null:preset.label,turnedOff,notes==null?List.of():notes,point);
     }
     void accountSetup()throws Exception{
         var file=e.base.resolve("launcher.properties");var pref=Engine.read(file);var id=new JTextField(accounts.client(),36);
@@ -687,6 +724,7 @@ public final class Vesper extends JFrame {
     }
     public static void main(String[] args)throws Exception{
         watchLauncher();
+        Hardware.detect();
         Look.installFonts();
         com.formdev.flatlaf.FlatDarkLaf.setup();
         Look.trackFocusSource();

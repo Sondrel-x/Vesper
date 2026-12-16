@@ -18,6 +18,16 @@ final class Battery{
         }catch(Exception unknown){/* Treat as plugged in. */}
         return false;
     }
+    /** True when the computer has a battery (a laptop). Unknown means no. */
+    static boolean present(){
+        try{
+            String os=System.getProperty("os.name","").toLowerCase(Locale.ROOT);
+            if(os.contains("win"))return !run("powershell","-NoProfile","-NonInteractive","-Command","(Get-CimInstance Win32_Battery | Measure-Object).Count").trim().equals("0");
+            if(os.contains("mac"))return run("pmset","-g","batt").contains("InternalBattery");
+            try(var s=Files.list(Path.of("/sys/class/power_supply"))){for(var d:s.toList())if(Files.isReadable(d.resolve("type"))&&Files.readString(d.resolve("type")).trim().equals("Battery"))return true;}
+        }catch(Exception unknown){/* Treat as a desktop. */}
+        return false;
+    }
     private static String run(String... cmd)throws Exception{
         var p=new ProcessBuilder(cmd).redirectErrorStream(true).start();
         if(!p.waitFor(4,TimeUnit.SECONDS)){p.destroyForcibly();return "";}

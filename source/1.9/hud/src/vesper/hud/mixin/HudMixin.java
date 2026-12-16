@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 class HudMixin {
     @Inject(method="method_1753",at=@At("TAIL"))
     private void vesperHud(class_332 context,class_9779 tick,CallbackInfo ci){
-        vesper.hud.Benchmark.frame();
+        vesper.hud.Benchmark.frame();vesper.hud.AdaptiveTerrain.frame();
         var mc=Hud.game();if(mc.field_1724!=null&&!mc.field_1690.field_1842&&!(mc.field_1755 instanceof Menu))Hud.draw(context,false);
     }
     @Inject(method="method_55803",at=@At("HEAD"),cancellable=true)

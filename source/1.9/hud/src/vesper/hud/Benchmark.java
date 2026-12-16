@@ -26,12 +26,21 @@ public final class Benchmark{
         long total=0;for(int i=0;i<count;i++)total+=frames[i];
         var sorted=Arrays.copyOf(frames,count);Arrays.sort(sorted);
         double avg=count*1e9/total,low1=low(sorted,0.01),low01=low(sorted,0.001);
-        String tuning=System.getProperty("vesper.tuning","unknown");
-        String line=String.format(Locale.ROOT,"%s,%.0f,%.0f,%.0f,%d,%s",java.time.LocalDateTime.now().withNano(0),avg,low1,low01,count,tuning);
+        String tuning=System.getProperty("vesper.tuning","unknown"),preset=System.getProperty("vesper.preset","custom");
+        // Frame pacing: how far frame times wander from the average (lower is smoother).
+        double mean=total/(double)count,var=0;for(int i=0;i<count;i++){double d=frames[i]-mean;var+=d*d;}
+        double pacing=Math.sqrt(var/count)/1e6;
+        String line=String.format(Locale.ROOT,"%s,%.0f,%.0f,%.0f,%d,%s,%s,%.2f",java.time.LocalDateTime.now().withNano(0),avg,low1,low01,count,tuning,preset,pacing);
         try{Path file=FabricLoader.getInstance().getGameDir().resolve("vesper-benchmarks.csv");
-            if(!Files.exists(file))Files.writeString(file,"time,average_fps,low_1_percent,low_0_1_percent,frames,tuning\n");
+            String header="time,average_fps,low_1_percent,low_0_1_percent,frames,tuning,preset,frame_time_spread_ms";
+            if(!Files.exists(file))Files.writeString(file,header+"\n");
+            else{var lines=Files.readAllLines(file);
+                if(!lines.isEmpty()&&!lines.get(0).equals(header)){ // Older files: add the new columns.
+                    var fixed=new ArrayList<String>();fixed.add(header);
+                    for(int i=1;i<lines.size();i++)if(!lines.get(i).isBlank())fixed.add(lines.get(i)+(lines.get(i).split(",").length<7?",custom,":""));
+                    Files.write(file,fixed);}}
             Files.writeString(file,line+"\n",StandardOpenOption.APPEND);}catch(Exception ex){System.err.println("Vesper benchmark: "+ex.getMessage());}
-        say(String.format(Locale.ROOT,"Benchmark: %.0f FPS average, %.0f FPS 1%% low, %.0f FPS 0.1%% low.",avg,low1,low01));
+        say(String.format(Locale.ROOT,"Benchmark: %.0f FPS average, %.0f FPS 1%% low, %.0f FPS 0.1%% low, frame times vary by %.1f ms.",avg,low1,low01,pacing));
     }
     /** Average FPS over the slowest share of frames. */
     static double low(long[] sorted,double share){int n=Math.max(1,(int)Math.round(sorted.length*share));long sum=0;for(int i=sorted.length-n;i<sorted.length;i++)sum+=sorted[i];return n*1e9/sum;}
