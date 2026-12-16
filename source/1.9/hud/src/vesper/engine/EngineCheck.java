@@ -1,0 +1,41 @@
+package vesper.engine;
+import java.util.*;
+import com.google.gson.JsonParser;
+
+public final class EngineCheck{
+    private static void check(boolean ok){if(!ok)throw new AssertionError();}
+    public static void main(String[] args){
+        Module m=new Module("particles","Particles",Set.of("particle_core"),true,Optional.empty());
+        String master="vesper.engine",key=master+"."+m.id();
+        Properties original=System.getProperties();
+        System.setProperties((Properties)original.clone());
+        try{
+            System.clearProperty(master);
+            System.clearProperty(key);
+            check(Modules.state(m,id->false).on());
+            System.setProperty(key,"auto");
+            var provided=Modules.state(m,"particle_core"::equals);
+            check(provided.equals(new Modules.State(false,"provided by particle_core")));
+            System.setProperty(key,"off");
+            check(!Modules.state(m,id->false).on());
+            System.setProperty(key,"on");
+            var on=Modules.state(m,id->false);
+            check(on.equals(new Modules.State(true,"explicit on")));
+            check(Modules.state(m,id->true).equals(new Modules.State(false,"conflicts with particle_core")));
+            System.setProperty(master,"off");
+            check(!Modules.state(m,id->false).on());
+
+            EngineMixinPlugin plugin=new EngineMixinPlugin();
+            plugin.onLoad("vesper.engine.mixin");
+            check(!plugin.shouldApplyMixin("Target","vesper.engine.mixin.unknown.Test"));
+            String mixin="vesper.engine.mixin.particles.sub.Test";
+            check(plugin.applies(mixin,Map.of(m.id(),on)));
+            check(!plugin.applies(mixin,Map.of(m.id(),provided)));
+            check(EngineReport.json(Map.of(m.id(),provided)).equals(JsonParser.parseString("""
+                {"modules":{"particles":{"state":"off","reason":"provided by particle_core"}}}
+                """)));
+            check(EngineReport.json(Map.of()).equals(JsonParser.parseString("{\"modules\":{}}")));
+        }finally{System.setProperties(original);}
+        System.out.println("Vesper engine modules verified.");
+    }
+}

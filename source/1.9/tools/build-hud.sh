@@ -55,4 +55,5 @@ for t in "$base"/hud/tests/*Test.java; do
   javac -proc:none --release 21 -nowarn -cp "$out$sep$cache/libs/*" -d "$work/tests" "$t"
   java -ea -cp "$work/tests$sep$out$sep$cache/libs/*" "$n"
 done
+java -ea -cp "$out$sep$cache/loader.jar$sep$cache/libs/*" vesper.engine.EngineCheck
 echo "HUD unit checks passed."

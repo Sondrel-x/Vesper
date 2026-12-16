@@ -1,0 +1,29 @@
+package vesper.engine;
+import java.util.*;
+import java.util.function.Predicate;
+import net.fabricmc.loader.api.FabricLoader;
+
+public final class Modules{
+    private Modules(){}
+    public static final List<Module> ALL=List.of();
+    public record State(boolean on,String reason){
+        String label(){return on?"on":"off";}
+    }
+    // Freeze decisions once so the report matches the mixins selected at startup.
+    static final Map<String,State> STARTUP=snapshot(ALL,Modules::state);
+    static Map<String,State> snapshot(List<Module> modules,java.util.function.Function<Module,State> resolve){
+        Map<String,State> states=new LinkedHashMap<>();
+        for(Module m:modules)if(states.put(m.id(),resolve.apply(m))!=null)throw new IllegalArgumentException(m.id());
+        return Collections.unmodifiableMap(states);
+    }
+    public static State state(Module m){return state(m,id->FabricLoader.getInstance().isModLoaded(id));}
+    static State state(Module m,Predicate<String> loaded){
+        if("off".equals(System.getProperty("vesper.engine")))return new State(false,"engine disabled");
+        String mode=System.getProperty("vesper.engine."+m.id(),"auto");
+        if(mode.equals("off"))return new State(false,"explicit off");
+        boolean force=mode.equals("on");
+        for(String id:m.providedBy())if(loaded.test(id))
+            return new State(false,(force?"conflicts with ":"provided by ")+id);
+        return force?new State(true,"explicit on"):new State(m.defaultOn(),"default");
+    }
+}
