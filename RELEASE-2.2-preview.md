@@ -37,6 +37,9 @@ install in place: profiles, accounts, worlds and settings stay where they are.
 - Nightfall from Preview 01 is gone: Tide is the default again, and Solstice,
   Ion and fully custom themes with background images are unchanged.
 
+## New in Preview 11
+- Vesper Render (still off by default) now also refreshes the F3 debug text 4 times a second instead of every frame, and skips drawing particles in parts of the world you can't see.
+
 ## Fixed in Preview 10
 - Emotes work again (wave, cheer, dance, facepalm). In Preview 06 to 09 they did nothing in game.
 
