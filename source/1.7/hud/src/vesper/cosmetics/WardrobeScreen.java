@@ -88,6 +88,18 @@ public final class WardrobeScreen extends class_437 {
                 g.method_70856(state,Math.max(18,(bottom-y-36)/2),new org.joml.Vector3f(0,state.field_53330/2+.0625f,0),new org.joml.Quaternionf().rotateZ((float)Math.PI),new org.joml.Quaternionf(),right,y+27,x+w-4,bottom);
             }else class_490.method_2486(g,right,y+27,x+w-4,bottom,Math.max(18,(bottom-y-36)/2),.0625f,mx,my,player);
         }
+        if(view!=2 && Wardrobe.enabled() && player!=null){
+            var trail=Closet.byId.get(Closet.slot(Wardrobe.selected(),"Trails"));
+            if(trail!=null){
+                int color=0xff000000|trail.color();
+                double phase=(System.nanoTime()%2000000000L)*Math.PI/1000000000.0;
+                for(int i=0;i<6;i++){
+                    int px=right+preview/2+(int)(Math.cos(phase+i)*preview*.20);
+                    int py=y+h-57-(int)((phase/(2*Math.PI)*16+i*3)%16);
+                    g.method_25294(px,py,px+2,py+2,color);
+                }
+            }
+        }
         hits.add(new Hit(right,y+25,preview-4,h-60,()->view=(view+1)%3));
         text(g,new String[]{"View back","View item","View front"}[view],right+5,y+h-66,SOFT);
         int ix=right+3;

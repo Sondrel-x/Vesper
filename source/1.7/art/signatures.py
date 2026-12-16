@@ -7,7 +7,7 @@ assets=root/'hud/resources/assets/vesper/textures'
 def paint(key):
     rng=random.Random(19)
     im=Image.new('RGB',(40,64));d=ImageDraw.Draw(im)
-    base={'nug_hoard':(11,35,29),'rtg_crossroads':(27,26,38),'sondrel_void':(15,10,38)}[key]
+    base={'slwi_rose':(30,17,31),'nug_hoard':(11,35,29),'rtg_crossroads':(27,26,38),'sondrel_void':(15,10,38)}[key]
     for y in range(64):
         for x in range(40):
             shade=round(3*math.cos(x*.48)+2*math.sin(y*.12)+rng.uniform(-2,2))
@@ -16,7 +16,32 @@ def paint(key):
     def line(points,c,w=1):d.line(points,fill='#'+c,width=w)
     def star(x,y,c):
         line([(x-1,y),(x+1,y)],c);line([(x,y-2),(x,y+2)],c)
-    if key=='nug_hoard':
+    if key=='slwi_rose':
+        # Velvet field, scalloped hem and an embroidered rose climbing a thorny stem.
+        for x,k in [(2,1),(37,-1)]:
+            line([(x+7*k,2),(x,8),(x,49),(x+4*k,54)],'896746')
+            line([(x+2*k,10),(x+2*k,16)],'5d3444')
+        line([(3,54),(13,59),(20,56),(27,59),(36,54)],'bf916b')
+        line([(6,55),(13,57),(20,54),(27,57),(33,55)],'633849')
+        line([(12,52),(17,46),(21,38),(20,29)],'63865d',2)
+        poly([(18,44),(11,42),(7,36),(14,37),(18,40)],'385644')
+        line([(10,38),(17,43)],'86a574')
+        poly([(20,39),(23,33),(32,30),(29,36),(24,39)],'3d6553')
+        line([(22,38),(29,33)],'96ae75')
+        poly([(17,47),(20,44),(21,45)],'d89780')
+        poly([(20,33),(16,31),(15,28),(19,29),(24,26),(27,26),(24,31)],'6d855b')
+        poly([(7,21),(9,15),(14,14),(17,10),(23,9),(27,12),(31,13),(33,19),(30,24),(28,28),(22,31),(14,29),(10,26)],'6f2443')
+        poly([(8,21),(11,16),(15,16),(17,20),(16,24),(19,28),(13,26)],'bd3657')
+        poly([(13,15),(17,11),(22,10),(26,13),(21,13),(18,17)],'e57680')
+        poly([(18,16),(22,13),(27,14),(30,18),(26,20),(22,19),(24,16)],'a52e52')
+        poly([(19,17),(22,15),(25,16),(23,19),(20,20)],'ed8e90')
+        poly([(16,20),(18,17),(20,21),(24,22),(28,20),(26,25),(20,27),(17,25)],'d64969')
+        poly([(28,15),(31,16),(32,20),(29,24),(27,25),(29,21)],'ec6677')
+        line([(9,20),(11,17),(14,16)],'f49f99')
+        line([(17,23),(19,25),(22,25)],'fca5a2')
+        line([(14,28),(21,30),(25,28)],'ba4c66')
+        for x,y in [(8,9),(31,43),(7,47)]:star(x,y,'bf926e')
+    elif key=='nug_hoard':
         for x,k in [(2,1),(37,-1)]:
             line([(x,58),(x,7),(x+5*k,3),(x+10*k,4)],'876032')
             for y in [13,49,55]:line([(x,y),(x+3*k,y-3),(x+3*k,y)],'cf974a')
@@ -66,7 +91,7 @@ def paint(key):
         line([(4,57),(11,53),(16,55),(26,49)],'58417e')
     return im
 if __name__=='__main__':
-    for key in ('nug_hoard','rtg_crossroads','sondrel_void'):
+    for key in ('slwi_rose','nug_hoard','rtg_crossroads','sondrel_void'):
         face=paint(key);atlas=Image.new('RGB',(256,128),face.getpixel((0,0)))
         atlas.paste(face,(4,4));atlas.paste(ImageOps.mirror(face),(48,4));atlas.save(assets/'wear'/(key+'.png'))
         icon=Image.new('RGBA',(64,64));icon.paste(face,(12,0))
