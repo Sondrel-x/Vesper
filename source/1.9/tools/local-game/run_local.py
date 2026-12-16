@@ -347,6 +347,7 @@ def main():
     ap.add_argument("--collector", choices=["balanced", "low-latency", "plain", "legacy"], default="balanced",
                     help="JVM flags from the launcher's Tuning.jvm (default balanced, what players get); legacy = old -Xmx + G1")
     ap.add_argument("--jvm-arg", action="append", default=[], help="extra raw JVM flag, appended after the collector flags (repeatable)")
+    ap.add_argument("--lock-wait", type=int, default=1800, help="seconds to wait for the shared GPU lock (default 1800)")
     ap.add_argument("--repair", type=int, default=0, help="after a diagnosed crash, turn off the named mod in the TEST folder and retry, up to N times")
     ap.add_argument("--quickplay", action="store_true", help="join with --quickPlaySingleplayer instead of from the title screen")
     ap.add_argument("--list-mods", action="store_true", help="print the setup's mod files and exit (no game)")
@@ -391,7 +392,7 @@ def main():
 def run_once(a, spec, exclude):
     """Take the shared lock FIRST: preparing the folder deletes and copies mod jars, which must never happen while
     another run (same setup folder) is still playing."""
-    take_lock()
+    take_lock(a.lock_wait)
     try:
         ensure_no_test_instance()  # an orphaned test game from a dead runner must not have its folder changed
         return _run_locked(a, spec, exclude)
