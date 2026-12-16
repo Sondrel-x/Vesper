@@ -21,7 +21,8 @@ final class Accounts {
     Accounts(Path launcher, Path base){this.launcher=launcher;this.base=base;}
     private Session activeSession;
     private long reusableUntil;
-    Session forPlay()throws Exception{
+    /** Serialized: the launch and the friends heartbeat may both ask, and a refresh must happen once. */
+    synchronized Session forPlay()throws Exception{
         if(activeSession!=null&&System.nanoTime()-reusableUntil<0&&Files.isRegularFile(vault())&&activeSession.app().equals(client()))return activeSession;
         if(Files.isRegularFile(vault()) && Files.isRegularFile(base.resolve("game-session.bin"))){
             try {

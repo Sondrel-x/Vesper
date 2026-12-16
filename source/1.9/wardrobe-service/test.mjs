@@ -150,3 +150,207 @@ test('2.2 clients exchange full looks; 2.1 clients keep seeing legacy outfits',a
       assert.equal((await send(a,{look,emote:bad}))[0],400,String(bad));
   }finally{await new Promise(resolve=>server.close(resolve));}
 });
+
+async function socialFixture(t) {
+  let time = 0;
+  const ids = Array.from({length:52}, (_,i) => (i+1).toString(16).padStart(32,'0'));
+  const server = createPresence(async name => ids[Number(name.slice(1))], () => time);
+  await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const keys = [];
+  async function post(i,path,data={},expected=200) {
+    const response = await fetch('http://127.0.0.1:'+server.address().port+path,{
+      method:'POST',headers:{authorization:'Bearer '+(keys[i] || '')},body:JSON.stringify(data)});
+    const body = await response.json();
+    assert.equal(response.status,expected,i+' '+path);
+    if (expected !== 200) assert.deepEqual(body,{});
+    return body;
+  }
+  async function login(i) {
+    const challenge = await post(i,'/challenge');
+    keys[i] = (await post(i,'/verify',{...challenge,name:'P'+i})).token;
+  }
+  const poll = (i,friends=[],extra={},expected=200) => post(i,'/social/presence',{
+    v:1,platform:'windows',status:'online',server:null,shareServer:false,
+    friends:friends.map(j => ids[j]),...extra},expected);
+  const act = (i,path,j,expected) => post(i,path,{uuid:ids[j]},expected);
+  const join = (i,party,accept=true,expected) => post(i,'/party/respond',{party,accept},expected);
+  async function group(count) {
+    const others = Array.from({length:count-1},(_,i)=>i+1);
+    await poll(0,others);
+    const {id} = await post(0,'/party/create');
+    for (const i of others) {
+      await poll(i,[0]);
+      await act(0,'/party/invite',i);
+      await join(i,id);
+    }
+    return id;
+  }
+  for (let i=0;i<3;i++) await login(i);
+  return {ids,login,post,poll,act,join,group,advance:ms=>{time+=ms;}};
+}
+
+test('only mutual friends see shared servers, until heartbeat expiry or logout',async t=>{
+  const {poll,post,ids,advance}=await socialFixture(t);
+  const shared={platform:'ios',status:'in-game',server:'mc.example:25565',shareServer:true};
+  await poll(0,[],shared);
+  assert.deepEqual(await poll(1,[0]),{v:1,friends:[],requests:[],outgoing:[],invites:[],party:null});
+  await poll(0,[1],shared);
+  advance(44999);
+  assert.deepEqual((await poll(1,[0])).friends,[{uuid:ids[0],name:'P0',status:'in-game',server:shared.server}]);
+  advance(1);
+  assert.deepEqual((await poll(1,[0])).friends,[]);
+  await poll(0,[1],shared);
+  await post(0,'/leave');
+  assert.deepEqual((await poll(1,[0])).friends,[]);
+});
+
+test('requests require online targets, support decline, reciprocal removal and acceptance',async t=>{
+  const {poll,post,act,ids}=await socialFixture(t);
+  const send=(i,j,status)=>act(i,'/social/request',j,status);
+  const answer=accept=>post(1,'/social/respond',{uuid:ids[0],accept});
+  await poll(0);
+  await send(0,1,404);
+  await poll(1);
+  await send(0,1);
+  assert.deepEqual((await poll(0)).outgoing,[ids[1]]);
+  assert.deepEqual((await poll(1)).requests,[{uuid:ids[0],name:'P0'}]);
+  await answer(false);
+  assert.deepEqual((await poll(0)).outgoing,[]);
+  await send(0,1);
+  await send(1,0);
+  await act(1,'/social/remove',0);
+  const snapshot=await poll(0);
+  assert.deepEqual([snapshot.outgoing,snapshot.requests],[[],[]]);
+  await send(0,1);
+  await answer(true);
+  for(const i of [1,0]) assert.deepEqual((await poll(i)).friends,
+    [{uuid:ids[1-i],name:'P'+(1-i),status:'online'}]);
+  await poll(1,[0]);
+  assert.equal((await poll(0,[1])).friends.length,1);
+  await act(1,'/social/remove',0);
+  assert.deepEqual((await poll(0,[1])).friends,[]);
+});
+
+test('pending requests last 24 hours across sessions',async t=>{
+  const {poll,login,act,advance}=await socialFixture(t);
+  await poll(1);
+  await act(0,'/social/request',1);
+  advance(86400000-1);
+  await login(1);
+  assert.equal((await poll(1)).requests.length,1);
+  advance(1);
+  assert.deepEqual((await poll(1)).requests,[]);
+});
+
+test('party invites require mutual friends and expire after five minutes',async t=>{
+  const {poll,post,act,ids,advance,join}=await socialFixture(t);
+  await poll(0,[1]);
+  await poll(1);
+  const {id}=await post(0,'/party/create');
+  await post(0,'/party/create',{},403);
+  await act(0,'/party/invite',1,403);
+  await poll(1,[0]);
+  await act(0,'/party/invite',1);
+  assert.deepEqual((await poll(1,[0])).invites,[{party:id,from:{uuid:ids[0],name:'P0'},expires:300000}]);
+  await join(2,id,true,404);
+  await join(1,id,false);
+  assert.deepEqual((await poll(0,[1])).party.invited,[]);
+  await act(0,'/party/invite',1);
+  for(let i=0;i<10;i++){advance(30000);assert.equal((await poll(0,[1])).party.id,id);}
+  await join(1,id,true,404);
+  assert.deepEqual((await poll(1)).invites,[]);
+  advance(45000);
+  assert.equal((await poll(0)).party,null);
+});
+
+test('leader server is visible only within party and visibility follows promotion',async t=>{
+  const {poll,group,act,post,ids}=await socialFixture(t);
+  await group(3);
+  const game={status:'in-game',server:'play.example'};
+  await poll(0,[1,2],game);
+  await poll(1,[0],game);
+  const view=await poll(2,[0]);
+  assert.equal(view.friends[0].server,undefined);
+  assert.deepEqual(view.party.members.map(m=>m.server),[game.server,undefined,undefined]);
+  await act(1,'/party/promote',2,403);
+  await act(0,'/party/promote',1);
+  const party=(await poll(2,[0])).party;
+  assert.equal(party.leader,ids[1]);
+  assert.deepEqual(party.members.map(m=>m.server),[undefined,game.server,undefined]);
+  await act(0,'/party/kick',2,403);
+  await act(1,'/party/kick',2);
+  assert.equal((await poll(2)).party,null);
+  await post(0,'/party/disband',{},403);
+  await post(1,'/party/disband');
+  assert.equal((await poll(0)).party,null);
+});
+
+test('leaving and changing parties transfer leadership in join order',async t=>{
+  const {group,post,poll,ids,act,join}=await socialFixture(t);
+  await group(3);
+  await post(0,'/party/leave');
+  assert.equal((await poll(2,[0])).party.leader,ids[1]);
+  const {id}=await post(0,'/party/create');
+  await act(0,'/party/invite',1);
+  await join(1,id);
+  assert.equal((await poll(2)).party.leader,ids[2]);
+  assert.equal((await poll(1)).party.id,id);
+});
+
+test('eight pending invites and eight members maximum, failed join preserves old party',async t=>{
+  const {post,poll,ids,act,join,login}=await socialFixture(t);
+  const others=ids.slice(1,10).map((_,i)=>i+1);
+  await poll(0,others);
+  const {id}=await post(0,'/party/create');
+  for(const i of others){
+    if(i>=3) await login(i);
+    await poll(i,[0]);
+    await act(0,'/party/invite',i,i===9?409:200);
+  }
+  for(let i=1;i<=7;i++) await join(i,id);
+  const old=await post(8,'/party/create');
+  await join(8,id,true,409);
+  assert.equal((await poll(8)).party.id,old.id);
+  assert.equal((await poll(0)).party.members.length,8);
+});
+
+test('social authentication, field validation and body limits',async t=>{
+  const {poll,post,ids}=await socialFixture(t);
+  await poll(99,[],{},401);
+  await post(99,'/party/create',{},401);
+  for(const extra of [{v:2},{platform:'other'},{status:'offline'},{shareServer:1},{friends:[null]},
+      {friends:Array(151).fill(ids[1])},{server:'https://example.org'},{server:'mc:65536'},
+      {server:'x'.repeat(256)},{server:42}]) await poll(0,[],extra,400);
+  await post(0,'/social/request',{uuid:[ids[1]]},400);
+  await post(0,'/social/respond',{uuid:ids[1],accept:1},400);
+  await post(0,'/party/respond',{party:'bad',accept:true},400);
+  await poll(0,[],{padding:'x'.repeat(9000)});
+  await poll(0,[],{padding:'x'.repeat(16384)},413);
+  await post(0,'/sync',{style:'badge',players:[],padding:'x'.repeat(9000)},413);
+});
+
+test('outgoing request limit frees a slot on cancellation',async t=>{
+  const {poll,act,login,advance}=await socialFixture(t);
+  for(let i=1;i<=51;i++){
+    if(i>=3) await login(i);
+    if(i===40) advance(60000); // reset per-IP quota, keep pending requests
+    await poll(i);
+    await act(0,'/social/request',i,i===51?429:200);
+  }
+  assert.equal((await poll(0)).outgoing.length,50);
+  await act(0,'/social/remove',1);
+  await act(0,'/social/request',51);
+});
+
+test('offline party members retain a name but no stale server',async t=>{
+  const {poll,advance,group,ids}=await socialFixture(t);
+  await group(2);
+  await poll(0,[1],{server:'mc.example',status:'in-game'});
+  advance(30000);
+  await poll(1,[0]);
+  advance(15000);
+  const view=await poll(1,[0]);
+  assert.deepEqual(view.friends,[]);
+  assert.deepEqual(view.party.members[0],{uuid:ids[0],name:'P0',status:'offline'});
+});

@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { isIPv6 } from 'node:net';
 import { randomBytes } from 'node:crypto';
 
 const token = () => randomBytes(32).toString('hex');
@@ -29,9 +30,222 @@ function validLook(look) {
 const lookIds = look => (look || '').split(',').filter(Boolean).map(t => t.split('~')[0]);
 const fail = status => { throw Object.assign(new Error(), { status }); };
 
+const validId = id => typeof id === 'string' && uuid.test(id);
+function validServer(value) {
+  if (value === null) return true;
+  if (typeof value !== 'string' || value.length > 255) return false;
+  const match = /^(\[[\da-f:.]+\]|[a-z0-9.-]+)(?::(\d{1,5}))?$/i.exec(value);
+  if (!match || (match[2] && (+match[2] < 1 || +match[2] > 65535))) return false;
+  const host = match[1];
+  if (host.startsWith('[')) return isIPv6(host.slice(1,-1));
+  return host.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label));
+}
+
+function createSocial() {
+  const live = new Map(), incoming = new Map(), outgoing = new Map(), accepted = new Map();
+  const parties = new Map(), membership = new Map(), invites = new Map();
+
+  function put(index, owner, id, value) {
+    if (!index.has(owner)) index.set(owner, new Map());
+    index.get(owner).set(id, value);
+  }
+  function drop(index, owner, id) {
+    const entries = index.get(owner);
+    if (entries?.delete(id) && !entries.size) index.delete(owner);
+  }
+  function cancel(from, to) {
+    drop(outgoing, from, to);
+    drop(incoming, to, from);
+  }
+  function revoke(p, id) {
+    p.invited.delete(id);
+    drop(invites, id, p.id);
+  }
+  function disband(p) {
+    for (const id of p.members.keys()) membership.delete(id);
+    for (const id of p.invited.keys()) revoke(p, id);
+    parties.delete(p.id);
+  }
+  function leave(id) {
+    const p = membership.get(id);
+    if (!p) return;
+    membership.delete(id);
+    p.members.delete(id);
+    if (!p.members.size) disband(p);
+    else if (p.leader === id) p.leader = p.members.keys().next().value;
+  }
+
+  // Check deadlines synchronously too, including before a returning heartbeat.
+  function handle(path, data, {id, name}, key, time) {
+    const active = who => live.get(who)?.until > time;
+    function current(p) {
+      if (!p) return;
+      if (![...p.members.keys()].some(active) && p.grace <= time) {
+        disband(p);
+        return;
+      }
+      for (const [who, invite] of p.invited) if (invite.expires <= time) revoke(p, who);
+      return p;
+    }
+    if (path === 'prune') {
+      for (const p of parties.values()) current(p);
+      for (const who of live.keys()) if (!active(who)) live.delete(who);
+      for (const [from, list] of outgoing)
+        for (const [to, r] of list) if (r.until <= time) cancel(from, to);
+      for (const [who, list] of accepted)
+        for (const [other, r] of list) if (r.until <= time) drop(accepted, who, other);
+      return;
+    }
+    if (path === '/leave') {
+      if (live.get(id)?.key === key) live.delete(id);
+      return;
+    }
+    if (Array.isArray(data)) fail(400);
+    const p = current(membership.get(id));
+    const other = data.uuid;
+    function target() {
+      if (!validId(other) || other === id) fail(400);
+    }
+    function lists(a, b) {
+      return live.get(a)?.friends.has(b) || accepted.get(a)?.get(b)?.until > time;
+    }
+    const mutual = who => active(id) && active(who) && lists(id, who) && lists(who, id);
+    function player(uuid, fallback, leader = false) {
+      const record = active(uuid) && live.get(uuid);
+      if (!record) return {uuid, name:fallback, status:'offline'};
+      const result = {uuid, name:record.name, status:record.status};
+      if (record.server && (leader || record.shareServer)) result.server = record.server;
+      return result;
+    }
+    function requireLeader() {
+      if (p?.leader !== id) fail(403);
+    }
+    const sent = outgoing.get(id), received = incoming.get(id);
+    for (const [to, r] of sent || []) if (r.until <= time) cancel(id, to);
+    for (const [from, r] of received || []) if (r.until <= time) cancel(from, id);
+
+    switch (path) {
+      case '/social/presence': {
+        const {v, platform, status, server, shareServer, friends} = data;
+        if (v !== 1 || !['windows','macos','linux','android','ios'].includes(platform) ||
+            !['online','in-game','idle'].includes(status) || !validServer(server) ||
+            typeof shareServer !== 'boolean' || !Array.isArray(friends) || friends.length > 150 ||
+            !friends.every(validId)) fail(400);
+        if (p) p.grace = time;
+        const local = new Set(friends);
+        local.delete(id);
+        // Bridge acceptance to each client's next poll independently.
+        const additions = accepted.get(id);
+        for (const [who, r] of additions || []) if (r.until > time) local.add(who);
+        accepted.delete(id);
+        live.set(id, {key, name, platform, status, server, shareServer, friends:local, until:time+45000});
+        const visible = [];
+        for (const who of local) {
+          if (mutual(who)) visible.push(player(who));
+          else if (additions?.get(who)?.until > time && !active(who))
+            visible.push(player(who, additions.get(who).name));
+        }
+        const pending = [];
+        for (const party of invites.get(id)?.values() || []) {
+          const invite = current(party)?.invited.get(id);
+          if (invite) pending.push(invite);
+        }
+        // Future chat uses separate routes, leaving the v1 snapshot unchanged.
+        return {v, friends:visible,
+          requests:Array.from(received || [], ([uuid,r]) => ({uuid,name:r.name})),
+          outgoing:[...sent?.keys() || []], invites:pending,
+          party:p ? {id:p.id, leader:p.leader,
+            members:Array.from(p.members, ([who,n]) => player(who,n,who === p.leader)),
+            invited:[...p.invited.keys()]} : null};
+      }
+      case '/social/request': {
+        target();
+        if (!active(other)) fail(404);
+        if (mutual(other) || sent?.has(other)) fail(409);
+        if (sent?.size >= 50) fail(429);
+        const request = {name, until:time+86400000};
+        put(outgoing,id,other,request);
+        put(incoming,other,id,request);
+        break;
+      }
+      case '/social/respond':
+        target();
+        if (typeof data.accept !== 'boolean') fail(400);
+        if (!received?.has(other)) fail(404);
+        if (data.accept) {
+          if (!active(id) || !active(other)) fail(404);
+          const until = time+86400000;
+          put(accepted,id,other,{name:live.get(other).name,until});
+          put(accepted,other,id,{name,until});
+          cancel(id,other);
+        }
+        cancel(other,id);
+        break;
+      case '/social/remove':
+        target();
+        cancel(id,other);
+        cancel(other,id);
+        drop(accepted,id,other);
+        drop(accepted,other,id);
+        live.get(id)?.friends.delete(other);
+        break;
+      case '/party/create': {
+        if (p) fail(403);
+        const party = {id:token(), grace:active(id) ? time : time+45000, leader:id, members:new Map([[id,name]]), invited:new Map()};
+        parties.set(party.id,party);
+        membership.set(id,party);
+        return {id:party.id};
+      }
+      case '/party/invite':
+        target();
+        requireLeader();
+        if (!active(other)) fail(404);
+        if (!mutual(other)) fail(403);
+        if (p.members.has(other) || p.invited.has(other) || p.members.size >= 8 || p.invited.size >= 8) fail(409);
+        p.invited.set(other,{party:p.id,from:{uuid:id,name},expires:time+300000});
+        put(invites,other,p.id,p);
+        break;
+      case '/party/respond': {
+        if (typeof data.party !== 'string' || !/^[a-f0-9]{64}$/.test(data.party) ||
+            typeof data.accept !== 'boolean') fail(400);
+        const next = current(parties.get(data.party));
+        if (!next?.invited.has(id)) fail(404);
+        if (data.accept) {
+          if (next.members.size >= 8) fail(409);
+          leave(id);
+          next.members.set(id,name);
+          membership.set(id,next);
+        }
+        revoke(next,id);
+        break;
+      }
+      case '/party/leave':
+        leave(id);
+        break;
+      case '/party/kick':
+      case '/party/promote':
+        target();
+        requireLeader();
+        if (!p.members.has(other)) fail(404);
+        if (path === '/party/kick') leave(other);
+        else p.leader = other;
+        break;
+      case '/party/disband':
+        requireLeader();
+        disband(p);
+        break;
+      default: fail(404);
+    }
+    return {};
+  }
+  return handle;
+}
+
 export function createPresence(verify = verifyMinecraft, now = Date.now) {
+  const social = createSocial();
   const challenges = new Map(), sessions = new Map(), online = new Map(), rate = new Map();
   function prune() {
+    social('prune', {}, {}, null, now());
     for (const map of [challenges, sessions, online, rate])
       for (const [key, value] of map) if (value.until <= now()) map.delete(key);
   }
@@ -50,9 +264,11 @@ export function createPresence(verify = verifyMinecraft, now = Date.now) {
         quota = {count:0, until:now()+60000}; rate.set(ip, quota);
       }
       if (++quota.count > 180) fail(429);
-      let body = '';
+      const isSocial = req.url.startsWith('/social/') || req.url.startsWith('/party/');
+      let body = '', bytes = 0;
       for await (const chunk of req) {
-        if (body.length + chunk.length > 8192) fail(413);
+        bytes += chunk.length;
+        if (bytes > (isSocial ? 16384 : 8192)) fail(413);
         body += chunk;
       }
       let data;
@@ -72,13 +288,15 @@ export function createPresence(verify = verifyMinecraft, now = Date.now) {
         if (typeof id !== 'string' || !uuid.test(id)) fail(403);
         if (sessions.size >= 20000) fail(429);
         const key = token();
-        sessions.set(key,{id,until:now()+3600000});
+        sessions.set(key,{id,name:String(data.name),until:now()+3600000});
         return reply(200,{token:key});
       }
       const key = (req.headers.authorization || '').replace(/^Bearer /,'');
       const session = sessions.get(key);
       if (!session || session.until <= now()) fail(401);
+      if (isSocial) return reply(200,social(req.url,data,session,key,now()));
       if (req.url === '/leave') {
+        social(req.url,data,session,key,now());
         if (online.get(session.id)?.key === key) online.delete(session.id);
         sessions.delete(key); return reply(200,{});
       }
