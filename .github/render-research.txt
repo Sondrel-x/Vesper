@@ -1,0 +1,4 @@
+net.minecraft.class_11938 net.minecraft.class_11940 net.minecraft.class_702
+class_4604|class_703\.|class_238|class_4184
+https://cdn.modrinth.com/data/AANobbMI/versions/NFkjnzWE/sodium-fabric-0.8.12%2Bmc1.21.11.jar
+net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer

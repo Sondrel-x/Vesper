@@ -47,6 +47,10 @@ public final class VesperRender{
             caps.OpenGL46||caps.GL_ARB_indirect_parameters,caps.OpenGL46||caps.GL_ARB_shader_draw_parameters,
             caps.GL_NV_mesh_shader,sodium,loader.isModLoaded("nvidium"),irisShaders());
         result=RenderCheck.decide(in);
+        // Load the classes Vesper Render hooks now, so a hook that cannot apply shows up at the title screen
+        // (and trips the launcher's crash guard) rather than later in a world.
+        for(String c:new String[]{"net.minecraft.class_11940","net.minecraft.class_340"})
+            try{Class.forName(c);}catch(ClassNotFoundException ignored){}
         System.out.println("Vesper Render: GPU check "+result.status()+" path="+result.path()+(result.reason().isEmpty()?"":" ("+result.reason()+")")+" on "+in.renderer()+", OpenGL "+in.version());
         write(in,GL11.glGetString(GL11.GL_VENDOR));
     }

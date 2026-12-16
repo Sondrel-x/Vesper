@@ -1,0 +1,39 @@
+name: Vesper Render research
+# Lists where Minecraft 1.21.11 (intermediary names) calls the methods Vesper Render hooks.
+# Prints only method signatures and call sites (names and descriptors), never decompiled code,
+# because this repository is public and Minecraft's code is not ours to share.
+# Runs when .github/render-research.txt changes: line 1 = classes, line 2 = call regex,
+# optional line 3 = a mod jar URL and line 4 = classes in it whose public members to list.
+on:
+  push:
+    branches: ['claude/project-thread-p1u0bo']
+    paths: ['.github/render-research.txt']
+permissions:
+  contents: read
+jobs:
+  sites:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: {sparse-checkout: .github}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '21'}
+      - name: Call sites
+        run: |
+          set -euo pipefail
+          CLASSES=$(sed -n 1p .github/render-research.txt); CALLS=$(sed -n 2p .github/render-research.txt)
+          get(){ curl -fsSL --retry 6 --retry-all-errors --retry-delay 5 "$1" -o "$2"; }
+          get https://maven.fabricmc.net/net/fabricmc/tiny-remapper/0.12.0/tiny-remapper-0.12.0-fat.jar remap.jar
+          get https://maven.fabricmc.net/net/fabricmc/intermediary/1.21.11/intermediary-1.21.11-v2.jar inter.jar
+          m=$(curl -fsSL --retry 6 https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r '.versions[]|select(.id=="1.21.11")|.url')
+          get "$(curl -fsSL "$m" | jq -r .downloads.client.url)" mc.jar
+          unzip -p inter.jar mappings/mappings.tiny > map.tiny
+          java -jar remap.jar mc.jar mapped.jar map.tiny official intermediary >/dev/null
+          for c in $CLASSES; do
+            echo "== $c"
+            javap -p -c -cp mapped.jar "$c" | grep -E "^  [a-z].*\(|invoke.*($CALLS)" | sed -E 's/^ +[0-9]+: //' | grep -B1 -E "invoke" | grep -vE '^--$' || true
+          done
+          url=$(sed -n 3p .github/render-research.txt); if [ -n "$url" ]; then
+            get "$url" mod.jar
+            for c in $(sed -n 4p .github/render-research.txt); do echo "== $c"; javap -public -cp mod.jar:mapped.jar "$c" || true; done
+          fi
