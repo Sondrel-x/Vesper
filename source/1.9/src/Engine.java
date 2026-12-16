@@ -79,6 +79,27 @@ final class Engine {
         Path archive=Files.createDirectories(deletedProfiles());
         Files.move(dir,archive.resolve(UUID.randomUUID().toString()));
     }
+    /** Copies a profile, including worlds, mods and settings, under a new name. */
+    Profile duplicate(Profile source,String name)throws Exception{
+        var copy=create(name,source.kind(),source.version(),source.loader());
+        Path from=source.dir().toAbsolutePath().normalize(),to=copy.dir();
+        Path settings=ProfileUpgrade.settings(to,"vesper.properties");
+        try(var walk=Files.walk(from)){
+            for(Path path:walk.toList()){
+                if(Files.isSymbolicLink(path))continue;
+                Path rel=from.relativize(path);
+                String first=rel.getNameCount()>0?rel.getName(0).toString():"";
+                if(first.equals("vesper.properties")||first.equals("sonder.properties")||first.equals("launcher.lock"))continue;
+                Path target=to.resolve(rel.toString());
+                if(Files.isDirectory(path))Files.createDirectories(target);
+                else Files.copy(path,target,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.COPY_ATTRIBUTES);
+            }
+        }
+        var props=read(ProfileUpgrade.settings(from,"vesper.properties"));
+        props.setProperty("name",copy.name());
+        save(settings,props);
+        return copy;
+    }
     static String legacyPreset(String kind,String name){
         String normalized=name.strip().toLowerCase(Locale.ROOT).replaceAll("\\s+", "");
         return switch(kind){

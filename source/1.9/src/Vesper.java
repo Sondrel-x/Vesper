@@ -85,9 +85,26 @@ public final class Vesper extends JFrame {
         if(model.isEmpty())refresh();else list.setSelectedIndex(idx);
         setSize(1160,760);setLocationRelativeTo(null);
         SwingUtilities.invokeLater(()->ReleaseUpdates.check(this));
+        shortcuts();
 
     }
     Engine.Profile profile(){return list.getSelectedValue();}
+    /** Ctrl/Cmd+, settings · Ctrl/Cmd+Enter launch · Ctrl/Cmd+Shift+O logs · Ctrl/Cmd+1..4 pages. */
+    void shortcuts(){
+        int menu=Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+        var input=getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);var actions=getRootPane().getActionMap();
+        java.util.function.BiConsumer<KeyStroke,Action> bind=(key,run)->{
+            String id="vesper-"+key;input.put(key,id);
+            actions.put(id,new AbstractAction(){public void actionPerformed(java.awt.event.ActionEvent ev){safe(()->{if(!busy)run.run();});}});
+        };
+        bind.accept(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_COMMA,menu),()->{studio.page="Settings";refresh();});
+        bind.accept(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ENTER,menu),()->runGame(profile(),false));
+        bind.accept(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_O,menu|java.awt.event.InputEvent.SHIFT_DOWN_MASK),()->{
+            var p=profile();if(p==null)return;Path logs=p.game().resolve("logs");Files.createDirectories(logs);Desktop.getDesktop().open(logs.toFile());});
+        String[] pages={"Play","Profiles","Add-ons","Performance"};
+        for(int i=0;i<pages.length;i++){String page=pages[i];
+            bind.accept(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_1+i,menu),()->{studio.page=page;refresh();});}
+    }
     void refresh()throws Exception{
         var p=profile();if(p==null){studio.showEmpty();return;}
         Path settingsFile=e.base.resolve("launcher.properties");var prefs=Engine.read(settingsFile);
@@ -287,6 +304,17 @@ public final class Vesper extends JFrame {
         refresh();
         status.setText("Deleted "+target.name()+" from your library.");
     }
+    void duplicateProfile(Engine.Profile source)throws Exception{
+        if(!editable(source))return;
+        String name=(String)JOptionPane.showInputDialog(this,"Name for the copy of "+source.name()+".\nWorlds, mods, packs and settings are copied.",
+            "Duplicate profile",JOptionPane.PLAIN_MESSAGE,null,null,source.name()+" copy");
+        if(name==null||name.isBlank())return;
+        work("Copying "+source.name()+"…",updates->{
+            var copy=e.duplicate(source,name);
+            SwingUtilities.invokeLater(()->safe(()->{model.addElement(copy);refresh();}));
+            return "Created "+copy.name()+".";
+        });
+    }
     void create()throws Exception{
         var name=new JTextField(22);var type=new JComboBox<>(new String[]{"Competitive PvP","FPS Boost","FPS + QoL","Custom"});
         var next=new JComboBox<>(new String[]{"Open profile","Browse Modrinth mods","Browse Modrinth resource packs"});
@@ -479,6 +507,7 @@ public final class Vesper extends JFrame {
         if(running.containsKey(p.dir())&&running.get(p.dir()).isAlive()){status.setText("Minecraft is already running for this profile.");return;}
         if(!demo&&!Files.exists(accounts.vault())&&accounts.client().isBlank()){accountSetup();if(accounts.client().isBlank())return;}
         int ram=Integer.parseInt(personal(p).getProperty("ram","4"));
+        long started=System.currentTimeMillis();
         work(demo?"Preparing demo…":"Connecting your Minecraft account…",updates->{
             var user=demo?Accounts.Session.trial():Files.exists(accounts.vault())?accounts.forPlay():accounts.connect(accounts.client());
             updates.accept("Preparing "+p.name()+"…");if(!demo)accountSetting("player",user.name());e.prepare(p,updates);Compatibility.check(e,p,updates);var proc=new Game(e.base,p).launch(p,user,ram,updates);
@@ -492,10 +521,13 @@ public final class Vesper extends JFrame {
                     String result=p.name()+" closed"+(code==0?".":" with exit code "+code+".");
                     if(!busy&&p.equals(profile()))status.setText(result);
                     if(code!=0){
-                        int choice=JOptionPane.showOptionDialog(this,result+"\nOpen the Vesper launch log for startup errors.",
-                            "Vesper Launcher",JOptionPane.DEFAULT_OPTION,JOptionPane.ERROR_MESSAGE,null,
-                            new String[]{"Open launch log","Close"},"Open launch log");
-                        if(choice==0)safe(()->Desktop.getDesktop().open(Game.launchLog(p).toFile()));
+                        var crash=CrashReport.find(p,started);
+                        String detail=crash==null?"Open the Vesper launch log for startup errors.":crash.summary();
+                        String[] choices=crash==null?new String[]{"Open launch log","Close"}:new String[]{"Open crash report","Open launch log","Close"};
+                        int choice=JOptionPane.showOptionDialog(this,result+"\n"+detail,
+                            "Vesper Launcher",JOptionPane.DEFAULT_OPTION,JOptionPane.ERROR_MESSAGE,null,choices,choices[0]);
+                        if(crash!=null&&choice==0)safe(()->Desktop.getDesktop().open(crash.file().toFile()));
+                        else if(choice==(crash==null?0:1))safe(()->Desktop.getDesktop().open(Game.launchLog(p).toFile()));
                     }
                 }));
             });

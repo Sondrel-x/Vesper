@@ -129,14 +129,15 @@ final class Studio {
             var profile=app.model.get(i);
             var tile=profileMark(profile,theme==3?3:i%3);tile.setPreferredSize(new Dimension(210,156));
             var open=Vesper.action(profile.name(),()->openProfile(profile),app);
-            open.setFont(new Font("Dialog",Font.BOLD,21));open.setToolTipText("Open mods and resource packs");
+            open.setFont(Look.font(21,true));open.setToolTipText("Open mods and resource packs");
             open.setHorizontalAlignment(SwingConstants.LEFT);
             tile.setBorder(new EmptyBorder(14,14,14,14));
             tile.add(Vesper.label(profile.loader()+"  /  "+profile.version(),12,true),BorderLayout.NORTH);
             tile.add(open,BorderLayout.CENTER);
-            var actions=new JPanel(new GridLayout(1,2,5,0));actions.setOpaque(false);
-            actions.add(Vesper.action("Launch game",()->{app.list.setSelectedValue(profile,true);app.runGame(profile,false);},app));
-            actions.add(Vesper.action("Delete profile",()->app.deleteProfile(profile),app));
+            var actions=new JPanel(new GridLayout(1,3,5,0));actions.setOpaque(false);
+            actions.add(Vesper.action("Launch",()->{app.list.setSelectedValue(profile,true);app.runGame(profile,false);},app));
+            actions.add(Vesper.action("Duplicate",()->app.duplicateProfile(profile),app));
+            actions.add(Vesper.action("Delete",()->app.deleteProfile(profile),app));
             tile.add(actions,BorderLayout.SOUTH);
             tile.putClientProperty("filter",(profile.name()+" "+profile.loader()+" "+profile.version()).toLowerCase(Locale.ROOT));rows.add(tile);
         }
