@@ -8,6 +8,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 final class Game {
+    static volatile String quickPlayWorld;
     static Path launchLog(Engine.Profile p){
         if(Mac.active)return p.game().resolve("logs/vesper-launch.log");
         String id=UUID.nameUUIDFromBytes(p.dir().toAbsolutePath().normalize().toString().getBytes(StandardCharsets.UTF_8)).toString();
@@ -195,6 +196,7 @@ final class Game {
         args(cmd,fabric.getAsJsonObject("arguments").getAsJsonArray("jvm"),vars,this,user.demo());
         cmd.add(Net.str(log,"argument").replace("${path}",logAsset.path.toString()));
         cmd.add(Net.str(fabric,"mainClass"));args(cmd,vanilla.getAsJsonObject("arguments").getAsJsonArray("game"),vars,this,user.demo());args(cmd,fabric.getAsJsonObject("arguments").getAsJsonArray("game"),vars,this,user.demo());
+        String world=quickPlayWorld;quickPlayWorld=null;if(world!=null&&!world.isBlank()){cmd.add("--quickPlaySingleplayer");cmd.add(world);}
         status.accept("Starting Minecraft…");Files.createDirectories(profile.game().resolve("logs"));
         // Java argfiles avoid Windows' command-line length limit for long profile paths. Only JVM arguments go in this file.
         var launchMods=RenderCompatibility.launchMods(profile);

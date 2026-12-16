@@ -58,6 +58,16 @@ class BoosterTest {
         check(Files.readString(config.resolve("sodium-options.json")).contains("\"quality\":1"),"config restored");
         check(Files.readString(p.dir().resolve("vesper.properties")).contains("fps-defaults"),"preset choices restored");
         check(DistantTerrain.targetFps(p,gaming)==120,"an FPS cap is the target");
+        var modes=new Properties();
+        check(DistantTerrain.targetFps(p,gaming,modes)==120,"refresh mode is the default");
+        modes.setProperty("terrainProtection","max");
+        check(DistantTerrain.targetFps(p,gaming,modes)==120,"max FPS respects an FPS cap");
+        modes.setProperty("terrainProtection","quality");
+        check(DistantTerrain.targetFps(p,gaming,modes)==72,"terrain quality aims lower");
+        modes.setProperty("terrainProtection","custom");modes.setProperty("terrainTargetFps","9999");
+        check(DistantTerrain.targetFps(p,gaming,modes)==500,"custom target is clamped");
+        modes.setProperty("terrainProtection","nonsense");
+        check(DistantTerrain.protection(modes).equals("refresh"),"unknown modes fall back");
         var points=RestorePoints.list(p);
         check(points.size()==2&&points.get(0).label().startsWith("Before restoring"),"restoring saves the current state first: "+points);
         for(int i=0;i<RestorePoints.KEEP+3;i++)RestorePoints.create(p,"Point "+i);

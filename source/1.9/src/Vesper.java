@@ -122,7 +122,12 @@ public final class Vesper extends JFrame {
             String id="vesper-"+key;input.put(key,id);
             actions.put(id,new AbstractAction(){public void actionPerformed(java.awt.event.ActionEvent ev){safe(()->{if(!busy)run.run();});}});
         };
-        bind.accept(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_COMMA,menu),()->{studio.page="Settings";refresh();});
+        // Page switches work even while a game is launching.
+        java.util.function.BiConsumer<KeyStroke,Action> go=(key,run)->{
+            String id="vesper-go-"+key;input.put(key,id);
+            actions.put(id,new AbstractAction(){public void actionPerformed(java.awt.event.ActionEvent ev){safe(run);}});
+        };
+        go.accept(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_COMMA,menu),()->{studio.page="Settings";refresh();});
         bind.accept(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ENTER,menu),()->runGame(profile(),false));
         bind.accept(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_O,menu|java.awt.event.InputEvent.SHIFT_DOWN_MASK),()->{
             var p=profile();if(p==null)return;Path logs=p.game().resolve("logs");Files.createDirectories(logs);Desktop.getDesktop().open(logs.toFile());});
@@ -131,7 +136,7 @@ public final class Vesper extends JFrame {
             if(box==null){studio.page="Profiles";refresh();box=Look.findSearch(getContentPane());}if(box!=null){box.requestFocusInWindow();box.selectAll();}});
         String[] pages={"Play","Profiles","Add-ons","Performance"};
         for(int i=0;i<pages.length;i++){String page=pages[i];
-            bind.accept(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_1+i,menu),()->{studio.page=page;refresh();});}
+            go.accept(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_1+i,menu),()->{studio.page=page;refresh();});}
     }
     void refresh()throws Exception{
         var p=profile();if(p==null){studio.showEmpty();return;}
@@ -457,6 +462,8 @@ public final class Vesper extends JFrame {
         if(JOptionPane.showConfirmDialog(this,new Object[]{"Profile name",name,"Preset",type,"After creating",next},"New profile",JOptionPane.OK_CANCEL_OPTION)!=0)return;
         var p=e.create(name.getText(),(String)type.getSelectedItem());model.addElement(p);studio.page="Add-ons";list.setSelectedValue(p,true);int choice=next.getSelectedIndex();tabs.setSelectedIndex(choice==2?1:0);if(choice>0)new Catalog(e,p,choice==2).open(this);
     }
+    /** Set by the Performance page so the preset dialog opens with that preset picked; you still review it and press OK. */
+    PerformanceChoices.Preset presetChoice;
     void options()throws Exception{
         var p=profile();if(p==null)return;
         if(p.kind().equals("Custom")){var chooser=new JFileChooser();chooser.setMultiSelectionEnabled(true);
@@ -499,6 +506,7 @@ public final class Vesper extends JFrame {
         var distant=PerformanceChoices.presetButton(additions,toggles,PerformanceChoices.Preset.DISTANT);
         var competitive=PerformanceChoices.presetButton(additions,toggles,PerformanceChoices.Preset.COMPETITIVE);
         var presets=List.of(optimal,distant,competitive);
+        if(p.hud()&&presetChoice!=null){var chosen=presetChoice;presetChoice=null;SwingUtilities.invokeLater(()->presets.get(chosen.ordinal()).doClick());}
         var state=Engine.read(Content.stateFile(p));
         if(p.hud()){
             var actions=new JPanel(new GridLayout(1,2,8,0));actions.setOpaque(false);
@@ -571,6 +579,17 @@ public final class Vesper extends JFrame {
     void openOfficial(Engine.Profile p)throws Exception{
         if(!editable(p))return;work("Finding Minecraft Launcher…",updates->OfficialLauncher.handoff(e,p,updates));
     }
+    void addAccount()throws Exception{
+        if(busy)return;
+        var id=accounts.client();if(id.isBlank()){accountSetup();id=accounts.client();}
+        if(id.isBlank())return;
+        final String client=id;
+        work("Opening Microsoft account picker…",updates->{
+            var fresh=shelf.create();
+            try{var session=fresh.connect(client);shelf.activate(fresh);accounts=fresh;return "Playing as "+session.name();}
+            finally{if(accounts!=fresh)shelf.discard(fresh);}
+        });
+    }
     void account()throws Exception{
         var menu=new JPopupMenu();
         for(var saved:shelf.saved()){
@@ -578,16 +597,7 @@ public final class Vesper extends JFrame {
             entry.addActionListener(ev->safe(()->{if(busy)return; shelf.activate(saved);accounts=saved;refresh();}));
         }
         menu.addSeparator();
-        menu.add("Add Microsoft account…").addActionListener(ev->safe(()->{
-            var id=accounts.client();if(id.isBlank()){accountSetup();id=accounts.client();}
-            if(id.isBlank())return;
-            final String client=id;
-            work("Opening Microsoft account picker…",updates->{
-                var fresh=shelf.create();
-                try{var session=fresh.connect(client);shelf.activate(fresh);accounts=fresh;return "Playing as "+session.name();}
-                finally{if(accounts!=fresh)shelf.discard(fresh);}
-            });
-        }));
+        menu.add("Add Microsoft account…").addActionListener(ev->safe(this::addAccount));
         menu.add("Account settings…").addActionListener(ev->safe(()->{accountSetup();refresh();}));
         Component anchor=KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
         if(anchor==null||!anchor.isShowing())anchor=getRootPane();

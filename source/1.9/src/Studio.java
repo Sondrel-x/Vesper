@@ -37,15 +37,61 @@ final class Studio {
     void load(Properties prefs){theme=Math.max(0,List.of(titles).indexOf(prefs.getProperty("studioTheme",titles[0])));if(custom==null||theme==3)custom=CustomTheme.load(app.e.base,prefs,custom);
         CustomTheme.active=theme==3?custom:null;
         colour=theme==3?custom.colors[4]:accents[theme];Look.palette(theme,colour);}
+    final JButton accountChip=new JButton();
     JPanel navigation(){
-        var holder=sheet();var rail=new JPanel(new FlowLayout(FlowLayout.CENTER,4,0));rail.setOpaque(false);
-        var names=Map.of("Play","Home","Profiles","Profiles","Add-ons","Content","Player","Account","Performance","Performance","Themes","Themes","Settings","Settings","Wardrobe","Wardrobe","Screenshots","Screenshots");
-        for(String tab:List.of("Play","Profiles","Add-ons","Screenshots","Player","Performance","Themes","Wardrobe","Settings")){
-            var button=Vesper.action(names.get(tab),()->{page=tab;if(tab.equals("Add-ons"))app.activeTab=0;app.refresh();},app);
-            button.putClientProperty("navigation",true);button.setIconTextGap(9);
-            button.setBorder(new EmptyBorder(15,16,15,16));button.setHorizontalAlignment(SwingConstants.CENTER);nav.put(tab,button);rail.add(button);
+        var holder=sheet();
+        // A floating pill holds the main tabs; less used pages live on Home and the account menu.
+        var rail=new JPanel(new FlowLayout(FlowLayout.CENTER,2,0)){
+            protected void paintComponent(Graphics raw){
+                var g=Look.brush(raw);g.setColor(Look.mix(Look.base,Look.accent,.05f,6));g.fillRoundRect(0,0,getWidth(),getHeight(),getHeight(),getHeight());
+                g.setColor(Look.line());g.drawRoundRect(0,0,getWidth()-1,getHeight()-1,getHeight(),getHeight());g.dispose();
+            }
+        };rail.setOpaque(false);rail.setBorder(new EmptyBorder(4,4,4,4));
+        var names=Map.of("Play","Home","Profiles","Profiles","Add-ons","Mods","Performance","Performance","Wardrobe","Wardrobe","Settings","Settings");
+        for(String tab:List.of("Play","Profiles","Add-ons","Performance","Wardrobe","Settings")){
+            // Navigation only changes what is shown, so it keeps working while a game launches.
+            var button=Vesper.button(names.get(tab),false);
+            button.addActionListener(v->app.safe(()->{page=tab;if(tab.equals("Add-ons"))app.activeTab=0;app.refresh();}));
+            button.putClientProperty("navigation",true);button.putClientProperty("JButton.buttonType","roundRect");
+            button.setBorder(new EmptyBorder(9,16,9,16));button.setHorizontalAlignment(SwingConstants.CENTER);nav.put(tab,button);rail.add(button);
         }
-        holder.add(rail);return holder;
+        var centre=new JPanel(new GridBagLayout());centre.setOpaque(false);centre.add(rail);
+        holder.add(centre);
+        accountChip.setContentAreaFilled(false);accountChip.setFocusPainted(true);accountChip.setForeground(Vesper.INK);
+        accountChip.setFont(Look.font(13,true));accountChip.setIconTextGap(9);accountChip.setBorder(new EmptyBorder(6,8,6,12));
+        accountChip.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        accountChip.addActionListener(v->app.safe(this::accountMenu));
+        holder.add(accountChip,BorderLayout.EAST);
+        return holder;
+    }
+    void refreshAccountChip(){
+        String name;boolean signed;
+        try{signed=java.nio.file.Files.isRegularFile(app.accounts.vault());name=signed?app.accounts.display():"Sign in";}catch(Exception ex){signed=false;name="Account";}
+        accountChip.setText(name);
+        final String who=name;
+        accountChip.setIcon(new Icon(){
+            public int getIconWidth(){return 28;}public int getIconHeight(){return 28;}
+            public void paintIcon(Component c,Graphics raw,int x,int y){
+                var g=Look.brush(raw);g.setColor(Look.mix(Look.base,Look.accent,.35f,0));g.fillOval(x,y,28,28);
+                g.setColor(Vesper.INK);g.setFont(Look.font(13,true));String l=who.isBlank()?"?":who.substring(0,1).toUpperCase();
+                var fm=g.getFontMetrics();g.drawString(l,x+(28-fm.stringWidth(l))/2,y+(28+fm.getAscent()-fm.getDescent())/2);g.dispose();
+            }
+        });
+        accountChip.getAccessibleContext().setAccessibleName("Account: "+name);
+    }
+    void accountMenu()throws Exception{
+        var menu=new JPopupMenu();
+        for(var saved:app.shelf.saved()){
+            String label;try{label=saved.display();}catch(Exception ex){label="Saved account";}
+            var entry=menu.add((app.accounts.base.equals(saved.base)?"✓  ":"     ")+label);
+            entry.addActionListener(ev->app.safe(()->{if(app.busy)return;app.shelf.activate(saved);app.accounts=saved;app.refresh();}));
+        }
+        menu.add("+  Add account…").addActionListener(ev->app.safe(app::addAccount));
+        menu.addSeparator();
+        for(String[] go:new String[][]{{"Player","Account and skin"},{"Screenshots","Screenshots"},{"Themes","Themes and background"}})
+            menu.add(go[1]).addActionListener(ev->app.safe(()->{page=go[0];app.refresh();}));
+        menu.add("Account settings…").addActionListener(ev->app.safe(()->{app.accountSetup();app.refresh();}));
+        menu.show(accountChip,accountChip.getWidth()-menu.getPreferredSize().width,accountChip.getHeight()+4);
     }
     void openProfile(Engine.Profile profile)throws Exception{
         page="Add-ons";app.activeTab=0;
@@ -54,8 +100,8 @@ final class Studio {
     JPanel sheet(){var p=new JPanel(new BorderLayout(12,12));p.setOpaque(false);return p;}
     JPanel card(){var p=Look.card(new BorderLayout(8,8));p.setBorder(new EmptyBorder(15,18,15,18));p.setBackground(app.side.tint(14));return p;}
     void show(Engine.Profile p)throws Exception{
-        boolean browsing=page.equals("Browse");if(!browsing)browser=null;if(!page.equals(lastPage)){shown=System.nanoTime();lastPage=page;}canvas.removeAll();nav.forEach((n,b)->{b.putClientProperty("selected",(n.equals(page)||(browsing&&n.equals("Add-ons"))));b.setBackground(app.side.tint((n.equals(page)||(browsing&&n.equals("Add-ons")))?23:9));b.setForeground((n.equals(page)||(browsing&&n.equals("Add-ons")))?Color.WHITE:Vesper.MUTED);});
-        if(!browsing){
+        refreshAccountChip();boolean browsing=page.equals("Browse");if(!browsing)browser=null;if(!page.equals(lastPage)){shown=System.nanoTime();lastPage=page;}canvas.removeAll();nav.forEach((n,b)->{b.putClientProperty("selected",(n.equals(page)||(browsing&&n.equals("Add-ons"))));b.setBackground(app.side.tint((n.equals(page)||(browsing&&n.equals("Add-ons")))?23:9));b.setForeground((n.equals(page)||(browsing&&n.equals("Add-ons")))?Color.WHITE:Vesper.MUTED);});
+        if(!browsing&&!page.equals("Play")&&!page.equals("Performance")){
             var header=sheet();header.add(Vesper.label(switch(page){case "Play"->"Play";case "Profiles"->"Your library";case "Add-ons"->p.name();case "Player"->"Java account";case "Themes"->"Appearance";default->page;},31,true));
             var switcher=Vesper.action(p.name()+"  ⌄",()->{
                 var menu=new JPopupMenu();
@@ -68,13 +114,13 @@ final class Studio {
         switch(page){
             case "Profiles" -> canvas.add(library());
             case "Browse" -> canvas.add(browser);
-            case "Play" -> canvas.add(play(p));
+            case "Play" -> canvas.add(HomePage.build(app,this,p));
             case "Themes" -> canvas.add(themes());
             case "Wardrobe" -> canvas.add(LauncherWardrobe.page(app,p));
             case "Screenshots" -> canvas.add(Screenshots.page(app,p));
             case "Player" -> canvas.add(player(p));
             case "Add-ons" -> canvas.add(content(p));
-            case "Performance" -> canvas.add(performance(p));
+            case "Performance" -> canvas.add(PerformancePage.build(app,this,p));
             case "Settings" -> canvas.add(settings);
         }
         app.getRootPane().setDefaultButton(page.equals("Play")?app.play:null);
@@ -272,73 +318,15 @@ final class Studio {
     }
     JScrollPane performanceScroll;
     Engine.Profile performanceProfile;
-    JComponent performance(Engine.Profile p)throws Exception{
-        int position=p.equals(performanceProfile)&&performanceScroll!=null?performanceScroll.getVerticalScrollBar().getValue():0;
-        var top=sheet();var buttons=Vesper.row();
-        if(p.loader().equals("Fabric"))buttons.add(Vesper.action("Choose performance mods…",()->PerformanceChoices.open(app,p),app));
-        if(!p.kind().equals("Custom"))buttons.add(Vesper.action("Preset options",app::options,app));
-        top.add(buttons,BorderLayout.NORTH);
-        top.add(Vesper.label(p.loader()+" "+p.version()+(p.hud()?"   ·   Vesper performance mods":"   ·   Select Fabric 1.21.11 for the new performance mods"),14,true));
-        var extra=new JPanel(new GridLayout(0,3,8,8));extra.setOpaque(false);
-        if(p.hud()){
-            boolean restore=Files.isDirectory(RenderCompatibility.backup(p));
-            var tuning=Vesper.row();
-            tuning.add(Vesper.action(restore?"Restore rendering settings":"Tune rendering",()->{
-                if(!app.editable(p))return;
-                String prompt=restore?"Restore the original FPSFlow and Exordium settings? Later edits to those files will be lost.":
-                    "Use Gnetum instead of Exordium for HUD caching when both are installed.\nLet dedicated mods handle overlapping FPSFlow features.\nOriginal settings will be backed up for this profile.";
-                if(JOptionPane.showConfirmDialog(app,prompt,"Rendering · "+p.name(),JOptionPane.OK_CANCEL_OPTION)!=0)return;
-                app.work("Updating rendering settings…",progress->{
-                    if(restore)RenderCompatibility.restore(p);else RenderCompatibility.tune(p);
-                    return restore?"Original rendering settings restored.":"Rendering tuned. Launch to apply.";
-                });
-            },app));
-            tuning.add(Vesper.label("Optis 1.0.0 is repaired automatically on launch.",12,false));
-            top.add(tuning,BorderLayout.SOUTH);
-            var installed=PerformanceChoices.installed(app.e,p);
-            var enabled=installed.entrySet().stream().filter(x->PerformanceChoices.added(x.getKey())&&x.getValue().on()).toList();
-            if(!enabled.isEmpty())buttons.add(Vesper.action("Disable optional additions",()->{
-                if(!app.editable(p))return;
-                String names=enabled.stream().map(x->PerformanceChoices.names.get(x.getKey().slug())).collect(java.util.stream.Collectors.joining(", "));
-                if(JOptionPane.showConfirmDialog(app,"Disable these mods for "+p.name()+"?\n"+names+"\nYou can enable them again individually.",
-                        "Test startup",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return;
-                try{for(var entry:enabled)Content.change(p,entry.getValue(),false,false);}
-                finally{app.refresh();}
-                app.status.setText("Disabled "+enabled.size()+" mods for "+p.name()+". Try launching again.");
-            },app));
-            for(boolean experimental:new boolean[]{false,true})for(var m:app.e.catalog){
-                if(!PerformanceChoices.tips.containsKey(m.slug())||PerformanceChoices.experimental(m)!=experimental)continue;
-                var item=installed.get(m);var c=card();
-                var title=Vesper.label(experimental?"EXPERIMENTAL":"PERFORMANCE",11,true);
-                title.setForeground(experimental?new Color(255,185,105):colour);c.add(title,BorderLayout.NORTH);
-                var label=Vesper.label(PerformanceChoices.names.get(m.slug()),17,true);
-                label.setToolTipText(PerformanceChoices.tips.get(m.slug()));c.add(label);
-                var action=Vesper.action(item==null?"Install":item.on()?"Disable":"Enable",()->{
-                    if(!app.editable(p))return;
-                    if(item==null)PerformanceChoices.install(app,p,List.of(m));
-                    else if(item.on()||PerformanceWarnings.confirmAdd(app.e,p,List.of(m))){Content.change(p,item,!item.on(),false);app.refresh();}
-                },app);
-                action.setToolTipText(PerformanceChoices.tips.get(m.slug()));c.add(action,BorderLayout.SOUTH);extra.add(c);
-            }
-        }
-        var grid=new JPanel(new GridLayout(0,3,8,8));grid.setOpaque(false);var items=Content.list(app.e,p,false);
-        var names=Map.of("sodium","Terrain rendering","lithium","Game logic","ferrite-core","Memory use","entityculling","Entity visibility","immediatelyfast","Immediate rendering","dynamic-fps","Background frame rate","krypton","Network processing","c2me-fabric","Chunk loading","moreculling","Block-face rendering");
-        for(var m:app.e.catalog){if(!names.containsKey(m.slug()))continue;var item=items.stream().filter(x->x.name().equals(m.file())).findFirst().orElse(null);if(item==null){
-                if(!p.kind().equals("Custom")&&m.group().equals("krypton")){
-                    var c=card();c.add(Vesper.label("NETWORK PROCESSING",11,true),BorderLayout.NORTH);c.add(Vesper.label("Krypton",19,true));
-                    var enable=Vesper.action("Enable Krypton",()->{if(!app.editable(p))return;var extras=app.e.extras(p);extras.add("krypton");app.e.extras(p,extras);Content.imported(p,"mods",m.file());app.refresh();},app);c.add(enable,BorderLayout.SOUTH);grid.add(c);
-                }continue;
-            }
-            var c=card();var category=Vesper.label(names.get(m.slug()).toUpperCase(Locale.ROOT),11,true);category.setForeground(colour);c.add(category,BorderLayout.NORTH);c.add(ContentArt.tile(p,item,"mr/"+m.id(),colour),BorderLayout.WEST);c.add(Vesper.label(Vesper.displayMod(m.file()),19,true));var check=new JCheckBox("Enabled",item.on());check.setOpaque(false);
-            check.addActionListener(a->{check.setSelected(item.on());app.safe(()->{if(app.editable(p)){Content.change(p,item,!item.on(),false);app.refresh();}});});c.add(check,BorderLayout.SOUTH);grid.add(c);}
-        var display=card();display.add(Vesper.label("Display",17,true),BorderLayout.WEST);
+    JComponent smoothness(Engine.Profile p)throws Exception{
+        var display=HomePage.card("Smoothness",null,null,app);
         var sync=new JCheckBox("VSync · reduce screen tearing",FrameSettings.vsync(p));
         sync.setOpaque(false);
         sync.addActionListener(ev->app.safe(()->{
             if(app.editable(p))FrameSettings.vsync(p,sync.isSelected());
             sync.setSelected(FrameSettings.vsync(p));
         }));
-        var choices=new JPanel(new GridLayout(0,1));choices.setOpaque(false);choices.add(sync);
+        var choices=new JPanel(new GridLayout(0,1,0,4));choices.setOpaque(false);choices.add(sync);
         var raw=new JCheckBox("Raw mouse input",Boolean.parseBoolean(FrameSettings.option(p,"rawMouseInput","true")));
         raw.setOpaque(false);raw.setToolTipText("Try switching this off if opening or closing containers hitches when Minecraft releases or captures the mouse. This also changes in-game mouse handling.");
         raw.addActionListener(ev->app.safe(()->{if(app.editable(p))FrameSettings.setOption(p,"rawMouseInput",Boolean.toString(raw.isSelected()));
@@ -348,7 +336,7 @@ final class Studio {
         var blur=new JSpinner(new SpinnerNumberModel(Math.clamp(Integer.parseInt(FrameSettings.option(p,"menuBackgroundBlurriness","5")),0,10),0,10,1));
         blur.setToolTipText("Set to 0 to skip the blur effect on menus that use it.");
         blur.addChangeListener(ev->app.safe(()->{if(app.editable(p))FrameSettings.setOption(p,"menuBackgroundBlurriness",blur.getValue().toString());}));
-        choices.add(blur);
+        var blurRow=new JPanel(new FlowLayout(FlowLayout.LEFT,0,0));blurRow.setOpaque(false);blur.setPreferredSize(new Dimension(90,30));blurRow.add(blur);choices.add(blurRow);
         boolean workaround=Files.exists(FrameSettings.menuBackup(p));
         raw.setEnabled(!workaround);blur.setEnabled(!workaround);
         var menuFix=new JCheckBox("Menu stutter workaround",workaround);menuFix.setOpaque(false);
@@ -363,17 +351,9 @@ final class Studio {
         laptop.addActionListener(ev->app.safe(()->{var f=app.e.base.resolve("launcher.properties");var pr=Engine.read(f);pr.setProperty("laptopMode",Boolean.toString(laptop.isSelected()));Engine.save(f,pr);Battery.laptopMode=laptop.isSelected();
             if(!laptop.isSelected())for(var each:app.e.profiles())Battery.restore(each);}));
         choices.add(laptop);
-        var bench=benchmarks(p);
-        choices.add(Vesper.label(bench.isEmpty()?"Benchmark: press Right Shift in a world, then Benchmark, to measure 60 seconds of real play.":"Recent benchmarks (Right Shift > Benchmark in game)",12,true));
-        for(String b:bench)choices.add(Vesper.label(b,12,false));
         if(Battery.discordRunning()){var hint=Vesper.label("<html>Discord is running. If you use its in-game overlay, turning it off in Discord's settings can smooth out frame times.</html>",12,false);hint.setForeground(Vesper.MUTED);choices.add(hint);}
-        display.add(choices);
-        var panel=sheet();panel.add(display,BorderLayout.NORTH);if(grid.getComponentCount()>0)panel.add(grid,BorderLayout.CENTER);else if(!p.hud())panel.add(Vesper.label("No performance mods are selected in this profile.",15,false),BorderLayout.CENTER);
-        var content=sheet();if(p.hud())content.add(extra,BorderLayout.NORTH);content.add(panel);
-        var view=Look.scroll(content);performanceScroll=view;performanceProfile=p;
-        var pagePanel=sheet();pagePanel.add(top,BorderLayout.NORTH);pagePanel.add(view);
-        SwingUtilities.invokeLater(()->view.getVerticalScrollBar().setValue(position));
-        return pagePanel;
+        display.body.add(choices);
+        return display;
     }
     static class Scene extends Look.Art {
         Scene(int scene,Color accent){super(scene,145,false);}

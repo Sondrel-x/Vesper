@@ -214,6 +214,7 @@ final class Look {
                     case "Settings" -> {for(int i=0;i<3;i++){int yy=4+i*6,xx=i==1?6:13;g.drawLine(2,yy,xx-2,yy);g.drawOval(xx-2,yy-2,4,4);g.drawLine(xx+2,yy,18,yy);}}
                     case "Performance" -> {g.drawArc(2,4,16,16,0,180);g.drawLine(10,12,15,7);g.drawLine(3,15,17,15);}
                     case "Themes" -> {g.drawOval(2,2,13,13);g.drawOval(7,7,11,11);}
+                    case "Down" -> g.drawPolyline(new int[]{5,10,15},new int[]{8,13,8},3);
                     default -> {g.drawPolygon(new int[]{2,10,18,10},new int[]{6,2,6,10},4);g.drawPolyline(new int[]{2,10,18},new int[]{10,14,10},3);g.drawPolyline(new int[]{2,10,18},new int[]{14,18,14},3);}
                 }g.dispose();
             }

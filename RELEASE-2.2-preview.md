@@ -37,6 +37,15 @@ install in place: profiles, accounts, worlds and settings stay where they are.
 - Nightfall from Preview 01 is gone: Tide is the default again, and Solstice,
   Ion and fully custom themes with background images are unchanged.
 
+## New in Preview 07: the redesign begins
+- New top navigation: a floating pill with Home, Profiles, Mods, Performance, Wardrobe and Settings. Your account sits at the top right; click it to switch accounts, add an account, or open Account, Screenshots and Themes.
+- The tabs now work while a game is launching (Ctrl+1 to 4 and Ctrl+, too).
+- New Home page: a large hero for the active profile with Play, a profile switcher on the arrow next to Play, an account slot between the profile and the right edge (switch or add accounts), and cards for performance, recent worlds and screenshots.
+- Jump back in: Play next to a recent world starts Minecraft straight into that world.
+- New Performance page: this computer (processor, graphics, memory, display), the two presets side by side, real benchmark results, every performance mod in one searchable list with on/off switches, and a Smoothness card.
+- Distant terrain FPS protection: Max FPS, Refresh rate, Custom target or Terrain quality. Distant terrain workers back off below the target and come back above it, with a margin so they do not flip back and forth.
+- "Use this preset" opens Preset options with that preset picked, so you can review it before anything changes.
+
 ## New in Preview 06
 - **Rebuilt cosmetics and wardrobe** from the cosmetics work (see the wardrobe
   notes in the cosmetics thread). Performance presets now also set cosmetic

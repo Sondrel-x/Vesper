@@ -64,10 +64,36 @@ final class DistantTerrain {
         }
         Engine.save(p.dir().resolve("personal.properties"),personal);
         int max=json.has("service_threads")&&json.get("service_threads").isJsonPrimitive()?json.get("service_threads").getAsInt():t.threads();
-        return List.of("-Dvesper.adaptiveTerrain="+Math.max(1,max),"-Dvesper.targetFps="+targetFps(p,hw));
+        return List.of("-Dvesper.adaptiveTerrain="+Math.max(1,max),"-Dvesper.targetFps="+targetFps(p,hw,personal));
     }
 
     /** The frame rate the game aims for: the FPS cap, the display with VSync, or at least 60. */
+    /** FPS protection modes. The HUD mod lowers terrain threads below the target and raises them above it, with a margin so it does not flip back and forth. */
+    static final String[][] PROTECTION={{"max","Max FPS"},{"refresh","Refresh rate"},{"custom","Custom"},{"quality","Terrain quality"}};
+    static String protection(Properties personal){
+        String mode=personal.getProperty("terrainProtection","refresh");
+        for(var m:PROTECTION)if(m[0].equals(mode))return mode;
+        return "refresh";
+    }
+    static int customTarget(Properties personal){
+        try{return Math.clamp(Integer.parseInt(personal.getProperty("terrainTargetFps","120").strip()),30,500);}catch(NumberFormatException ex){return 120;}
+    }
+    static int targetFps(Engine.Profile p,Hardware.Info hw,Properties personal){
+        int base=targetFps(p,hw);
+        return switch(protection(personal)){
+            case "max" -> base<260&&capped(p)?base:Math.max(240,base*2);
+            case "custom" -> customTarget(personal);
+            case "quality" -> Math.max(30,(int)Math.round(base*.6));
+            default -> base;
+        };
+    }
+    static boolean capped(Engine.Profile p){
+        try{for(String line:Files.readAllLines(p.game().resolve("options.txt"))){
+            if(line.startsWith("enableVsync:")&&line.substring(12).strip().equals("true"))return true;
+            if(line.startsWith("maxFps:")){int cap=Integer.parseInt(line.substring(7).strip());if(cap>0&&cap<260)return true;}
+        }}catch(IOException|RuntimeException ignored){}
+        return false;
+    }
     static int targetFps(Engine.Profile p,Hardware.Info hw){
         int cap=260;boolean vsync=false;
         try{
