@@ -15,6 +15,7 @@ public final class WardrobeScreen extends class_437 {
     private String category="Capes";
     private int mx,my;
     private int view, page;
+    private float spin, zoom=1f;private int[] stage=new int[4];private boolean spinning;
     private String piece="twilight";
     private final vesper.hud.Paint.Hover hover=new vesper.hud.Paint.Hover();private final long opened=System.nanoTime();
     public WardrobeScreen(){super(class_2561.method_43470("Vesper wardrobe"));}
@@ -88,12 +89,13 @@ public final class WardrobeScreen extends class_437 {
                 (!Closet.slot(outfit,"Halos").isEmpty() || !Closet.slot(outfit,"Headwear").isEmpty()?10:0);
             int scale=Math.max(12,Math.min((bottom-y-32)*16/(32+extra),
                 (preview-8)*16/(Closet.slot(outfit,"Wings").isEmpty()?20:66)));
-            if(view==1){
-                var state=class_310.method_1551().method_1561().method_3953(player).method_62425(player,1f);
-                state.field_61820=0xf000f0; state.field_61823.clear(); state.field_61821=0;
-                if(state instanceof class_10042 living){living.field_53446=16;living.field_53447=0;living.field_53448=0;}
-                g.method_70856(state,scale,new org.joml.Vector3f(0,state.field_53330/2+.0625f,0),new org.joml.Quaternionf().rotateZ((float)Math.PI),new org.joml.Quaternionf(),right,y+27+extra*scale/16,x+w-4,bottom);
-            }else class_490.method_2486(g,right,y+27+extra*scale/16,x+w-4,bottom,scale,.0625f,mx,my,player);
+            // Drag to turn the model, scroll to zoom. Both views share the same turn.
+            stage=new int[]{right,y+25,preview-4,bottom-y-25};
+            int zoomed=Math.round(scale*zoom);
+            var state=class_310.method_1551().method_1561().method_3953(player).method_62425(player,1f);
+            state.field_61820=0xf000f0; state.field_61823.clear(); state.field_61821=0;
+            if(state instanceof class_10042 living){living.field_53446=(view==1?16:196)+spin;living.field_53447=0;living.field_53448=0;}
+            g.method_70856(state,zoomed,new org.joml.Vector3f(0,state.field_53330/2+.0625f,0),new org.joml.Quaternionf().rotateZ((float)Math.PI),new org.joml.Quaternionf(),right,y+27+extra*scale/16,x+w-4,bottom);
         }
         if(view!=2 && Wardrobe.enabled() && player!=null){
             var trail=Closet.byId.get(Closet.slot(Wardrobe.selected(),"Trails"));
@@ -107,8 +109,9 @@ public final class WardrobeScreen extends class_437 {
                 }
             }
         }
-        hits.add(new Hit(right,y+25,preview-4,h-60,()->view=(view+1)%3));
-        text(g,new String[]{"View back","View item","View front"}[view],right+5,y+h-66,SOFT);
+        hits.add(new Hit(right,y+h-68,preview-4,11,()->view=(view+1)%3));
+        if(view==2)hits.add(new Hit(right,y+25,preview-4,h-95,()->view=0));
+        text(g,new String[]{"View back  ›","View item  ›","View front  ›"}[view]+(view==2?"":"   drag · scroll"),right+5,y+h-66,SOFT);
         int ix=right+3, iconSize=Math.min(16,(preview-8)/Closet.groups.size()-1);
         for(String group:Closet.groups){
             String id=Closet.slot(Wardrobe.selected(),group);if(!id.isEmpty()){icon(g,id,ix,y+h-52,iconSize);ix+=iconSize+1;}
@@ -121,9 +124,15 @@ public final class WardrobeScreen extends class_437 {
         text(g,sync,body,y+h-10,SOFT);
         hits.add(new Hit(body,y+h-11,grid,11,Wardrobe::retry));
     }
+    private boolean onStage(double mx,double my){return view!=2&&mx>=stage[0]&&mx<stage[0]+stage[2]&&my>=stage[1]&&my<stage[1]+stage[3];}
     @Override public boolean method_25402(class_11909 click,boolean twice){
         if(click.method_74245()!=0)return false;
         for(var hit:hits)if(hit.contains(click.comp_4798(),click.comp_4799())){hit.action.run();return true;}
+        if(onStage(click.comp_4798(),click.comp_4799())){spinning=true;if(twice){spin=0;zoom=1f;}return true;}
         return false;
     }
+    @Override public boolean method_25403(class_11909 click,double dx,double dy){if(!spinning)return false;spin=(float)((spin+dx*2)%360);return true;}
+    @Override public boolean method_25406(class_11909 click){boolean was=spinning;spinning=false;return was;}
+    @Override public boolean method_25401(double mx,double my,double horizontal,double vertical){
+        if(vertical==0||!onStage(mx,my))return false;zoom=Math.clamp(zoom*(vertical>0?1.12f:1/1.12f),.6f,2.2f);return true;}
 }
