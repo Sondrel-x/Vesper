@@ -13,10 +13,17 @@ for file in ['resources/fabric.json',os.environ['RUNNER_TEMP']+'/wardrobe/game.j
         if 'natives-' in lib['name'] and not lib['name'].endswith('natives-linux'):continue
         a=lib['downloads']['artifact']
         downloads.append((a['url'],libs/Path(a['path']).name,'sha1',a['sha1']))
-for row in Path('resources/catalog.tsv').read_text().splitlines():
-    group,slug,_,name,digest,url,*_=row.split('\t')
-    if group in {'core','extra-render','threadtweak','oneclient','krypton','fast-ip-ping','c2me-fabric','reload','optional-performance','experimental','fadeless','maps','iris','terrain','voxy-extra','qol'}:
-        downloads.append((url,mods/name,'sha512',digest))
+groups={'core','extra-render','threadtweak','oneclient','krypton','fast-ip-ping','c2me-fabric','reload','optional-performance','experimental','fadeless','maps','iris','terrain','voxy-extra','qol'}
+rows=[r.split('\t') for r in Path('resources/catalog.tsv').read_text().splitlines()]
+byid={r[2]:r for r in rows}
+picked={r[2] for r in rows if r[0] in groups}
+todo=list(picked)
+while todo:
+    row=byid.get(todo.pop())
+    for dep in (row[6].split(',') if row and len(row)>6 and row[6] else []):
+        if dep in byid and dep not in picked:picked.add(dep);todo.append(dep)
+for r in rows:
+    if r[2] in picked:downloads.append((r[5],mods/r[3],'sha512',r[4]))
 def get(entry):
     url,dest,algorithm,digest=entry
     subprocess.run(['curl','--retry','3','-fsSL',url,'-o',dest],check=True)
