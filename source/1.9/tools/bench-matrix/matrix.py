@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Benchmark matrix: run named mod lineups several times each, interleaved, on this PC's GPU.
+
+Calls tools/local-game/run_local.py for every run, so all of its guarantees apply: identical no-throttle options
+(no VSync, no frame cap, no inactivity or unfocused throttling, dynamic-fps excluded), the shared GPU lock, a hard
+timeout with the game killed afterwards, and invalid-run detection (exit 3). For each run this script also starts
+sampler.py (CPU, RAM, GPU, VRAM) and copies the engine's own reports (vesper-startup.json, vesper-render-gui.json,
+vesper-render.json) into the run's results folder.
+
+Rounds are interleaved (round 1 runs every config, then round 2 ...), and the config order rotates each round, so slow
+drift (heat, background load) spreads evenly. State is saved after every run in <batch>/state.json, so an interrupted
+batch resumes where it stopped:
+
+  py matrix.py --configs configs.json --world <world folder> --rounds 3 [--only velocity-off,velocity-on] [--batch <dir>]
+  py analyze.py <batch dir> --baseline velocity-off
+
+Config entry: {"name": "velocity-on", "setup": "velocity", "props": {"vesper.render": "on"}, "exclude": [], "no_hud": false,
+               "setup_file": null, "note": "..."}
+"""
+import argparse, json, os, re, shutil, subprocess, sys, time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+BASE = HERE.parent.parent
+RUNNER = BASE / "tools" / "local-game" / "run_local.py"
+CACHE = Path(os.environ.get("VESPER_DEV_CACHE", Path.home() / ".cache" / "vesper-dev"))
+COMMON = {"vesper.bench.auto": "25", "vesper.bench.length": "45", "vesper.bench.path": "spin", "vesper.bench.quit": "true",
+          "vesper.render.startup": "on"}
+EXTRA = ("vesper-startup.json", "vesper-render-gui.json", "vesper-render.json")
+
+def runner_flags():
+    try:
+        return subprocess.run([sys.executable, str(RUNNER), "--help"], capture_output=True, text=True, timeout=60).stdout
+    except Exception:
+        return ""
+
+def load_state(batch):
+    p = batch / "state.json"
+    return json.loads(p.read_text()) if p.exists() else {"runs": []}
+
+def save_state(batch, state):
+    tmp = batch / "state.json.tmp"
+    tmp.write_text(json.dumps(state, indent=1)); tmp.replace(batch / "state.json")
+
+def command(cfg, world, hud, seconds, label, flags):
+    cmd = [sys.executable, str(RUNNER), "--setup", cfg.get("setup", "vanilla"), "--label", label, "--seconds", str(seconds)]
+    if world: cmd += ["--world", str(world)]
+    if cfg.get("setup_file"):
+        if "--setup-file" not in flags: return None
+        cmd += ["--setup-file", str((HERE / cfg["setup_file"]).resolve())]
+    if cfg.get("no_hud"): cmd.append("--no-hud")
+    elif hud: cmd += ["--hud", str(hud)]
+    for slug in ["dynamic-fps"] + list(cfg.get("exclude", [])):
+        cmd += ["--exclude", slug]
+    props = dict(COMMON); props.update(cfg.get("props", {}))
+    if cfg.get("no_hud"):
+        props = {k: v for k, v in props.items() if not k.startswith("vesper.")}
+    for k, v in props.items():
+        cmd += ["--prop", f"{k}={v}"]
+    return cmd
+
+def run_one(cfg, rnd, batch, args, flags):
+    label = f"{args.tag}-{cfg['name']}"
+    cmd = command(cfg, args.world, args.hud, args.seconds, label, flags)
+    if cmd is None:
+        return {"status": "skipped: runner lacks --setup-file", "exit": None, "dir": None}
+    out = batch / "runs" / f"{cfg['name']}-r{rnd}"
+    out.mkdir(parents=True, exist_ok=True)
+    sampler = subprocess.Popen([sys.executable, str(HERE / "sampler.py"), "--out", str(out / "resources"),
+                                "--wait", "600", "--max", str(args.seconds + 60), "--skip", "25"],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    t0 = time.time()
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    try: sampler.wait(120)
+    except subprocess.TimeoutExpired: sampler.kill()
+    (out / "runner.txt").write_text(proc.stdout + proc.stderr, encoding="utf-8")
+    m = re.search(r"Saved results to (.+)", proc.stdout)
+    saved = Path(m.group(1).strip()) if m else None
+    run_dir = CACHE / "local-game" / cfg.get("setup", "vanilla")
+    for name in EXTRA:
+        src = run_dir / name
+        if src.exists() and src.stat().st_mtime >= t0:
+            shutil.copy2(src, out / name)
+    if saved and saved.exists():
+        for f in ("benchmark-rows.csv", "status.txt"):
+            if (saved / f).exists(): shutil.copy2(saved / f, out / f)
+    status = {0: "valid", 3: "invalid"}.get(proc.returncode, f"failed (exit {proc.returncode})")
+    return {"status": status, "exit": proc.returncode, "dir": str(saved) if saved else None, "out": str(out),
+            "seconds": round(time.time() - t0)}
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--configs", default=str(HERE / "configs.json"))
+    ap.add_argument("--world", required=True); ap.add_argument("--hud", default=str(BASE / "build" / "vesper-hud.jar"))
+    ap.add_argument("--rounds", type=int, default=3); ap.add_argument("--only", default="")
+    ap.add_argument("--seconds", type=int, default=200); ap.add_argument("--retries", type=int, default=1)
+    ap.add_argument("--batch", default=""); ap.add_argument("--tag", default="mx")
+    args = ap.parse_args()
+    configs = json.loads(Path(args.configs).read_text())["configs"]
+    if args.only:
+        want = args.only.split(","); configs = [c for c in configs if c["name"] in want]
+    batch = Path(args.batch) if args.batch else CACHE / "local-game" / "matrix" / time.strftime("%Y%m%d-%H%M%S")
+    batch.mkdir(parents=True, exist_ok=True)
+    # Snapshot the HUD jar so a rebuild during the batch cannot change what is measured.
+    if args.hud and Path(args.hud).exists() and not (batch / "hud.jar").exists():
+        shutil.copy2(args.hud, batch / "hud.jar")
+    args.hud = batch / "hud.jar" if (batch / "hud.jar").exists() else None
+    state = load_state(batch)
+    state.setdefault("configs", configs); state["world"] = str(args.world); save_state(batch, state)
+    flags = runner_flags()
+    done = {(r["config"], r["round"]) for r in state["runs"] if r["status"] in ("valid",) or r["status"].startswith("skipped")}
+    tries = {}
+    for r in state["runs"]: tries[(r["config"], r["round"])] = tries.get((r["config"], r["round"]), 0) + 1
+    print(f"Batch {batch}: {len(configs)} configs x {args.rounds} rounds", flush=True)
+    for rnd in range(1, args.rounds + 1):
+        order = configs[(rnd - 1) % len(configs):] + configs[:(rnd - 1) % len(configs)]
+        for cfg in order:
+            key = (cfg["name"], rnd)
+            while key not in done and tries.get(key, 0) <= args.retries:
+                tries[key] = tries.get(key, 0) + 1
+                res = run_one(cfg, rnd, batch, args, flags)
+                res.update(config=cfg["name"], round=rnd, time=time.strftime("%Y-%m-%dT%H:%M:%S"))
+                state["runs"].append(res); save_state(batch, state)
+                print(f"  round {rnd} {cfg['name']}: {res['status']} ({res.get('seconds', 0)} s)", flush=True)
+                if res["status"] == "valid" or res["status"].startswith("skipped"):
+                    done.add(key)
+                elif res["status"].startswith("failed"):
+                    break  # a crash is a result in itself; don't burn GPU time retrying it
+    print(f"Done. Report: py {HERE / 'analyze.py'} {batch}")
+
+if __name__ == "__main__":
+    main()

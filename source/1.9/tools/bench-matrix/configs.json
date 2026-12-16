@@ -1,0 +1,12 @@
+{"configs": [
+ {"name": "vanilla", "setup": "vanilla", "no_hud": true, "note": "Fabric API only, no Vesper HUD"},
+ {"name": "sodium-only", "setup": "vanilla", "setup_file": "lineups/sodium-only.json", "no_hud": true, "note": "Fabric API + Sodium"},
+ {"name": "engine-only", "setup": "vanilla", "props": {"vesper.render": "on"}, "note": "Fabric API + Vesper HUD with Vesper Render (Sodium-dependent parts stay off)"},
+ {"name": "core-off", "setup": "sodium", "props": {"vesper.render": "off"}, "note": "Vesper core group (Sodium, Lithium, FerriteCore, ImmediatelyFast, EntityCulling, MoreCulling...)"},
+ {"name": "velocity-off", "setup": "velocity", "props": {"vesper.render": "off"}, "note": "Velocity (FPS Boost) preset without the engine"},
+ {"name": "velocity-on", "setup": "velocity", "props": {"vesper.render": "on"}, "note": "Velocity preset with the engine"},
+ {"name": "fps-qol-off", "setup": "fps-qol", "props": {"vesper.render": "off"}, "note": "FPS + QoL preset without the engine"},
+ {"name": "fps-qol-on", "setup": "fps-qol", "props": {"vesper.render": "on"}, "note": "FPS + QoL preset with the engine"},
+ {"name": "full-on", "setup": "full", "props": {"vesper.render": "on"}, "note": "every compatible performance group, engine on"},
+ {"name": "far-on", "setup": "far", "props": {"vesper.render": "on"}, "note": "Velocity + distant terrain (Voxy), engine on; compare with velocity-on"}
+]}
