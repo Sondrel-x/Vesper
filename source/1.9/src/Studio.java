@@ -44,7 +44,7 @@ final class Studio {
         boolean browsing=page.equals("Browse");if(!browsing)browser=null;canvas.removeAll();nav.forEach((n,b)->{b.putClientProperty("selected",(n.equals(page)||(browsing&&n.equals("Add-ons"))));b.setBackground(app.side.tint((n.equals(page)||(browsing&&n.equals("Add-ons")))?23:9));b.setForeground((n.equals(page)||(browsing&&n.equals("Add-ons")))?Color.WHITE:Vesper.MUTED);});
         if(!browsing){
             var header=sheet();header.add(Vesper.label(switch(page){case "Play"->"Play";case "Profiles"->"Your library";case "Add-ons"->p.name();case "Player"->"Java account";case "Themes"->"Appearance";default->page;},31,true));
-            var switcher=Vesper.action(p.name()+"  ▾",()->{
+            var switcher=Vesper.action(p.name()+"  ⌄",()->{
                 var menu=new JPopupMenu();
                 for(int i=0;i<app.model.size();i++){var pr=app.model.get(i);var entry=menu.add(pr.name());entry.addActionListener(ev->app.safe(()->openProfile(pr)));}
                 var origin=(Component)((BorderLayout)header.getLayout()).getLayoutComponent(BorderLayout.EAST);menu.show(origin,0,origin.getHeight());
@@ -155,7 +155,7 @@ final class Studio {
         var panel=new SignaturePanel(theme,colour);panel.setBorder(new EmptyBorder(17,14,15,14));panel.add(Vesper.label("JAVA EDITION",12,true),BorderLayout.NORTH);
         var skin=app.accounts.portrait();if(connected&&Files.isRegularFile(skin))panel.add(new SkinPortrait(skin,colour));
         var info=sheet();info.add(Vesper.label(connected?app.accounts.display():"Java account",18,true),BorderLayout.NORTH);
-        var button=Vesper.action(connected?"Switch account  ▾":"Connect account",connected||!app.shelf.saved().isEmpty()?app::account:app::connectAccount,app);
+        var button=Vesper.action(connected?"Switch account  ⌄":"Connect account",connected||!app.shelf.saved().isEmpty()?app::account:app::connectAccount,app);
         info.add(button,BorderLayout.SOUTH);panel.add(info,BorderLayout.SOUTH);return panel;
     }
     String accountCaption()throws Exception{
