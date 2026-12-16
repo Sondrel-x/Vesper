@@ -10,7 +10,11 @@ import java.lang.invoke.*;
  */
 public final class ParticleCull{
     private ParticleCull(){}
-    public static final boolean ON=VesperRender.ON&&!"off".equals(System.getProperty("vesper.render.particles"));
+    // Off by default since 2026-12-16: measured on an RTX 5060 it skipped 0 of 14.9 M (Velocity) and 0 of 20.5 M (Sodium only,
+    // normal terrain, particles spawned inside solid ground) particles. Sodium marks the first solid sections around visible
+    // space, and missing sections, as visible, so particles near the player are never in a hidden section; the check only
+    // cost one call per particle. Kept as an explicit experiment: -Dvesper.render.particles=on.
+    public static final boolean ON=VesperRender.ON&&"on".equals(System.getProperty("vesper.render.particles"));
     private static final MethodHandle INSTANCE,VISIBLE;
     static{
         MethodHandle i=null,v=null;

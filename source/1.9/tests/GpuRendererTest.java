@@ -79,12 +79,12 @@ class GpuRendererTest {
         check(!GpuRenderer.renderOn(p)&&!Files.exists(GpuRenderer.marker(p))&&said.size()==1,"switched off and told the player");
         // Per-optimization switches: defaults add nothing, choices persist and reach the game as -D flags.
         GpuRenderer.setRender(p,true);
-        check(GpuRenderer.f3Interval(p).equals("250")&&GpuRenderer.particleCulling(p)&&GpuRenderer.optionArgs(p).isEmpty(),"defaults add no flags");
-        GpuRenderer.setOptions(p,"off",false);
-        check(GpuRenderer.optionArgs(p).equals(List.of("-Dvesper.render.f3=off","-Dvesper.render.particles=off")),"chosen switches "+GpuRenderer.optionArgs(p));
-        check(GpuRenderer.launchArgs(p,said::add).equals(List.of("-Dvesper.render=on","-Dvesper.render.f3=off","-Dvesper.render.particles=off")),"launch passes the switches");
+        check(GpuRenderer.f3Interval(p).equals("250")&&!GpuRenderer.particleCulling(p)&&GpuRenderer.optionArgs(p).isEmpty(),"defaults add no flags");
+        GpuRenderer.setOptions(p,"off",true);
+        check(GpuRenderer.optionArgs(p).equals(List.of("-Dvesper.render.f3=off","-Dvesper.render.particles=on")),"chosen switches "+GpuRenderer.optionArgs(p));
+        check(GpuRenderer.launchArgs(p,said::add).equals(List.of("-Dvesper.render=on","-Dvesper.render.f3=off","-Dvesper.render.particles=on")),"launch passes the switches");
         Files.deleteIfExists(GpuRenderer.marker(p));
-        GpuRenderer.setOptions(p,"bogus",true);
+        GpuRenderer.setOptions(p,"bogus",false);
         check(GpuRenderer.f3Interval(p).equals("250")&&GpuRenderer.optionArgs(p).isEmpty(),"unknown value falls back to default");
         GpuRenderer.setRender(p,false);
         check(GpuRenderer.lastCheck(p)==null,"no report yet");

@@ -323,8 +323,8 @@ final class PerformanceChoices {
         var f3=new JComboBox<String>(new String[]{"Every 250 ms (default)","Every 100 ms","Every 500 ms","Every second","Off (every frame)"});
         f3.setSelectedIndex(Arrays.asList(GpuRenderer.F3_CHOICES).indexOf(GpuRenderer.f3Interval(profile)));
         f3.setToolTipText("How often slow F3 lines (chunk stats, light, biome, memory) are recomputed. Coordinates, FPS and the targeted block stay live every frame.");
-        var particles=new JCheckBox("Skip particles inside chunk sections Sodium has already hidden",GpuRenderer.particleCulling(profile));
-        particles.setToolTipText("Uses Sodium's own visibility result, so only particles you could not see are skipped. Gameplay is unchanged.");
+        var particles=new JCheckBox("Experiment: skip particles in chunk sections Sodium has hidden (no gain measured yet)",GpuRenderer.particleCulling(profile));
+        particles.setToolTipText("Off by default: in our tests it skipped almost no particles, because Sodium only hides whole sections far from you.");
         var f3Row=new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT,0,0));f3Row.setOpaque(false);f3Row.add(new JLabel("F3 slow lines refresh:  "));f3Row.add(f3);
         var options=new JPanel();options.setOpaque(false);options.setLayout(new BoxLayout(options,BoxLayout.Y_AXIS));
         options.setBorder(BorderFactory.createEmptyBorder(0,24,0,0));options.add(particles);options.add(f3Row);
