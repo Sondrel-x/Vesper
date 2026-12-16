@@ -18,6 +18,7 @@ adapters and pure libraries are never removed on their own. `run` plans and hand
 Noise = under 3% or within the run-to-run spread. Superflat test worlds under-test terrain, entity and
 chunk-loading mods: a neutral verdict there is not proof a mod is useless in real worlds.
 """
+import re
 import argparse, importlib.util, json, subprocess, sys
 from pathlib import Path
 
@@ -127,7 +128,9 @@ def report(batch):
     print("Changes show removal vs base. Verdict describes the item, prioritizing the first significant column.")
     print(analyze.FOOTNOTE)
     world = str(state.get("world", ""))
-    if "seed-" not in world.replace("\\", "/").split("/")[-1]:  # normal fixed-seed templates are named seed-<n>
+    parts = world.replace("\\", "/").rstrip("/").split("/")
+    # Only the runner's own normal-terrain templates (.../worlds/seed-<n>) count; any other world keeps the caveat.
+    if not (len(parts) >= 2 and parts[-2] == "worlds" and re.fullmatch(r"seed-\d+", parts[-1])):
         print("World:", world or "unknown", "- if this is a superflat world, absolute FPS is higher than in real terrain"
               " and terrain/entity mods are under-tested.")
     else:

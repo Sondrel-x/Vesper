@@ -31,7 +31,12 @@ class CrashRepairDialogTest {
                     });}catch(Exception e){return;}
                     done=hit[0];
                 }
-                if(!done){seen.add("TIMEOUT waiting for "+label);return;}
+                if(!done){
+                    // Close whatever is still open so offer() returns and the test fails instead of hanging.
+                    seen.add("TIMEOUT waiting for "+label);
+                    try{SwingUtilities.invokeAndWait(()->{for(Window w:Window.getWindows())if(w.isShowing()&&w instanceof JDialog)w.dispose();});}catch(Exception e){}
+                    return;
+                }
             }
         },"dialog-presser");
         t.setDaemon(true);t.start();return t;
