@@ -16,9 +16,9 @@ import java.util.concurrent.TimeUnit;
  * a value it wrote last time and nobody has changed since.
  */
 final class DistantTerrain {
-    record Tune(int distance,int threads,int subdivision,String ssao){}
+    record Tune(int distance,int threads,int subdivision){}
     static final String CONFIG="voxy-config.json";
-    static final List<String> KEYS=List.of("section_render_distance","service_threads","sub_division_size","ssao_mode");
+    static final List<String> KEYS=List.of("section_render_distance","service_threads","sub_division_size");
 
     static boolean uses(Engine.Profile p)throws IOException{
         var props=Engine.read(ProfileUpgrade.settings(p.dir(),"vesper.properties"));
@@ -32,7 +32,7 @@ final class DistantTerrain {
         int tier=battery?0:hw.tier();
         int cap=Math.max(1,cores-2);
         int threads=switch(tier){case 2->Math.max(2,cores/2);case 1->Math.max(2,cores/3);default->Math.max(1,cores/4);};
-        return new Tune(switch(tier){case 2->16;case 1->12;default->8;},Math.min(cap,threads),tier==0?96:64,tier==0?"basic":null);
+        return new Tune(switch(tier){case 2->16;case 1->12;default->8;},Math.min(cap,threads),tier==0?96:64);
     }
 
     /** Writes the tuned Voxy settings and returns the JVM arguments for adaptive threads, or none. */
@@ -49,7 +49,6 @@ final class DistantTerrain {
         wanted.put("section_render_distance",new JsonPrimitive(t.distance()));
         wanted.put("service_threads",new JsonPrimitive(t.threads()));
         wanted.put("sub_division_size",new JsonPrimitive(t.subdivision()));
-        wanted.put("ssao_mode",t.ssao()==null?JsonNull.INSTANCE:new JsonPrimitive(t.ssao()));
         boolean changed=false;
         for(var entry:wanted.entrySet()){
             String key=entry.getKey(),mine=personal.getProperty("voxy."+key);
