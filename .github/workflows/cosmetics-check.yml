@@ -63,7 +63,7 @@ jobs:
           (cd "$base/hud/resources" && zip -qr "$hud" fabric.mod.json vesper-hud.mixins.json vesper-wardrobe.mixins.json assets)
           unzip -l "$hud" | tail -1
           # Signatures of the model methods the emote hooks target (intermediary), for reference in logs.
-          javap -p -cp mapped.jar net.minecraft.class_572 net.minecraft.class_591 net.minecraft.class_583 | grep -E "method_2819|class net" || true
+          javap -p -cp mapped.jar net.minecraft.class_572 net.minecraft.class_591 net.minecraft.class_583 | grep -E "class_10034|class_10055|Object\)|class net" || true
           javac -proc:none --release 21 -cp "$hud:libs/*" -d tests "$base/hud/tests/FitCheck.java"
           java -cp "tests:$hud:libs/*" vesper.cosmetics.FitCheck
       - uses: actions/upload-artifact@v4
