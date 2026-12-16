@@ -37,8 +37,21 @@ install in place: profiles, accounts, worlds and settings stay where they are.
 - Nightfall from Preview 01 is gone: Tide is the default again, and Solstice,
   Ion and fully custom themes with background images are unchanged.
 
+## New in Preview 12
+- **Faster for everyone, even with Vesper Render off.** Vesper's own game hooks now load only when their feature is on.
+  Measured on the FPS Boost preset: +9% average FPS and +11% on the 1% lows (RTX 5060, same world, 9 runs).
+- Pause and options menus reuse the last world image while the game is paused (pixel-identical, about 60–80% higher FPS
+  in those menus) when Vesper Render is on. An optional "menus" mode does the same behind the inventory.
+- When a launch fails, the launcher explains why and offers one safe fix (with a restore point). Crashes inside Java itself
+  now get Java advice instead of "update your graphics driver".
+- The Performance page lists recommendations based only on benchmarks you ran yourself.
+- Xaero's maps and Iris stay optional in new profiles and show what they cost (the maps cost about 40% of FPS in our tests).
+- The standard preset no longer leaves both language loaders off.
+- Particle culling from Preview 11 is now off: measured, it skipped no particles (Minecraft 1.21.11 already culls them itself).
+
 ## New in Preview 11
-- Vesper Render (still off by default) now also refreshes the F3 debug text 4 times a second instead of every frame, and skips drawing particles in parts of the world you can't see.
+- Vesper Render (still off by default) now also refreshes the F3 debug text 4 times a second instead of every frame.
+  (This note originally also said it skips particles you can't see; measurements showed it skipped none, and Preview 12 turns it off.)
 
 ## Fixed in Preview 10
 - Emotes work again (wave, cheer, dance, facepalm). In Preview 06 to 09 they did nothing in game.
