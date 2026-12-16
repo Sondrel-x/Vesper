@@ -73,10 +73,21 @@ jobs:
           path: source/1.9/art/previews/
           if-no-files-found: ignore
           retention-days: 14
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/vesper-base
+          key: vesper-base-1.6-68afed71
+      - name: Fetch the pinned 1.6 inputs
+        run: |
+          mkdir -p ~/.cache/vesper-base
+          f=~/.cache/vesper-base/base.exe
+          [ -s "$f" ] || curl -fLsS --retry 6 --retry-all-errors --retry-delay 10 https://github.com/Sondrel-x/Vesper/releases/download/v1.6/Vesper-Launcher-Setup-1.6-Windows-x64.exe -o "$f"
+          echo "68afed7107db052c3a216590e5d54828632b34da32e9c6c9c42d165d27e63a6d  $f" | sha256sum -c -
+          echo "VESPER_BASE_EXE=$f" >> "$GITHUB_ENV"
       - name: Assemble launcher and run launcher tests
         run: |
           set -euo pipefail
-          curl -fLsS --retry 3 https://github.com/Sondrel-x/Vesper/releases/download/v1.6/Vesper-Launcher-Setup-1.6-Windows-x64.exe -o base.exe
+          cp "$VESPER_BASE_EXE" base.exe
           echo "68afed7107db052c3a216590e5d54828632b34da32e9c6c9c42d165d27e63a6d  base.exe" | sha256sum -c -
           7z x -y base.exe -obase >/dev/null
           unzip -q base/Source.zip 'resources/*' 'vendor/*' -d legacy
@@ -122,6 +133,17 @@ jobs:
         with:
           name: shared-wardrobe
           path: source/1.9/resources
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/vesper-base
+          key: vesper-base-1.6-68afed71
+      - name: Fetch the pinned 1.6 inputs
+        run: |
+          mkdir -p ~/.cache/vesper-base
+          f=~/.cache/vesper-base/base.exe
+          [ -s "$f" ] || curl -fLsS --retry 6 --retry-all-errors --retry-delay 10 https://github.com/Sondrel-x/Vesper/releases/download/v1.6/Vesper-Launcher-Setup-1.6-Windows-x64.exe -o "$f"
+          echo "68afed7107db052c3a216590e5d54828632b34da32e9c6c9c42d165d27e63a6d  $f" | sha256sum -c -
+          echo "VESPER_BASE_EXE=$f" >> "$GITHUB_ENV"
       - run: |
           sudo apt-get update -qq
           sudo apt-get install -y nsis p7zip-full gcc-mingw-w64-x86-64-posix python3-pil

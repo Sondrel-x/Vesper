@@ -16,7 +16,8 @@ out=$(mktemp -d)
 src="$out/pack/source"
 here="$root/source/1.9"
 mkdir -p "$src" "$out/classes"
-curl -fLsS --retry 3 https://github.com/Sondrel-x/Vesper/releases/download/v1.6/Vesper-Launcher-Setup-1.6-Windows-x64.exe -o "$out/base.exe"
+if [[ -n "${VESPER_BASE_EXE:-}" && -s "$VESPER_BASE_EXE" ]]; then cp "$VESPER_BASE_EXE" "$out/base.exe"
+else curl -fLsS --retry 6 --retry-all-errors --retry-delay 10 https://github.com/Sondrel-x/Vesper/releases/download/v1.6/Vesper-Launcher-Setup-1.6-Windows-x64.exe -o "$out/base.exe"; fi
 echo "68afed7107db052c3a216590e5d54828632b34da32e9c6c9c42d165d27e63a6d  $out/base.exe" | sha256sum -c -
 7z x -y "$out/base.exe" "-o$out/base" >/dev/null
 unzip -q "$out/base/Source.zip" 'vendor/*' 'resources/*' 'installer/Wizard.bmp' 'installer/SetupBanner.bmp' -d "$out/legacy"
