@@ -9,6 +9,8 @@ import java.util.function.Consumer;
 
 final class Game {
     static volatile String quickPlayWorld;
+    /** Multiplayer address (host[:port]) to join straight from the launcher, e.g. the party leader's server. */
+    static volatile String quickPlayServer;
     static Path launchLog(Engine.Profile p){
         if(Mac.active)return p.game().resolve("logs/vesper-launch.log");
         String id=UUID.nameUUIDFromBytes(p.dir().toAbsolutePath().normalize().toString().getBytes(StandardCharsets.UTF_8)).toString();
@@ -202,6 +204,7 @@ final class Game {
         cmd.add(Net.str(log,"argument").replace("${path}",logAsset.path.toString()));
         cmd.add(Net.str(fabric,"mainClass"));args(cmd,vanilla.getAsJsonObject("arguments").getAsJsonArray("game"),vars,this,user.demo());args(cmd,fabric.getAsJsonObject("arguments").getAsJsonArray("game"),vars,this,user.demo());
         String world=quickPlayWorld;quickPlayWorld=null;if(world!=null&&!world.isBlank()){cmd.add("--quickPlaySingleplayer");cmd.add(world);}
+        String server=quickPlayServer;quickPlayServer=null;if(world==null&&server!=null&&server.matches("[A-Za-z0-9.:\\[\\]-]{1,255}")){cmd.add("--quickPlayMultiplayer");cmd.add(server);}
         status.accept("Starting Minecraft…");Files.createDirectories(profile.game().resolve("logs"));
         // Java argfiles avoid Windows' command-line length limit for long profile paths. Only JVM arguments go in this file.
         var launchMods=RenderCompatibility.launchMods(profile);

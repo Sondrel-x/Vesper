@@ -11,7 +11,7 @@ import javax.swing.border.EmptyBorder;
 /**
  * The redesigned Home page: a large hero on the theme or profile background with the
  * profile, a split Play button, the account card and the last session, then three
- * cards (Performance, Jump back in, Screenshots). Everything shown is real data.
+ * cards (Performance, Jump back in, Friends & party, Screenshots). Everything shown is real data.
  */
 final class HomePage {
     private HomePage(){}
@@ -19,9 +19,10 @@ final class HomePage {
     static JComponent build(Vesper app,Studio studio,Engine.Profile p)throws Exception{
         var page=new JPanel(new BorderLayout(0,18));page.setOpaque(false);
         page.add(hero(app,studio,p),BorderLayout.NORTH);
-        var cards=new JPanel(new GridLayout(1,3,16,0));cards.setOpaque(false);
+        var cards=new JPanel(new GridLayout(1,4,16,0));cards.setOpaque(false);
         cards.add(performanceCard(app,studio,p));
         cards.add(worldsCard(app,p));
+        cards.add(PartyCard.build(app,p));
         cards.add(screenshotsCard(app,studio,p));
         page.add(cards);
         return page;
