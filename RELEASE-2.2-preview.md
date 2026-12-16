@@ -38,6 +38,23 @@ install in place: profiles, accounts, worlds and settings stay where they are.
   report and shows the mod Fabric suspects.
 - **Shortcuts.** Ctrl/Cmd+, Settings · Ctrl/Cmd+Enter launch · Ctrl/Cmd+Shift+O
   logs · Ctrl/Cmd+1-4 pages.
+- **Cleaned logs.** "Copy cleaned log" hides tokens, IP addresses, your username
+  and home folder before you share a log.
+- **Find a broken mod** (Settings > Maintenance) halves your own mods each launch
+  until it finds the one causing trouble, then puts everything back.
+- **World backups** (Settings > Worlds): back up all worlds to a zip and restore
+  them next to the originals.
+- **Mod browser** has sort, category and "works on the client" filters, and the
+  Content tab has **Update all** for mods you added from Modrinth.
+- **Screenshots page** with thumbnails, copy to clipboard and delete.
+- **Themes** can be exported and imported as .vespertheme files, and built-in
+  themes can be copied into Custom.
+- **Laptop mode** (Performance > Display, off by default): when you launch on
+  battery it caps FPS at 60 and view distance at 8, and restores your settings
+  next time you launch plugged in.
+- **Dedicated GPU on Windows** is requested for Minecraft by default (Settings >
+  Game).
+- **First-run setup** asks for a theme and memory once.
 
 ## Under the hood
 - Every file is Vesper-named in the source (no more Sonder.java or sonder.hud).
@@ -53,3 +70,4 @@ install in place: profiles, accounts, worlds and settings stay where they are.
 3. Compare FPS and stutter with Java tuning on Balanced and on Java defaults.
 4. Try a few headwear and halo pieces in the wardrobe (Right Shift > Wardrobe).
 5. Switch between all five themes, including Custom.
+6. Try Update all on a profile with Modrinth mods, and the Screenshots page.
