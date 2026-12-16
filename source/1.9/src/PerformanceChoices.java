@@ -117,7 +117,7 @@ final class PerformanceChoices {
     // that OneClient 2.15 ships for 1.21.11 (minus Polyfrost's own closed mods).
     static final Set<String> FPS_MODS=Set.of("sodium-extra","scalablelux","fastquit","modernfix","krypton",
         "gnetum","asynclogger","obe","fastserverpings","quick-pack","language-reload",
-        "particle_core","zfastnoise","ixeris","c2me-fabric","tekst","debugify","vmp","sspb","log-cleaner","structure-layout-optimizer");
+        "particle_core","zfastnoise","ixeris","c2me-fabric","debugify","vmp","sspb","log-cleaner","structure-layout-optimizer");
     private static final Set<String> FPS_GROUPS=Set.of("krypton","c2me-fabric","oneclient");
     static JButton optimalButton(Map<Engine.Mod,JCheckBox> additions,Map<String,JCheckBox> toggles){
         return optimalButton(additions,toggles,false);
@@ -199,7 +199,7 @@ final class PerformanceChoices {
     static void presetRows(Engine engine,Engine.Profile p,JPanel pane,Map<Engine.Mod,Content.Item> installed,
                            Map<Engine.Mod,JCheckBox> checks){
         if(!p.hud())return;
-        var advanced=new JPanel(new java.awt.GridLayout(0,1,0,3));advanced.setOpaque(false);
+        var advanced=new Rows();advanced.setBorder(null);
         var drawer=Look.button("",false);
         boolean[] anyAdvanced={false};
         for(String[] row:new String[][]{

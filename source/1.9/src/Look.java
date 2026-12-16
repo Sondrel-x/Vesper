@@ -11,9 +11,9 @@ import javax.swing.border.EmptyBorder;
  */
 final class Look {
     // Neutral defaults; palette() retints them for the selected built-in theme.
-    static Color base=new Color(16,14,24), surface=new Color(30,27,42), edge=new Color(255,255,255,26);
-    static Color accent=new Color(167,139,250);
-    static final int RADIUS=12;
+    static Color base=new Color(11,21,24), surface=new Color(20,33,36), edge=new Color(38,56,58);
+    static Color accent=new Color(115,229,194);
+    static final int RADIUS=16;
     static final Image[] scenes = images();
     private static Image[] images() {
         String[] names = {"court","pier","rail"};
@@ -26,14 +26,17 @@ final class Look {
     static void palette(int theme,Color accentColor){
         accent=accentColor;
         base=switch(theme){
-            case 0 -> new Color(14,26,30);   // Tide
-            case 1 -> new Color(24,19,17);   // Solstice
-            case 2 -> new Color(13,17,29);   // Ion
-            default -> new Color(16,14,24);  // Nightfall and fallback
+            case 0 -> new Color(11,21,24);   // Tide
+            case 1 -> new Color(21,16,13);   // Solstice
+            case 2 -> new Color(11,14,24);   // Ion
+            default -> new Color(13,16,20);
         };
-        surface=mix(base,accentColor,.10f,10);
-        edge=new Color(255,255,255,24);
+        // One hue throughout: cards are the base lifted a little toward the accent,
+        // edges a little more. Flat fills, no gradients.
+        surface=mix(base,accentColor,.06f,7);
+        edge=mix(base,accentColor,.14f,20);
     }
+    static Color line(){return edge;}
     /** base + a little of the accent, lifted by a fixed amount of light. */
     static Color mix(Color from,Color to,float amount,int lift){
         return new Color(clamp(from.getRed()+(to.getRed()-from.getRed())*amount+lift),
@@ -136,52 +139,40 @@ final class Look {
             }
         };p.setOpaque(false);p.setBackground(surface);return p;
     }
-    /**
-     * A raised surface: a soft drop shadow, the fill, a faint accent glow from the
-     * top-left corner, a top light and a hairline edge. Depth instead of flat paint.
-     */
+    /** A card: flat fill with a hairline edge. Calm surfaces read cleaner than depth effects. */
     static void surface(Graphics2D g,int w,int h,Color bg){
-        int lift=3,body=h-lift;
-        for(int i=lift;i>=1;i--){g.setColor(new Color(0,0,0,22));g.fillRoundRect(i/2,i,w-i,body,RADIUS+2,RADIUS+2);}
-        g.setColor(bg);g.fillRoundRect(0,0,w,body,RADIUS,RADIUS);
-        var clip=g.getClip();g.clip(new RoundRectangle2D.Float(0,0,w,body,RADIUS,RADIUS));
-        float r=Math.max(w,body)*.9f;
-        g.setPaint(new RadialGradientPaint(new Point2D.Float(0,0),r,new float[]{0,1},new Color[]{alpha(accent,22),alpha(accent,0)}));
-        g.fillRect(0,0,w,body);
-        g.setPaint(new GradientPaint(0,0,new Color(255,255,255,14),0,Math.min(body,48),new Color(255,255,255,0)));
-        g.fillRect(0,0,w,body);
-        g.setClip(clip);
-        g.setColor(new Color(255,255,255,30));g.drawLine(RADIUS/2,0,w-RADIUS/2,0);
-        g.setColor(edge);g.drawRoundRect(0,0,w-1,body-1,RADIUS,RADIUS);
+        g.setColor(bg);g.fillRoundRect(0,0,w,h,RADIUS,RADIUS);
+        g.setColor(edge);g.drawRoundRect(0,0,w-1,h-1,RADIUS,RADIUS);
+    }
+    /** Text colour that stays readable on an accent fill. */
+    static Color on(Color fill){
+        double l=(0.2126*fill.getRed()+0.7152*fill.getGreen()+0.0722*fill.getBlue())/255;
+        return l>0.55?mix(fill,Color.BLACK,.82f,0):Color.WHITE;
     }
     static JButton button(String title,boolean primary) {
         var b=new JButton(title){
             protected void paintComponent(Graphics raw){
                 var g=brush(raw);var base=getBackground();var t=CustomTheme.active;
-                int arc=t==null?10:t.radius*2;int w=getWidth(),h=getHeight();
+                int arc=t==null?12:t.radius*2;int w=getWidth(),h=getHeight();
                 boolean nav=Boolean.TRUE.equals(getClientProperty("navigation"));
                 boolean selected=Boolean.TRUE.equals(getClientProperty("selected"));
                 float hover=isEnabled()?Fade.value(this):0;
                 if(getModel().isPressed())hover=1.4f;
-                Color lit=t!=null?t.colors[13]:primary?base.brighter():mix(base,Color.WHITE,.10f,4);
                 if(nav){
-                    Color glow=t!=null?t.colors[13]:alpha(accent,40);
-                    if(selected){g.setColor(t!=null?base:alpha(accent,46));g.fillRoundRect(0,4,w,h-8,arc,arc);}
-                    else if(hover>0){g.setColor(alpha(glow,(int)(glow.getAlpha()*Math.min(1,hover))));g.fillRoundRect(0,4,w,h-8,arc,arc);}
-                    if(selected){g.setColor(t!=null?getForeground():accent);g.fillRoundRect(w/2-11,h-6,22,3,3,3);}
+                    // Navigation: text only. Hover tints the label, the current page gets a soft pill.
+                    if(selected){g.setColor(t!=null?base:alpha(accent,30));g.fillRoundRect(0,6,w,h-12,arc,arc);}
+                    else if(hover>0){g.setColor(alpha(Color.WHITE,(int)(10*Math.min(1,hover))));g.fillRoundRect(0,6,w,h-12,arc,arc);}
+                }else if(t!=null){
+                    Color lit=t.colors[13];g.setColor(blend(base,lit,Math.min(1,hover)));g.fillRoundRect(0,0,w,h,arc,arc);
+                    g.setColor(t.colors[12]);g.drawRoundRect(0,0,w-1,h-1,arc,arc);
+                }else if(primary){
+                    float k=Math.min(1,hover);
+                    if(isEnabled())for(int i=4;i>=1;i--){g.setColor(alpha(base,(int)((6+10*k)/i)));g.fillRoundRect(-i,-i+2,w+2*i,h+2*i-2,arc+i*2,arc+i*2);}
+                    g.setColor(isEnabled()?blend(base,mix(base,Color.WHITE,.12f,0),k):alpha(base,110));g.fillRoundRect(0,0,w,h,arc,arc);
                 }else{
                     float k=Math.min(1,hover);
-                    Color fill=blend(base,lit,k);
-                    if(!isEnabled())fill=alpha(base,140);
-                    if(primary&&t==null&&isEnabled()){
-                        // A soft glow under accent buttons that grows on hover.
-                        for(int i=3;i>=1;i--){g.setColor(alpha(base,(int)((14+22*k)/i)));g.fillRoundRect(-i+2,i,w+2*i-4,h-2,arc+i*2,arc+i*2);}
-                    }
-                    g.setColor(fill);g.fillRoundRect(0,0,w,h-1,arc,arc);
-                    g.setPaint(new GradientPaint(0,0,new Color(255,255,255,(int)(18+14*k)),0,h,new Color(255,255,255,0)));
-                    g.fillRoundRect(0,0,w,h-1,arc,arc);
-                    if(!primary&&t==null){g.setColor(blend(edge,alpha(accent,90),k));g.drawRoundRect(0,0,w-1,h-2,arc,arc);}
-                    if(t!=null){g.setColor(t.colors[12]);g.drawRoundRect(0,0,w-1,h-2,arc,arc);}
+                    if(k>0||!isEnabled()){g.setColor(isEnabled()?alpha(mix(surface,Color.WHITE,.06f,0),(int)(255*k)):alpha(surface,120));g.fillRoundRect(0,0,w,h,arc,arc);}
+                    g.setColor(blend(edge,mix(edge,accent,.45f,0),k));g.drawRoundRect(0,0,w-1,h-1,arc,arc);
                 }
                 if(hasFocus()&&keyboard){
                     g.setStroke(new BasicStroke(2f));g.setColor(t!=null?t.colors[4]:alpha(accent,220));
@@ -190,8 +181,8 @@ final class Look {
                 g.dispose();super.paintComponent(raw);
             }
         };b.setOpaque(false);b.setContentAreaFilled(false);b.setBorderPainted(false);b.setFocusPainted(false);b.setRolloverEnabled(true);
-        b.setFont(font(12,true));b.setForeground(primary?new Color(22,14,34):Vesper.INK);b.setBackground(primary?accent:surface);
-        b.setBorder(new EmptyBorder(10,16,10,16));b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        b.setFont(font(13,primary));b.setForeground(primary?on(accent):Vesper.INK);b.setBackground(primary?accent:surface);
+        b.setBorder(new EmptyBorder(9,18,9,18));b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         Fade.hover(b);return b;
     }
     static JScrollPane scroll(Component item){

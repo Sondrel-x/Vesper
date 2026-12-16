@@ -6,8 +6,8 @@ final class Welcome {
     static void show(Vesper app)throws Exception{
         var file=app.e.base.resolve("launcher.properties");var prefs=Engine.read(file);
         if(prefs.containsKey("welcomed"))return;
-        var themes=new JComboBox<>(new String[]{"Nightfall","Tide","Solstice","Ion"});
-        themes.setSelectedItem(prefs.getProperty("studioTheme","Nightfall"));
+        var themes=new JComboBox<>(new String[]{"Tide","Solstice","Ion"});
+        themes.setSelectedItem(prefs.getProperty("studioTheme","Tide"));
         long gb=Tuning.systemMemoryGb();int memory=Tuning.recommendedMemory(gb,20,false,false);
         var applyMemory=new JCheckBox("Give every profile "+memory+" GB of memory"+(gb>0?" (this computer has "+gb+" GB)":""),true);
         var title=Vesper.label("Welcome to Vesper",22,true);

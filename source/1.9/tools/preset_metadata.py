@@ -41,7 +41,24 @@ def mod_json(path):
         text = z.read('fabric.mod.json').decode('utf-8-sig')
     return json.loads(text, strict=False)
 
-meta, provides, depends = {}, {}, {}
+def nested_ids(path):
+    """Mod ids bundled inside a jar (Fabric jar-in-jar), which satisfy dependencies too."""
+    import io
+    ids = []
+    def walk(z):
+        for name in z.namelist():
+            if name.startswith('META-INF/jars/') and name.endswith('.jar'):
+                with zipfile.ZipFile(io.BytesIO(z.read(name))) as inner:
+                    try:
+                        m = json.loads(inner.read('fabric.mod.json').decode('utf-8-sig'), strict=False)
+                        ids.append(m['id']); ids.extend(m.get('provides', []))
+                    except KeyError:
+                        pass
+                    walk(inner)
+    with zipfile.ZipFile(path) as z: walk(z)
+    return ids
+
+meta, provides, depends, bundled_by = {}, {}, {}, {}
 for r in rows:
     m = mod_json(jar(r))
     entry = {'id': m['id'], 'version': m['version']}
@@ -50,6 +67,8 @@ for r in rows:
     meta[r[1]] = entry
     for mid in [m['id']] + list(m.get('provides', [])):
         provides.setdefault(mid, r[2])
+    bundled = set(nested_ids(jar(r)))
+    bundled_by[r[1]] = bundled
     depends[r[1]] = list((m.get('depends') or {}).keys())
 
 ignored = re.compile(r'^(minecraft|java|fabricloader|fabric-loader|fabric|fabric-[a-z0-9-]+-v\d+|fabric-[a-z0-9-]+)$')
@@ -57,6 +76,7 @@ unresolved = []
 for r in rows:
     found = set(filter(None, r[6].split(',')))
     for d in depends[r[1]]:
+        if d in bundled_by[r[1]]: continue
         if d in provides and provides[d] != r[2]: found.add(provides[d])
         elif d not in provides and not ignored.match(d): unresolved.append(f'{r[1]} needs {d}')
     order = [x[2] for x in rows]

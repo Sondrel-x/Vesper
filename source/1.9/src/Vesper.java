@@ -9,7 +9,7 @@ import java.util.*;
 import java.util.List;
 
 public final class Vesper extends JFrame {
-    static final Color BG=new Color(16,14,24), INK=new Color(244,241,250), MUTED=new Color(178,172,194), PURPLE=new Color(167,139,250);
+    static final Color BG=new Color(14,26,30), INK=new Color(236,244,242), MUTED=new Color(150,170,172), PURPLE=new Color(115,229,194);
     final Engine e;
     final Studio studio=new Studio(this);
     final DefaultListModel<Engine.Profile> model=new DefaultListModel<>();
@@ -54,6 +54,26 @@ public final class Vesper extends JFrame {
         }
         return ProfileUpgrade.display(ex.getMessage()==null?ex.toString():ex.getMessage());}
     static JButton action(String name,Action a,Vesper owner){var b=button(name,false);b.addActionListener(v->owner.safe(()->{if(!owner.busy)a.run();}));return b;}
+    /** Dialogs, menus and form controls follow the launcher theme: one hue, flat fills, accent for the main action. */
+    static void themeDialogs(Color accent){
+        Color base=Look.base,card=Look.surface,line=Look.line();
+        for(String key:List.of("OptionPane.background","Panel.background","RootPane.background","Viewport.background","ScrollPane.background","List.background","Table.background","Tree.background","FileChooser.background"))UIManager.put(key,base);
+        for(String key:List.of("ComboBox.background","Spinner.background","TextField.background","TextArea.background","PasswordField.background","FormattedTextField.background","EditorPane.background","PopupMenu.background","MenuItem.background","ToolTip.background"))UIManager.put(key,card);
+        for(String key:List.of("Component.borderColor","Button.borderColor","PopupMenu.borderColor","Separator.foreground","ScrollBar.thumb","TitlePane.borderColor"))UIManager.put(key,line);
+        UIManager.put("Button.background",card);UIManager.put("Button.foreground",INK);UIManager.put("Button.hoverBackground",Look.mix(card,Color.WHITE,.06f,0));UIManager.put("Button.pressedBackground",Look.mix(card,Color.WHITE,.10f,0));
+        UIManager.put("Button.hoverBorderColor",Look.mix(line,accent,.45f,0));
+        UIManager.put("Button.default.background",accent);UIManager.put("Button.default.foreground",Look.on(accent));UIManager.put("Button.default.borderColor",accent);
+        UIManager.put("Button.default.hoverBackground",Look.mix(accent,Color.WHITE,.12f,0));UIManager.put("Button.default.focusedBackground",accent);UIManager.put("Button.default.boldText",true);
+        UIManager.put("Component.focusColor",accent);UIManager.put("Component.focusedBorderColor",Look.mix(line,accent,.6f,0));UIManager.put("Component.accentColor",accent);
+        UIManager.put("CheckBox.icon.selectedBackground",accent);UIManager.put("CheckBox.icon.selectedBorderColor",accent);UIManager.put("CheckBox.icon.checkmarkColor",Look.on(accent));
+        UIManager.put("CheckBox.icon.background",card);UIManager.put("CheckBox.icon.borderColor",Look.mix(line,Color.WHITE,.12f,0));
+        UIManager.put("RadioButton.icon.selectedBackground",accent);UIManager.put("RadioButton.icon.centerDiameter",6);
+        UIManager.put("MenuItem.selectionBackground",Look.mix(card,accent,.22f,0));UIManager.put("ComboBox.selectionBackground",Look.mix(card,accent,.22f,0));UIManager.put("List.selectionBackground",Look.mix(card,accent,.22f,0));
+        UIManager.put("TitlePane.background",base);UIManager.put("TitlePane.inactiveBackground",base);UIManager.put("TitlePane.foreground",INK);
+        UIManager.put("Slider.thumbColor",accent);UIManager.put("Slider.trackValueColor",accent);UIManager.put("Slider.trackColor",line);UIManager.put("ProgressBar.foreground",accent);UIManager.put("ProgressBar.background",card);
+        UIManager.put("Button.arc",12);UIManager.put("Component.arc",12);UIManager.put("TextComponent.arc",12);UIManager.put("CheckBox.arc",5);
+        UIManager.put("Label.disabledForeground",MUTED);
+    }
     Properties personal(Engine.Profile p)throws IOException{return Engine.personalSettings(p);}
     void personal(Engine.Profile p,Properties v)throws IOException{Engine.save(p.dir().resolve("personal.properties"),v);}
 
@@ -115,6 +135,7 @@ public final class Vesper extends JFrame {
         refreshAccount();var prefsProfile=personal(p);
         CustomTheme.active=null;CustomTheme.style(getContentPane());studio.load(prefs);Color accent=studio.colour;
         for(String key:List.of("ComboBox.background","Spinner.background","TextArea.background","TextField.background","TabbedPane.contentAreaColor","TabbedPane.selectedBackground"))UIManager.put(key,Look.surface);
+        themeDialogs(accent);
         side.accent=accent;side.style=prefsProfile.getProperty("district",Neighborhood.styles[studio.theme%3]);cover.scene=studio.theme%3;side.repaint();cover.showProfile(p,prefsProfile,accent);play.setBackground(Color.decode(prefsProfile.getProperty("accent",String.format("#%06x",accent.getRGB()&0xffffff))));play.setForeground(play.getBackground().getRed()*.299+play.getBackground().getGreen()*.587+play.getBackground().getBlue()*.114>145?BG:Color.WHITE);list.setSelectionBackground(accent.darker().darker());
         Color shade=new Color(17+accent.getRed()/20,17+accent.getGreen()/20,19+accent.getBlue()/20);
         UIManager.put("Panel.background",side.tint(7));UIManager.put("TabbedPane.background",side.tint(10));UIManager.put("Component.focusColor",accent);UIManager.put("ScrollPane.background",side.tint(7));getContentPane().setBackground(Look.base);mast.setBackground(Look.mix(Look.base,accent,.03f,3));list.setBackground(shade);tabs.putClientProperty("JTabbedPane.showTabSeparators",false);tabs.putClientProperty("JTabbedPane.tabType","card");
@@ -391,13 +412,13 @@ public final class Vesper extends JFrame {
                 for(File f:chooser.getSelectedFiles())try{for(Path src:e.importSources(f.toPath()))try{e.importMod(p,src);imported++;}catch(Exception ex){errors.add(message(ex));}}catch(Exception ex){errors.add(message(ex));}
                 status.setText("Imported "+imported+" mod JARs.");refresh();if(!errors.isEmpty())throw new IOException(String.join("\n",errors));}return;}
         if(!editable(p))return;
-        var groups=e.extras(p);var pane=new JPanel(new GridLayout(0,1,0,3));
+        var groups=e.extras(p);var pane=new Rows();
         var additions=new LinkedHashMap<Engine.Mod,JCheckBox>();
         var installed=PerformanceChoices.installed(e,p);
         PerformanceChoices.presetRows(e,p,pane,installed,additions);
         pane.add(label("Preset features",15,true));
         var toggles=new LinkedHashMap<String,JCheckBox>();
-        String[][] options={{"extra-render","Better Block Entities + BadOptimizations (some PvP servers may ban you)"},{"threadtweak","ThreadTweak • thread scheduling"},{"zoom","Zoomify • adjustable in-game zoom"},{"oneclient","Extended performance set • Tekst, Debugify, VMP, Particle Core, ZFastNoise and more"},{"terrain","Distant terrain • Voxy + LOD Server Support"},{"maps","Xaero’s world map and minimap (SMP)"},{"voxy-extra","Voxy Extra settings (also enables distant terrain)"},{"iris","Iris shader support"},{"essential","Essential social features"},{"krypton","Krypton networking"},{"fast-ip-ping","Fast IP Ping"},{"fadeless","Fadeless transitions"},{"c2me-fabric","C2ME parallel chunk processing"}};
+        String[][] options={{"extra-render","Better Block Entities + BadOptimizations (some PvP servers may ban you)"},{"threadtweak","ThreadTweak • thread scheduling"},{"zoom","Zoomify • adjustable in-game zoom"},{"oneclient","Extended performance set • Debugify, VMP, Particle Core, ZFastNoise and more"},{"terrain","Distant terrain • Voxy + LOD Server Support"},{"maps","Xaero’s world map and minimap (SMP)"},{"voxy-extra","Voxy Extra settings (also enables distant terrain)"},{"iris","Iris shader support"},{"essential","Essential social features"},{"krypton","Krypton networking"},{"fast-ip-ping","Fast IP Ping"},{"fadeless","Fadeless transitions"},{"c2me-fabric","C2ME parallel chunk processing"}};
         for(var item:options){if(e.catalog.stream().noneMatch(m->m.group().equals(item[0])))continue;var cb=new JCheckBox(item[1],groups.contains(item[0]));toggles.put(item[0],cb);pane.add(cb);}
         var ping=e.catalog.stream().filter(m->m.slug().equals("fast-ip-ping")).findFirst().orElseThrow();
         var pingItem=installed.get(ping);
