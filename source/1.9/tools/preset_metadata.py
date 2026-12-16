@@ -71,7 +71,7 @@ for r in rows:
     bundled_by[r[1]] = bundled
     depends[r[1]] = list((m.get('depends') or {}).keys())
 
-ignored = re.compile(r'^(minecraft|java|fabricloader|fabric-loader|fabric|fabric-[a-z0-9-]+-v\d+|fabric-[a-z0-9-]+)$')
+ignored = re.compile(r'^(minecraft|java|mixinextras|fabricloader|fabric-loader|fabric|fabric-[a-z0-9-]+-v\d+|fabric-[a-z0-9-]+)$')
 unresolved = []
 for r in rows:
     found = set(filter(None, r[6].split(',')))

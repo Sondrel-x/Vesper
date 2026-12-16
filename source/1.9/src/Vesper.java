@@ -101,6 +101,7 @@ public final class Vesper extends JFrame {
         for(var p:profiles)model.addElement(p);var prefs=Engine.read(e.base.resolve("launcher.properties"));
         shareOnDiscord=Boolean.parseBoolean(prefs.getProperty("discordPresence","false"));
         Gpu.enabled=Boolean.parseBoolean(prefs.getProperty("dedicatedGpu","true"));
+        LaunchOptions.globalEnv=prefs.getProperty("env","");LaunchOptions.gamemode=Boolean.parseBoolean(prefs.getProperty("gamemode","false"));LaunchOptions.mangohud=Boolean.parseBoolean(prefs.getProperty("mangohud","false"));
         Battery.laptopMode=Boolean.parseBoolean(prefs.getProperty("laptopMode","false"));
         String last=prefs.getProperty("lastProfile","");int idx=0;
         for(int i=0;i<model.size();i++){var item=model.get(i);if(item.dir().getFileName().toString().equals(last)){idx=i;break;}if(item.kind().equals("FPS Boost"))idx=i;}
@@ -165,48 +166,53 @@ public final class Vesper extends JFrame {
         tuningRow.add(collector);
         var extras=row();extras.setAlignmentX(Component.LEFT_ALIGNMENT);extras.add(action("Play Minecraft demo",()->runGame(p,true),this));
         var restore=row();restore.setAlignmentX(Component.LEFT_ALIGNMENT);restore.add(action("Restore removed preset entries",()->{if(!editable(p))return;var state=Engine.read(Content.stateFile(p));Set<String> keys=new HashSet<>();keys.add("mods/"+p.hudName());for(var m:e.chosen(p,e.extras(p)))keys.add("mods/"+m.file());for(String k:keys)if("removed".equals(state.getProperty(k)))state.remove(k);Engine.save(Content.stateFile(p),state);refresh();},this));
-        var groupsView=new JPanel();groupsView.setOpaque(false);groupsView.setLayout(new BoxLayout(groupsView,BoxLayout.Y_AXIS));
-        for(var group:List.of("Game","Appearance","Worlds","Maintenance","Privacy")){
-            var block=studio.card();var fields=new JPanel();fields.setOpaque(false);fields.setLayout(new BoxLayout(fields,BoxLayout.Y_AXIS));
-            block.add(label(group,18,true),BorderLayout.WEST);
-            if(group.equals("Game")){fields.add(memory);fields.add(tuningRow);
-                if(System.getProperty("os.name","").startsWith("Windows")){
-                    var gpu=new JCheckBox("Use the high-performance graphics card (laptops with two GPUs)",Gpu.enabled);gpu.setOpaque(false);
-                    gpu.addActionListener(ev->safe(()->{var f=e.base.resolve("launcher.properties");var pr=Engine.read(f);pr.setProperty("dedicatedGpu",Boolean.toString(gpu.isSelected()));Engine.save(f,pr);Gpu.enabled=gpu.isSelected();}));
-                    fields.add(gpu);
-                }fields.add(discordToggle());fields.add(contents);fields.add(extras);}
-            if(group.equals("Appearance"))fields.add(appearance);
-            if(group.equals("Maintenance")){fields.add(restore);
-                var bisect=row();bisect.setAlignmentX(Component.LEFT_ALIGNMENT);
-                if(!Bisect.running(p))bisect.add(action("Find a broken mod",()->{if(!editable(p))return;
-                    if(JOptionPane.showConfirmDialog(this,"Vesper will switch off half of the mods you added, you play, and you say whether the problem is still there.\nAfter a few rounds it names the mod. Your mods are put back at the end.","Find a broken mod",JOptionPane.OK_CANCEL_OPTION)!=0)return;
-                    String m=Bisect.start(e,p);refresh();JOptionPane.showMessageDialog(this,m);},this));
-                else{
-                    bisect.add(label("Finding a broken mod:",14,true));
-                    bisect.add(action("Problem still happens",()->{if(!editable(p))return;String m=Bisect.answer(e,p,true);refresh();JOptionPane.showMessageDialog(this,m);},this));
-                    bisect.add(action("Problem is gone",()->{if(!editable(p))return;String m=Bisect.answer(e,p,false);refresh();JOptionPane.showMessageDialog(this,m);},this));
-                    bisect.add(action("Stop and restore",()->{if(!editable(p))return;Bisect.stop(e,p);refresh();status.setText("Mods restored.");},this));
-                }
-                fields.add(bisect);
-            }
-            if(group.equals("Worlds")){
-                var worlds=row();worlds.setAlignmentX(Component.LEFT_ALIGNMENT);
-                worlds.add(action("Back up worlds",()->{if(!editable(p))return;work("Backing up worlds…",updates->"Saved "+Worlds.backup(p,updates).getFileName()+".");},this));
-                worlds.add(action("Restore a backup…",()->{if(!editable(p))return;var fc=new JFileChooser(Files.isDirectory(Worlds.folder(p))?Worlds.folder(p).toFile():null);
+        var groupsView=new Setting.Page();groupsView.setBorder(new EmptyBorder(4,2,16,6));
+        var launcherFile=e.base.resolve("launcher.properties");
+        java.util.function.BiFunction<String,Boolean,JCheckBox> globalSwitch=(key,value)->{var t=Setting.toggle(value);t.addActionListener(ev->safe(()->{var pr=Engine.read(launcherFile);pr.setProperty(key,Boolean.toString(t.isSelected()));Engine.save(launcherFile,pr);
+            switch(key){case "dedicatedGpu"->Gpu.enabled=t.isSelected();case "gamemode"->LaunchOptions.gamemode=t.isSelected();case "mangohud"->LaunchOptions.mangohud=t.isSelected();default->{}}status.setText("Saved.");}));return t;};
+        var game=new ArrayList<JComponent>();
+        game.add(Setting.row("Game memory","The most memory Minecraft may use. More is not faster: Recommend picks a limit for this PC and these mods.",ram,recommend));
+        game.add(Setting.row("Java tuning","How Java cleans up memory. Balanced suits most players; ZGC trades a little FPS for the fewest pauses.",collector));
+        if(System.getProperty("os.name","").startsWith("Windows"))game.add(Setting.row("Use the high-performance graphics card","On laptops with two GPUs, run Minecraft on the faster one.",globalSwitch.apply("dedicatedGpu",Gpu.enabled)));
+        if(LaunchOptions.LINUX){
+            game.add(Setting.row("GameMode","Ask Feral GameMode to boost the CPU while you play"+(LaunchOptions.onPath("gamemoderun")?".":" (install gamemode to use this)."),globalSwitch.apply("gamemode",LaunchOptions.gamemode)));
+            game.add(Setting.row("MangoHud","Show the MangoHud performance overlay in game"+(LaunchOptions.onPath("mangohud")?".":" (install mangohud to use this)."),globalSwitch.apply("mangohud",LaunchOptions.mangohud)));
+        }
+        var discord=discordToggle();
+        var discordSwitch=Setting.toggle(discord.isSelected());discordSwitch.setEnabled(discord.isEnabled());discordSwitch.setToolTipText(discord.getToolTipText());
+        discordSwitch.addActionListener(ev->{discord.setSelected(discordSwitch.isSelected());for(var l:discord.getActionListeners())l.actionPerformed(ev);discordSwitch.setSelected(discord.isSelected());});
+        game.add(Setting.row("Show Vesper on Discord","Shows that you're playing Minecraft with Vesper on your Discord profile.",discordSwitch));
+        if(!p.kind().equals("Custom")){var groups=e.extras(p);
+            game.add(quickSwitch(p,"fullbright","Fullbright","Press G in game to switch brightness.",groups));
+            game.add(quickSwitch(p,"reload","Hide Mojang loading screen","Show resource-loading progress instead.",groups));}
+        game.add(Setting.row("Environment variables","Extra variables for the game, one KEY=value per line. This profile's override the ones for all profiles.",
+            action("This profile…",()->editEnv(p,false),this),action("All profiles…",()->editEnv(p,true),this)));
+        game.add(Setting.row("Minecraft demo","Play the free demo world without a Java account.",action("Play demo",()->runGame(p,true),this)));
+        groupsView.add(Setting.section("Game",game.toArray(JComponent[]::new)));groupsView.add(Box.createVerticalStrut(22));
+        var look=new ArrayList<JComponent>();
+        look.add(Setting.row("Customize this profile","Cover title, story, icon, cover image and accent colour.",action("Customize…",this::customize,this)));
+        if(!p.kind().equals("Custom"))look.add(Setting.row("Preset options","Choose the performance mods and features this preset installs.",action("Preset options…",this::options,this)));
+        look.add(Setting.row("Profile folder","Open this profile's game folder.",action("Open folder",()->Desktop.getDesktop().open(p.game().toFile()),this)));
+        groupsView.add(Setting.section("Profile",look.toArray(JComponent[]::new)));groupsView.add(Box.createVerticalStrut(22));
+        groupsView.add(Setting.section("Worlds",
+            Setting.row("World backups","Zip every world in this profile. Restoring adds the worlds next to your current ones and never overwrites one.",
+                action("Back up now",()->{if(!editable(p))return;work("Backing up worlds…",updates->"Saved "+Worlds.backup(p,updates).getFileName()+".");},this),
+                action("Restore…",()->{if(!editable(p))return;var fc=new JFileChooser(Files.isDirectory(Worlds.folder(p))?Worlds.folder(p).toFile():null);
                     fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("World backups (*.zip)","zip"));
                     if(fc.showOpenDialog(this)!=JFileChooser.APPROVE_OPTION)return;Path zip=fc.getSelectedFile().toPath();
-                    work("Restoring worlds…",updates->"Restored "+Worlds.restore(p,zip)+" worlds. Existing worlds were kept.");},this));
-                worlds.add(action("Open backups",()->Desktop.getDesktop().open(Files.createDirectories(Worlds.folder(p)).toFile()),this));
-                fields.add(worlds);fields.add(label("Backups are zip files in this profile's folder. Restoring never overwrites a world.",12,false));
-            }
-            if(group.equals("Privacy")){
-                for(String line:new String[]{"No ads, no paid cosmetics and no tracking.",
-                    "Vesper only goes online to sign in, download the game and mods you choose, check GitHub for updates,",
-                    "and show wardrobe cosmetics to other Vesper players. Nothing runs in the background after you close it.",
-                    "The source code is public on GitHub."})fields.add(label(line,12,false));
-            }
-            block.add(fields);block.setMaximumSize(new Dimension(Integer.MAX_VALUE,block.getPreferredSize().height));groupsView.add(block);groupsView.add(Box.createVerticalStrut(10));
-        }
+                    work("Restoring worlds…",updates->"Restored "+Worlds.restore(p,zip)+" worlds. Existing worlds were kept.");},this),
+                action("Open backups",()->Desktop.getDesktop().open(Files.createDirectories(Worlds.folder(p)).toFile()),this))));
+        groupsView.add(Box.createVerticalStrut(22));
+        JComponent bisectRow;
+        if(!Bisect.running(p))bisectRow=Setting.row("Find a broken mod","Vesper switches off half of the mods you added, you play, and say whether the problem is still there. After a few rounds it names the mod and puts everything back.",
+            action("Start",()->{if(!editable(p))return;String m=Bisect.start(e,p);refresh();JOptionPane.showMessageDialog(this,m);},this));
+        else bisectRow=Setting.row("Finding a broken mod","Launch the game, check for the problem, then answer here.",
+            action("Still happens",()->{if(!editable(p))return;String m=Bisect.answer(e,p,true);refresh();JOptionPane.showMessageDialog(this,m);},this),
+            action("It's gone",()->{if(!editable(p))return;String m=Bisect.answer(e,p,false);refresh();JOptionPane.showMessageDialog(this,m);},this),
+            action("Stop and restore",()->{if(!editable(p))return;Bisect.stop(e,p);refresh();status.setText("Mods restored.");},this));
+        groupsView.add(Setting.section("Maintenance",Setting.row("Restore removed preset entries","Bring back preset mods you removed from this profile.",restore.getComponent(0) instanceof JComponent c0?c0:restore),bisectRow));
+        groupsView.add(Box.createVerticalStrut(22));
+        groupsView.add(Setting.section("Privacy",Setting.note("No ads, no paid cosmetics and no tracking. Vesper only goes online to sign in, download the game and the mods you choose, check GitHub for updates, and show wardrobe cosmetics to other Vesper players. Nothing runs in the background after you close it. The source code is public on GitHub.")));
         studio.settings=Look.scroll(groupsView);
         if(showContent){tabs.addTab("Settings",studio.settings);tabs.setSelectedIndex(Math.clamp(index,0,2));}
         }
@@ -327,15 +333,21 @@ public final class Vesper extends JFrame {
         pref.setProperty("useArt",Boolean.toString(original.isSelected()));pref.setProperty("nickname",alias.getText().strip());pref.setProperty("story",story.getText().strip());
         pref.setProperty("accent",String.format("#%06x",accent.getBackground().getRGB()&0xffffff));pref.setProperty("ram",ram.getValue().toString());personal(p,pref);refresh();
     }
-    void quickSwitch(Engine.Profile p,String key,String name,String hint,Set<String> groups){
-        var panel=new JPanel(new BorderLayout(12,0));panel.setBackground(Look.surface);panel.setBorder(new EmptyBorder(8,15,8,14));
-        panel.setMaximumSize(new Dimension(Integer.MAX_VALUE,65));panel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        var words=new JPanel(new GridLayout(2,1));words.setOpaque(false);words.add(label(name,15,true));words.add(label(hint,12,false));panel.add(words);
-        var check=new JCheckBox("Enabled",groups.contains(key));check.setOpaque(false);check.getAccessibleContext().setAccessibleName(name);
+    JComponent quickSwitch(Engine.Profile p,String key,String name,String hint,Set<String> groups){
+        var check=Setting.toggle(groups.contains(key));check.getAccessibleContext().setAccessibleName(name);
         check.addActionListener(a->safe(()->{if(busy){check.setSelected(!check.isSelected());return;}var selected=e.extras(p);
             if(check.isSelected())selected.add(key);else selected.remove(key);
-            e.extras(p,selected);status.setText("Saved for next launch.");}));panel.add(check,BorderLayout.EAST);
-        contents.add(panel);contents.add(Box.createVerticalStrut(6));
+            e.extras(p,selected);status.setText("Saved for next launch.");}));
+        return Setting.row(name,hint,check);
+    }
+    void editEnv(Engine.Profile p,boolean global)throws Exception{
+        var launcherFile=e.base.resolve("launcher.properties");var prefs=global?Engine.read(launcherFile):personal(p);
+        var area=new JTextArea(prefs.getProperty("env","").replace("\\n","\n"),8,40);area.setFont(new Font(Font.MONOSPACED,Font.PLAIN,13));
+        if(JOptionPane.showConfirmDialog(this,new Object[]{global?"Environment variables for all profiles":"Environment variables for "+p.name(),"One KEY=value per line. Lines starting with # are ignored.",Look.scroll(area)},"Environment variables",JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)!=0)return;
+        var bad=area.getText().lines().map(String::strip).filter(l->!l.isEmpty()&&!l.startsWith("#")&&!l.matches("[A-Za-z_][A-Za-z0-9_]*=.*")).toList();
+        if(!bad.isEmpty())throw new IOException("Use KEY=value on each line. Check: "+bad.get(0));
+        prefs.setProperty("env",area.getText().strip());if(global){Engine.save(launcherFile,prefs);LaunchOptions.globalEnv=prefs.getProperty("env");}else personal(p,prefs);
+        status.setText("Environment variables saved for the next launch.");
     }
     void importPack(){
         if(busy)return;

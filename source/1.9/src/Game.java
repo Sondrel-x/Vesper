@@ -16,8 +16,9 @@ final class Game {
     static Process startProcess(Engine.Profile p,List<String> command)throws IOException{
         var log=launchLog(p);
         Files.createDirectories(log.getParent());
-        return new ProcessBuilder(command).directory(p.game().toFile()).redirectErrorStream(true)
-            .redirectOutput(log.toFile()).start();
+        var pb=new ProcessBuilder(command).directory(p.game().toFile()).redirectErrorStream(true).redirectOutput(log.toFile());
+        try{LaunchOptions.apply(pb,Engine.personalSettings(p));}catch(IOException unreadable){/* Launch without extras. */}
+        return pb.start();
     }
     final Path root;
     final JsonObject vanilla,fabric;
