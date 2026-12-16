@@ -54,12 +54,27 @@ class GpuRendererTest {
         check(!GpuRenderer.blamed(p,new CrashReport(report,"Rendering overlay","")),"no longer blamed once off");
         // Vesper Render: off by default, marker per launch, auto-off after a launch that never finished starting.
         var said=new ArrayList<String>();
+        Path marker=GpuRenderer.marker(p);
+        GpuRenderer.launchAborted(p);
+        check(Files.notExists(marker),"abort before launch is harmless");
         check(!GpuRenderer.renderOn(p)&&GpuRenderer.launchArgs(p,said::add).isEmpty(),"off by default");
         GpuRenderer.setRender(p,true);
         check(GpuRenderer.launchArgs(p,said::add).equals(List.of("-Dvesper.render=on")),"on: passes the flag");
-        check(Files.exists(GpuRenderer.marker(p)),"marker written before launch");
-        Files.delete(GpuRenderer.marker(p)); // the game clears it after a good start
+        check(Files.exists(marker),"marker written before launch");
+        GpuRenderer.launchAborted(p);
+        check(Files.notExists(marker)&&GpuRenderer.renderOn(p),"abort clears marker and keeps render on");
+        GpuRenderer.launchAborted(p);
+        check(Files.notExists(marker)&&GpuRenderer.renderOn(p),"repeat abort is harmless");
+        check(GpuRenderer.launchArgs(p,said::add).equals(List.of("-Dvesper.render=on"))&&said.isEmpty(),"silent retry after abort");
+        check(Files.exists(marker),"retry writes a new marker");
+        Files.writeString(marker,"another launch");
+        GpuRenderer.launchAborted(p);
+        check(Files.readString(marker).equals("another launch"),"abort preserves a replacement marker");
+        Files.delete(marker);
+        check(GpuRenderer.launchArgs(p,said::add).size()==1,"launch before a good start");
+        Files.delete(marker); // the game clears it after a good start
         check(GpuRenderer.launchArgs(p,said::add).size()==1&&said.isEmpty(),"good start keeps it on");
+        // The child crashed before clearing the marker, so the launcher never calls launchAborted.
         check(GpuRenderer.launchArgs(p,said::add).isEmpty(),"marker left behind: falls back");
         check(!GpuRenderer.renderOn(p)&&!Files.exists(GpuRenderer.marker(p))&&said.size()==1,"switched off and told the player");
         check(GpuRenderer.lastCheck(p)==null,"no report yet");

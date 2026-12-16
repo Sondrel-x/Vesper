@@ -38,6 +38,8 @@ subprocess.run(['java','-cp','stage/input/*:stage/tests','RenderTest',home],chec
 voxy_keys={'section_render_distance':12,'service_threads':2,'sub_division_size':64}
 (game/'config').mkdir(exist_ok=True)
 (game/'config/voxy-config.json').write_text(json.dumps(voxy_keys))
+marker=game/'vesper-render.starting'
+marker.write_text('boot test')
 with (home/'boot.log').open('w') as out:
     child=subprocess.Popen(['java','@launch.args','-Xmx4G','-Dvesper.render=on','-XX:ActiveProcessorCount=4','-Dvesper.adaptiveTerrain=2','-Dvesper.targetFps=30','-cp',str(libs)+'/*','net.fabricmc.loader.impl.launch.knot.KnotClient','--demo','--username','PreviewTest','--accessToken','0','--version','1.21.11','--gameDir','.', '--assetsDir','assets','--assetIndex','test'],cwd=game,stdout=out,stderr=subprocess.STDOUT)
     try:
@@ -60,7 +62,11 @@ with (home/'boot.log').open('w') as out:
                     lost=[k for k,v in voxy_keys.items() if saved.get(k)!=v]
                     print('Voxy config after boot:',json.dumps(saved))
                     if len(saved)>len(voxy_keys) and lost:raise RuntimeError('Voxy rewrote its config without these tuned keys: '+', '.join(lost))
-                    exit(0)
+                    for _ in range(20):
+                        if not marker.exists() or child.poll() is not None:break
+                        time.sleep(1)
+                    if marker.exists():raise RuntimeError('Vesper HUD did not clear vesper-render.starting after 300 frames')
+                    if child.poll() is None:exit(0)
                 break
         print((home/'boot.log').read_text(errors='replace')[-25000:])
         for report in (game/'crash-reports').glob('*.txt'):print(report.read_text(errors='replace')[:6500])
