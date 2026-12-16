@@ -102,14 +102,14 @@ final class Studio {
     void show(Engine.Profile p)throws Exception{
         refreshAccountChip();boolean browsing=page.equals("Browse");if(!browsing)browser=null;if(!page.equals(lastPage)){shown=System.nanoTime();lastPage=page;}canvas.removeAll();nav.forEach((n,b)->{b.putClientProperty("selected",(n.equals(page)||(browsing&&n.equals("Add-ons"))));b.setBackground(app.side.tint((n.equals(page)||(browsing&&n.equals("Add-ons")))?23:9));b.setForeground((n.equals(page)||(browsing&&n.equals("Add-ons")))?Color.WHITE:Vesper.MUTED);});
         if(!browsing&&!page.equals("Play")&&!page.equals("Performance")){
-            var header=sheet();header.add(Vesper.label(switch(page){case "Play"->"Play";case "Profiles"->"Your library";case "Add-ons"->p.name();case "Player"->"Java account";case "Themes"->"Appearance";default->page;},31,true));
+            var header=sheet();header.add(Vesper.label(switch(page){case "Play"->"Play";case "Profiles"->"Your library";case "Add-ons"->p.name();case "Player"->"Account";case "Themes"->"Appearance";default->page;},31,true));
             var switcher=Vesper.action(p.name()+"  ⌄",()->{
                 var menu=new JPopupMenu();
                 for(int i=0;i<app.model.size();i++){var pr=app.model.get(i);var entry=menu.add(pr.name());entry.addActionListener(ev->app.safe(()->openProfile(pr)));}
                 var origin=(Component)((BorderLayout)header.getLayout()).getLayoutComponent(BorderLayout.EAST);menu.show(origin,0,origin.getHeight());
             },app);
             if(page.equals("Add-ons")){var crumb=Vesper.action("‹  Profiles",()->{page="Profiles";app.refresh();},app);header.add(crumb,BorderLayout.WEST);}
-            if(page.equals("Play")||page.equals("Profiles")){var buttons=Vesper.row();buttons.add(Vesper.action("Import modpack",app::importPack,app));buttons.add(Vesper.action("Import instance",app::importInstance,app));buttons.add(Vesper.action("+  New profile",app::create,app));header.add(buttons,BorderLayout.EAST);}else header.add(switcher,BorderLayout.EAST);canvas.add(header,BorderLayout.NORTH);
+            if(page.equals("Play")||page.equals("Profiles")){var buttons=Vesper.row();buttons.add(Vesper.action("Import modpack",app::importPack,app));buttons.add(Vesper.action("Import instance",app::importInstance,app));buttons.add(Vesper.action("+  New profile",app::create,app));header.add(buttons,BorderLayout.EAST);}else if(!page.equals("Player"))header.add(switcher,BorderLayout.EAST);canvas.add(header,BorderLayout.NORTH);
         }
         switch(page){
             case "Profiles" -> canvas.add(library());
@@ -252,7 +252,7 @@ final class Studio {
             return out;}catch(Exception none){return List.of();}
     }
     JPanel content(Engine.Profile p){
-        var body=sheet();var toolbar=new SignaturePanel(theme,colour);if(app.cover.image!=app.cover.art)toolbar.cover=app.cover.image;toolbar.setBorder(new EmptyBorder(14,15,14,15));var profileBadge=profileMark(p,theme);profileBadge.setPreferredSize(new Dimension(46,46));toolbar.add(profileBadge,BorderLayout.WEST);
+        var body=sheet();var toolbar=new JPanel(new BorderLayout(12,0)){protected void paintComponent(Graphics raw){var g=Look.brush(raw);Look.surface(g,getWidth(),getHeight(),Look.surface);g.dispose();}};toolbar.setOpaque(false);toolbar.setBorder(new EmptyBorder(14,15,14,15));var profileBadge=profileMark(p,theme);profileBadge.setPreferredSize(new Dimension(46,46));toolbar.add(profileBadge,BorderLayout.WEST);
         toolbar.add(Vesper.label(p.loader()+"   /   Minecraft "+p.version(),14,true));var commands=Vesper.row();
         commands.add(Vesper.action("Customize",app::customize,app));commands.add(Vesper.action("Open folder",()->Desktop.getDesktop().open(p.game().toFile()),app));
         Path launchLog=Game.launchLog(p);
@@ -323,10 +323,42 @@ final class Studio {
         var changeSkin=Vesper.action("Change skin",()->Desktop.getDesktop().browse(java.net.URI.create("https://www.minecraft.net/en-us/msaprofile/mygames/editskin")),app);
         changeSkin.setToolTipText("Open Minecraft’s Java skin editor in your browser");
         accountCard.add(changeSkin,BorderLayout.SOUTH);panel.add(accountCard,BorderLayout.EAST);
-        var editor=card();editor.add(Vesper.label(accountCaption(),17,true),BorderLayout.NORTH);
-        var story=new JTextArea(app.accountPrefs().getProperty("bio",""));story.setLineWrap(true);story.setWrapStyleWord(true);story.setMargin(new Insets(12,12,12,12));story.getAccessibleContext().setAccessibleName("Your story");story.putClientProperty("JTextField.placeholderText","Your story");
-        var content=sheet();content.add(Vesper.label("Your story",14,true),BorderLayout.NORTH);content.add(Look.scroll(story));editor.add(content);
-        editor.add(Vesper.action("Save story",()->{app.accountSetting("bio",story.getText().strip());app.status.setText("Story saved.");},app),BorderLayout.SOUTH);panel.add(editor);return panel;
+        var left=HomePage.column();
+        var accounts=HomePage.card("Microsoft accounts","Account settings",()->{app.accountSetup();app.refresh();},app);accounts.setAlignmentX(0);
+        var list=HomePage.column();
+        list.add(HomePage.muted(accountCaption(),13));list.add(HomePage.gap(10));
+        boolean signed=Files.isRegularFile(app.accounts.vault());
+        for(var saved:app.shelf.saved()){
+            String name;try{name=saved.display();}catch(Exception ex){name="Saved account";}
+            boolean current=saved.base.equals(app.accounts.base)&&signed;
+            var row=new JPanel(new BorderLayout(12,0)){
+                protected void paintComponent(Graphics raw){var g=Look.brush(raw);if(current){g.setColor(Look.mix(Look.base,Look.accent,.05f,2));g.fillRoundRect(0,0,getWidth(),getHeight(),12,12);}
+                    g.setColor(current?Look.mix(Look.line(),Look.accent,.35f,0):Look.line());g.drawRoundRect(0,0,getWidth()-1,getHeight()-1,12,12);g.dispose();}
+            };row.setOpaque(false);row.setBorder(new EmptyBorder(10,12,10,12));row.setAlignmentX(0);
+            row.add(HomePage.avatar(name),BorderLayout.WEST);
+            var who=new JPanel(new GridLayout(2,1));who.setOpaque(false);who.add(Vesper.label(name,14,true));
+            var state=HomePage.muted(current?"Playing as this account":"Saved",12);if(current)state.setForeground(Look.accent);who.add(state);row.add(who);
+            if(!current){var sw=Vesper.button("Switch",false);sw.getAccessibleContext().setAccessibleName("Switch to "+name);
+                sw.addActionListener(ev->app.safe(()->{if(app.busy)return;app.shelf.activate(saved);app.accounts=saved;app.refresh();}));
+                var east=new JPanel(new GridBagLayout());east.setOpaque(false);east.add(sw);row.add(east,BorderLayout.EAST);}
+            row.setMaximumSize(new Dimension(Integer.MAX_VALUE,row.getPreferredSize().height));
+            list.add(row);list.add(HomePage.gap(8));
+        }
+        var buttons=new JPanel(new FlowLayout(FlowLayout.LEFT,0,0));buttons.setOpaque(false);buttons.setAlignmentX(0);
+        var add=Look.button(signed?"+  Add account":"Sign in with Microsoft",!signed);add.addActionListener(ev->app.safe(app::addAccount));buttons.add(add);
+        if(!signed&&!app.shelf.saved().isEmpty()){buttons.add(Box.createHorizontalStrut(8));buttons.add(Vesper.action("Reconnect",app::connectAccount,app));}
+        list.add(HomePage.gap(4));list.add(buttons);
+        accounts.body.add(list,BorderLayout.NORTH);
+        left.add(accounts);left.add(HomePage.gap(14));
+        var note=HomePage.card("Profile note",null,null,app);note.setAlignmentX(0);
+        var story=new JTextArea(app.accountPrefs().getProperty("bio",""),5,30);story.setLineWrap(true);story.setWrapStyleWord(true);story.setMargin(new Insets(10,10,10,10));
+        story.getAccessibleContext().setAccessibleName("Profile note");story.putClientProperty("JTextField.placeholderText","A few words about you, shown on your Vesper profile");
+        note.body.add(new JScrollPane(story));
+        var save=Vesper.action("Save note",()->{app.accountSetting("bio",story.getText().strip());app.status.setText("Note saved.");},app);
+        var foot=new JPanel(new FlowLayout(FlowLayout.LEFT,0,0));foot.setOpaque(false);foot.add(save);note.body.add(foot,BorderLayout.SOUTH);
+        left.add(note);
+        var holder=new PerformancePage.Fit();holder.setOpaque(false);holder.add(left,BorderLayout.NORTH);
+        panel.add(Look.scroll(holder));return panel;
     }
     JScrollPane performanceScroll;
     Engine.Profile performanceProfile;

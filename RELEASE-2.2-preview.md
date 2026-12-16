@@ -37,6 +37,12 @@ install in place: profiles, accounts, worlds and settings stay where they are.
 - Nightfall from Preview 01 is gone: Tide is the default again, and Solstice,
   Ion and fully custom themes with background images are unchanged.
 
+## New in Preview 08
+- Profiles: new profile cards with Play, Mods and More, the selected profile outlined, and when you last played each one.
+- Account page rebuilt: all your saved Microsoft accounts in one list, switch with one click, add an account, and a short profile note instead of the large empty box.
+- Mods page: a cleaner header bar.
+- Intel Mac build is back (its startup check now waits for the launcher instead of a fixed 10 seconds).
+
 ## New in Preview 07: the redesign begins
 - New top navigation: a floating pill with Home, Profiles, Mods, Performance, Wardrobe and Settings. Your account sits at the top right; click it to switch accounts, add an account, or open Account, Screenshots and Themes.
 - The tabs now work while a game is launching (Ctrl+1 to 4 and Ctrl+, too).
