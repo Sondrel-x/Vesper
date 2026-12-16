@@ -9,9 +9,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 class TabMixin {
     @Inject(method="method_1918",at=@At("RETURN"),cancellable=true)
     private void vesperBadge(class_640 entry, CallbackInfoReturnable<class_2561> result) {
-        String style = Wardrobe.styleFor(entry.method_2966().id());
         var line = class_2561.method_43473();
-        if (style != null) line.method_10852(Wardrobe.badge(style)).method_27693(" ");
+        if (Wardrobe.isVesper(entry.method_2966().id())) line.method_10852(Wardrobe.badge()).method_27693(" ");
         line.method_10852(result.getReturnValue());
         // Include latency in the measured name width so scores and bars keep their space.
         int ping = entry.method_2959();

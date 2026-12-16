@@ -1,61 +1,19 @@
 package vesper.cosmetics;
 
-import java.io.*;
 import java.util.*;
 import net.minecraft.*;
 
-/** Armor-independent player feature. The row meshes are baked once, then posed with the avatar. */
-public final class Wearables {
-    private static final Map<String,class_2960> capeTextures=new HashMap<>();
-    private static final class_630 capeMesh = makeCape();
-
-    private static class_630 makeCape() {
-        var data = new class_5609();
-        var cloth = class_5606.method_32108().method_32101(0,0).method_32097(-5,0,0,10,16,1);
-        data.method_32111().method_32117("cape",cloth,class_5603.field_27701);
-        return class_5607.method_32110(data,64,32).method_32109();
-    }
-
-    public static void applyCape(UUID owner,class_10055 state) {
-        if (!Closet.slot(Wardrobe.styleFor(owner),"Capes").isEmpty()) state.field_53532=false;
-    }
-
-    private static void drawWings(String id,class_4587 matrices,class_11659 queue,int light,class_10055 player){
-        float activity=Math.clamp(player.field_53451,0f,1f);
-        float sweep=player.field_53411?5:27-activity*14;
-        sweep+=(float)Math.sin(player.field_53328*.12)*(3+activity*3);
-        for(int side=-1;side<=1;side+=2){
-            matrices.method_22903();
-            matrices.method_22904(side*.105,.12,.205);
-            matrices.method_22907(class_7833.field_40716.rotationDegrees(-side*sweep));
-            if(id.equals("v105")) matrices.method_22905(.81f,1.12f,.86f);
-            SolidMesh.drawWing(side<0?id+"_left":id,id,matrices,queue,light);
-            matrices.method_22909();
-        }
-    }
-
-    private record Outfit(String style,List<Closet.Item> items,float petHeight,String headwear) {}
-    private static float petHeight(String style){
-        var companion=animals.get(Closet.slot(style,"Companions"));
-        return companion==null?0:WardrobeFit.petHeight(companion.kind);
-    }
-    private static final Map<class_1297,Outfit> outfits=new WeakHashMap<>();
+/** Companion pets: Minecraft's own animal rigs and skins (loaded from the game), posed at rest on the
+ * head or shoulder with short idle gestures. Moved unchanged from the 2.1 wardrobe. */
+final class Companions {
     private record Animal(String kind,class_2960 skin) {}
-    private static final Map<String,Animal> animals=loadAnimals();
-    private static Map<String,Animal> loadAnimals(){
-        var result=new HashMap<String,Animal>();
-        try(var input=Wearables.class.getResourceAsStream("/assets/vesper/animals.tsv");
-            var reader=new BufferedReader(new InputStreamReader(Objects.requireNonNull(input),java.nio.charset.StandardCharsets.UTF_8))){
-            for(var line:reader.lines().toList()){
-                var fields=line.split("\t");
-                var path=fields[1];
-                result.put(fields[0],new Animal(path.substring(0,path.indexOf('/')),
-                    path.equals("cat/all_black") ? class_2960.method_60655("vesper","textures/wear/midnight_kitten.png")
-                        : class_2960.method_60655("minecraft","textures/entity/"+path+(path.startsWith("fox/")?"_sleep":"")+".png")));
-            }
-        }catch(IOException e){throw new UncheckedIOException(e);}
-        return Map.copyOf(result);
+    private static final Map<String,Animal> animals=new HashMap<>();
+    private static Animal animal(String path){
+        return animals.computeIfAbsent(path,p->new Animal(p.substring(0,p.indexOf('/')),
+            p.equals("cat/all_black") ? class_2960.method_60655("vesper","textures/wear/midnight_kitten.png")
+                : class_2960.method_60655("minecraft","textures/entity/"+p+(p.startsWith("fox/")?"_sleep":"")+".png")));
     }
+    static float height(String path){return WardrobeFit.petHeight(path.substring(0,Math.max(0,path.indexOf('/'))));}
     // Bake each vanilla skeleton once. Each submission owns its pose until the queue flushes.
     private static final class PetModels {
         static final class_4041 fox=new class_4041(class_4041.method_31999().method_32109());
@@ -183,7 +141,8 @@ public final class Wearables {
         return (System.nanoTime()-animationStart)/50_000_000f;
     }
 
-    private static void drawCompanion(Animal pet,class_4587 matrices,class_11659 queue,int light,class_10055 player,boolean airborne){
+    static void draw(String path,class_4587 matrices,class_11659 queue,int light,class_10055 player,boolean airborne){
+        var pet=animal(path);
         boolean shoulder=pet.kind.equals("parrot");
         float scale=switch(pet.kind){
             case "parrot" -> .70f;
@@ -261,56 +220,6 @@ public final class Wearables {
                 pose.field_53328=age;
                 queue.method_73489(PetModels.parrot,pose,matrices,layer,light,overlay,0,null);
             }
-        }
-    }
-    public static void draw(class_4587 matrices,class_11659 queue,int light,class_10055 state,class_591 model) {
-        var mc=class_310.method_1551();
-        if (mc.field_1687==null) return;
-        var entity=mc.field_1687.method_8469(state.field_53528);
-        if (entity==null || entity.method_7325()) return;
-        var style=Wardrobe.styleFor(entity.method_5667());
-        if (style==null || style.equals("badge")) return;
-        var outfit=outfits.get(entity);
-        if(outfit==null || !outfit.style.equals(style)){
-            outfit=new Outfit(style,Arrays.stream(style.split(",")).map(Closet.byId::get).filter(Objects::nonNull).toList(),petHeight(style),Closet.slot(style,"Headwear"));
-            outfits.put(entity,outfit);
-        }
-        for(var item:outfit.items){
-            var id=item.id();
-            var pet=animals.get(id);
-            if (item.group().equals("Trails")) continue;
-            matrices.method_22903();
-            model.method_63512().method_22703(matrices);
-            boolean onHead=pet!=null && !pet.kind.equals("parrot");
-            ((onHead || item.group().equals("Headwear") || item.group().equals("Halos"))?model.field_3398:model.field_3391).method_22703(matrices);
-            if(item.group().equals("Halos")){
-                boolean helmet=!state.field_55309.method_7960();
-                float lift=SolidMesh.haloClearance(outfit.headwear,id,helmet,outfit.petHeight);
-                matrices.method_22904(0,-lift,0);
-            }
-            if(pet!=null){
-                drawCompanion(pet,matrices,queue,light,state,!entity.method_24828());
-                matrices.method_22909();
-                continue;
-            }
-            if(!item.group().equals("Wings") && !item.group().equals("Capes")){
-                boolean helmet=!state.field_55309.method_7960();
-                SolidMesh.draw(id,matrices,queue,light,item.group().equals("Headwear"),helmet);
-                matrices.method_22909();
-                continue;
-            }
-            if (item.group().equals("Capes")) {
-                matrices.method_22904(0,0,.21);
-                float lean = Math.clamp(7f+state.field_53536+state.field_53537*.5f,5f,75f);
-                matrices.method_22907(class_7833.field_40714.rotationDegrees(lean));
-            }
-            if(item.group().equals("Wings")){
-                drawWings(id,matrices,queue,light,state);
-            }else{
-                var texture=capeTextures.computeIfAbsent(id,key->class_2960.method_60655("vesper","textures/wear/"+key+".png"));
-                queue.method_73491(capeMesh,matrices,class_12249.method_75994(texture),light,class_4608.field_21444,null);
-            }
-            matrices.method_22909();
         }
     }
 }

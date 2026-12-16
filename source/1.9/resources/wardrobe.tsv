@@ -1,29 +1,43 @@
-slwi_rose	Velvet Rose	Capes
-nug_hoard	Nug's Hoard	Capes
-rtg_crossroads	Crossroads	Capes
-sondrel_void	Event Horizon	Capes
-sin_greed	Greed	Capes
-sin_wrath	Wrath	Capes
-sin_envy	Envy	Capes
-sin_pride	Pride	Capes
-sin_lust	Lust	Capes
-sin_gluttony	Gluttony	Capes
-sin_sloth	Sloth	Capes
-twilight	Moonveil	Capes
-tide	Abyssal Iris	Capes
-solstice	Gilt Reliquary	Capes
-rose	Briar Rose	Capes
-midnight	Black Chapel	Capes
-summit	Wolf Standard	Capes
-luna	Ravenflight	Wings
-koi	Ash Phoenix	Wings
-prism	Gloam Moth	Wings
-jay	Frost Rook	Wings
-aurora	Dusk Ram	Headwear
-ember	Cinder Horns	Headwear
-corona	Briar Crown	Headwear
-binary	Night Fox	Headwear
-frost	Frost Steps	Trails
-petal	Rose Ash	Trails
-comet	Cinderwake	Trails
-wisp	Grave Lights	Trails
+seraph_wings	Seraph Wings	Wings	Celestial		wings
+fallen_wings	Fallen Wings	Wings	Fallen		wings
+phoenix_wings	Phoenix Wings	Wings	Infernal		wings
+demon_wings	Infernal Wings	Wings	Infernal		wings
+drake_wings	Drake Wings	Wings	Glacial		wings
+void_wings	Void Wings	Wings	The Void		wings
+twilight	Moonveil	Capes	Celestial		cape
+solstice	Gilt Reliquary	Capes	Celestial		cape
+midnight	Black Chapel	Capes	Eclipse		cape
+tide	Abyssal Iris	Capes	Phantom		cape
+rose	Briar Rose	Capes	Minimalist		cape
+summit	Wolf Standard	Capes	Glacial		cape
+slwi_rose	Velvet Rose	Capes	Signature	3cbc5769407a44fba76febdabd0ba19b	cape
+nug_hoard	Nug's Hoard	Capes	Signature	c0fc29e45e1e4e44a628d96b2453a396	cape
+rtg_crossroads	Crossroads	Capes	Signature	3ef326cef9b147389b231b1110fbe7f0	cape
+sondrel_void	Event Horizon	Capes	Signature	b0185053dbe74535983e6ce4be3919b2	cape
+sin_greed	Greed	Capes	Seven Sins		cape
+sin_wrath	Wrath	Capes	Seven Sins		cape
+sin_envy	Envy	Capes	Seven Sins		cape
+sin_pride	Pride	Capes	Seven Sins		cape
+sin_lust	Lust	Capes	Seven Sins		cape
+sin_gluttony	Gluttony	Capes	Seven Sins		cape
+sin_sloth	Sloth	Capes	Seven Sins		cape
+v500	Midnight Macaw	Companions	Minimalist		companion
+v501	Foxfire Kit	Companions	Minimalist		companion
+v503	Moonlit Rabbit	Companions	Minimalist		companion
+v504	Calico Kitten	Companions	Minimalist		companion
+v507	Snowshoe Siamese	Companions	Minimalist		companion
+v509	Midnight Kitten	Companions	Minimalist		companion
+v510	Golden Macaw	Companions	Minimalist		companion
+v512	Scarlet Macaw	Companions	Minimalist		companion
+v516	Snow Fox	Companions	Minimalist		companion
+v519	Ragdoll Kitten	Companions	Minimalist		companion
+frost	Frost Steps	Auras	Glacial		aura
+petal	Rose Ash	Auras	Minimalist		aura
+comet	Cinderwake	Auras	Infernal		aura
+wisp	Grave Lights	Auras	Phantom		aura
+v300	Fireflies	Auras	Arcane		aura
+v302	Moon Dust	Auras	Celestial		aura
+v306	Eclipse Dust	Auras	Eclipse		aura
+v310	Halo Wake	Auras	Celestial		aura
+v316	Violet Flare	Auras	The Void		aura
+v317	Garnet Rain	Auras	Fallen		aura

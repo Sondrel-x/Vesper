@@ -1,0 +1,989 @@
+{
+ "slots": [
+  {
+   "id": "wings",
+   "name": "Wings",
+   "attach": "body"
+  },
+  {
+   "id": "cape",
+   "name": "Capes",
+   "attach": "body"
+  },
+  {
+   "id": "back",
+   "name": "Back",
+   "attach": "body"
+  },
+  {
+   "id": "head",
+   "name": "Headwear",
+   "attach": "head"
+  },
+  {
+   "id": "face",
+   "name": "Face",
+   "attach": "head"
+  },
+  {
+   "id": "ears",
+   "name": "Ears",
+   "attach": "head"
+  },
+  {
+   "id": "halo",
+   "name": "Halos",
+   "attach": "head"
+  },
+  {
+   "id": "neck",
+   "name": "Scarves",
+   "attach": "body"
+  },
+  {
+   "id": "tail",
+   "name": "Tails",
+   "attach": "body"
+  },
+  {
+   "id": "wrist",
+   "name": "Wrist",
+   "attach": "rightArm"
+  },
+  {
+   "id": "companion",
+   "name": "Companions",
+   "attach": "head"
+  },
+  {
+   "id": "aura",
+   "name": "Auras",
+   "attach": "world"
+  }
+ ],
+ "collections": [
+  {
+   "id": "void",
+   "name": "The Void",
+   "blurb": "Black and royal purple, otherworldly.",
+   "color": "7d3cff"
+  },
+  {
+   "id": "celestial",
+   "name": "Celestial",
+   "blurb": "Stars, halos and ethereal light.",
+   "color": "ffe7a0"
+  },
+  {
+   "id": "fallen",
+   "name": "Fallen",
+   "blurb": "Broken halos, dark wings, corrupted grace.",
+   "color": "6b5d7a"
+  },
+  {
+   "id": "eclipse",
+   "name": "Eclipse",
+   "blurb": "Black, silver and a glowing edge.",
+   "color": "c9d1e0"
+  },
+  {
+   "id": "phantom",
+   "name": "Phantom",
+   "blurb": "Ghostly, translucent, shadow-born.",
+   "color": "9fd8e6"
+  },
+  {
+   "id": "infernal",
+   "name": "Infernal",
+   "blurb": "Demonic and fire-forged.",
+   "color": "ff6a3d"
+  },
+  {
+   "id": "cyber",
+   "name": "Cyber",
+   "blurb": "Futuristic and mechanical.",
+   "color": "5fd4ff"
+  },
+  {
+   "id": "minimalist",
+   "name": "Minimalist",
+   "blurb": "Clean, understated everyday pieces.",
+   "color": "d9d4e8"
+  },
+  {
+   "id": "glacial",
+   "name": "Glacial",
+   "blurb": "Ice, frost and crystal.",
+   "color": "9fe3ff"
+  },
+  {
+   "id": "arcane",
+   "name": "Arcane",
+   "blurb": "Books, runes and spellcraft.",
+   "color": "b58cff"
+  },
+  {
+   "id": "signature",
+   "name": "Signature",
+   "blurb": "Personal pieces made for their owners.",
+   "color": "cf4261"
+  },
+  {
+   "id": "sins",
+   "name": "Seven Sins",
+   "blurb": "Seven embroidered capes.",
+   "color": "c9a24a"
+  }
+ ],
+ "items": [
+  {
+   "id": "seraph_wings",
+   "name": "Seraph Wings",
+   "slot": "wings",
+   "model": "wings",
+   "texture": "seraph",
+   "anim": "wings",
+   "collection": "celestial",
+   "colors": {
+    "primary": "#ece8f4",
+    "secondary": "#d6aa4a",
+    "glow": "#ffe7a0"
+   },
+   "variants": [
+    {
+     "name": "Moonlit",
+     "colors": {
+      "primary": "#dfe8f7",
+      "secondary": "#a9b8d6",
+      "glow": "#c7e6ff"
+     }
+    },
+    {
+     "name": "Blush",
+     "colors": {
+      "primary": "#f4dfe6",
+      "secondary": "#d6a26a",
+      "glow": "#ffd3e2"
+     }
+    }
+   ],
+   "legacy": [
+    "jay",
+    "v104",
+    "v108",
+    "v112",
+    "v116",
+    "v121",
+    "v126"
+   ],
+   "wire": "v100",
+   "scale": [
+    85,
+    110
+   ],
+   "poses": [
+    "Relaxed",
+    "Folded",
+    "Spread"
+   ],
+   "tags": [
+    "angel",
+    "feather",
+    "white"
+   ],
+   "blurb": "Gilded feathers with softly glowing tips.",
+   "thumbYaw": 200
+  },
+  {
+   "id": "fallen_wings",
+   "name": "Fallen Wings",
+   "slot": "wings",
+   "model": "wings",
+   "texture": "fallen",
+   "anim": "wings",
+   "collection": "fallen",
+   "colors": {
+    "primary": "#3a3346",
+    "secondary": "#8f8aa0"
+   },
+   "variants": [
+    {
+     "name": "Ash",
+     "colors": {
+      "primary": "#6b6672",
+      "secondary": "#b9b2c2"
+     }
+    },
+    {
+     "name": "Grave",
+     "colors": {
+      "primary": "#232a2c",
+      "secondary": "#5d6e6a"
+     }
+    }
+   ],
+   "legacy": [
+    "luna",
+    "v100",
+    "v120",
+    "v124",
+    "v128",
+    "v130"
+   ],
+   "wire": "v101",
+   "scale": [
+    85,
+    110
+   ],
+   "poses": [
+    "Relaxed",
+    "Folded",
+    "Spread"
+   ],
+   "tags": [
+    "angel",
+    "feather",
+    "dark"
+   ],
+   "blurb": "Moulted, uneven pinions of an angel that fell.",
+   "thumbYaw": 200
+  },
+  {
+   "id": "phoenix_wings",
+   "name": "Phoenix Wings",
+   "slot": "wings",
+   "model": "wings",
+   "texture": "seraph",
+   "anim": "wings",
+   "collection": "infernal",
+   "colors": {
+    "primary": "#ff7a2e",
+    "secondary": "#ffd27a",
+    "glow": "#fff0a0"
+   },
+   "variants": [
+    {
+     "name": "Bluefire",
+     "colors": {
+      "primary": "#3d8bff",
+      "secondary": "#b8e1ff",
+      "glow": "#d8f6ff"
+     }
+    }
+   ],
+   "legacy": [
+    "koi",
+    "v129"
+   ],
+   "wire": "v102",
+   "scale": [
+    85,
+    110
+   ],
+   "poses": [
+    "Relaxed",
+    "Folded",
+    "Spread"
+   ],
+   "tags": [
+    "fire",
+    "feather",
+    "bird"
+   ],
+   "blurb": "Feathers of living flame.",
+   "thumbYaw": 200
+  },
+  {
+   "id": "demon_wings",
+   "name": "Infernal Wings",
+   "slot": "wings",
+   "model": "wings",
+   "texture": "demon",
+   "anim": "wings",
+   "collection": "infernal",
+   "colors": {
+    "primary": "#5a2236",
+    "secondary": "#2b1b22"
+   },
+   "variants": [
+    {
+     "name": "Ember",
+     "colors": {
+      "primary": "#7a2a1f",
+      "secondary": "#1c1414"
+     }
+    },
+    {
+     "name": "Blood",
+     "colors": {
+      "primary": "#8a1428",
+      "secondary": "#2a0c12"
+     }
+    }
+   ],
+   "legacy": [
+    "v101",
+    "v105",
+    "v109",
+    "v113",
+    "v117",
+    "v131",
+    "v123"
+   ],
+   "wire": "v103",
+   "scale": [
+    85,
+    110
+   ],
+   "poses": [
+    "Relaxed",
+    "Folded",
+    "Spread"
+   ],
+   "tags": [
+    "demon",
+    "bat",
+    "membrane"
+   ],
+   "blurb": "Leathery membrane on a scorched frame.",
+   "thumbYaw": 200
+  },
+  {
+   "id": "drake_wings",
+   "name": "Drake Wings",
+   "slot": "wings",
+   "model": "wings",
+   "texture": "drake",
+   "anim": "wings",
+   "collection": "glacial",
+   "colors": {
+    "primary": "#4f8fb0",
+    "secondary": "#d8e8f0",
+    "accent": "#ffffff"
+   },
+   "variants": [
+    {
+     "name": "Emerald",
+     "colors": {
+      "primary": "#3f6b4a",
+      "secondary": "#c9b48a",
+      "accent": "#e8e0c8"
+     }
+    },
+    {
+     "name": "Obsidian",
+     "colors": {
+      "primary": "#2a2533",
+      "secondary": "#7a6a8a",
+      "accent": "#c9a6ff"
+     }
+    }
+   ],
+   "legacy": [
+    "v103",
+    "v107",
+    "v111",
+    "v115",
+    "v119"
+   ],
+   "wire": "v104",
+   "scale": [
+    85,
+    110
+   ],
+   "poses": [
+    "Relaxed",
+    "Folded",
+    "Spread"
+   ],
+   "tags": [
+    "dragon",
+    "membrane"
+   ],
+   "blurb": "Clawed dragon wings with spined leading edges.",
+   "thumbYaw": 200
+  },
+  {
+   "id": "void_wings",
+   "name": "Void Wings",
+   "slot": "wings",
+   "model": "wings",
+   "texture": "nightfall",
+   "anim": "wings",
+   "collection": "void",
+   "colors": {
+    "primary": "#1c1824",
+    "secondary": "#7d3cff"
+   },
+   "variants": [
+    {
+     "name": "Abyss",
+     "colors": {
+      "primary": "#0e0c14",
+      "secondary": "#3d2a6a"
+     }
+    }
+   ],
+   "legacy": [
+    "prism",
+    "v102",
+    "v106",
+    "v110",
+    "v114",
+    "v118",
+    "v122",
+    "v125",
+    "v127",
+    "v132"
+   ],
+   "wire": "v105",
+   "scale": [
+    85,
+    110
+   ],
+   "poses": [
+    "Relaxed",
+    "Folded",
+    "Spread"
+   ],
+   "tags": [
+    "void",
+    "bat",
+    "dark"
+   ],
+   "blurb": "Torn membrane stretched over violet bone.",
+   "thumbYaw": 200
+  },
+  {
+   "id": "twilight",
+   "name": "Moonveil",
+   "slot": "cape",
+   "kind": "cape",
+   "texture": "textures/wear/twilight.png",
+   "collection": "celestial",
+   "wire": "twilight",
+   "legacy": [],
+   "owner": "",
+   "blurb": "",
+   "tags": [
+    "cape"
+   ]
+  },
+  {
+   "id": "solstice",
+   "name": "Gilt Reliquary",
+   "slot": "cape",
+   "kind": "cape",
+   "texture": "textures/wear/solstice.png",
+   "collection": "celestial",
+   "wire": "solstice",
+   "legacy": [],
+   "owner": "",
+   "blurb": "",
+   "tags": [
+    "cape"
+   ]
+  },
+  {
+   "id": "midnight",
+   "name": "Black Chapel",
+   "slot": "cape",
+   "kind": "cape",
+   "texture": "textures/wear/midnight.png",
+   "collection": "eclipse",
+   "wire": "midnight",
+   "legacy": [],
+   "owner": "",
+   "blurb": "",
+   "tags": [
+    "cape"
+   ]
+  },
+  {
+   "id": "tide",
+   "name": "Abyssal Iris",
+   "slot": "cape",
+   "kind": "cape",
+   "texture": "textures/wear/tide.png",
+   "collection": "phantom",
+   "wire": "tide",
+   "legacy": [],
+   "owner": "",
+   "blurb": "",
+   "tags": [
+    "cape"
+   ]
+  },
+  {
+   "id": "rose",
+   "name": "Briar Rose",
+   "slot": "cape",
+   "kind": "cape",
+   "texture": "textures/wear/rose.png",
+   "collection": "minimalist",
+   "wire": "rose",
+   "legacy": [],
+   "owner": "",
+   "blurb": "",
+   "tags": [
+    "cape"
+   ]
+  },
+  {
+   "id": "summit",
+   "name": "Wolf Standard",
+   "slot": "cape",
+   "kind": "cape",
+   "texture": "textures/wear/summit.png",
+   "collection": "glacial",
+   "wire": "summit",
+   "legacy": [],
+   "owner": "",
+   "blurb": "",
+   "tags": [
+    "cape"
+   ]
+  },
+  {
+   "id": "slwi_rose",
+   "name": "Velvet Rose",
+   "slot": "cape",
+   "kind": "cape",
+   "texture": "textures/wear/slwi_rose.png",
+   "collection": "signature",
+   "wire": "slwi_rose",
+   "legacy": [],
+   "owner": "3cbc5769407a44fba76febdabd0ba19b",
+   "blurb": "",
+   "tags": [
+    "cape"
+   ]
+  },
+  {
+   "id": "nug_hoard",
+   "name": "Nug's Hoard",
+   "slot": "cape",
+   "kind": "cape",
+   "texture": "textures/wear/nug_hoard.png",
+   "collection": "signature",
+   "wire": "nug_hoard",
+   "legacy": [],
+   "owner": "c0fc29e45e1e4e44a628d96b2453a396",
+   "blurb": "",
+   "tags": [
+    "cape"
+   ]
+  },
+  {
+   "id": "rtg_crossroads",
+   "name": "Crossroads",
+   "slot": "cape",
+   "kind": "cape",
+   "texture": "textures/wear/rtg_crossroads.png",
+   "collection": "signature",
+   "wire": "rtg_crossroads",
+   "legacy": [],
+   "owner": "3ef326cef9b147389b231b1110fbe7f0",
+   "blurb": "",
+   "tags": [
+    "cape"
+   ]
+  },
+  {
+   "id": "sondrel_void",
+   "name": "Event Horizon",
+   "slot": "cape",
+   "kind": "cape",
+   "texture": "textures/wear/sondrel_void.png",
+   "collection": "signature",
+   "wire": "sondrel_void",
+   "legacy": [],
+   "owner": "b0185053dbe74535983e6ce4be3919b2",
+   "blurb": "",
+   "tags": [
+    "cape"
+   ]
+  },
+  {
+   "id": "sin_greed",
+   "name": "Greed",
+   "slot": "cape",
+   "kind": "cape",
+   "texture": "textures/wear/sin_greed.png",
+   "collection": "sins",
+   "wire": "sin_greed",
+   "legacy": [],
+   "owner": "",
+   "blurb": "",
+   "tags": [
+    "cape"
+   ]
+  },
+  {
+   "id": "sin_wrath",
+   "name": "Wrath",
+   "slot": "cape",
+   "kind": "cape",
+   "texture": "textures/wear/sin_wrath.png",
+   "collection": "sins",
+   "wire": "sin_wrath",
+   "legacy": [],
+   "owner": "",
+   "blurb": "",
+   "tags": [
+    "cape"
+   ]
+  },
+  {
+   "id": "sin_envy",
+   "name": "Envy",
+   "slot": "cape",
+   "kind": "cape",
+   "texture": "textures/wear/sin_envy.png",
+   "collection": "sins",
+   "wire": "sin_envy",
+   "legacy": [],
+   "owner": "",
+   "blurb": "",
+   "tags": [
+    "cape"
+   ]
+  },
+  {
+   "id": "sin_pride",
+   "name": "Pride",
+   "slot": "cape",
+   "kind": "cape",
+   "texture": "textures/wear/sin_pride.png",
+   "collection": "sins",
+   "wire": "sin_pride",
+   "legacy": [],
+   "owner": "",
+   "blurb": "",
+   "tags": [
+    "cape"
+   ]
+  },
+  {
+   "id": "sin_lust",
+   "name": "Lust",
+   "slot": "cape",
+   "kind": "cape",
+   "texture": "textures/wear/sin_lust.png",
+   "collection": "sins",
+   "wire": "sin_lust",
+   "legacy": [],
+   "owner": "",
+   "blurb": "",
+   "tags": [
+    "cape"
+   ]
+  },
+  {
+   "id": "sin_gluttony",
+   "name": "Gluttony",
+   "slot": "cape",
+   "kind": "cape",
+   "texture": "textures/wear/sin_gluttony.png",
+   "collection": "sins",
+   "wire": "sin_gluttony",
+   "legacy": [],
+   "owner": "",
+   "blurb": "",
+   "tags": [
+    "cape"
+   ]
+  },
+  {
+   "id": "sin_sloth",
+   "name": "Sloth",
+   "slot": "cape",
+   "kind": "cape",
+   "texture": "textures/wear/sin_sloth.png",
+   "collection": "sins",
+   "wire": "sin_sloth",
+   "legacy": [],
+   "owner": "",
+   "blurb": "",
+   "tags": [
+    "cape"
+   ]
+  },
+  {
+   "id": "v500",
+   "name": "Midnight Macaw",
+   "slot": "companion",
+   "kind": "pet",
+   "extra": "parrot/parrot_blue",
+   "collection": "minimalist",
+   "wire": "v500",
+   "tags": [
+    "pet",
+    "parrot"
+   ],
+   "blurb": "Rests on your head or shoulder."
+  },
+  {
+   "id": "v501",
+   "name": "Foxfire Kit",
+   "slot": "companion",
+   "kind": "pet",
+   "extra": "fox/fox",
+   "collection": "minimalist",
+   "wire": "v501",
+   "tags": [
+    "pet",
+    "fox"
+   ],
+   "blurb": "Rests on your head or shoulder."
+  },
+  {
+   "id": "v503",
+   "name": "Moonlit Rabbit",
+   "slot": "companion",
+   "kind": "pet",
+   "extra": "rabbit/white",
+   "collection": "minimalist",
+   "wire": "v503",
+   "tags": [
+    "pet",
+    "rabbit"
+   ],
+   "blurb": "Rests on your head or shoulder."
+  },
+  {
+   "id": "v504",
+   "name": "Calico Kitten",
+   "slot": "companion",
+   "kind": "pet",
+   "extra": "cat/calico",
+   "collection": "minimalist",
+   "wire": "v504",
+   "tags": [
+    "pet",
+    "cat"
+   ],
+   "blurb": "Rests on your head or shoulder."
+  },
+  {
+   "id": "v507",
+   "name": "Snowshoe Siamese",
+   "slot": "companion",
+   "kind": "pet",
+   "extra": "cat/siamese",
+   "collection": "minimalist",
+   "wire": "v507",
+   "tags": [
+    "pet",
+    "cat"
+   ],
+   "blurb": "Rests on your head or shoulder."
+  },
+  {
+   "id": "v509",
+   "name": "Midnight Kitten",
+   "slot": "companion",
+   "kind": "pet",
+   "extra": "cat/all_black",
+   "collection": "minimalist",
+   "wire": "v509",
+   "tags": [
+    "pet",
+    "cat"
+   ],
+   "blurb": "Rests on your head or shoulder."
+  },
+  {
+   "id": "v510",
+   "name": "Golden Macaw",
+   "slot": "companion",
+   "kind": "pet",
+   "extra": "parrot/parrot_yellow_blue",
+   "collection": "minimalist",
+   "wire": "v510",
+   "tags": [
+    "pet",
+    "parrot"
+   ],
+   "blurb": "Rests on your head or shoulder."
+  },
+  {
+   "id": "v512",
+   "name": "Scarlet Macaw",
+   "slot": "companion",
+   "kind": "pet",
+   "extra": "parrot/parrot_red_blue",
+   "collection": "minimalist",
+   "wire": "v512",
+   "tags": [
+    "pet",
+    "parrot"
+   ],
+   "blurb": "Rests on your head or shoulder."
+  },
+  {
+   "id": "v516",
+   "name": "Snow Fox",
+   "slot": "companion",
+   "kind": "pet",
+   "extra": "fox/snow_fox",
+   "collection": "minimalist",
+   "wire": "v516",
+   "tags": [
+    "pet",
+    "fox"
+   ],
+   "blurb": "Rests on your head or shoulder."
+  },
+  {
+   "id": "v519",
+   "name": "Ragdoll Kitten",
+   "slot": "companion",
+   "kind": "pet",
+   "extra": "cat/ragdoll",
+   "collection": "minimalist",
+   "wire": "v519",
+   "tags": [
+    "pet",
+    "cat"
+   ],
+   "blurb": "Rests on your head or shoulder."
+  },
+  {
+   "id": "frost",
+   "name": "Frost Steps",
+   "slot": "aura",
+   "kind": "aura",
+   "collection": "glacial",
+   "wire": "frost",
+   "tags": [
+    "particles",
+    "trail"
+   ],
+   "blurb": "A short-lived trail of particles behind you."
+  },
+  {
+   "id": "petal",
+   "name": "Rose Ash",
+   "slot": "aura",
+   "kind": "aura",
+   "collection": "minimalist",
+   "wire": "petal",
+   "tags": [
+    "particles",
+    "trail"
+   ],
+   "blurb": "A short-lived trail of particles behind you."
+  },
+  {
+   "id": "comet",
+   "name": "Cinderwake",
+   "slot": "aura",
+   "kind": "aura",
+   "collection": "infernal",
+   "wire": "comet",
+   "tags": [
+    "particles",
+    "trail"
+   ],
+   "blurb": "A short-lived trail of particles behind you."
+  },
+  {
+   "id": "wisp",
+   "name": "Grave Lights",
+   "slot": "aura",
+   "kind": "aura",
+   "collection": "phantom",
+   "wire": "wisp",
+   "tags": [
+    "particles",
+    "trail"
+   ],
+   "blurb": "A short-lived trail of particles behind you."
+  },
+  {
+   "id": "v300",
+   "name": "Fireflies",
+   "slot": "aura",
+   "kind": "aura",
+   "collection": "arcane",
+   "wire": "v300",
+   "tags": [
+    "particles",
+    "trail"
+   ],
+   "blurb": "A short-lived trail of particles behind you.",
+   "glyph": 0
+  },
+  {
+   "id": "v302",
+   "name": "Moon Dust",
+   "slot": "aura",
+   "kind": "aura",
+   "collection": "celestial",
+   "wire": "v302",
+   "tags": [
+    "particles",
+    "trail"
+   ],
+   "blurb": "A short-lived trail of particles behind you.",
+   "glyph": 2
+  },
+  {
+   "id": "v306",
+   "name": "Eclipse Dust",
+   "slot": "aura",
+   "kind": "aura",
+   "collection": "eclipse",
+   "wire": "v306",
+   "tags": [
+    "particles",
+    "trail"
+   ],
+   "blurb": "A short-lived trail of particles behind you.",
+   "glyph": 6
+  },
+  {
+   "id": "v310",
+   "name": "Halo Wake",
+   "slot": "aura",
+   "kind": "aura",
+   "collection": "celestial",
+   "wire": "v310",
+   "tags": [
+    "particles",
+    "trail"
+   ],
+   "blurb": "A short-lived trail of particles behind you.",
+   "glyph": 10
+  },
+  {
+   "id": "v316",
+   "name": "Violet Flare",
+   "slot": "aura",
+   "kind": "aura",
+   "collection": "void",
+   "wire": "v316",
+   "tags": [
+    "particles",
+    "trail"
+   ],
+   "blurb": "A short-lived trail of particles behind you.",
+   "glyph": 16
+  },
+  {
+   "id": "v317",
+   "name": "Garnet Rain",
+   "slot": "aura",
+   "kind": "aura",
+   "collection": "fallen",
+   "wire": "v317",
+   "tags": [
+    "particles",
+    "trail"
+   ],
+   "blurb": "A short-lived trail of particles behind you.",
+   "glyph": 17
+  }
+ ]
+}
