@@ -56,7 +56,7 @@ public final class Emotes {
     // ------------------------------------------------------------ local player and sync
 
     public static void play(String id){
-        if(!byId.containsKey(id))return;
+        if(!byId.containsKey(id)){System.out.println("[Vesper] unknown emote "+id+" ("+all.size()+" loaded)");return;}
         local=id.equals(local)?"":id;   // pressing the playing emote again stops it
         localStart=System.nanoTime();
         Wardrobe.retry();
@@ -93,6 +93,7 @@ public final class Emotes {
         double x=state.field_53325,z=state.field_53327;
         if(a==null||a.emote!=e||a.start!=start){
             a=new Active();a.emote=e;a.start=start;a.x=x;a.z=z;active.put(state.field_53528,a);
+            System.out.println("[Vesper] emote started: "+e.id()+(mine?" (you)":""));
         }
         if(Math.abs(x-a.x)>0.08||Math.abs(z-a.z)>0.08){
             if(!a.moved)System.out.println("[Vesper] emote stopped: player moved");
@@ -103,7 +104,9 @@ public final class Emotes {
     }
 
     /** BipedEntityModel.setAngles tail: overlay the emote on the vanilla pose. */
+    private static boolean hooked;
     public static void pose(class_572<?> model,class_10034 biped){
+        if(!hooked){hooked=true;System.out.println("[Vesper] emote hook active on "+model.getClass().getName());}
         if(active.isEmpty()||!(biped instanceof class_10055 state))return;
         var a=active.get(state.field_53528);
         if(a==null||a.moved)return;

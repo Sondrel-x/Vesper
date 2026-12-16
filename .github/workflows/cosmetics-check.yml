@@ -143,7 +143,7 @@ jobs:
           printf 'onboardAccessibility:false\nnarrator:0\nsoundCategory_master:0.0\nrenderDistance:6\nsimulationDistance:5\n' > options.txt
           export LIBGL_ALWAYS_SOFTWARE=1 ALSOFT_DRIVERS=null
           main=$(jq -r .mainClass ~/.cache/vesper-showcase/fabric.json)
-          timeout 1500 xvfb-run -a -s '-screen 0 1280x720x24' java -Xmx3G -Dvesper.showcase="$home/shots.txt" \
+          timeout 1500 xvfb-run -a -s '-screen 0 1280x720x24' java -Xmx3G -Dmixin.debug.countInjections=true -Dvesper.showcase="$home/shots.txt" \
             -cp "$HOME/.cache/vesper-showcase/libs/*" "$main" --username Showcase --accessToken 0 --version 1.21.11 \
             --gameDir . --assetsDir assets --assetIndex test --width 1280 --height 720 > "$home/game.log" 2>&1 || true
           grep -iE "vesper|exception|error" "$home/game.log" | grep -v "Missing sound\|sounds.json\|flite\|resource path" | head -60 || true
