@@ -180,7 +180,7 @@ final class Catalog {
             if(source.startsWith("mr/"))installed.add(source.substring(3));else if(presetIds.containsKey(item.name()))installed.add(presetIds.get(item.name()));
         }
         var panel=new JPanel(new BorderLayout(8,8));panel.setBorder(new javax.swing.border.EmptyBorder(14,14,14,14));
-        var bar=new JPanel(new BorderLayout(6,6));var input=new JTextField();var search=Vesper.button("Search",true);bar.add(input);bar.add(search,BorderLayout.EAST);
+        var bar=new JPanel(new BorderLayout(6,6));var input=Look.search();var search=Vesper.button("Search",true);bar.add(input);bar.add(search,BorderLayout.EAST);
         input.putClientProperty("JTextField.placeholderText",packs?"Search resource packs":"Search Fabric mods");
         var filters=new JPanel(new FlowLayout(FlowLayout.LEFT,6,0));filters.setOpaque(false);
         var sortBox=new JComboBox<>(SORT_NAMES);var categoryBox=new JComboBox<>(packs?PACK_CATEGORIES:MOD_CATEGORIES);

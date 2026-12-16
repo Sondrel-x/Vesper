@@ -108,7 +108,7 @@ final class Studio {
         var hero=new SignaturePanel(theme,colour);hero.setBorder(new EmptyBorder(22,24,22,24));
         if(app.cover.image!=app.cover.art)hero.cover=app.cover.image;
         var intro=sheet();var tag=Vesper.label("ACTIVE PROFILE",12,true);if(theme==3)tag.setForeground(custom.colors[5]);intro.add(tag,BorderLayout.NORTH);
-        intro.add(Vesper.label(app.cover.title,29,true));var meta=Vesper.label(Content.list(app.e,p,false).stream().filter(Content.Item::on).count()+" enabled mods    /    "+Content.list(app.e,p,true).stream().filter(Content.Item::on).count()+" active packs    /    "+app.personal(p).getProperty("ram","4")+" GB RAM",13,false);
+        intro.add(Vesper.label(app.cover.title,29,true));var meta=Vesper.label(Content.list(app.e,p,false).stream().filter(Content.Item::on).count()+" enabled mods    /    "+Content.list(app.e,p,true).stream().filter(Content.Item::on).count()+" active packs    /    "+app.personal(p).getProperty("ram",Tuning.defaultMemory())+" GB RAM",13,false);
         var summary=sheet();String story=app.personal(p).getProperty("story","").strip();if(!story.isEmpty())summary.add(Vesper.label(story,13,false),BorderLayout.NORTH);summary.add(meta);intro.add(summary,BorderLayout.SOUTH);hero.add(intro,BorderLayout.NORTH);
         var launch=sheet();launch.add(tools,BorderLayout.NORTH);var actions=Vesper.row();app.play.setText("Launch Minecraft");app.play.setIcon(Look.icon("Play"));actions.add(app.play);var playActions=sheet();playActions.add(actions,BorderLayout.WEST);app.official.setText("Official launcher");playActions.add(app.official,BorderLayout.EAST);launch.add(playActions,BorderLayout.SOUTH);hero.add(launch,BorderLayout.SOUTH);
         var center=sheet();var recent=history.latest(Collections.list(app.model.elements()));var area=sheet();area.add(Vesper.label("Last played",21,true),BorderLayout.NORTH);
@@ -136,7 +136,7 @@ final class Studio {
         center.add(shortcuts,BorderLayout.SOUTH);body.add(center);return body;
     }
     JPanel library(){
-        var library=sheet();var filter=new JTextField();filter.putClientProperty("JTextField.placeholderText","Find a profile by name, version, or loader");filter.getAccessibleContext().setAccessibleName("Find profile");
+        var library=sheet();var filter=Look.search();filter.putClientProperty("JTextField.placeholderText","Find a profile by name, version, or loader");filter.getAccessibleContext().setAccessibleName("Find profile");
         library.add(filter,BorderLayout.NORTH);
         var rows=new JPanel(new GridLayout(0,3,12,12));rows.setOpaque(false);
         for(int i=0;i<app.model.size();i++){

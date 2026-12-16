@@ -67,6 +67,8 @@ final class Tuning {
      * A memory limit that fits the profile and the computer. More is not faster:
      * a heap that is too large makes each collection take longer.
      */
+    /** Memory for a profile that has no setting yet: follows this computer's RAM. */
+    static String defaultMemory(){return Integer.toString(recommendedMemory(systemMemoryGb(),0,false,false));}
     static int recommendedMemory(long systemGb,int modCount,boolean distantTerrain,boolean shaders){
         int want=modCount>120?8:modCount>60?6:modCount>25?5:4;
         if(distantTerrain)want=Math.max(want,6);

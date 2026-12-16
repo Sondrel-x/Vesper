@@ -125,6 +125,9 @@ public final class Vesper extends JFrame {
         bind.accept(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ENTER,menu),()->runGame(profile(),false));
         bind.accept(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_O,menu|java.awt.event.InputEvent.SHIFT_DOWN_MASK),()->{
             var p=profile();if(p==null)return;Path logs=p.game().resolve("logs");Files.createDirectories(logs);Desktop.getDesktop().open(logs.toFile());});
+        // Ctrl/Cmd+K jumps to the search box on the current page.
+        bind.accept(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_K,menu),()->{var box=Look.findSearch(getContentPane());
+            if(box==null){studio.page="Profiles";refresh();box=Look.findSearch(getContentPane());}if(box!=null){box.requestFocusInWindow();box.selectAll();}});
         String[] pages={"Play","Profiles","Add-ons","Performance"};
         for(int i=0;i<pages.length;i++){String page=pages[i];
             bind.accept(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_1+i,menu),()->{studio.page=page;refresh();});}
@@ -152,7 +155,7 @@ public final class Vesper extends JFrame {
         var appearance=row();appearance.setAlignmentX(Component.LEFT_ALIGNMENT);
         appearance.add(action("Customize this profile",this::customize,this));if(!p.kind().equals("Custom"))appearance.add(action("Preset options",this::options,this));
         appearance.add(action("Open folder",()->Desktop.getDesktop().open(p.game().toFile()),this));
-        var memory=row();memory.setAlignmentX(Component.LEFT_ALIGNMENT);var ram=new JSpinner(new SpinnerNumberModel(Integer.parseInt(prefsProfile.getProperty("ram","4")),2,32,1));memory.add(label("Game memory (GB)",14,true));memory.add(ram);ram.addChangeListener(ev->safe(()->{var values=personal(p);values.setProperty("ram",ram.getValue().toString());personal(p,values);}));
+        var memory=row();memory.setAlignmentX(Component.LEFT_ALIGNMENT);var ram=new JSpinner(new SpinnerNumberModel(Integer.parseInt(prefsProfile.getProperty("ram",Tuning.defaultMemory())),2,32,1));memory.add(label("Game memory (GB)",14,true));memory.add(ram);ram.addChangeListener(ev->safe(()->{var values=personal(p);values.setProperty("ram",ram.getValue().toString());personal(p,values);}));
         var recommend=button("Recommend",false);long systemGb=Tuning.systemMemoryGb();
         recommend.setToolTipText("Pick a memory limit from this computer's "+(systemGb>0?systemGb+" GB":"memory")+" and the profile's mods. More is not faster.");
         recommend.addActionListener(ev->safe(()->{var groups=e.extras(p);int mods=Content.list(e,p,false).size();
@@ -235,8 +238,9 @@ public final class Vesper extends JFrame {
             work("Saving shared packs…",updates->{SharedPacks.publish(e,p);return "Pack selection saved for all profiles.";});
         },this));
         if(packs)bar.add(action("Pack collection",()->{if(!editable(p))return;Packs.open(this,e,p);refresh();},this));
+        if(packs)bar.add(action("From Minecraft…",()->{if(!editable(p))return;int n=MinecraftFolder.choose(this,p);if(n>0){refresh();status.setText("Copied "+n+" from your Minecraft folder.");}},this));
         bar.add(action("Update all",()->{if(!editable(p))return;work("Checking for updates…",updates->new Catalog(e,p,packs).updateAll(updates));},this));
-        bar.add(action("Import…",()->importFiles(packs),this));var search=new JTextField(16);search.putClientProperty("JTextField.placeholderText",packs?"Find a pack…":"Find a mod…");search.getAccessibleContext().setAccessibleName("Filter installed content");
+        bar.add(action("Import…",()->importFiles(packs),this));var search=Look.search();search.setColumns(16);search.putClientProperty("JTextField.placeholderText",packs?"Find a pack…":"Find a mod…");search.getAccessibleContext().setAccessibleName("Filter installed content");
         var toolbar=studio.sheet();toolbar.add(bar);toolbar.add(search,BorderLayout.EAST);panel.add(toolbar,BorderLayout.NORTH);
         var rows=new JPanel();rows.setLayout(new BoxLayout(rows,BoxLayout.Y_AXIS));rows.setBackground(side.tint(6));
         var items=Content.list(e,p,packs);
@@ -326,7 +330,7 @@ public final class Vesper extends JFrame {
         iconButton.addActionListener(event->{var fc=new JFileChooser();fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("PNG or JPEG","png","jpg","jpeg"));if(fc.showOpenDialog(this)==JFileChooser.APPROVE_OPTION){iconFile[0]=fc.getSelectedFile().toPath();iconButton.setText(iconFile[0].getFileName().toString());}});
         var banner=button("Choose a screenshot…",false);Path[] chosen={null};var original=new JCheckBox("Use theme artwork",Boolean.parseBoolean(pref.getProperty("useArt",Boolean.toString(!Files.exists(p.dir().resolve("cover.jpg"))))));
         banner.addActionListener(v->{var fc=new JFileChooser();fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("PNG or JPEG","png","jpg","jpeg"));if(fc.showOpenDialog(this)==JFileChooser.APPROVE_OPTION){chosen[0]=fc.getSelectedFile().toPath();original.setSelected(false);banner.setText(chosen[0].getFileName().toString());}});
-        var ram=new JSpinner(new SpinnerNumberModel(Integer.parseInt(pref.getProperty("ram","4")),2,16,1));
+        var ram=new JSpinner(new SpinnerNumberModel(Integer.parseInt(pref.getProperty("ram",Tuning.defaultMemory())),2,32,1));
         if(JOptionPane.showConfirmDialog(this,new Object[]{"Cover title",alias,"A memory, a goal, or the name of your world",story,accent,iconButton,banner,original,"Game memory (GB)",ram},"Customize "+p.name(),JOptionPane.OK_CANCEL_OPTION)!=0)return;
         if(iconFile[0]!=null)Landscape.copyCover(iconFile[0],p.dir().resolve("profile-icon.jpg"));
         if(chosen[0]!=null&&!original.isSelected())Landscape.copyCover(chosen[0],p.dir().resolve("cover.jpg"));
@@ -348,6 +352,17 @@ public final class Vesper extends JFrame {
         if(!bad.isEmpty())throw new IOException("Use KEY=value on each line. Check: "+bad.get(0));
         prefs.setProperty("env",area.getText().strip());if(global){Engine.save(launcherFile,prefs);LaunchOptions.globalEnv=prefs.getProperty("env");}else personal(p,prefs);
         status.setText("Environment variables saved for the next launch.");
+    }
+    /** Command line: --launch "Profile name" starts that profile, --profile "name" selects it. */
+    void commandLine(String[] args){
+        for(int i=0;i+1<args.length;i++){
+            boolean launch=args[i].equals("--launch");if(!launch&&!args[i].equals("--profile"))continue;String name=args[i+1];
+            Engine.Profile match=null;for(int j=0;j<model.size();j++)if(model.get(j).name().equalsIgnoreCase(name))match=model.get(j);
+            if(match==null){status.setText("No profile named "+name+".");return;}
+            list.setSelectedValue(match,true);var target=match;
+            if(launch)SwingUtilities.invokeLater(()->safe(()->runGame(target,false)));
+            return;
+        }
     }
     void importPack(){
         if(busy)return;
@@ -599,7 +614,7 @@ public final class Vesper extends JFrame {
         if(p==null||busy)return;
         if(running.containsKey(p.dir())&&running.get(p.dir()).isAlive()){status.setText("Minecraft is already running for this profile.");return;}
         if(!demo&&!Files.exists(accounts.vault())&&accounts.client().isBlank()){accountSetup();if(accounts.client().isBlank())return;}
-        int ram=Integer.parseInt(personal(p).getProperty("ram","4"));
+        int ram=Integer.parseInt(personal(p).getProperty("ram",Tuning.defaultMemory()));
         long started=System.currentTimeMillis();
         work(demo?"Preparing demo…":"Connecting your Minecraft account…",updates->{
             var user=demo?Accounts.Session.trial():Files.exists(accounts.vault())?accounts.forPlay():accounts.connect(accounts.client());
@@ -704,6 +719,6 @@ public final class Vesper extends JFrame {
         }catch(IOException ex){
             JOptionPane.showMessageDialog(null,"Cannot open Vesper data folder.\n"+ex,"Vesper Launcher",JOptionPane.ERROR_MESSAGE);return;
         }
-        SwingUtilities.invokeLater(()->{try{new Vesper(new Engine(home)).setVisible(true);}catch(Exception ex){JOptionPane.showMessageDialog(null,ex.toString(),"Vesper Client",JOptionPane.ERROR_MESSAGE);System.exit(1);}});
+        SwingUtilities.invokeLater(()->{try{var app=new Vesper(new Engine(home));app.setVisible(true);app.commandLine(args);}catch(Exception ex){JOptionPane.showMessageDialog(null,ex.toString(),"Vesper Client",JOptionPane.ERROR_MESSAGE);System.exit(1);}});
     }
 }

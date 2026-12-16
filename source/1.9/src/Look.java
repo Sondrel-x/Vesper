@@ -185,6 +185,19 @@ final class Look {
         b.setBorder(new EmptyBorder(9,18,9,18));b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         Fade.hover(b);return b;
     }
+    /** A search field with a clear button and a search icon; Ctrl/Cmd+K finds it. */
+    static JTextField search(){
+        var f=new JTextField();f.putClientProperty("vesperSearch",true);f.putClientProperty("JTextField.showClearButton",true);
+        f.putClientProperty("JTextField.leadingIcon",new Icon(){public int getIconWidth(){return 16;}public int getIconHeight(){return 16;}
+            public void paintIcon(Component c,Graphics raw,int x,int y){var g=brush(raw);g.setColor(Vesper.MUTED);g.setStroke(new BasicStroke(1.6f));g.drawOval(x+2,y+2,9,9);g.drawLine(x+10,y+10,x+14,y+14);g.dispose();}});
+        f.setFont(font(13,false));return f;
+    }
+    static JTextField findSearch(Container root){
+        for(var c:root.getComponents()){
+            if(c instanceof JTextField f&&Boolean.TRUE.equals(f.getClientProperty("vesperSearch"))&&f.isShowing())return f;
+            if(c instanceof Container inner){var hit=findSearch(inner);if(hit!=null)return hit;}
+        }return null;
+    }
     static JScrollPane scroll(Component item){
         var s=new JScrollPane(item);s.setBorder(null);s.setOpaque(false);s.getViewport().setOpaque(false);s.getVerticalScrollBar().setUnitIncrement(32);
         s.putClientProperty("JScrollPane.smoothScrolling",true);

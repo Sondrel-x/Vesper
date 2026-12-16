@@ -187,7 +187,8 @@ func run() error {
 			return err
 		}
 	}
-	cmd := exec.Command(j, fmt.Sprintf("-Dvesper.launcher.pid=%d", os.Getpid()), "-jar", jar)
+	// Pass command-line options (such as --launch "Profile") through to the launcher.
+	cmd := exec.Command(j, append([]string{fmt.Sprintf("-Dvesper.launcher.pid=%d", os.Getpid()), "-jar", jar}, os.Args[1:]...)...)
 	logfile,err:=os.CreateTemp(root,"vesper-startup-*.log")
     if err!=nil{return err}
     logPath:=logfile.Name()

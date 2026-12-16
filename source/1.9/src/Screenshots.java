@@ -44,15 +44,17 @@ final class Screenshots{
         if(cached!=null){img.setText(null);img.setIcon(cached);}
         else THUMBS.submit(()->{try{var icon=new ImageIcon(thumb(ImageIO.read(f.toFile())));CACHE.put(key,icon);SwingUtilities.invokeLater(()->{img.setText(null);img.setIcon(icon);});}catch(Exception e){SwingUtilities.invokeLater(()->img.setText("Can't read"));}});
         c.add(img);
-        var foot=new JPanel(new BorderLayout());foot.setPreferredSize(new Dimension(W,30));foot.setOpaque(false);
-        var name=Vesper.label(f.getFileName().toString().replace(".png","").replace('_',' '),11,false);name.setToolTipText(f.getFileName().toString());foot.add(name);
-        var tools=new JPanel(new FlowLayout(FlowLayout.RIGHT,4,0));tools.setOpaque(false);
+        var foot=new JPanel(new BorderLayout(0,6));foot.setPreferredSize(new Dimension(W,58));foot.setOpaque(false);
+        var name=Vesper.label(f.getFileName().toString().replace(".png","").replace('_',' '),11,false);name.setToolTipText(f.getFileName().toString());foot.add(name,BorderLayout.NORTH);
+        var tools=new JPanel(new GridLayout(1,3,6,0));tools.setOpaque(false);
+        var show=Vesper.action("Folder",()->{if(Desktop.getDesktop().isSupported(Desktop.Action.BROWSE_FILE_DIR))Desktop.getDesktop().browseFileDirectory(f.toFile());else Desktop.getDesktop().open(f.getParent().toFile());},app);
+        show.setToolTipText("Show this screenshot in its folder");tools.add(show);
         var copy=Vesper.action("Copy",()->copy(f),app);copy.setToolTipText("Copy the image to the clipboard");tools.add(copy);
         var del=Vesper.action("Delete",()->{
             if(JOptionPane.showConfirmDialog(app,"Delete "+f.getFileName()+"?","Delete screenshot",JOptionPane.OK_CANCEL_OPTION)!=0)return;
             if(!(Desktop.isDesktopSupported()&&Desktop.getDesktop().isSupported(Desktop.Action.MOVE_TO_TRASH)&&Desktop.getDesktop().moveToTrash(f.toFile())))Files.deleteIfExists(f);
             app.refresh();},app);
-        tools.add(del);foot.add(tools,BorderLayout.EAST);c.add(foot,BorderLayout.SOUTH);return c;
+        tools.add(del);for(var b:tools.getComponents())if(b instanceof JButton jb){jb.setBorder(new EmptyBorder(6,6,6,6));jb.setFont(Look.font(12,false));}foot.add(tools,BorderLayout.CENTER);c.add(foot,BorderLayout.SOUTH);return c;
     }
 
     static BufferedImage thumb(BufferedImage src){
