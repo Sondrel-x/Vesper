@@ -81,6 +81,7 @@ public final class Vesper extends JFrame {
         for(var p:profiles)model.addElement(p);var prefs=Engine.read(e.base.resolve("launcher.properties"));
         shareOnDiscord=Boolean.parseBoolean(prefs.getProperty("discordPresence","false"));
         Gpu.enabled=Boolean.parseBoolean(prefs.getProperty("dedicatedGpu","true"));
+        Battery.laptopMode=Boolean.parseBoolean(prefs.getProperty("laptopMode","false"));
         String last=prefs.getProperty("lastProfile","");int idx=0;
         for(int i=0;i<model.size();i++){var item=model.get(i);if(item.dir().getFileName().toString().equals(last)){idx=i;break;}if(item.kind().equals("FPS Boost"))idx=i;}
         if(model.isEmpty())refresh();else list.setSelectedIndex(idx);

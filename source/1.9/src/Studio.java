@@ -345,7 +345,14 @@ final class Studio {
             app.safe(()->{if(!app.editable(p))return;FrameSettings.menuWorkaround(p,enable);app.refresh();
                 app.status.setText(enable?"Menu workaround enabled for the next launch.":"Previous mouse and menu settings restored.");});
         });
-        choices.add(menuFix);display.add(choices);
+        choices.add(menuFix);
+        var laptop=new JCheckBox("Laptop mode · lighter settings when unplugged",Battery.laptopMode);laptop.setOpaque(false);
+        laptop.setToolTipText("When you launch on battery, caps FPS at 60, view distance at 8 and simulation distance at 6. Your own settings come back the next time you launch plugged in.");
+        laptop.addActionListener(ev->app.safe(()->{var f=app.e.base.resolve("launcher.properties");var pr=Engine.read(f);pr.setProperty("laptopMode",Boolean.toString(laptop.isSelected()));Engine.save(f,pr);Battery.laptopMode=laptop.isSelected();
+            if(!laptop.isSelected())for(var each:app.e.profiles())Battery.restore(each);}));
+        choices.add(laptop);
+        if(Battery.discordRunning()){var hint=Vesper.label("<html>Discord is running. If you use its in-game overlay, turning it off in Discord's settings can smooth out frame times.</html>",12,false);hint.setForeground(Vesper.MUTED);choices.add(hint);}
+        display.add(choices);
         var panel=sheet();panel.add(display,BorderLayout.NORTH);if(grid.getComponentCount()>0)panel.add(grid,BorderLayout.CENTER);else if(!p.hud())panel.add(Vesper.label("No performance mods are selected in this profile.",15,false),BorderLayout.CENTER);
         var content=sheet();if(p.hud())content.add(extra,BorderLayout.NORTH);content.add(panel);
         var view=Look.scroll(content);performanceScroll=view;performanceProfile=p;
