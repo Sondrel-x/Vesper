@@ -17,21 +17,26 @@ public final class ParticleCull{
         if(ON)try{
             var c=Class.forName("net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer");
             var l=MethodHandles.publicLookup();
-            i=l.findStatic(c,"instanceNullable",MethodType.methodType(c));
-            v=l.findVirtual(c,"isBoxVisible",MethodType.methodType(boolean.class,double.class,double.class,double.class,double.class,double.class,double.class));
+            // Exact generic types so each call is a plain invokeExact with no per-call adaptation or boxing.
+            i=l.findStatic(c,"instanceNullable",MethodType.methodType(c)).asType(MethodType.methodType(Object.class));
+            v=l.findVirtual(c,"isBoxVisible",MethodType.methodType(boolean.class,double.class,double.class,double.class,double.class,double.class,double.class))
+                .asType(MethodType.methodType(boolean.class,Object.class,double.class,double.class,double.class,double.class,double.class,double.class));
         }catch(Throwable t){System.err.println("Vesper Render: particle culling off, Sodium API not found: "+t);}
         INSTANCE=i;VISIBLE=v;
     }
     private static long checked,culled;
+    private static Object renderer;private static long rendererFrame=-1;
 
     /** The game's point-in-view test passed; also ask Sodium whether the section is visible. */
     public static boolean visible(boolean inView,double x,double y,double z){
         if(!inView||VISIBLE==null)return inView;
         try{
-            Object r=INSTANCE.invoke();
+            long f=VesperRender.frameId();
+            if(f!=rendererFrame){renderer=(Object)INSTANCE.invokeExact();rendererFrame=f;} // once per frame, not per particle
+            Object r=renderer;
             if(r==null)return true;
             checked++;
-            boolean seen=(boolean)VISIBLE.invoke(r,x-0.5,y-0.5,z-0.5,x+0.5,y+0.5,z+0.5);
+            boolean seen=(boolean)VISIBLE.invokeExact(r,x-0.5,y-0.5,z-0.5,x+0.5,y+0.5,z+0.5);
             if(!seen)culled++;
             return seen;
         }catch(Throwable t){return true;}

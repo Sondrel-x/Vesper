@@ -17,9 +17,13 @@ public final class VesperRender{
     private static RenderCheck.Result result;
     private static int frames;private static boolean told,cleared;
 
+    private static long frameId;
+    /** Increases once per rendered frame (render thread), for per-frame caches. */
+    public static long frameId(){return frameId;}
     /** Called at the end of every rendered frame, on the render thread. */
     public static void frame(){
         if(!ON)return;
+        frameId++;
         try{
             if(result==null)check();
             if(!cleared&&++frames>=300){cleared=true;Files.deleteIfExists(dir().resolve("vesper-render.starting"));}
