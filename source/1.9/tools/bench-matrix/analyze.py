@@ -223,7 +223,12 @@ def main():
         report["configs"][name] = dict(s, flags=flags)
     print(FOOTNOTE)
     print("lows! means average FPS rose significantly while at least one low fell significantly.")
-    print("Superflat worlds can overstate FPS compared with real terrain.")
+    world = str(state.get("world", ""))
+    if "seed-" not in world.replace("\\", "/").split("/")[-1]:  # normal fixed-seed templates are named seed-<n>
+        print("World:", world or "unknown", "- if this is a superflat world, absolute FPS is higher than in real terrain"
+              " and terrain/entity mods are under-tested.")
+    else:
+        print("World:", world.replace("\\", "/").split("/")[-1], "(normal fixed-seed terrain).")
     if a.recommend:
         recommend(report["configs"], a.baseline)
     if a.json: Path(a.json).write_text(json.dumps(report, indent=1))
