@@ -156,7 +156,7 @@ def archive(run, label, setup, start, rows, status):
     stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(start))
     dest = RESULTS / f"{stamp}-{setup}-{label or 'run'}"
     dest.mkdir(parents=True, exist_ok=True)
-    for f in ("local-run.log", "logs/latest.log", "vesper-render.json", "vesper-render-gui.json", "vesper-startup.json", "options.txt", "profile.jfr"):
+    for f in ("local-run.log", "runner.txt", "logs/latest.log", "vesper-render.json", "vesper-render-gui.json", "vesper-startup.json", "options.txt", "profile.jfr"):
         src = run / f
         if src.exists():
             shutil.copy2(src, dest / src.name)
@@ -233,6 +233,25 @@ def mods(spec, exclude=()):
     picked -= {r[2] for r in rows if r[1] in exclude or r[2] in exclude or r[3] in exclude}
     return [get(byid[s][5], CACHE / "mods" / byid[s][3], byid[s][4]) for s in sorted(picked) if s in byid]
 
+def tuning_args(mode, memory_gb, java_feature=25):
+    """The JVM flags real players get: the launcher's own Tuning.jvm(memoryGb, javaFeature, mode), compiled into the
+    dev cache and asked directly, so benchmark rows match the launcher and never drift from it."""
+    out = CACHE / "tuning"
+    src = BASE / "src" / "Tuning.java"
+    stamp = out / "TuningArgs.class"
+    if not stamp.exists() or stamp.stat().st_mtime < src.stat().st_mtime:
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "TuningArgs.java").write_text(
+            "class TuningArgs{public static void main(String[] a){for(String s:Tuning.jvm(Integer.parseInt(a[0]),"
+            "Integer.parseInt(a[1]),a[2]))System.out.println(s);}}", encoding="utf-8")
+        r = subprocess.run(["javac", "--release", "21", "-proc:none", "-nowarn", "-encoding", "UTF-8", "-cp", f"{CACHE / 'vendor'}/*",
+                            "-sourcepath", str(BASE / "src"), "-d", str(out), str(out / "TuningArgs.java")], capture_output=True, text=True)
+        if r.returncode: sys.exit("Could not compile Tuning.java for --collector: " + r.stderr[:800])
+    r = subprocess.run(["java", "-cp", os.pathsep.join([str(out), f"{CACHE / 'vendor'}/*"]), "TuningArgs", str(memory_gb),
+                        str(java_feature), mode], capture_output=True, text=True, timeout=60)
+    if r.returncode: sys.exit("Tuning.jvm failed: " + r.stderr[:800])
+    return [l.strip() for l in r.stdout.splitlines() if l.strip()]
+
 def crash_doctor(run, start, dest):
     """Diagnose a failed run with the launcher's own CrashDoctor (src/CrashDoctor.java), so the runner and the
     launcher agree. Writes diagnosis.json into the results folder and returns the findings (or [])."""
@@ -301,6 +320,9 @@ def main():
     ap.add_argument("--make-world", type=int, metavar="SEED",
                     help="create a normal fixed-seed world client-side, play the spin path once to generate chunks, and save it as "
                          "local-game/worlds/seed-SEED (then pass that folder as --world); identical start state for every run")
+    ap.add_argument("--collector", choices=["balanced", "low-latency", "plain", "legacy"], default="balanced",
+                    help="JVM flags from the launcher's Tuning.jvm (default balanced, what players get); legacy = old -Xmx + G1")
+    ap.add_argument("--jvm-arg", action="append", default=[], help="extra raw JVM flag, appended after the collector flags (repeatable)")
     ap.add_argument("--repair", type=int, default=0, help="after a diagnosed crash, turn off the named mod in the TEST folder and retry, up to N times")
     ap.add_argument("--quickplay", action="store_true", help="join with --quickPlaySingleplayer instead of from the title screen")
     ap.add_argument("--list-mods", action="store_true", help="print the setup's mod files and exit (no game)")
@@ -384,7 +406,12 @@ def _run_locked(a, spec, exclude):
         props.append(f"-Dvesper.bench.join={world}")
     if a.jfr:
         props.append("-XX:StartFlightRecording=settings=profile,filename=profile.jfr,dumponexit=true")
-    cmd = [java25(), f"-Xmx{a.xmx}", "-XX:+UseG1GC", *props, "-cp", os.pathsep.join(str(j) for j in cp), main_class,
+    gb = int(re.sub(r"[^0-9]", "", a.xmx) or 4) if a.xmx.upper().endswith("G") else 4
+    jvm = ([f"-Xmx{a.xmx}", "-XX:+UseG1GC"] if a.collector == "legacy" else
+           tuning_args({"plain": "plain", "balanced": "balanced", "low-latency": "low-latency"}[a.collector], gb))
+    jvm += a.jvm_arg
+    (run / "runner.txt").write_text(f"collector={a.collector}\njvm={' '.join(jvm)}\njava={java25()}\nloader={LOADER}\n", encoding="utf-8")
+    cmd = [java25(), *jvm, *props, "-cp", os.pathsep.join(str(j) for j in cp), main_class,
            "--username", "VesperLocalTest", "--accessToken", "0", "--version", MC, "--gameDir", ".",
            "--assetsDir", "assets", "--assetIndex", "local", "--width", "1600", "--height", "900"]
     if world and a.quickplay:
