@@ -91,26 +91,37 @@ def report(batch):
     base = summ.get("base")
     if not base: sys.exit("no valid 'base' runs in this batch")
     notes = {c["name"]: c.get("note", "") for c in state.get("configs", [])}
-    print(f"base: {base['runs']} runs, avg {base['average_fps']:.0f} FPS, 1% {base['low_1_percent']:.0f}, 0.1% {base['low_0_1_percent']:.0f}\n")
-    print("| removed | runs | avg FPS | 1% low | 0.1% low | verdict |\n|---|---|---|---|---|---|")
-    def change(s, k):
-        if s.get(k) is None or not base.get(k): return None, True
-        d = (s[k] / base[k] - 1) * 100
-        noisy = abs(d) < 3 or any((x or 0) > abs(d) for x in (s.get(k + "_spread"), base.get(k + "_spread")))
-        return d, noisy
-    for name in [c["name"] for c in state.get("configs", []) if c["name"] != "base"]:
+    metrics = analyze.METRICS
+    print(f"base: {base['runs']} runs")
+    labels = ["removed", "runs"] + [label for _, label, _ in metrics] + ["verdict"]
+    print("| " + " | ".join(labels) + " |")
+    print("|" + "---|" * len(labels))
+    for name in notes or data:
+        if name == "base":
+            continue
         s = summ.get(name)
-        if not s:
-            st = sorted({r["status"] for r in state["runs"] if r["config"] == name}) or ["not run"]
-            print(f"| {notes.get(name, name)} | 0 | - | - | - | {', '.join(st)} |"); continue
-        avg, an = change(s, "average_fps"); l1, n1 = change(s, "low_1_percent"); l01, n01 = change(s, "low_0_1_percent")
-        if not an: verdict = "costs FPS" if avg > 0 else "helps"
-        elif (not n1 and l1 > 0) or (not n01 and l01 > 0): verdict = "hurts lows"
-        else: verdict = "neutral"
-        if s["runs"] < 2: verdict += " (too few runs)"
-        fmt = lambda d, n: "-" if d is None else f"{d:+.1f}%" + (" ~" if n else "")
-        print(f"| {notes.get(name, name)} | {s['runs']} | {fmt(avg, an)} | {fmt(l1, n1)} | {fmt(l01, n01)} | {verdict} |")
-    print("\nChanges are relative to the whole lineup. ~ = within noise. Superflat world: terrain/entity mods are under-tested.")
+        cells = [notes.get(name) or name, str(s["runs"] if s else 0)]
+        if not s or not s["runs"]:
+            statuses = {r["status"] for r in state["runs"] if r["config"] == name}
+            cells.extend(["-"] * len(metrics))
+            verdict = ", ".join(sorted(statuses - {"valid"})) or "no measurements"
+        else:
+            effects = []
+            for key, _, sign in metrics:
+                result = analyze.compare(data["base"], data[name], key)
+                cells.append(analyze.format_change(result, base[key]))
+                effects.append(sign * analyze.direction(result))
+            # A benefit from removal means the removed item hurts performance.
+            first = next((x for x in effects if x), 0)
+            verdict = {1: "hurts", -1: "helps", 0: "no measurable effect"}[first]
+            if first and -first in effects:
+                verdict += " (mixed effects)"
+            if min(s["runs"], base["runs"]) < 2:
+                verdict += " (too few runs)"
+        print("| " + " | ".join(cells + [verdict]) + " |")
+    print("Changes show removal vs base. Verdict describes the item, prioritizing the first significant column.")
+    print(analyze.FOOTNOTE)
+    print("Superflat worlds under-test terrain and entity mods.")
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
