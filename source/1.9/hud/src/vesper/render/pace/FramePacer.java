@@ -1,0 +1,37 @@
+package vesper.render.pace;
+import net.fabricmc.loader.api.FabricLoader;
+import java.util.concurrent.locks.LockSupport;
+
+/**
+ * Vesper Render: precise frame cap. When Max Framerate is set below Unlimited, the game waits between frames with a
+ * coarse timer, so frames arrive unevenly. Vesper keeps an exact cadence (see {@link PaceClock}) and reads input
+ * right before the next frame starts, so the frame that follows uses the newest mouse and keyboard state.
+ * Costs a little CPU on one core for the last fraction of a millisecond of each wait. No visual change.
+ * Off when the FramePacer mod is installed (it does the same job). Switch: -Dvesper.render.pace=off.
+ * Test hook: -Dvesper.render.pace.cap=144 sets Max Framerate in the game once a world is loaded (benchmarks only).
+ */
+public final class FramePacer{
+    private FramePacer(){}
+    public static final boolean ON=vesper.render.VesperRender.ON&&!"off".equals(System.getProperty("vesper.render.pace"))
+        &&!FabricLoader.getInstance().isModLoaded("framepacer");
+    private static final PaceClock clock=new PaceClock(new PaceClock.Clock(){
+        public long now(){return System.nanoTime();}
+        public void sleep(long n){LockSupport.parkNanos(n);}
+        public void spin(){Thread.onSpinWait();}
+    });
+    /** Replaces RenderSystem.limitDisplayFPS. */
+    public static void limit(int fps){
+        clock.waitFrame(fps);
+        org.lwjgl.glfw.GLFW.glfwPollEvents();
+    }
+    private static final int CAP=Integer.getInteger("vesper.render.pace.cap",0);private static boolean capped;
+    /** Benchmark hook: apply the requested cap once a world is loaded. */
+    public static void frame(){
+        if(CAP<=0||capped)return;
+        var mc=net.minecraft.class_310.method_1551();
+        if(mc.field_1687==null)return;
+        capped=true;
+        mc.field_1690.method_42524().method_41748(CAP);
+        System.out.println("Vesper Render pace test: Max Framerate set to "+CAP+", precise pacing "+(ON?"on":"off"));
+    }
+}
