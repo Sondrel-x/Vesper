@@ -1,0 +1,4 @@
+[12:00:01] [Render thread/INFO]: Backend library: LWJGL version 3.3.3-snapshot
+[12:00:01] [Render thread/ERROR]: GLFW error 65542: WGL: The driver does not appear to support OpenGL
+[12:00:01] [Render thread/ERROR]: Failed to create window:
+net.minecraft.class_1041$class_4716: GLFW error 65542: WGL: The driver does not appear to support OpenGL

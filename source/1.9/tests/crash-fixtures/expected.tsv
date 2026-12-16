@@ -1,0 +1,13 @@
+# fixture	cause	first fix action	key detail
+loader-and-java.log	LOADER_TOO_OLD	UPDATE_LOADER	0.20.1
+loader-and-java.log	JAVA_TOO_OLD	USE_JAVA	25
+missing-dependency.log	MISSING_DEPENDENCY	INSTALL_MOD	fabric-api
+wrong-minecraft.log	WRONG_GAME_VERSION	REPLACE_MOD	placeholder-api
+duplicate-mod.log	DUPLICATE_MOD	REMOVE_MOD	sodium 0.8.10+mc1.21.11
+breaks-conflict.log	MOD_CONFLICT	REMOVE_MOD	nvidium
+mixin-conflict.log	MIXIN_FAILURE	DISABLE_MOD	particleculling
+out-of-memory.log	OUT_OF_MEMORY	RAISE_MEMORY	
+opengl-init.log	OPENGL_INIT	UPDATE_DRIVER	
+shader-compile.log	SHADER_COMPILE	DISABLE_SHADERS	sodium
+invalid-config.log	INVALID_CONFIG	RESET_CONFIG	config/voxy-config.json
+clean-exit.log	NONE		

@@ -1,0 +1,4 @@
+[12:00:20] [Render thread/INFO]: Loaded 1373 recipes
+[12:00:21] [main/ERROR]: Mixin apply for mod particleculling failed particleculling.mixins.json:ParticleManagerMixin from mod particleculling -> net.minecraft.class_702: org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException Critical injection failure: @Redirect annotation on particleculling$cull could not find any targets matching 'method_74276' in net.minecraft.class_702. Using refmap particleculling-refmap.json
+org.spongepowered.asm.mixin.transformer.throwables.MixinTransformerError: An unexpected critical error was encountered
+	at org.spongepowered.asm.mixin.transformer.MixinProcessor.applyMixins(MixinProcessor.java:392)
