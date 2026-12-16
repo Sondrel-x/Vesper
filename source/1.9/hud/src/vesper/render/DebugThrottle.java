@@ -1,4 +1,5 @@
 package vesper.render;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.*;
 import java.util.*;
 
@@ -25,12 +26,12 @@ public final class DebugThrottle{
         if(refresh)last=now;
     }
     /** Replaces one entry's render call inside DebugHud.render. */
-    public static void render(class_11632 entry,class_11630 lines,class_1937 world,class_2818 clientChunk,class_2818 chunk){
-        if(!ON){entry.method_72751(lines,world,clientChunk,chunk);return;}
+    public static void render(class_11632 entry,class_11630 lines,class_1937 world,class_2818 clientChunk,class_2818 chunk,Operation<Void> original){
+        if(!ON){original.call(entry,lines,world,clientChunk,chunk);return;}
         var ops=cache.get(entry);
         if(!refresh&&ops!=null){replay(ops,lines);return;}
         var rec=new Recorder(lines);
-        entry.method_72751(rec,world,clientChunk,chunk);
+        original.call(entry,rec,world,clientChunk,chunk);
         cache.put(entry,rec.ops);
     }
     @SuppressWarnings("unchecked")
