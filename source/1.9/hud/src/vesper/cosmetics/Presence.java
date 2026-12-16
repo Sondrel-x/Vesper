@@ -85,10 +85,10 @@ final class Presence {
                         for(var e:data.getAsJsonObject("emotes").entrySet()){
                             String raw=e.getKey();
                             if(!raw.matches("[0-9a-f]{32}")||!e.getValue().isJsonPrimitive())continue;
-                            String id=e.getValue().getAsString();
-                            if(!id.matches("[a-z_]{1,24}"))continue;
+                            String emote=e.getValue().getAsString();
+                            if(!emote.matches("[a-z_]{1,24}"))continue;
                             moves.put(UUID.fromString(raw.substring(0,8)+"-"+raw.substring(8,12)+"-"+
-                                raw.substring(12,16)+"-"+raw.substring(16,20)+"-"+raw.substring(20)),id);
+                                raw.substring(12,16)+"-"+raw.substring(16,20)+"-"+raw.substring(20)),emote);
                         }
                     for(String raw:batch){
                         if(!legacy.has(raw)&&(looks==null||!looks.has(raw)))continue;
