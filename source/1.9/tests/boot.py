@@ -17,6 +17,8 @@ groups={'core','extra-render','threadtweak','oneclient','krypton','fast-ip-ping'
 rows=[r.split('\t') for r in Path('resources/catalog.tsv').read_text().splitlines()]
 byid={r[2]:r for r in rows}
 picked={r[2] for r in rows if r[0] in groups}
+# Optimal FPS adds Nvidium on NVIDIA mesh-shader GPUs: it must load beside Sodium, Iris and Voxy and switch itself off here (no NVIDIA GPU).
+picked.add('SfMw2IZN')
 todo=list(picked)
 while todo:
     row=byid.get(todo.pop())
@@ -49,7 +51,7 @@ with (home/'boot.log').open('w') as out:
                     print('Fabric survived renderer and atlas initialization with',len(list(mods.glob('*.jar'))),'JARs')
                     for line in log.splitlines():
                         low=line.lower()
-                        if 'vesper' in low or 'loading' in low and 'mods' in low or 'mixin' in low and ('warn' in low or 'error' in low):print('  ',line[:240])
+                        if 'vesper' in low or 'nvidium' in low or 'loading' in low and 'mods' in low or 'mixin' in low and ('warn' in low or 'error' in low):print('  ',line[:240])
                     saved=json.loads((game/'config/voxy-config.json').read_text())
                     lost=[k for k,v in voxy_keys.items() if saved.get(k)!=v]
                     print('Voxy config after boot:',json.dumps(saved))

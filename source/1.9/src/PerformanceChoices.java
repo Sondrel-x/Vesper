@@ -163,7 +163,8 @@ final class PerformanceChoices {
             boolean competitive=preset==Preset.COMPETITIVE;
             additions.forEach((mod,box)->{
                 if(!box.isEnabled())return;
-                box.setSelected(competitive?COMPETITIVE_MODS.contains(mod.slug()):FPS_MODS.contains(mod.slug()));
+                box.setSelected(competitive?COMPETITIVE_MODS.contains(mod.slug()):FPS_MODS.contains(mod.slug())||GpuRenderer.autoEnable(mod.slug(),preset,hw));
+                if(GpuRenderer.autoEnable(mod.slug(),preset,hw))notes.add(GpuRenderer.NOTE);
             });
             toggles.forEach((group,box)->{
                 if(competitive)box.setSelected(COMPETITIVE_GROUPS.contains(group)||box.isSelected()&&Set.of("zoom","maps","iris","essential","fadeless").contains(group));

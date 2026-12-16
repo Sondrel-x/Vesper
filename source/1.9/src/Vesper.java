@@ -679,6 +679,11 @@ public final class Vesper extends JFrame {
                     if(!busy&&p.equals(profile()))status.setText(result);
                     if(code!=0){
                         var crash=CrashReport.find(p,started);
+                        if(GpuRenderer.blamed(p,crash)&&JOptionPane.showOptionDialog(this,result+"\n"+crash.summary()+"\n\nThis crash points at Nvidium, the GPU terrain renderer. Turn it off for this profile? Sodium's own renderer takes over and you can switch Nvidium back on under Content.",
+                            "Vesper Launcher",JOptionPane.YES_NO_OPTION,JOptionPane.ERROR_MESSAGE,null,new String[]{"Turn off Nvidium","Show details"},"Turn off Nvidium")==0){
+                            safe(()->{GpuRenderer.disable(p);status.setText("Nvidium turned off for "+p.name()+". Press Play to try again.");});
+                            return;
+                        }
                         String detail=crash==null?"Open the Vesper launch log for startup errors.":crash.summary();
                         String[] choices=crash==null?new String[]{"Open launch log","Copy cleaned log","Close"}:new String[]{"Open crash report","Open launch log","Copy cleaned log","Close"};
                         int choice=JOptionPane.showOptionDialog(this,result+"\n"+detail,
