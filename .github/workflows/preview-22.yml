@@ -9,6 +9,7 @@ permissions:
   contents: read
 env:
   VESPER_VERSION: '2.2'
+  GH_TOKEN: ${{ github.token }}
 jobs:
   compile:
     runs-on: ubuntu-24.04
@@ -82,7 +83,12 @@ jobs:
         run: |
           mkdir -p ~/.cache/vesper-base
           f=~/.cache/vesper-base/base.exe
-          [ -s "$f" ] || curl -fLsS --retry 6 --retry-all-errors --retry-delay 10 https://github.com/Sondrel-x/Vesper/releases/download/v1.6/Vesper-Launcher-Setup-1.6-Windows-x64.exe -o "$f"
+          ls -la ~/.cache/vesper-base || true
+          if [ ! -s "$f" ]; then
+            # Authenticated release download: anonymous github.com downloads get rate limited.
+            gh release download v1.6 -R "$GITHUB_REPOSITORY" -p Vesper-Launcher-Setup-1.6-Windows-x64.exe -O "$f" ||
+              curl -fLsS --retry 6 --retry-all-errors --retry-delay 10 https://github.com/Sondrel-x/Vesper/releases/download/v1.6/Vesper-Launcher-Setup-1.6-Windows-x64.exe -o "$f"
+          fi
           echo "68afed7107db052c3a216590e5d54828632b34da32e9c6c9c42d165d27e63a6d  $f" | sha256sum -c -
           echo "VESPER_BASE_EXE=$f" >> "$GITHUB_ENV"
           echo "VESPER_VENDOR_CACHE=$HOME/.cache/vesper-base" >> "$GITHUB_ENV"
@@ -144,7 +150,12 @@ jobs:
         run: |
           mkdir -p ~/.cache/vesper-base
           f=~/.cache/vesper-base/base.exe
-          [ -s "$f" ] || curl -fLsS --retry 6 --retry-all-errors --retry-delay 10 https://github.com/Sondrel-x/Vesper/releases/download/v1.6/Vesper-Launcher-Setup-1.6-Windows-x64.exe -o "$f"
+          ls -la ~/.cache/vesper-base || true
+          if [ ! -s "$f" ]; then
+            # Authenticated release download: anonymous github.com downloads get rate limited.
+            gh release download v1.6 -R "$GITHUB_REPOSITORY" -p Vesper-Launcher-Setup-1.6-Windows-x64.exe -O "$f" ||
+              curl -fLsS --retry 6 --retry-all-errors --retry-delay 10 https://github.com/Sondrel-x/Vesper/releases/download/v1.6/Vesper-Launcher-Setup-1.6-Windows-x64.exe -o "$f"
+          fi
           echo "68afed7107db052c3a216590e5d54828632b34da32e9c6c9c42d165d27e63a6d  $f" | sha256sum -c -
           echo "VESPER_BASE_EXE=$f" >> "$GITHUB_ENV"
           echo "VESPER_VENDOR_CACHE=$HOME/.cache/vesper-base" >> "$GITHUB_ENV"
