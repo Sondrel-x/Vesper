@@ -230,7 +230,11 @@ final class PerformancePage {
                 table.add(Vesper.label(switch(c[5]){case "low-latency"->"ZGC";case "plain"->"Java defaults";case "balanced"->"Balanced";default->c[5];},13,false));
             }
             card.body.add(table);
-            card.body.add(HomePage.muted("Lows matter more than the average for smoothness. Compare runs in the same place.",12),BorderLayout.SOUTH);
+            var south=new JPanel();south.setOpaque(false);south.setLayout(new BoxLayout(south,BoxLayout.Y_AXIS));
+            south.add(HomePage.muted("Lows matter more than the average for smoothness. Compare runs in the same place.",12));
+            // Recommendations come only from runs measured on this computer (BenchmarkAdvisor); no estimates.
+            for(String line:BenchmarkAdvisor.lines(p.game())){south.add(HomePage.gap(2));south.add(HomePage.muted("<html>"+line.replace("&","&amp;").replace("<","&lt;")+"</html>",12));}
+            card.body.add(south,BorderLayout.SOUTH);
         }
         card.setMaximumSize(new Dimension(Integer.MAX_VALUE,card.getPreferredSize().height));
         return card;
