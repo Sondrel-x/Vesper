@@ -287,6 +287,20 @@ def tuning_args(mode, memory_gb, java_feature=25):
     if r.returncode: sys.exit("Tuning.jvm failed: " + r.stderr[:800])
     return [l.strip() for l in r.stdout.splitlines() if l.strip()]
 
+def repair_csv(bench):
+    """A benchmark CSV whose first line is not the header (left by an older runner's restore bug) would make every new
+    row unreadable: put the game's own header back (taken from Benchmark.java) and keep the data rows."""
+    if not bench.exists(): return
+    lines = bench.read_text(encoding="utf-8").splitlines()
+    if lines and lines[0].startswith("time,average_fps"): return
+    src = (BASE / "hud" / "src" / "vesper" / "hud" / "Benchmark.java").read_text(encoding="utf-8")
+    m = re.search(r'String header="(time,[^"]*)"\s*\+"([^"]*)"\s*\+"([^"]*)"', src)
+    if not m: return
+    header = "".join(m.groups())
+    rows = [l for l in lines if l.strip() and not l.startswith("time,")]
+    bench.write_text("\n".join([header] + rows) + "\n", encoding="utf-8")
+    print("Repaired benchmark CSV header in", bench)
+
 def crash_doctor(run, start, dest):
     """Diagnose a failed run with the launcher's own CrashDoctor (src/CrashDoctor.java), so the runner and the
     launcher agree. Writes diagnosis.json into the results folder and returns the findings (or [])."""
@@ -461,6 +475,7 @@ def _run_locked(a, spec, exclude):
     if world and a.quickplay:
         cmd += ["--quickPlaySingleplayer", world]
     bench = run / "vesper-benchmarks.csv"
+    repair_csv(bench)
     before = bench.read_text(encoding="utf-8").splitlines() if bench.exists() else []
     print(f"Running {a.setup} ({len(list((run / 'mods').glob('*.jar')))} mods) in {run}", flush=True)
     status = "unknown"
