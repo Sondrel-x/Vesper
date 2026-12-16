@@ -34,6 +34,7 @@ class ThemeTest{
                 var bg=new CustomTheme.Background();bg.add(studio.themes());
                 CustomTheme.style(bg);render(bg,820,476);
             }
+            CustomTheme.active=saved;
             var bg=new CustomTheme.Background();var b=Look.button("Launch",true);var orig=b.getBackground();
             b.putClientProperty("launch",true);bg.add(b);CustomTheme.style(bg);
             assert b.getBackground().equals(saved.colors[10]);
