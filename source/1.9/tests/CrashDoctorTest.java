@@ -43,6 +43,12 @@ public class CrashDoctorTest {
                 assert finding.fixes().stream().map(CrashDoctor.Fix::target).toList()
                         .equals(List.of("fabric-api","yet_another_config_lib_v3")):finding;
         }
+        var ids=List.of("xaerominimap","xaerolib","sodium","fabric-api","c2me-base");
+        assert "xaerolib".equals(CrashDoctor.modFor("xaero.lib.common.event.CommonEvents",ids));
+        assert "sodium".equals(CrashDoctor.modFor("net.caffeinemc.mods.sodium.client.render.Foo",ids));
+        assert CrashDoctor.modFor("org.example.unknown.Thing",ids)==null;
+        // A warning stack trace in a log without a crash report never blames a mod.
+        assert CrashDoctor.diagnose(List.of("[WARN] oops","java.lang.RuntimeException: x","\tat xaero.lib.common.Foo.bar(Foo.java:1)"),List.of()).isEmpty();
         Path log=dir.resolve("loader-and-java.log");
         var out=new ByteArrayOutputStream();
         PrintStream saved=System.out;

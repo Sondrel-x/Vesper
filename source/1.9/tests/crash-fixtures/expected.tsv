@@ -11,3 +11,4 @@ opengl-init.log	OPENGL_INIT	UPDATE_DRIVER
 shader-compile.log	SHADER_COMPILE	DISABLE_SHADERS	sodium
 invalid-config.log	INVALID_CONFIG	RESET_CONFIG	config/voxy-config.json
 clean-exit.log	NONE		
+crash-xaero-registry.txt	MOD_CRASH	DISABLE_MOD	xaerolib

@@ -126,17 +126,19 @@ final class CrashRepair {
     }
     /** Installed top-level mods: id -> "version\tjar", plus "id@version" entries so duplicates can be told apart. */
     static Map<String,String> installed(Engine.Profile p){
-        var out=new LinkedHashMap<String,String>();
+        var out=new LinkedHashMap<String,String>();var nested=new LinkedHashMap<String,String>();
         Path dir=p.game().resolve("mods");
         if(!Files.isDirectory(dir))return out;
         try(var s=Files.list(dir)){
             for(Path jar:s.filter(f->f.toString().endsWith(".jar")).sorted().toList())try{
-                for(var m:Compatibility.read(jar))if(!m.nested()){
+                for(var m:Compatibility.read(jar)){
                     String v=m.version()+"\t"+jar.getFileName();
+                    if(m.nested()){nested.putIfAbsent(m.id(),v);continue;} // a bundled library maps to the jar that carries it
                     out.putIfAbsent(m.id(),v);out.put(m.id()+"@"+m.version(),v);
                 }
             }catch(Exception ignored){}
         }catch(IOException ignored){}
+        nested.forEach(out::putIfAbsent);
         return out;
     }
 }

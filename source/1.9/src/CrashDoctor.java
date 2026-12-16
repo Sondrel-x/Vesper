@@ -38,6 +38,11 @@ public final class CrashDoctor {
     private final Map<String,Problem> problems = new LinkedHashMap<>();
     private String report;
     private final Set<String> shaders = new LinkedHashSet<>();
+    private String culprit, culpritFrame;
+    private static final Pattern FRAME = pattern("^\\s+at (?:[\\w.-]+//)?([\\w$]+(?:\\.[\\w$]+)+)\\.[\\w$<>]+\\(");
+    private static final Pattern MOD_LINE = pattern("^\\t\\t+([a-z0-9_-]+): ");
+    private static final List<String> FRAMEWORK = List.of("java.","javax.","jdk.","sun.","com.sun.","net.minecraft.","com.mojang.",
+            "net.fabricmc.","org.spongepowered.","com.llamalad7.","it.unimi.","org.lwjgl.","com.google.","org.joml.","io.netty.","org.slf4j.","org.apache.");
 
     private Problem add(String cause,String summary,String line,Fix... fixes){
         Problem p=problems.computeIfAbsent(cause,k->new Problem(summary));
@@ -129,6 +134,45 @@ public final class CrashDoctor {
             add("NATIVE_CRASH","Java crashed in native code.",lines.stream().filter(s->s.contains("EXCEPTION_") || s.contains("SIGSEGV")).findFirst().orElse(name),
                     fix("UPDATE_DRIVER","",2));
         scan(lines);
+        if(culprit==null)culprit(lines);
+    }
+    /** A log only counts for the culprit rule from a printed crash report on, so warnings with stack traces are ignored. */
+    private void reportIn(List<String> lines){
+        for(int i=0;i<lines.size();i++)if(lines.get(i).contains("---- Minecraft Crash Report ----")){
+            if(culprit==null)culprit(lines.subList(i,lines.size()));
+            return;
+        }
+    }
+    /** First stack frame outside Java, Minecraft and the loader, matched to a mod id from the report's own mod list. */
+    private void culprit(List<String> lines){
+        var ids=new ArrayList<String>();boolean mods=false;
+        for(String line:lines){
+            if(line.strip().startsWith("Fabric Mods:")){mods=true;continue;}
+            if(mods){var m=MOD_LINE.matcher(line);if(m.find())ids.add(m.group(1));else if(!line.isBlank()&&!line.startsWith("\t\t"))mods=false;}
+        }
+        int frames=0;
+        for(String line:lines){
+            var m=FRAME.matcher(line);if(!m.find())continue;
+            if(++frames>40)break;
+            String cls=m.group(1);
+            if(FRAMEWORK.stream().anyMatch(cls::startsWith))continue;
+            String id=modFor(cls,ids);
+            if(id!=null){culprit=id;culpritFrame=line.strip();return;}
+        }
+    }
+    /** Longest mod id equal to a run of leading package segments joined without dots (xaero.lib.common -> xaerolib). */
+    static String modFor(String cls,List<String> ids){
+        String[] seg=cls.split("\\.");String best=null;
+        for(int start=0;start<seg.length-1;start++){
+            var joined=new StringBuilder();
+            for(int i=start;i<seg.length-1;i++){
+                joined.append(seg[i].toLowerCase(Locale.ROOT));
+                String key=joined.toString();
+                for(String id:ids){String n=id.replace("-","").replace("_","");
+                    if(n.length()>=4&&n.equals(key)&&(best==null||n.length()>best.replace("-","").replace("_","").length()))best=id;}
+            }
+        }
+        return best;
     }
 
     private List<Finding> result(){
@@ -137,6 +181,8 @@ public final class CrashDoctor {
             shader.fixes.add(fix("DISABLE_SHADERS",shaders.stream().findFirst().orElse(""),0));
             for(String id:shaders)shader.fixes.add(fix("DISABLE_MOD",id,1));
         }
+        if(problems.isEmpty() && culprit!=null)
+            add("MOD_CRASH","The mod "+culprit+" crashed the game.",culpritFrame,fix("DISABLE_MOD",culprit,1),fix("BISECT","",1));
         if(problems.isEmpty() && report!=null)
             add("UNKNOWN_CRASH","The crash report has no recognized cause.",report,fix("BISECT","",1));
         return problems.entrySet().stream().map(e->{
@@ -149,6 +195,7 @@ public final class CrashDoctor {
     public static List<Finding> diagnose(List<String> logLines,List<Path> crashFiles){
         var doctor=new CrashDoctor();
         doctor.scan(logLines);
+        doctor.reportIn(logLines);
         for(Path file:crashFiles)try{doctor.crash(file);}catch(IOException ignored){}
         return doctor.result();
     }
@@ -179,7 +226,9 @@ public final class CrashDoctor {
         try{
             if(args.length==0)throw new IOException("Usage: CrashDoctor <log file> [crash files...]");
             var doctor=new CrashDoctor();
-            doctor.scan(lines(Path.of(args[0])));
+            var first=lines(Path.of(args[0]));
+            doctor.scan(first);
+            doctor.reportIn(first);
             for(int i=1;i<args.length;i++)doctor.crash(Path.of(args[i]));
             System.out.println(json(doctor.result()));
         }catch(IOException | InvalidPathException ex){
