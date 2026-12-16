@@ -114,6 +114,11 @@ def report(batch):
             # A benefit from removal means the removed item hurts performance.
             first = next((x for x in effects if x), 0)
             verdict = {1: "hurts", -1: "helps", 0: "no measurable effect"}[first]
+            if not first:
+                # Too few runs for p < 0.05, but the average's bootstrap CI excludes zero: report the direction.
+                avg = analyze.compare(data["base"], data[name], "average_fps")
+                if avg and (avg["ci"][0] > 0 or avg["ci"][1] < 0):
+                    verdict = ("likely hurts" if avg["ci"][0] > 0 else "likely helps") + f" (CI excludes 0; needs >=5 runs to confirm)"
             if first and -first in effects:
                 verdict += " (mixed effects)"
             if min(s["runs"], base["runs"]) < 2:
