@@ -4,27 +4,47 @@ A test build of the next Vesper release. It updates your existing Vesper
 install in place: profiles, accounts, worlds and settings stay where they are.
 
 ## Performance
-- **Optimal FPS is one tested stack.** On top of the core mods (Sodium, Lithium,
-  FerriteCore, ImmediatelyFast, Entity Culling, More Culling, Dynamic FPS) it adds
-  Sodium Extra, ScalableLux, ModernFix, Krypton and FastQuit. The 40-odd overlapping
-  alternatives moved into an "advanced performance mods" drawer. The preset has an
-  Undo button.
-- **Java tuning.** Games now start with a tuned G1 collector and a fixed heap
-  instead of Java's server defaults, which cuts collector pauses (the periodic
-  frame spikes). ZGC and plain Java defaults are options per profile. Java 25
-  profiles use compact object headers.
-- **Memory recommendation.** "Recommend" next to Game memory picks a limit from the
-  computer's RAM and the profile's mods (never more than half the RAM).
-- Removed AsyncParticles (archived upstream) and the OptiPainting build made for
-  1.21.10. Mobile no longer turns BadOptimizations on by default.
+- **OneClient 2.15's full 1.21.11 performance list.** Updated Fabric API,
+  ImmediatelyFast, Entity Culling, C2ME, Gnetum, Ixeris and Voice Chat to the
+  builds OneClient ships, and added Debugify, Very Many Players, Sodium Shadowy
+  Path Blocks, Log Cleaner and Structure Layout Optimizer to Optimal FPS (the
+  "Extended performance set" switch). Cull Fewer Leaves, Sciophobia and Faster
+  Shadow Mapper (with shaders) are in the advanced drawer.
+- **Per-OS fixes like OneClient:** Windows Priority Boost on Windows, macOS
+  input fixes on Mac (plus GLA and Slipstream on Apple Silicon with macOS 15.4+
+  when Optimal FPS is on), and the keyboard fix on Linux.
+- Sodium stays on 0.8.12 because Voxy (distant terrain) doesn't accept newer
+  builds yet. Polydium is left out: its licence forbids use in other clients.
+  Tekst is left out because OneClient's build needs Polydium.
+- Dependencies come from each jar's own fabric.mod.json, checked on every
+  build, so a preset always installs what its mods need.
+- **Optimal FPS is one tested stack** with an Undo button; the overlapping
+  alternatives live in an "advanced performance mods" drawer.
+- **Java tuning.** Tuned G1 by default (fewer collector pauses), ZGC or plain
+  Java defaults per profile. **Recommend** next to Game memory picks a limit
+  from your RAM and mods.
 
 ## Look and feel
-- New default theme, **Nightfall**, in Vesper violet. Tide, Solstice, Ion and
-  Custom themes are still there; built-in themes now tint every surface to match.
-- Inter font, rounded cards, eased hover fades, smooth scrolling, a compact top
-  navigation and focus rings that only show when you use the keyboard.
-- The in-game HUD menu and wardrobe use your launcher theme colours, with rounded panels, hover fades and a short
-  open animation.
+- **Whole launcher reworked to feel clean and smooth**, with the navigation
+  kept at the top: one calm background per theme, flat cards with a hairline
+  edge, solid accent buttons and outline secondary buttons, text-only top
+  navigation with a soft pill for the current page.
+- **Settings are tidy rows**: a title, a short description and a switch or
+  button on the right, grouped into Game, Profile, Worlds, Maintenance, Privacy.
+- **Preset options** is a clean list with headings and one-line explanations
+  (the spacing bug from Preview 01 is fixed).
+- Dialogs, menus, sliders and progress bars follow your theme.
+- Nightfall from Preview 01 is gone: Tide is the default again, and Solstice,
+  Ion and fully custom themes with background images are unchanged.
+
+## New in Preview 02
+- **Ctrl/Cmd+K** jumps to search. Search boxes have a clear button.
+- **Packs from Minecraft:** "From Minecraft..." copies resource packs and
+  shaders from your normal .minecraft folder into a profile.
+- **Launch from a shortcut:** `Vesper.exe --launch "Profile name"`.
+- **Environment variables** for one profile or all profiles (Settings > Game).
+- **Linux:** GameMode and MangoHud switches.
+- Screenshots have an Open folder button.
 
 ## Cosmetics
 - Headwear and halos are rebuilt with smooth surfaces: curves are resampled,
@@ -72,9 +92,10 @@ install in place: profiles, accounts, worlds and settings stay where they are.
   display.
 
 ## Please test
+0. Look over Settings and Performance > Preset options. Anything cramped or misaligned?
 1. Launch an existing profile. Does it still sign in and start?
 2. Open Performance > Preset options and press Optimal FPS, then Undo.
 3. Compare FPS and stutter with Java tuning on Balanced and on Java defaults.
 4. Try a few headwear and halo pieces in the wardrobe (Right Shift > Wardrobe).
-5. Switch between all five themes, including Custom.
+5. Switch between Tide, Solstice, Ion and Custom.
 6. Try Update all on a profile with Modrinth mods, and the Screenshots page.
