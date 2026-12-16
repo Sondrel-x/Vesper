@@ -7,6 +7,7 @@ Per config (valid runs only): runs, median average FPS, 1% and 0.1% lows, p99 / 
 GC time, process CPU %, RAM, GPU %, VRAM used by the game, startup (JVM start -> title screen) when the engine reported
 it, and the paused-menu FPS when the GUI self-test ran. Use --recommend to compare measured FPS and lows.
 """
+import re
 import itertools, math, random
 import argparse, csv, json, statistics as st, sys
 from pathlib import Path
@@ -224,7 +225,9 @@ def main():
     print(FOOTNOTE)
     print("lows! means average FPS rose significantly while at least one low fell significantly.")
     world = str(state.get("world", ""))
-    if "seed-" not in world.replace("\\", "/").split("/")[-1]:  # normal fixed-seed templates are named seed-<n>
+    parts = world.replace("\\", "/").rstrip("/").split("/")
+    # Only the runner's own normal-terrain templates (.../worlds/seed-<n>) count; any other world keeps the caveat.
+    if not (len(parts) >= 2 and parts[-2] == "worlds" and re.fullmatch(r"seed-\d+", parts[-1])):
         print("World:", world or "unknown", "- if this is a superflat world, absolute FPS is higher than in real terrain"
               " and terrain/entity mods are under-tested.")
     else:
