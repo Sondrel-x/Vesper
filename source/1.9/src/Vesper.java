@@ -659,15 +659,18 @@ public final class Vesper extends JFrame {
             }
         }.execute();
     }
-    void runGame(Engine.Profile p,boolean demo)throws Exception{
+    void runGame(Engine.Profile p,boolean demo)throws Exception{runGame(p,demo,null);}
+    /** server: a multiplayer address to join on start (party "Join"), or null; it applies to this launch only. */
+    void runGame(Engine.Profile p,boolean demo,String server)throws Exception{
         if(p==null||busy)return;
+        if(server!=null&&!Game.validServer(server))throw new IllegalArgumentException("That server address can't be joined from here.");
         if(running.containsKey(p.dir())&&running.get(p.dir()).isAlive()){status.setText("Minecraft is already running for this profile.");return;}
         if(!demo&&!Files.exists(accounts.vault())&&accounts.client().isBlank()){accountSetup();if(accounts.client().isBlank())return;}
         int ram=Integer.parseInt(personal(p).getProperty("ram",Tuning.defaultMemory()));
         long started=System.currentTimeMillis();
         work(demo?"Preparing demo…":"Connecting your Minecraft account…",updates->{
             var user=demo?Accounts.Session.trial():Files.exists(accounts.vault())?accounts.forPlay():accounts.connect(accounts.client());
-            updates.accept("Preparing "+p.name()+"…");if(!demo)accountSetting("player",user.name());e.prepare(p,updates);Compatibility.check(e,p,updates);var proc=new Game(e.base,p).launch(p,user,ram,updates);
+            updates.accept("Preparing "+p.name()+"…");if(!demo)accountSetting("player",user.name());e.prepare(p,updates);Compatibility.check(e,p,updates);var proc=new Game(e.base,p).join(demo?null:server).launch(p,user,ram,updates);
             try { GamePresence.register(e.base,proc); } catch(Exception ex){updates.accept("Discord activity: "+message(ex));}
             SwingUtilities.invokeLater(()->{
                 running.put(p.dir(),proc);

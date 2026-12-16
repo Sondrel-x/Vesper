@@ -26,10 +26,15 @@ public final class ServerStatus {
         if(java.util.Objects.equals(server,last))return;
         last=server;
         String json="{\"server\":"+(server==null?"null":"\""+server+"\"")+",\"pid\":"+ProcessHandle.current().pid()+"}";
+        Path tmp=null;
         try{
-            Path dir=mc.field_1697.toPath(),tmp=dir.resolve("vesper-session.json.tmp");
+            // A new, uniquely named file (never an existing path or link), then an atomic replace.
+            Path dir=mc.field_1697.toPath();
+            tmp=Files.createTempFile(dir,"vesper-session",".tmp");
             Files.writeString(tmp,json,StandardCharsets.UTF_8);
             Files.move(tmp,dir.resolve("vesper-session.json"),StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);
+            tmp=null;
         }catch(Exception ignored){last="\u0000";}
+        finally{if(tmp!=null)try{Files.deleteIfExists(tmp);}catch(Exception ignored){}}
     }
 }

@@ -15,15 +15,25 @@ class PartyTest {
     static String id(String name)throws Exception{
         return HexFormat.of().formatHex(MessageDigest.getInstance("MD5").digest(name.toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8)));
     }
+    /** Every request body sent, by player name ("Alice /social/presence" -> last body). */
+    static final Map<String,JsonObject> sent=new java.util.concurrent.ConcurrentHashMap<>();
+    static final Map<String,Integer> signIns=new java.util.concurrent.ConcurrentHashMap<>();
     static Party client(URI service,String name)throws Exception{
-        var http=new Party.Http(service);
         var session=new Accounts.Session(name,id(name),"token-"+name,"app","",false);
+        return client(service,Files.createTempDirectory("party-"+name),()->session);
+    }
+    static Party client(URI service,Path dir,java.util.function.Supplier<Accounts.Session> who){
+        var http=new Party.Http(service);
         Party.Transport t=new Party.Transport(){
-            public JsonObject post(String path,JsonObject body,String bearer)throws IOException{return http.post(path,body,bearer);}
+            public JsonObject post(String path,JsonObject body,String bearer)throws IOException{
+                var s=who.get();if(s!=null)sent.put(s.name()+" "+path,body.deepCopy());
+                if(path.equals("/verify"))signIns.merge(body.get("name").getAsString(),1,Integer::sum);
+                return http.post(path,body,bearer);}
             public void mojangJoin(String accessToken,String uuid,String serverId){/* faked: the harness accepts any join */}
         };
-        return new Party(Files.createTempDirectory("party-"+name),t,()->session);
+        return new Party(dir,t,who);
     }
+    static boolean uploaded(String who){var b=sent.get(who+" /social/presence");return b!=null&&!b.get("server").isJsonNull();}
     static IOException fails(Vesper.Action a)throws Exception{
         try{a.run();}catch(IOException ex){return ex;}
         throw new AssertionError("expected the service to refuse");
@@ -67,6 +77,13 @@ class PartyTest {
             alice.presence("in-game","play.example.net",false,"windows");
             b=bob.presence("in-game","bob.example.net:25570",false,"windows");
             a=alice.presence("in-game","play.example.net",false,"windows");
+            check(!uploaded("Bob"),"an unshared server never leaves Bob's computer: "+sent.get("Bob /social/presence"));
+            check(uploaded("Alice"),"the party leader's server is sent");
+            carol.presence("in-game","carol.example.net",false,"windows");
+            check(!uploaded("Carol"),"no party, no sharing: no server sent");
+            carol.presence("in-game","carol.example.net",true,"windows");
+            check(uploaded("Carol"),"sent once Carol opts in");
+            carol.presence("online",null,false,"windows");
             check(b.party()!=null&&b.party().members().size()==2&&b.party().leads(A),"Bob is in Alice's party: "+b.party());
             check("play.example.net".equals(b.party().leaderMember().orElseThrow().server()),"members see the leader's server: "+b.party());
             check(a.party().members().stream().filter(m->Party.same(m.uuid(),B)).allMatch(m->m.server()==null),"Bob's server is private: "+a.party());
@@ -88,6 +105,29 @@ class PartyTest {
             check(!bob.friends().containsKey(A),"removed locally");
             a=alice.presence("online",null,false,"windows");
             check(a.friends().stream().noneMatch(f->Party.same(f.uuid(),B)),"Alice no longer sees Bob: "+a.friends());
+            // Switching accounts in the same folder: the old player's token, state and friends are dropped.
+            Path shared=Files.createTempDirectory("party-switch");
+            var who=new Accounts.Session[]{new Accounts.Session("Erin",id("Erin"),"t","app","",false)};
+            var switching=client(service,shared,()->who[0]);
+            switching.presence("online",null,false,"windows");switching.request(A,"Alice");
+            check(switching.friends().containsKey(A)&&Party.same(switching.me(),id("Erin")),"Erin signed in with a friend");
+            who[0]=new Accounts.Session("Finn",id("Finn"),"t","app","",false);
+            switching.presence("online",null,false,"windows");
+            check(Party.same(switching.me(),id("Finn"))&&switching.friends().isEmpty(),"Finn starts with his own empty list: "+switching.friends());
+            check(signIns.getOrDefault("Finn",0)==1,"Finn signed in with his own token");
+            who[0]=null;
+            check(fails(()->switching.presence("online",null,false,"windows")).getMessage().contains("Sign in"),"signed out");
+            check(switching.me()==null&&switching.last().party()==null&&switching.friends().isEmpty(),"nothing of the old player is kept on screen");
+
+            // A friends list that can't be read is never replaced by a partial one.
+            Path broken=Files.createTempDirectory("party-broken");
+            var ginaSession=new Accounts.Session("Gina",id("Gina"),"t","app","",false);var gina=client(service,broken,()->ginaSession);
+            Files.createDirectories(broken.resolve("friends-"+id("Gina")+".properties")); // unreadable as a file
+            check(fails(()->gina.request(A,"Alice")).getMessage().contains("friends list"),"unreadable list stops the change");
+            check(Files.isDirectory(broken.resolve("friends-"+id("Gina")+".properties")),"and leaves it alone");
+
+            check(Game.validServer("play.example.net:25565")&&Game.validServer("[::1]:25565"),"server addresses");
+            check(!Game.validServer("--demo")&&!Game.validServer("a b")&&!Game.validServer("x;y"),"no launch options in an address");
             System.out.println("Party client verified against the service (friends, invites, leader, members, servers, privacy).");
         }finally{node.destroy();}
     }

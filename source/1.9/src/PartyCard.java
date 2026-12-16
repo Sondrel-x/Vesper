@@ -104,7 +104,7 @@ final class PartyCard {
             var leader=group.leaderMember().orElse(null);
             var actions=new JPanel(new GridLayout(1,0,8,0));actions.setOpaque(false);
             if(!lead&&leader!=null&&leader.server()!=null){
-                actions.add(button("Join "+leader.name(),true,()->{if(app.busy)return;Game.quickPlayServer=leader.server();try{app.runGame(p,false);}finally{if(!app.busy)Game.quickPlayServer=null;}},app));
+                actions.add(button("Join "+leader.name(),true,()->app.runGame(p,false,leader.server()),app));
             }
             actions.add(button(lead?"Disband":"Leave",false,()->act(app,lead?client::disband:client::leave),app));
             card.body.add(actions,BorderLayout.SOUTH);

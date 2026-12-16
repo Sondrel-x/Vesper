@@ -38,73 +38,116 @@ final class Party {
         void mojangJoin(String accessToken,String uuid,String serverId)throws IOException;
     }
 
-    private final Path store;
+    private final Path dir;
     private final Transport net;
     private final Supplier<Accounts.Session> account;
-    private String token;
+    /** Held only by background calls while signing in; the UI thread never takes it (the service may take a minute to wake). */
+    private final Object auth=new Object();
+    /** Guards the friends file; never held across network calls. */
+    private final Object files=new Object();
+    private String token,tokenFor;
+    // What the UI draws: always from the last completed background call, never computed on the UI thread.
+    private volatile String me;
     private volatile Snapshot last=Snapshot.EMPTY;
+    private volatile Map<String,String> known=Map.of();
 
+    /** Network calls (and the account lookup) must run off the Swing thread; last(), me() and friends() are safe anywhere. */
     Party(Path accountDir,Transport net,Supplier<Accounts.Session> account){
-        store=accountDir.resolve("friends.properties");this.net=net;this.account=account;
+        dir=accountDir;this.net=net;this.account=account;
     }
     Snapshot last(){return last;}
-    String me(){var s=account.get();return s==null?null:dashed(s.uuid());}
+    /** The signed-in player as of the last call (null before the first). */
+    String me(){return me;}
+    /** The friends list as of the last call (uuid -> last known name). */
+    Map<String,String> friends(){return known;}
 
-    // ---- Local friends list (uuid -> last known name) ------------------------------------
-    synchronized Map<String,String> friends(){
-        var out=new TreeMap<String,String>();
-        try{Engine.read(store).forEach((k,v)->out.put(k.toString(),v.toString()));}catch(IOException missing){}
-        return out;
+    /** The current account, once per operation. A different player than before drops the old token and state. */
+    private Accounts.Session session()throws IOException{
+        var s=account.get();
+        if(s==null||s.demo()){forget(null);throw new IOException("Sign in with a Microsoft account to use friends and parties.");}
+        String id=dashed(s.uuid());
+        if(!id.matches("[a-f0-9]{32}"))throw new IOException("This Minecraft account has no valid player id.");
+        if(!id.equals(me)){forget(id);known=Map.copyOf(load(id));}
+        return s;
     }
-    private synchronized void keep(String uuid,String name,boolean add)throws IOException{
-        var p=new Properties();friends().forEach(p::setProperty);
-        if(add){if(!p.containsKey(dashed(uuid))&&p.size()>=MAX_FRIENDS)throw new IOException("Your friends list is full ("+MAX_FRIENDS+").");
-            p.setProperty(dashed(uuid),name==null?"":name);}
-        else p.remove(dashed(uuid));
-        Files.createDirectories(store.getParent());Engine.save(store,p);
+    private void forget(String now){synchronized(auth){token=null;tokenFor=null;}me=now;last=Snapshot.EMPTY;known=Map.of();}
+
+    // ---- Local friends list, one file per player ----------------------------------------
+    private Path store(String id){return dir.resolve("friends-"+id+".properties");}
+    /** A missing file is an empty list; any other read failure stops the operation so a partial list is never saved over it. */
+    private Map<String,String> load(String id)throws IOException{
+        synchronized(files){
+            var out=new TreeMap<String,String>();
+            try{Engine.read(store(id)).forEach((k,v)->out.put(k.toString(),v.toString()));}
+            catch(NoSuchFileException missing){}
+            catch(IOException ex){throw new IOException("Could not read your friends list ("+ex.getMessage()+").",ex);}
+            return out;
+        }
+    }
+    private void keep(String id,String uuid,String name,boolean add)throws IOException{
+        synchronized(files){
+            var current=load(id);var p=new Properties();current.forEach(p::setProperty);
+            if(add){if(!p.containsKey(dashed(uuid))&&p.size()>=MAX_FRIENDS)throw new IOException("Your friends list is full ("+MAX_FRIENDS+").");
+                p.setProperty(dashed(uuid),name==null?"":name);}
+            else p.remove(dashed(uuid));
+            Files.createDirectories(dir);Engine.save(store(id),p);
+            if(id.equals(me)){var copy=new TreeMap<String,String>();p.forEach((k,v)->copy.put(k.toString(),v.toString()));known=Map.copyOf(copy);}
+        }
     }
 
     // ---- Presence and actions -----------------------------------------------------------
     /** Heartbeat: status is online, in-game or idle; server is a multiplayer address (host[:port]) or null. */
     Snapshot presence(String status,String server,boolean shareServer,String platform)throws IOException{
+        var s=session();String id=dashed(s.uuid());
         var body=new JsonObject();body.addProperty("v",1);body.addProperty("platform",platform);body.addProperty("status",status);
-        if(server==null)body.add("server",JsonNull.INSTANCE);else body.addProperty("server",server);
+        // The address leaves this computer only if the player shares it, or leads a party (whose members always see it).
+        var group=last.party();boolean leading=group!=null&&group.leads(id);
+        if(server==null||!(shareServer||leading))body.add("server",JsonNull.INSTANCE);else body.addProperty("server",server);
         body.addProperty("shareServer",shareServer);
-        var list=new JsonArray();friends().keySet().forEach(list::add);body.add("friends",list);
-        var answer=call("/social/presence",body);
-        var snap=parse(answer);
+        var mine=load(id);
+        var list=new JsonArray();mine.keySet().forEach(list::add);body.add("friends",list);
+        var snap=parse(call(s,"/social/presence",body));
         // Keep names fresh (players can rename) for friends the service confirmed.
-        for(var f:snap.friends())if(f.name()!=null&&!f.name().isBlank()&&!f.name().equals(friends().get(dashed(f.uuid()))))keep(f.uuid(),f.name(),true);
-        last=snap;return snap;
+        for(var f:snap.friends())if(f.name()!=null&&!f.name().isBlank()&&mine.containsKey(dashed(f.uuid()))&&!f.name().equals(mine.get(dashed(f.uuid()))))keep(id,f.uuid(),f.name(),true);
+        if(id.equals(me))last=snap; // an answer for a player who has since signed out is dropped
+        // Just became leader (created a party, or was promoted): send the server now rather than on the next heartbeat.
+        if(server!=null&&!shareServer&&!leading&&id.equals(me)&&snap.party()!=null&&snap.party().leads(id))return presence(status,server,shareServer,platform);
+        return snap;
     }
-    void request(String uuid,String name)throws IOException{call("/social/request",with("uuid",dashed(uuid)));keep(uuid,name,true);}
+    void request(String uuid,String name)throws IOException{var s=session();call(s,"/social/request",with("uuid",dashed(uuid)));keep(dashed(s.uuid()),uuid,name,true);}
     void respond(String uuid,String name,boolean accept)throws IOException{
-        var b=with("uuid",dashed(uuid));b.addProperty("accept",accept);call("/social/respond",b);
-        if(accept)keep(uuid,name,true);
+        var s=session();var b=with("uuid",dashed(uuid));b.addProperty("accept",accept);call(s,"/social/respond",b);
+        if(accept)keep(dashed(s.uuid()),uuid,name,true);
     }
-    void remove(String uuid)throws IOException{keep(uuid,null,false);try{call("/social/remove",with("uuid",dashed(uuid)));}catch(IOException offline){/* removed locally either way */}}
-    void create()throws IOException{call("/party/create",new JsonObject());}
-    void invite(String uuid)throws IOException{call("/party/invite",with("uuid",dashed(uuid)));}
-    void answer(String party,boolean accept)throws IOException{var b=with("party",party);b.addProperty("accept",accept);call("/party/respond",b);}
-    void leave()throws IOException{call("/party/leave",new JsonObject());}
-    void kick(String uuid)throws IOException{call("/party/kick",with("uuid",dashed(uuid)));}
-    void promote(String uuid)throws IOException{call("/party/promote",with("uuid",dashed(uuid)));}
-    void disband()throws IOException{call("/party/disband",new JsonObject());}
+    void remove(String uuid)throws IOException{var s=session();keep(dashed(s.uuid()),uuid,null,false);try{call(s,"/social/remove",with("uuid",dashed(uuid)));}catch(IOException offline){/* removed locally either way */}}
+    void create()throws IOException{call(session(),"/party/create",new JsonObject());}
+    void invite(String uuid)throws IOException{call(session(),"/party/invite",with("uuid",dashed(uuid)));}
+    void answer(String party,boolean accept)throws IOException{var b=with("party",party);b.addProperty("accept",accept);call(session(),"/party/respond",b);}
+    void leave()throws IOException{call(session(),"/party/leave",new JsonObject());}
+    void kick(String uuid)throws IOException{call(session(),"/party/kick",with("uuid",dashed(uuid)));}
+    void promote(String uuid)throws IOException{call(session(),"/party/promote",with("uuid",dashed(uuid)));}
+    void disband()throws IOException{call(session(),"/party/disband",new JsonObject());}
 
-    /** Calls the service, signing in first and once more if the service restarted and forgot our token. */
-    private JsonObject call(String path,JsonObject body)throws IOException{
+    /** Calls the service as this player, signing in first and once more if the service restarted and forgot our token. */
+    private JsonObject call(Accounts.Session s,String path,JsonObject body)throws IOException{
         for(int attempt=0;;attempt++){
-            try{return net.post(path,body,token());}
-            catch(Status s){
-                if((s.code==401||s.code==403&&path.equals("/social/presence"))&&attempt==0){synchronized(this){token=null;}continue;}
-                throw new IOException(explain(path,s.code),s);
+            try{return net.post(path,body,token(s));}
+            catch(Status st){
+                if((st.code==401||st.code==403&&path.equals("/social/presence"))&&attempt==0){synchronized(auth){token=null;tokenFor=null;}continue;}
+                throw new IOException(explain(path,st.code),st);
             }
         }
     }
-    private synchronized String token()throws IOException{
-        if(token!=null)return token;
-        var s=account.get();
-        if(s==null||s.demo())throw new IOException("Sign in with a Microsoft account to use friends and parties.");
+    private String token(Accounts.Session s)throws IOException{
+        synchronized(auth){
+            String id=dashed(s.uuid());
+            if(token!=null&&id.equals(tokenFor))return token;
+            token=null;tokenFor=null;
+            String issued=signIn(s);
+            token=issued;tokenFor=id;return issued;
+        }
+    }
+    private String signIn(Accounts.Session s)throws IOException{
         var challenge=net.post("/challenge",new JsonObject(),null);
         String nonce=challenge.has("nonce")?challenge.get("nonce").getAsString():"";
         if(!nonce.matches("[a-f0-9]{40}"))throw new IOException("The Vesper service sent an invalid challenge.");
@@ -112,7 +155,7 @@ final class Party {
         var proof=new JsonObject();proof.addProperty("name",s.name());proof.addProperty("nonce",nonce);
         var verified=net.post("/verify",proof,null);
         if(!verified.has("token"))throw new IOException("The Vesper service did not accept the sign-in.");
-        return token=verified.get("token").getAsString();
+        return verified.get("token").getAsString();
     }
     static String explain(String path,int code){
         return switch(code){

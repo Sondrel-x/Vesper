@@ -9,8 +9,6 @@ import java.util.function.Consumer;
 
 final class Game {
     static volatile String quickPlayWorld;
-    /** Multiplayer address (host[:port]) to join straight from the launcher, e.g. the party leader's server. */
-    static volatile String quickPlayServer;
     static Path launchLog(Engine.Profile p){
         if(Mac.active)return p.game().resolve("logs/vesper-launch.log");
         String id=UUID.nameUUIDFromBytes(p.dir().toAbsolutePath().normalize().toString().getBytes(StandardCharsets.UTF_8)).toString();
@@ -158,6 +156,13 @@ final class Game {
         Path executable=Path.of(output.getLast());if(!Files.isRegularFile(executable))throw new IOException("Java 25 installation is incomplete.");
         return executable;
     }
+    private String joinServer;
+    /** Multiplayer address (host[:port]) to join straight from the launcher, for this launch only (e.g. the party leader's server). */
+    Game join(String server){
+        if(server!=null&&!validServer(server))throw new IllegalArgumentException("Not a server address: "+server);
+        joinServer=server;return this;
+    }
+    static boolean validServer(String s){return s!=null&&s.matches("[A-Za-z0-9.:\\[\\]-]{1,255}")&&!s.startsWith("-");}
     Process launch(Engine.Profile profile,Accounts.Session user,int memory,Consumer<String> status)throws Exception{
         Path executable=runtime(status);Files.createDirectories(root);Path libs=root.resolve("libraries"),assets=root.resolve("assets");
         var index=vanilla.getAsJsonObject("assetIndex");String id=Net.str(index,"id");
@@ -204,7 +209,7 @@ final class Game {
         cmd.add(Net.str(log,"argument").replace("${path}",logAsset.path.toString()));
         cmd.add(Net.str(fabric,"mainClass"));args(cmd,vanilla.getAsJsonObject("arguments").getAsJsonArray("game"),vars,this,user.demo());args(cmd,fabric.getAsJsonObject("arguments").getAsJsonArray("game"),vars,this,user.demo());
         String world=quickPlayWorld;quickPlayWorld=null;if(world!=null&&!world.isBlank()){cmd.add("--quickPlaySingleplayer");cmd.add(world);}
-        String server=quickPlayServer;quickPlayServer=null;if(world==null&&server!=null&&server.matches("[A-Za-z0-9.:\\[\\]-]{1,255}")){cmd.add("--quickPlayMultiplayer");cmd.add(server);}
+        if((world==null||world.isBlank())&&joinServer!=null){cmd.add("--quickPlayMultiplayer");cmd.add(joinServer);}
         status.accept("Starting Minecraft…");Files.createDirectories(profile.game().resolve("logs"));
         // Java argfiles avoid Windows' command-line length limit for long profile paths. Only JVM arguments go in this file.
         var launchMods=RenderCompatibility.launchMods(profile);
