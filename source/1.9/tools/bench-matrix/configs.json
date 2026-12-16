@@ -1,6 +1,6 @@
 {"configs": [
- {"name": "vanilla", "setup": "vanilla", "no_hud": true, "note": "Fabric API only, no Vesper HUD"},
- {"name": "sodium-only", "setup": "vanilla", "setup_file": "lineups/sodium-only.json", "no_hud": true, "note": "Fabric API + Sodium"},
+ {"name": "vanilla", "setup": "vanilla", "props": {"vesper.render": "off"}, "note": "Fabric API + Vesper HUD with Vesper Render off. The HUD is the measuring tool (benchmark, auto-join); without it the game cannot join or record"},
+ {"name": "sodium-only", "setup": "vanilla", "setup_file": "lineups/sodium-only.json", "props": {"vesper.render": "off"}, "note": "Fabric API + Sodium + Vesper HUD (measuring tool) with Vesper Render off"},
  {"name": "engine-only", "setup": "vanilla", "props": {"vesper.render": "on"}, "note": "Fabric API + Vesper HUD with Vesper Render (Sodium-dependent parts stay off)"},
  {"name": "core-off", "setup": "sodium", "props": {"vesper.render": "off"}, "note": "Vesper core group (Sodium, Lithium, FerriteCore, ImmediatelyFast, EntityCulling, MoreCulling...)"},
  {"name": "velocity-off", "setup": "velocity", "props": {"vesper.render": "off"}, "note": "Velocity (FPS Boost) preset without the engine"},
