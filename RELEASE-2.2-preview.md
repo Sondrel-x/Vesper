@@ -37,6 +37,11 @@ install in place: profiles, accounts, worlds and settings stay where they are.
 - Nightfall from Preview 01 is gone: Tide is the default again, and Solstice,
   Ion and fully custom themes with background images are unchanged.
 
+## New in Preview 09
+- Nvidium (GPU terrain rendering) is picked automatically by Optimal FPS on NVIDIA graphics cards that support it (RTX and GTX 16 series). It stays off in Distant Terrain and Competitive.
+- If a crash points at Nvidium, the crash dialog offers "Turn off Nvidium" for that profile.
+- Vesper Render milestone 1 (off by default): a checkbox under Choose mods. For now it only checks what your GPU supports and changes nothing you see. If a launch with it on fails, Vesper turns it off.
+
 ## New in Preview 08
 - Profiles: new profile cards with Play, Mods and More, the selected profile outlined, and when you last played each one.
 - Account page rebuilt: all your saved Microsoft accounts in one list, switch with one click, add an account, and a short profile note instead of the large empty box.
