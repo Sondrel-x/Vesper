@@ -20,6 +20,8 @@ class RenderCheckTest{
         check(!RenderCheck.decide(new Input("NVIDIA RTX","4.6",true,true,true,true,true,"0.8.12",false,true)).active(),"shader pack on");
         check(!RenderCheck.decide(new Input("NVIDIA RTX","4.6",true,true,true,true,true,"0.9.0",false,false)).active(),"other Sodium");
         check(!RenderCheck.decide(new Input("NVIDIA RTX","4.6",true,true,true,true,true,null,false,false)).active(),"no Sodium");
+        check(RenderCheck.decide(new Input("NVIDIA RTX","4.6",true,true,true,true,false,"0.8.15-beta.2+mc1.21.11",false,false)).active(),"later 0.8 beta (Velocity profile)");
+        check(RenderCheck.sodiumOk("0.8.12+mc1.21.11")&&RenderCheck.sodiumOk("0.8.20")&&!RenderCheck.sodiumOk("0.8.11")&&!RenderCheck.sodiumOk("0.7.3")&&!RenderCheck.sodiumOk("0.9.1")&&!RenderCheck.sodiumOk("junk")&&!RenderCheck.sodiumOk(null),"Sodium version range");
         String json=RenderCheck.json(gpu("Quote \"GPU\"",true,true),rtx,"NVIDIA");
         check(json.startsWith("{\"milestone\":1,\"status\":\"active\"")&&json.contains("\\\"GPU\\\""),json);
         System.out.println("Vesper Render GPU check verified.");

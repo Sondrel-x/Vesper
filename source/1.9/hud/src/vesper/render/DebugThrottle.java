@@ -4,36 +4,50 @@ import net.minecraft.*;
 import java.util.*;
 
 /**
- * Vesper Render quick win: the F3 screen gathers its text 4 times a second
- * instead of every frame. Each debug entry's lines are recorded on a refresh
- * frame and replayed on the frames between, so the screen looks the same but
- * the costly lookups (chunk stats, light levels, biome, memory) run far less
- * often. The frame-time charts are drawn as before.
- * Switch: -Dvesper.render.f3=off.
+ * Vesper Render: the F3 screen stops recomputing slow entries every frame.
+ * Each entry is timed; cheap ones (coordinates, FPS, facing, targeted block)
+ * are still gathered every frame so they never lag, while expensive ones
+ * (chunk statistics, light, biome, memory and similar) are gathered at the
+ * refresh interval and their recorded lines replayed in between. Changing
+ * world or reopening F3 refreshes everything. The frame-time charts are
+ * untouched. See {@link ThrottlePolicy}.
+ *
+ * Switches: -Dvesper.render.f3=off | interval in ms (default 250, max 5000);
+ *           -Dvesper.render.f3.live=microseconds below which an entry stays live (default 40).
  */
 public final class DebugThrottle{
     private DebugThrottle(){}
-    public static final long PERIOD=250_000_000L;
-    public static final boolean ON=VesperRender.ON&&!"off".equals(System.getProperty("vesper.render.f3"));
+    public static final long PERIOD_MS=ThrottlePolicy.millis(System.getProperty("vesper.render.f3"),250);
+    public static final boolean ON=VesperRender.ON&&PERIOD_MS>0;
+    private static final ThrottlePolicy<class_11632> policy=new ThrottlePolicy<>(Math.max(1,PERIOD_MS)*1_000_000L,
+        Math.max(0,ThrottlePolicy.millis(System.getProperty("vesper.render.f3.live"),40))*1_000L);
     private static final Map<class_11632,List<Object[]>> cache=new IdentityHashMap<>();
-    private static long last;private static boolean refresh=true;
+    private static Object lastWorld;private static long lastFrame;
 
-    /** Start of DebugHud.render: decide whether this frame refreshes the text. */
+    /** Start of DebugHud.render: decide whether this frame refreshes the slow entries. */
     public static void beginFrame(){
         if(!ON)return;
         long now=System.nanoTime();
-        refresh=now-last>=PERIOD;
-        if(refresh)last=now;
+        var mc=class_310.method_1551();
+        Object world=mc==null?null:mc.field_1687;
+        // F3 was closed for a while, or the world changed: nothing cached is trustworthy.
+        if(world!=lastWorld||now-lastFrame>1_000_000_000L){cache.clear();policy.invalidate();lastWorld=world;}
+        lastFrame=now;
+        policy.beginFrame(now);
     }
     /** Replaces one entry's render call inside DebugHud.render. */
     public static void render(class_11632 entry,class_11630 lines,class_1937 world,class_2818 clientChunk,class_2818 chunk,Operation<Void> original){
         if(!ON){original.call(entry,lines,world,clientChunk,chunk);return;}
         var ops=cache.get(entry);
-        if(!refresh&&ops!=null){replay(ops,lines);return;}
+        if(!policy.live(entry,ops!=null)){replay(ops,lines);return;}
         var rec=new Recorder(lines);
+        long t=System.nanoTime();
         original.call(entry,rec,world,clientChunk,chunk);
+        policy.timed(entry,System.nanoTime()-t);
         cache.put(entry,rec.ops);
     }
+    /** For benchmarks and the launcher panel. */
+    public static String stats(){return ON?"F3: "+policy.throttled()+" of "+policy.known()+" entries refreshed every "+PERIOD_MS+" ms, the rest live":"F3 throttle off";}
     @SuppressWarnings("unchecked")
     static void replay(List<Object[]> ops,class_11630 to){
         for(var op:ops)switch((Integer)op[0]){

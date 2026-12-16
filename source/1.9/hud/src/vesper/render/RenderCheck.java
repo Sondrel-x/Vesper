@@ -9,7 +9,15 @@ import java.util.*;
  */
 public final class RenderCheck{
     private RenderCheck(){}
+    /** Oldest Sodium this was built against; any later 0.8.x (betas included) keeps the same public API. */
     public static final String SODIUM="0.8.12";
+    /** True for Sodium 0.8.12 and later 0.8.x releases or betas. Sodium 0.9 (Minecraft 26.2, Vulkan) is a different API. */
+    public static boolean sodiumOk(String v){
+        if(v==null)return false;
+        var m=java.util.regex.Pattern.compile("^(\\d+)\\.(\\d+)\\.(\\d+)").matcher(v.strip());
+        if(!m.find())return false;
+        return Integer.parseInt(m.group(1))==0&&Integer.parseInt(m.group(2))==8&&Integer.parseInt(m.group(3))>=12;
+    }
     /** What the driver and the loaded mods report. */
     public record Input(String renderer,String version,boolean compute,boolean multiDrawIndirect,boolean indirectParameters,
                         boolean drawParameters,boolean meshShaders,String sodium,boolean nvidium,boolean irisShaders){}
@@ -19,7 +27,7 @@ public final class RenderCheck{
     }
     public static Result decide(Input in){
         if(in.sodium()==null)return off("Sodium is not installed");
-        if(!in.sodium().startsWith(SODIUM))return off("needs Sodium "+SODIUM+", found "+in.sodium());
+        if(!sodiumOk(in.sodium()))return off("needs Sodium "+SODIUM+" or a later 0.8 release, found "+in.sodium());
         // Nvidium switches itself off without mesh shaders, so only a mesh-shader GPU makes it active.
         if(in.nvidium()&&in.meshShaders())return off("Nvidium is on and draws terrain itself");
         if(in.irisShaders())return off("a shader pack is on");
