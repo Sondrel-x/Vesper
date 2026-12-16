@@ -15,6 +15,8 @@ public final class Quality {
     public int distance=64;        // user cap on cosmetic draw distance
     public int animation=2;        // 0 reduced, 1 standard, 2 smooth
     public int particles=2;        // 0 off, 1 reduced, 2 full
+    /** Distant terrain (Voxy) is running: Automatic gives cosmetics a smaller share of the frame. */
+    public boolean terrain;
 
     /** Automatic scale factor applied to the preset's distances, 0.35..1.4. */
     float autoScale=1f;
@@ -43,8 +45,8 @@ public final class Quality {
         costEma=costEma*.9+cosmeticNanos*.1;
         if(preset!=Preset.AUTO||now-lastAdjust<500_000_000L)return;
         lastAdjust=now;
-        // Budget: 2.5% of the frame, at least 0.15 ms, never more than 0.6 ms.
-        double budget=Math.clamp(frameNanos*.025,150_000,600_000);
+        // Budget: 2.5% of the frame (2% with distant terrain), at least 0.15 ms, never more than 0.6 ms.
+        double budget=Math.clamp(frameNanos*(terrain?.02:.025),150_000,terrain?450_000:600_000);
         if(costEma>budget)autoScale=Math.max(.35f,autoScale*.88f);
         else if(costEma<budget*.55)autoScale=Math.min(players>24?1f:1.4f,autoScale*1.04f);
     }

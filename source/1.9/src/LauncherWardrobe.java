@@ -122,6 +122,26 @@ final class LauncherWardrobe {
         return body;
     }
 
+    /**
+     * Performance presets set the cosmetic quality too (called by the Optimal FPS, Optimal FPS +
+     * Distant Terrain and Competitive presets). Cosmetics stay on and outfits are untouched; only the
+     * cost knobs change. Automatic keeps adapting in game, and it also tightens its budget when Voxy runs.
+     */
+    static void applyPerformancePreset(Path gameDir,String preset)throws IOException{
+        Path file=gameDir.resolve("config/vesper-cosmetics.properties");
+        var p=read(file);
+        switch(preset){
+            case "COMPETITIVE" -> {p.setProperty("quality.preset","PERFORMANCE");p.setProperty("quality.distance","32");
+                p.setProperty("quality.animation","1");p.setProperty("quality.particles","0");}
+            case "DISTANT" -> {p.setProperty("quality.preset","AUTO");p.setProperty("quality.distance","64");
+                p.setProperty("quality.animation","1");p.setProperty("quality.particles","1");}
+            default -> {p.setProperty("quality.preset","AUTO");p.setProperty("quality.distance","64");
+                p.setProperty("quality.animation","2");p.setProperty("quality.particles","1");}
+        }
+        p.setProperty("quality.source","preset:"+preset.toLowerCase(Locale.ROOT));
+        save(file,p);
+    }
+
     private static String esc(String s){return s.replace("&","&amp;").replace("<","&lt;");}
     private static Properties read(Path file){try{return Engine.read(file);}catch(Exception e){return new Properties();}}
     private static void save(Path file,Properties p)throws IOException{Files.createDirectories(file.getParent());Engine.save(file,p);}

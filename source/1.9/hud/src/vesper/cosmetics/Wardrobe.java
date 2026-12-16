@@ -88,6 +88,7 @@ public final class Wardrobe {
         q.distance=Math.clamp(intPref("quality.distance",96),16,128);
         q.animation=Math.clamp(intPref("quality.animation",2),0,2);
         q.particles=Math.clamp(intPref("quality.particles",2),0,2);
+        q.terrain=net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("voxy");
     }
     private static int intPref(String k,int d){try{return Integer.parseInt(prefs.getProperty(k,""+d));}catch(NumberFormatException e){return d;}}
     static void saveQuality(){
