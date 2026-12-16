@@ -387,7 +387,14 @@ def main():
     ap.add_argument("--freeze", type=int, default=90, help="stop if the game log has not grown for this many seconds")
     ap.add_argument("--exclude", action="append", default=None,
                     help="catalog slug to leave out (repeatable). Default: dynamic-fps, which throttles unfocused windows")
-    a = ap.parse_args()
+    # "--jvm-arg -XX:Foo" would be read as an unknown option by argparse: join such pairs as "--jvm-arg=-XX:Foo".
+    argv, i = [], 0
+    while i < len(sys.argv) - 1:
+        if sys.argv[i + 1] == "--jvm-arg" and i + 2 < len(sys.argv):
+            argv.append("--jvm-arg=" + sys.argv[i + 2]); i += 2
+        else:
+            argv.append(sys.argv[i + 1]); i += 1
+    a = ap.parse_args(argv)
 
     spec = SETUPS[a.setup]
     if a.setup_file:
