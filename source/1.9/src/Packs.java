@@ -8,7 +8,7 @@ import java.awt.*;
 final class Packs {
     static Path library(){
         if(Mac.active)return Mac.app().resolve("Resources/packs");
-        String location=System.getenv("SONDER_PACKS");
+        String location=System.getenv("VESPER_PACKS");
         return location==null?Path.of(System.getProperty("user.dir"),"packs"):Path.of(location);
     }
     static String folder(Path zip)throws IOException{
@@ -23,7 +23,7 @@ final class Packs {
         if(Files.exists(file)){
             if(Files.mismatch(file,source)!=-1)throw new IOException(file.getFileName()+" already exists with different contents.");
         }else{
-            Path tmp=Files.createTempFile(dest,"sonder-",".part");try{Files.copy(source,tmp,StandardCopyOption.REPLACE_EXISTING);Files.move(tmp,file);}finally{Files.deleteIfExists(tmp);}
+            Path tmp=Files.createTempFile(dest,"vesper-",".part");try{Files.copy(source,tmp,StandardCopyOption.REPLACE_EXISTING);Files.move(tmp,file);}finally{Files.deleteIfExists(tmp);}
         }
         if(dir.equals("shaderpacks")&&!p.kind().equals("Custom")){var groups=e.extras(p);groups.add("iris");e.extras(p,groups);}
     }

@@ -45,7 +45,7 @@ final class Accounts {
         if(id!=null&&!id.isBlank())return id;
         String local=Engine.read(launcher.resolve("launcher.properties")).getProperty("clientId","");
         if(!local.isBlank())return local;
-        try(var in=getClass().getResourceAsStream("/sonder-public.properties")){
+        try(var in=getClass().getResourceAsStream("/vesper-public.properties")){
             var settings=new Properties();if(in!=null)settings.load(in);return settings.getProperty("clientId","");
         }
     }
@@ -63,7 +63,7 @@ final class Accounts {
     static final class SignInExpired extends IOException{SignInExpired(){super("Microsoft requires a new sign-in. Select Connect account.");}}
     static byte[] vaultCrypt(String mode,byte[] data)throws Exception{
         if(Mac.active)return Mac.crypt(mode,data);
-        String exe=Objects.requireNonNull(System.getenv("SONDER_EXECUTABLE"),"Windows credential protection requires the installed Vesper Launcher.");
+        String exe=Objects.requireNonNull(System.getenv("VESPER_EXECUTABLE"),"Windows credential protection requires the installed Vesper Launcher.");
         var proc=new ProcessBuilder(exe,mode).start();try(var out=proc.getOutputStream()){out.write(data);}
         byte[] value=proc.getInputStream().readAllBytes();if(proc.waitFor()!=0)throw new IOException("Windows could not access this account. Connect the account again.");return value;
     }

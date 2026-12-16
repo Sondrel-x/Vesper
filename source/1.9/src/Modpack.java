@@ -87,9 +87,9 @@ final class Modpack {
                 }
             }
             var props=new Properties();props.setProperty("name",name);props.setProperty("kind","Custom");props.setProperty("version",mc);props.setProperty("loader",loader);
-            Engine.save(stage.resolve("sonder.properties"),props);
-            if(profile.hud()){var state=new Properties();state.setProperty("mods/Sonder-HUD.jar","removed");Engine.save(Content.stateFile(profile),state);}
-            Path dir=engine.root.resolve("instances/sonder-"+UUID.randomUUID());
+            Engine.save(stage.resolve("vesper.properties"),props);
+            if(profile.hud()){var state=new Properties();state.setProperty("mods/Vesper-HUD.jar","removed");Engine.save(Content.stateFile(profile),state);}
+            Path dir=engine.root.resolve("instances/vesper-"+UUID.randomUUID());
             Files.move(stage,dir,StandardCopyOption.ATOMIC_MOVE);
             return new Engine.Profile(dir,name,"Custom",mc,loader);
         } finally {removeTree(stage);}

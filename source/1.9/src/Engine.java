@@ -16,7 +16,7 @@ final class Engine {
     final List<Mod> catalog;
     record Mod(String group,String slug,String id,String file,String hash,String url,List<String> deps) {}
     record Profile(Path dir,String name,String kind,String version,String loader) {
-        String hudName(){return ProfileUpgrade.hud(dir,"Sonder-HUD.jar");}
+        String hudName(){return ProfileUpgrade.hud(dir,"Vesper-HUD.jar");}
         boolean hud(){return version.equals(MC)&&loader.equals("Fabric");}
         String resource(String prefix){return "/"+prefix+(version.equals(MC)?"":"-"+version)+".json";}
         Path game(){return dir.resolve(".minecraft");}
@@ -46,7 +46,7 @@ final class Engine {
         for(Path parent:List.of(root.resolve("instances"),base.resolve("Prism/instances"))){
             if(!Files.isDirectory(parent))continue;
             try(var dirs=Files.list(parent)){for(var dir:dirs.filter(Files::isDirectory).toList()){
-                var file=ProfileUpgrade.settings(dir,"sonder.properties");var props=read(file);
+                var file=ProfileUpgrade.settings(dir,"vesper.properties");var props=read(file);
                 if(!props.containsKey("kind"))continue;
                 list.add(new Profile(dir,props.getProperty("name"),props.getProperty("kind"),props.getProperty("version",MC),props.getProperty("loader","Fabric")));
             }}
@@ -60,7 +60,7 @@ final class Engine {
             if(next==null)continue;
             String title=next;
             for(int n=2;!used.add(title);n++)title=next+" ("+n+")";
-            Path file=ProfileUpgrade.settings(p.dir,"sonder.properties");
+            Path file=ProfileUpgrade.settings(p.dir,"vesper.properties");
             var props=read(file);props.setProperty("name",title);save(file,props);
             list.set(i,new Profile(p.dir,title,p.kind,p.version,p.loader));
         }
@@ -73,7 +73,7 @@ final class Engine {
         Path parent=dir.getParent();
         if(!(root.resolve("instances").toAbsolutePath().normalize().equals(parent)
                 ||base.resolve("Prism/instances").toAbsolutePath().normalize().equals(parent))
-                ||Files.isSymbolicLink(dir)||!Files.isRegularFile(ProfileUpgrade.settings(dir,"sonder.properties"))){
+                ||Files.isSymbolicLink(dir)||!Files.isRegularFile(ProfileUpgrade.settings(dir,"vesper.properties"))){
             throw new IOException("This profile folder could not be verified.");
         }
         Path archive=Files.createDirectories(deletedProfiles());
@@ -107,22 +107,22 @@ final class Engine {
         if(name.isEmpty()||name.length()>48||name.chars().anyMatch(c->c<32||c=='\\'||c=='='))throw new IOException("Use a profile name of 1 to 48 characters without control characters, backslashes or equals signs.");
         if(!List.of("FPS Boost","FPS + QoL","Competitive PvP","Custom").contains(kind))throw new IOException("Unknown preset.");
         for(var p:profiles())if(p.name.equalsIgnoreCase(name))throw new IOException("That profile name already exists.");
-        Path dir=root.resolve("instances/sonder-"+UUID.randomUUID());Profile p=new Profile(dir,name,kind,version,loader);
+        Path dir=root.resolve("instances/vesper-"+UUID.randomUUID());Profile p=new Profile(dir,name,kind,version,loader);
         Files.createDirectories(p.game().resolve("mods"));
         var props=new Properties();props.setProperty("name",name);props.setProperty("kind",kind);props.setProperty("version",version);props.setProperty("loader",loader);
         if(kind.equals("FPS Boost")||kind.equals("FPS + QoL"))
             props.setProperty("extras","fps-defaults,threadtweak,oneclient,c2me-fabric");
-        save(ProfileUpgrade.settings(dir,"sonder.properties"),props);return p;
+        save(ProfileUpgrade.settings(dir,"vesper.properties"),props);return p;
     }
     Set<String> extras(Profile p)throws IOException{
-        var props=read(ProfileUpgrade.settings(p.dir,"sonder.properties"));
+        var props=read(ProfileUpgrade.settings(p.dir,"vesper.properties"));
         String value=props.getProperty("extras","");
         Set<String> groups=value.isBlank()?new HashSet<>():new HashSet<>(List.of(value.split(",")));
         if(!p.kind.equals("Custom")&&!p.kind.equals("Competitive PvP")&&!props.containsKey("visualDefaults"))groups.add("reload");
         return groups;
     }
     void extras(Profile p,Set<String> groups)throws IOException{
-        Path f=ProfileUpgrade.settings(p.dir,"sonder.properties");var props=read(f);props.setProperty("visualDefaults","2");props.setProperty("extras",String.join(",",groups));save(f,props);
+        Path f=ProfileUpgrade.settings(p.dir,"vesper.properties");var props=read(f);props.setProperty("visualDefaults","2");props.setProperty("extras",String.join(",",groups));save(f,props);
     }
     List<Mod> chosen(Profile p,Set<String> groups)throws IOException{
         if(p.kind.equals("Custom"))return List.of();
@@ -173,14 +173,14 @@ final class Engine {
     void installHud(Profile p)throws Exception{
         Path mods=p.game().resolve("mods");Files.createDirectories(mods);
         Path dst=mods.resolve(p.hudName());
-        try(var in=Objects.requireNonNull(getClass().getResourceAsStream("/sonder-hud.jar"))){
+        try(var in=Objects.requireNonNull(getClass().getResourceAsStream("/vesper-hud.jar"))){
             byte[] bytes=in.readAllBytes();String wanted=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-512").digest(bytes));
             String installed=Files.exists(dst)?hash(dst):null;
             if(wanted.equals(installed)||(installed!=null&&sameHud(dst,bytes))){retireWardrobePreview(p,mods,read(Content.stateFile(p)));return;}
             if(installed!=null&&!"4ba922dcdbdb02d9b7b75b4606b17c5aa39e115948f916784b24ec541521042fc9d9ff9b6c21030e848ede2061328974c7d0919a262b7042824bd5f45873fd3b".equals(installed)&&!"d964efd49d926589b7a73282c9aac90f5f0af6759300bcb867c1b8ea880c500a57f35950575aa6766b038d6cbbc1b1f34e2754bff5f9170a58635fced4691d75".equals(installed)&&!"f2796a04d37d6d97a545460c135c4f6c5b115b39aafc20c94c61f91d3c7cc512db995fe7950e6b11bddc5187c45c2860a30a01721ef307a0995f49ceb5f12161".equals(installed)&&!"128418eda6d80ea66b62ed801aaac37fe895fccfc7b1aa57c2d1d998037dd65b9b7704d2ae62cac77ab58810695c370c25d619688c110d699f6966c560b0ada2".equals(installed)&&!"f4cd3919240f47357535ed3a059c8ad7b28da797870692b2c36e80506a28f6e48c7a5351dab7e93c1f15d7dbf16dd2ef11c3b4c21fc9d0e07b8709b7e81c0be9".equals(installed)){
                 try(var archive=new java.util.zip.ZipFile(dst.toFile())){
-                    if(archive.getEntry("vesper/cosmetics/WardrobeScreen.class")==null || archive.getEntry("sonder/hud/Menu.class")==null || archive.getEntry("vesper-wardrobe.mixins.json")==null)
-                        throw new IOException("Move the conflicting Sonder-HUD.jar out of this profile's mods folder to install the bundled HUD.");
+                    if(archive.getEntry("vesper/cosmetics/WardrobeScreen.class")==null || archive.getEntry("vesper/hud/Menu.class")==null || archive.getEntry("vesper-wardrobe.mixins.json")==null)
+                        throw new IOException("Move the conflicting Vesper-HUD.jar out of this profile's mods folder to install the bundled HUD.");
                 }
                 Path backups=p.dir().resolve("wardrobe-preview-backup");Files.createDirectories(backups);
                 Path backup=backups.resolve(installed+".jar");

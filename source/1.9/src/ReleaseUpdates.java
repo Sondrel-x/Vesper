@@ -5,7 +5,7 @@ import java.nio.file.*;
 import java.time.Duration;
 
 final class ReleaseUpdates {
-    static final String VERSION="2.1", REPO="Sondrel-x/Vesper";
+    static final String VERSION="2.2", LABEL="2.2 Preview", REPO="Sondrel-x/Vesper";
     record Release(String version,String name,String url,String hash){}
     static long numeric(String version){
         String[] parts=version.split("[.]");
@@ -26,7 +26,7 @@ final class ReleaseUpdates {
         }
         return null;
     }
-    static void check(Sonder app){
+    static void check(Vesper app){
         Thread.startVirtualThread(()->{
             try{
                 String api="https://api.github.com/repos/"+REPO;
@@ -38,7 +38,7 @@ final class ReleaseUpdates {
             }catch(Exception offline){ /* The release feed is optional at startup. */ }
         });
     }
-    static void prompt(Sonder app,Release release){
+    static void prompt(Vesper app,Release release){
         if(!app.isDisplayable())return;
         if(app.busy){var retry=new Timer(1200,event->prompt(app,release));retry.setRepeats(false);retry.start();return;}
         var choices=new String[]{"Update","Continue"};

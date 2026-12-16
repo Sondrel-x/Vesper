@@ -6,10 +6,10 @@ import java.util.*;
 import javax.swing.*;
 
 final class LauncherWardrobe {
-    static JPanel page(Sonder app,Engine.Profile profile)throws Exception{
+    static JPanel page(Vesper app,Engine.Profile profile)throws Exception{
         var body=app.studio.sheet();
         if(!profile.hud()||!Content.active(Engine.read(Content.stateFile(profile)),profile.hudName())){
-            body.add(Sonder.label("Choose a Fabric 1.21.11 profile with Vesper HUD enabled.",16,false),BorderLayout.NORTH);
+            body.add(Vesper.label("Choose a Fabric 1.21.11 profile with Vesper HUD enabled.",16,false),BorderLayout.NORTH);
             return body;
         }
         Path file=profile.game().resolve("config/vesper-cosmetics.properties");
@@ -28,7 +28,7 @@ final class LauncherWardrobe {
                     var grid=new JPanel(new GridLayout(0,2,7,7));grid.setOpaque(false);
                     var wrap=app.studio.sheet();wrap.add(grid,BorderLayout.NORTH);var scroll=new JScrollPane(wrap);scroll.getVerticalScrollBar().setUnitIncrement(18);tabs.addTab(key,scroll);return grid;
                 });
-                var button=Sonder.action((equipped.contains(id)?"✓  ":"")+name,()->{
+                var button=Vesper.action((equipped.contains(id)?"✓  ":"")+name,()->{
                     if(!app.editable(profile))return;
                     var live=Engine.read(file);
                     live.remove("customPixels");
@@ -60,7 +60,7 @@ final class LauncherWardrobe {
             master.setSelected(!master.isSelected());
         });
         toolbar.add(master);body.add(toolbar,BorderLayout.NORTH);
-        body.add(tabs);body.add(Sonder.label("In Minecraft, press Right Shift → Wardrobe to preview and save outfits.",14,false),BorderLayout.SOUTH);
+        body.add(tabs);body.add(Vesper.label("In Minecraft, press Right Shift → Wardrobe to preview and save outfits.",14,false),BorderLayout.SOUTH);
         return body;
     }
 }

@@ -43,7 +43,7 @@ final class RenderCompatibility {
         if(active.stream().anyMatch(x->x.contains("\n")||x.contains("\r")))throw new IOException("A mod path contains a line break.");
         var stage=new LaunchMods(Files.createTempDirectory(p.game(),"vesper-runtime-"));
         try{
-            if(hud)try(var bundled=RenderCompatibility.class.getResourceAsStream("/sonder-hud.jar")){
+            if(hud)try(var bundled=RenderCompatibility.class.getResourceAsStream("/vesper-hud.jar")){
                 if(bundled==null)throw new IOException("Vesper HUD is missing from the launcher.");
                 Files.copy(bundled,stage.dir().resolve("Vesper-HUD.jar"));
             }

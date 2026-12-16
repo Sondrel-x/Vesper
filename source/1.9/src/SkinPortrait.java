@@ -15,7 +15,7 @@ final class SkinPortrait extends JPanel{
             public void mouseDragged(java.awt.event.MouseEvent e){yaw+=(e.getX()-lastX)*.022;lastX=e.getX();repaint();}
         };addMouseListener(drag);addMouseMotionListener(drag);
     }
-    static void choose(Sonder app)throws Exception{
+    static void choose(Vesper app)throws Exception{
         var fc=new JFileChooser();fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Minecraft skin PNG","png"));
         if(fc.showOpenDialog(app)!=JFileChooser.APPROVE_OPTION)return;
         Path src=fc.getSelectedFile().toPath();if(Files.size(src)>1024*1024)throw new IOException("Choose a 64 × 64 or 64 × 32 skin PNG.");
@@ -54,7 +54,7 @@ final class SkinPortrait extends JPanel{
     }
     protected void paintComponent(Graphics raw){
         if(skin==null){
-            raw.setColor(Sonder.INK);String text="Skin unavailable";var fm=raw.getFontMetrics();
+            raw.setColor(Vesper.INK);String text="Skin unavailable";var fm=raw.getFontMetrics();
             raw.drawString(text,(getWidth()-fm.stringWidth(text))/2,getHeight()/2);return;
         }
         if(frame==null||cachedW!=getWidth()||cachedH!=getHeight()||yaw!=cachedYaw){

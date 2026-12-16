@@ -22,7 +22,7 @@ def get(entry):
     subprocess.run(['curl','--retry','3','-fsSL',url,'-o',dest],check=True)
     if hashlib.new(algorithm,dest.read_bytes()).hexdigest()!=digest:raise ValueError(dest)
 with concurrent.futures.ThreadPoolExecutor(6) as pool:list(pool.map(get,downloads))
-shutil.copy('resources/sonder-hud.jar',mods)
+shutil.copy('resources/vesper-hud.jar',mods)
 shutil.copy(os.environ['RUNNER_TEMP']+'/wardrobe/mc.jar',libs/'mc.jar')
 subprocess.run(['java','-cp','stage/input/*:stage/tests','RenderTest',home],check=True)
 with (home/'boot.log').open('w') as out:

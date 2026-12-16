@@ -75,7 +75,7 @@ final class PerformanceWarnings {
         Runnable refresh=()->{
             var notes=check.preset(selection(e,mods,groups,state));
             bar.setEnabled(!notes.isEmpty());
-            bar.setForeground(notes.isEmpty()?Sonder.MUTED:new Color(255,190,115));
+            bar.setForeground(notes.isEmpty()?Vesper.MUTED:new Color(255,190,115));
             String line=notes.isEmpty()?"Fabric also checks installed mods at launch.":notes.getFirst();
             if(line.length()>74)line=line.substring(0,71)+"…";
             bar.setText(notes.isEmpty()?line:"Review ("+notes.size()+")  "+line);

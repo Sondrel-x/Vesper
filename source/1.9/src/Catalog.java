@@ -91,7 +91,7 @@ final class Catalog {
     }
     private String installFiles(Map<String,Artifact> files,Consumer<String> progress,boolean repairing)throws Exception{
         Path dest=profile.game().resolve(packs?"resourcepacks":"mods");Files.createDirectories(dest);
-        Path stage=Files.createTempDirectory(dest,".sonder-install-");var backups=new LinkedHashMap<Path,Path>();var created=new ArrayList<Path>();
+        Path stage=Files.createTempDirectory(dest,".vesper-install-");var backups=new LinkedHashMap<Path,Path>();var created=new ArrayList<Path>();
         var state=Engine.read(Content.stateFile(profile));var items=Content.list(engine,profile,packs);var presets=engine.chosen(profile,engine.extras(profile));
         var activePacks=Content.enabledPacks(profile);String oldPack=null,newPack=null;
         try{
@@ -142,8 +142,8 @@ final class Catalog {
             if(oldPack!=null){Content.setPack(profile,oldPack,true);if(!activePacks.contains("file/"+newPack))Content.setPack(profile,newPack,false);}throw ex;
         }finally{try(var paths=Files.list(stage)){for(var path:paths.toList())Files.deleteIfExists(path);}Files.deleteIfExists(stage);}
     }
-    void open(Sonder app)throws Exception{open(app,null);}
-    void open(Sonder app,Hit initial)throws Exception{
+    void open(Vesper app)throws Exception{open(app,null);}
+    void open(Vesper app,Hit initial)throws Exception{
         if(!app.editable(profile))return;
         var installed=new HashSet<String>();
         var prefs=Engine.read(Content.stateFile(profile));
@@ -153,15 +153,15 @@ final class Catalog {
             if(source.startsWith("mr/"))installed.add(source.substring(3));else if(presetIds.containsKey(item.name()))installed.add(presetIds.get(item.name()));
         }
         var panel=new JPanel(new BorderLayout(8,8));panel.setBorder(new javax.swing.border.EmptyBorder(14,14,14,14));
-        var bar=new JPanel(new BorderLayout(6,0));var input=new JTextField();var search=Sonder.button("Search",true);bar.add(input);bar.add(search,BorderLayout.EAST);var heading=new JPanel(new BorderLayout(0,8));heading.setOpaque(false);
-        var title=new JPanel(new BorderLayout());title.setOpaque(false);title.add(Sonder.label("Browse Modrinth",26,true));
-        var back=Sonder.action("Back to profile",()->{app.studio.page="Add-ons";app.activeTab=packs?1:0;app.refresh();},app);title.add(back,BorderLayout.EAST);heading.add(title,BorderLayout.NORTH);heading.add(Sonder.label(profile.name()+"    /    "+profile.loader()+" "+profile.version()+"    /    "+(packs?"Resource packs":"Mods"),13,false));heading.add(bar,BorderLayout.SOUTH);panel.add(heading,BorderLayout.NORTH);
+        var bar=new JPanel(new BorderLayout(6,0));var input=new JTextField();var search=Vesper.button("Search",true);bar.add(input);bar.add(search,BorderLayout.EAST);var heading=new JPanel(new BorderLayout(0,8));heading.setOpaque(false);
+        var title=new JPanel(new BorderLayout());title.setOpaque(false);title.add(Vesper.label("Browse Modrinth",26,true));
+        var back=Vesper.action("Back to profile",()->{app.studio.page="Add-ons";app.activeTab=packs?1:0;app.refresh();},app);title.add(back,BorderLayout.EAST);heading.add(title,BorderLayout.NORTH);heading.add(Vesper.label(profile.name()+"    /    "+profile.loader()+" "+profile.version()+"    /    "+(packs?"Resource packs":"Mods"),13,false));heading.add(bar,BorderLayout.SOUTH);panel.add(heading,BorderLayout.NORTH);
         var model=new DefaultListModel<Hit>();var list=new JList<>(model);var results=Look.scroll(list);panel.add(results);
         var checked=new LinkedHashSet<Hit>();
         list.setFixedCellHeight(70);list.setCellRenderer((l,h,i,on,focus)->{
             var cell=new JPanel(new BorderLayout(10,0));cell.setBorder(BorderFactory.createEmptyBorder(5,10,5,10));cell.setBackground(on?app.side.tint(28):Look.surface);
             var tick=new JCheckBox();tick.setSelected(checked.contains(h));tick.setOpaque(false);var leading=new JPanel(new BorderLayout(5,0));leading.setOpaque(false);leading.add(tick,BorderLayout.WEST);var badge=new JLabel(ProjectIcons.get(h));if(badge.getIcon()==null)badge.setText(h.name().isEmpty()?"?":h.name().substring(0,1));badge.setHorizontalAlignment(SwingConstants.CENTER);badge.setPreferredSize(new Dimension(44,44));leading.add(badge);cell.add(leading,BorderLayout.WEST);
-            var words=new JPanel(new GridLayout(2,1));words.setOpaque(false);words.add(Sonder.label(h.name(),16,true));words.add(Sonder.label(h.summary(),12,false));cell.add(words);var quick=Sonder.button(installed.contains(h.id())?"Added":"Add",!installed.contains(h.id()));quick.setPreferredSize(new Dimension(70,32));quick.setEnabled(!installed.contains(h.id()));cell.add(quick,BorderLayout.EAST);return cell;
+            var words=new JPanel(new GridLayout(2,1));words.setOpaque(false);words.add(Vesper.label(h.name(),16,true));words.add(Vesper.label(h.summary(),12,false));cell.add(words);var quick=Vesper.button(installed.contains(h.id())?"Added":"Add",!installed.contains(h.id()));quick.setPreferredSize(new Dimension(70,32));quick.setEnabled(!installed.contains(h.id()));cell.add(quick,BorderLayout.EAST);return cell;
         });
         Consumer<Hit> quickAdd=hit->{
             if(app.busy||installed.contains(hit.id())||!app.editable(profile))return;
@@ -174,13 +174,13 @@ final class Catalog {
         list.addMouseListener(new java.awt.event.MouseAdapter(){public void mouseClicked(java.awt.event.MouseEvent ev){int i=list.locationToIndex(ev.getPoint());if(i<0||!list.getCellBounds(i,i).contains(ev.getPoint()))return;if(ev.getX()<40)mark.run();else if(ev.getX()>=list.getWidth()-80)quickAdd.accept(model.get(i));}});
         list.getInputMap().put(KeyStroke.getKeyStroke("SPACE"),"mark");list.getActionMap().put("mark",new AbstractAction(){public void actionPerformed(java.awt.event.ActionEvent ev){mark.run();}});
         var detail=app.studio.card();detail.setPreferredSize(new Dimension(255,230));detail.setBorder(BorderFactory.createEmptyBorder(16,12,16,12));
-        var project=Sonder.label("Project",18,true);detail.add(project,BorderLayout.NORTH);
+        var project=Vesper.label("Project",18,true);detail.add(project,BorderLayout.NORTH);
         var msg=new JTextArea();msg.setLineWrap(true);msg.setWrapStyleWord(true);msg.setEditable(false);msg.setOpaque(false);detail.add(Look.scroll(msg));
-        var buttons=Sonder.row();var install=Sonder.button("Install checked",false);var site=Sonder.button("Project page",false);var all=Sonder.button("Select all",false);
-        all.addActionListener(a->{checked.addAll(Collections.list(model.elements()));list.repaint();});var clear=Sonder.button("Clear",false);clear.addActionListener(a->{checked.clear();list.repaint();});
+        var buttons=Vesper.row();var install=Vesper.button("Install checked",false);var site=Vesper.button("Project page",false);var all=Vesper.button("Select all",false);
+        all.addActionListener(a->{checked.addAll(Collections.list(model.elements()));list.repaint();});var clear=Vesper.button("Clear",false);clear.addActionListener(a->{checked.clear();list.repaint();});
         buttons.add(all);buttons.add(clear);buttons.add(install);panel.add(buttons,BorderLayout.SOUTH);
-        var releases=new JComboBox<Release>();var add=Sonder.button("Install version",true);var picker=new JPanel(new GridLayout(0,1,0,6));picker.setOpaque(false);add.setEnabled(false);
-        picker.add(Sonder.label("Compatible version",13,true));picker.add(releases);picker.add(add);picker.add(site);detail.add(picker,BorderLayout.SOUTH);panel.add(detail,BorderLayout.WEST);
+        var releases=new JComboBox<Release>();var add=Vesper.button("Install version",true);var picker=new JPanel(new GridLayout(0,1,0,6));picker.setOpaque(false);add.setEnabled(false);
+        picker.add(Vesper.label("Compatible version",13,true));picker.add(releases);picker.add(add);picker.add(site);detail.add(picker,BorderLayout.SOUTH);panel.add(detail,BorderLayout.WEST);
         list.addListSelectionListener(a->{if(a.getValueIsAdjusting())return;var hit=list.getSelectedValue();releases.removeAllItems();add.setEnabled(false);project.setText(hit==null?"Project":hit.name());if(hit==null)return;
             msg.setText(hit.summary());new SwingWorker<List<Release>,Void>(){
                 protected List<Release> doInBackground()throws Exception{return versions(hit.id());}
@@ -188,7 +188,7 @@ final class Catalog {
                     if(!hit.equals(list.getSelectedValue()))return;
                     try{var rows=get();for(var v:rows)releases.addItem(v);add.setEnabled(list.isEnabled()&&!rows.isEmpty());
                         if(rows.isEmpty())msg.setText("No compatible files.");
-                    }catch(Exception ex){msg.setText(Sonder.message(ex));}
+                    }catch(Exception ex){msg.setText(Vesper.message(ex));}
                 }
             }.execute();
         });
@@ -210,7 +210,7 @@ final class Catalog {
                     if(request!=revision[0]||app.studio.browser!=panel)return;
                     try{var hits=get();for(var hit:hits){model.addElement(hit);ProjectIcons.load(hit,list);}
                         if(hits.isEmpty())msg.setText("No matching "+profile.version()+" files.");else list.setSelectedIndex(0);
-                    }catch(Exception ex){msg.setText(Sonder.message(ex));}
+                    }catch(Exception ex){msg.setText(Vesper.message(ex));}
                 }
             }.execute();
         };
@@ -224,12 +224,12 @@ final class Catalog {
         search.addActionListener(a->lookup.run());input.addActionListener(a->lookup.run());
         site.addActionListener(a->app.safe(()->{if(list.getSelectedValue()!=null)Desktop.getDesktop().browse(URI.create(list.getSelectedValue().web()));}));
         install.addActionListener(a->{if(!app.editable(profile))return;var selected=List.copyOf(checked);if(selected.isEmpty()){msg.setText("Check the projects you want to install.");return;}for(var control:List.of(list,releases,add,install,search,input))control.setEnabled(false);app.busy=true;
-            background(()->{int count=0;var errors=new ArrayList<String>();for(var hit:selected)try{install(hit,null,s->SwingUtilities.invokeLater(()->msg.setText(s)));count++;SwingUtilities.invokeLater(()->{installed.add(hit.id());list.repaint();});}catch(Exception ex){errors.add(hit.name()+": "+Sonder.message(ex));}return count+" projects ready. "+String.join("\n",errors);},msg::setText,msg,()->{for(var control:List.of(list,releases,add,install,search,input))control.setEnabled(true);app.busy=false;app.safe(app::refresh);});});
+            background(()->{int count=0;var errors=new ArrayList<String>();for(var hit:selected)try{install(hit,null,s->SwingUtilities.invokeLater(()->msg.setText(s)));count++;SwingUtilities.invokeLater(()->{installed.add(hit.id());list.repaint();});}catch(Exception ex){errors.add(hit.name()+": "+Vesper.message(ex));}return count+" projects ready. "+String.join("\n",errors);},msg::setText,msg,()->{for(var control:List.of(list,releases,add,install,search,input))control.setEnabled(true);app.busy=false;app.safe(app::refresh);});});
         app.studio.page="Browse";app.studio.browser=panel;app.studio.show(profile);input.requestFocusInWindow();
         if(initial==null)search.doClick();else{model.addElement(initial);ProjectIcons.load(initial,list);list.setSelectedIndex(0);}
     }
     static <T> void background(Callable<T> task,Consumer<T> done,JTextArea msg,Runnable cleanup){new SwingWorker<T,Void>(){
         protected T doInBackground()throws Exception{return task.call();}
-        protected void done(){try{done.accept(get());}catch(Exception ex){msg.setText(Sonder.message(ex));}finally{cleanup.run();}}
+        protected void done(){try{done.accept(get());}catch(Exception ex){msg.setText(Vesper.message(ex));}finally{cleanup.run();}}
     }.execute();}
 }

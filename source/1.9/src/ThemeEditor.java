@@ -46,7 +46,7 @@ final class ThemeEditor extends JDialog {
         var root=studio.app.e.base;
         draft=CustomTheme.load(root,Engine.read(root.resolve("launcher.properties")),studio.custom);
         var body=new JPanel(new BorderLayout(18,14));body.setBorder(new EmptyBorder(16,18,16,18));setContentPane(body);
-        var left=new JPanel(new BorderLayout(0,10));left.add(Sonder.label("Live preview",19,true),BorderLayout.NORTH);
+        var left=new JPanel(new BorderLayout(0,10));left.add(Vesper.label("Live preview",19,true),BorderLayout.NORTH);
         preview.setPreferredSize(new Dimension(420,250));left.add(preview);
         var image=new JPanel(new GridLayout(0,1,0,4));
         image.add(new JLabel("Drop a PNG or JPEG on the preview"));
@@ -73,12 +73,12 @@ final class ThemeEditor extends JDialog {
             swatch.setText(CustomTheme.labels[i]);swatch.addActionListener(ev->color(key));colors.add(swatch);
         }
         var palette=new JPanel(new BorderLayout(0,10));palette.setPreferredSize(new Dimension(370,480));
-        palette.add(Sonder.label("Colors",19,true),BorderLayout.NORTH);palette.add(colors);
+        palette.add(Vesper.label("Colors",19,true),BorderLayout.NORTH);palette.add(colors);
         palette.add(new JLabel("Select a color to use the picker or enter a hex code."),BorderLayout.SOUTH);
         body.add(palette,BorderLayout.EAST);
         var bottom=new JPanel(new BorderLayout());var reset=new JButton("Reset to defaults");
         reset.addActionListener(ev->{draft=new CustomTheme(new Properties());options();redraw();});bottom.add(reset,BorderLayout.WEST);
-        var actions=Sonder.row();var cancel=new JButton("Cancel");cancel.addActionListener(ev->dispose());
+        var actions=Vesper.row();var cancel=new JButton("Cancel");cancel.addActionListener(ev->dispose());
         save.addActionListener(ev->{
             setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);save.setEnabled(false);status.setText("Saving…");body.setVisible(false);
             setContentPane(new JLabel("Saving theme…",SwingConstants.CENTER));revalidate();repaint();
@@ -101,14 +101,14 @@ final class ThemeEditor extends JDialog {
                     var files=(java.util.List<?>)s.getTransferable().getTransferData(DataFlavor.javaFileListFlavor);
                     if(files.size()!=1)throw new IllegalArgumentException("Drop one image at a time.");
                     receive.accept(((File)files.getFirst()).toPath());return true;
-                }catch(Exception ex){JOptionPane.showMessageDialog(s.getComponent(),Sonder.message(ex));return false;}
+                }catch(Exception ex){JOptionPane.showMessageDialog(s.getComponent(),Vesper.message(ex));return false;}
             }
         };
     }
     void color(int i){
         var chooser=new JColorChooser(draft.colors[i]);var hex=new JTextField(CustomTheme.hex(draft.colors[i]),8);
         chooser.getSelectionModel().addChangeListener(e->hex.setText(CustomTheme.hex(chooser.getColor())));
-        var line=Sonder.row();line.add(new JLabel("Hex #"));line.add(hex);
+        var line=Vesper.row();line.add(new JLabel("Hex #"));line.add(hex);
         while(JOptionPane.showConfirmDialog(this,new Object[]{chooser,line},CustomTheme.labels[i],JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)==0){
             String v=hex.getText().strip().replaceFirst("^#","");
             if(v.matches("[a-fA-F0-9]{6}")){draft.colors[i]=new Color(Integer.parseInt(v,16));redraw();return;}
@@ -142,5 +142,5 @@ final class ThemeEditor extends JDialog {
         });
     }
     void redraw(){status.setText(draft.image==null?"Solid background":draft.image.getWidth()+" × "+draft.image.getHeight()+"   ·   Background image");repaint();}
-    void error(Exception ex){JOptionPane.showMessageDialog(this,Sonder.message(ex),"Custom theme",JOptionPane.ERROR_MESSAGE);}
+    void error(Exception ex){JOptionPane.showMessageDialog(this,Vesper.message(ex),"Custom theme",JOptionPane.ERROR_MESSAGE);}
 }

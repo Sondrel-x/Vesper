@@ -5,7 +5,7 @@ import java.util.List;
 
 final class Neighborhood extends JPanel {
     static final String[] styles={"Lantern street","Moonlit harbor","Observatory"};
-    Color accent=Sonder.PURPLE;
+    Color accent=Vesper.PURPLE;
     String style=styles[0];
     Neighborhood(){super(new BorderLayout(0,16));setOpaque(false);setBorder(BorderFactory.createEmptyBorder(19,12,12,12));}
     Color tint(int level){return new Color(18+accent.getRed()*level/100,31+accent.getGreen()*level/100,36+accent.getBlue()*level/100);}

@@ -10,7 +10,7 @@ final class Imports {
         for(Path p:paths){var check=new JCheckBox(p.getFileName().toString(),p.equals(initial));choices.put(p,check);items.add(check);}
         if(paths.isEmpty()){JOptionPane.showMessageDialog(owner,"No matching files in this folder.");return List.of();}
         var panel=new JPanel(new BorderLayout());var pane=new JScrollPane(items);pane.setPreferredSize(new Dimension(465,290));panel.add(pane);
-        var bar=Sonder.row();var all=new JButton("Select all");var clear=new JButton("Clear");all.addActionListener(a->choices.values().forEach(c->c.setSelected(true)));clear.addActionListener(a->choices.values().forEach(c->c.setSelected(false)));bar.add(all);bar.add(clear);panel.add(bar,BorderLayout.NORTH);
+        var bar=Vesper.row();var all=new JButton("Select all");var clear=new JButton("Clear");all.addActionListener(a->choices.values().forEach(c->c.setSelected(true)));clear.addActionListener(a->choices.values().forEach(c->c.setSelected(false)));bar.add(all);bar.add(clear);panel.add(bar,BorderLayout.NORTH);
         int result=JOptionPane.showOptionDialog(owner,panel,title,0,JOptionPane.PLAIN_MESSAGE,null,new String[]{"Import selected","Import all","Cancel"},"Import selected");
         if(result==1)return paths;if(result!=0)return List.of();return paths.stream().filter(f->choices.get(f).isSelected()).toList();
     }

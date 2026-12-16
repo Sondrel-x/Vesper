@@ -79,7 +79,7 @@ final class Compatibility {
         }
         var controls=Engine.read(Content.stateFile(p));
         if(p.hud()&&Content.active(controls,p.hudName())){
-            try(var zip=new ZipInputStream(Objects.requireNonNull(Compatibility.class.getResourceAsStream("/sonder-hud.jar")))){
+            try(var zip=new ZipInputStream(Objects.requireNonNull(Compatibility.class.getResourceAsStream("/vesper-hud.jar")))){
                 ZipEntry entry;
                 while((entry=zip.getNextEntry())!=null){
                     if(!entry.getName().equals("fabric.mod.json"))continue;
@@ -137,7 +137,7 @@ final class Compatibility {
     static Engine.Profile snapshot(Engine.Profile original,Path dir)throws IOException{
         var copy=new Engine.Profile(dir,original.name(),original.kind(),original.version(),original.loader());
         Files.createDirectories(copy.game().resolve("mods"));
-        for(String name:List.of(ProfileUpgrade.settings(original.dir(),"sonder.properties").getFileName().toString(),"content.properties","fabric-import.json","fabric-official-import.json")){
+        for(String name:List.of(ProfileUpgrade.settings(original.dir(),"vesper.properties").getFileName().toString(),"content.properties","fabric-import.json","fabric-official-import.json")){
             Path src=original.dir().resolve(name);if(Files.isRegularFile(src))Files.copy(src,dir.resolve(name));
         }
         var controls=Engine.read(Content.stateFile(original));

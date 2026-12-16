@@ -59,12 +59,12 @@ final class Look {
                 }
                 if(nav&&Boolean.TRUE.equals(getClientProperty("selected"))){g.setColor(getForeground());g.fillRect(8,getHeight()-3,getWidth()-16,3);}
                 if(!nav||hasFocus()){
-                    g.setColor(t!=null?(hasFocus()?t.colors[4]:t.colors[12]):hasFocus()?Sonder.INK:primary?base:edge);g.drawRoundRect(0,0,getWidth()-1,getHeight()-1,arc,arc);
+                    g.setColor(t!=null?(hasFocus()?t.colors[4]:t.colors[12]):hasFocus()?Vesper.INK:primary?base:edge);g.drawRoundRect(0,0,getWidth()-1,getHeight()-1,arc,arc);
                 }
                 g.dispose();super.paintComponent(raw);
             }
         };b.setOpaque(false);b.setContentAreaFilled(false);b.setBorderPainted(false);b.setFocusPainted(false);b.setRolloverEnabled(true);
-        b.setFont(new Font("SansSerif",Font.BOLD,12));b.setForeground(primary?new Color(25,16,34):Sonder.INK);b.setBackground(primary?new Color(133,232,196):surface);
+        b.setFont(new Font("SansSerif",Font.BOLD,12));b.setForeground(primary?new Color(25,16,34):Vesper.INK);b.setBackground(primary?new Color(133,232,196):surface);
         b.setBorder(new EmptyBorder(10,15,10,15));b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));return b;
     }
     static JScrollPane scroll(Component item){

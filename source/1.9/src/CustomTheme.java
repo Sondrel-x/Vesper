@@ -117,8 +117,8 @@ final class CustomTheme {
             c.putClientProperty("vesper.original",new Original(c.getForeground(),c.getBackground(),f));
             if(f!=null)c.setFont(new Font(active.font,f.getStyle(),f.getSize()));
             if(c instanceof JLabel){
-                if(Sonder.MUTED.equals(c.getForeground()))c.setForeground(a[7]);
-                else if(Sonder.INK.equals(c.getForeground()))c.setForeground(a[6]);
+                if(Vesper.MUTED.equals(c.getForeground()))c.setForeground(a[7]);
+                else if(Vesper.INK.equals(c.getForeground()))c.setForeground(a[6]);
             }else if(c instanceof JButton){
                 boolean nav=Boolean.TRUE.equals(c.getClientProperty("navigation"));
                 boolean selected=Boolean.TRUE.equals(c.getClientProperty("selected"));

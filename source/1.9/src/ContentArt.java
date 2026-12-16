@@ -15,8 +15,8 @@ final class ContentArt {
         protected boolean removeEldestEntry(Map.Entry<String,CompletableFuture<Icon>> e){return size()>320;}
     };
     static JLabel tile(Engine.Profile profile,Content.Item item,String project,Color accent){
-        String name=Sonder.displayMod(item.name());
-        var label=Sonder.label(name.isBlank()?"?":name.substring(0,1).toUpperCase(Locale.ROOT),18,true);
+        String name=Vesper.displayMod(item.name());
+        var label=Vesper.label(name.isBlank()?"?":name.substring(0,1).toUpperCase(Locale.ROOT),18,true);
         label.setHorizontalAlignment(SwingConstants.CENTER);label.setOpaque(true);label.setBackground(accent.darker().darker().darker());label.setPreferredSize(new Dimension(44,44));
         Path active=item.file(profile);Path file=item.group().equals("mods")&&!Files.exists(active)?Content.parked(profile,item.name()):active;
         String key=file+"|"+file.toFile().lastModified()+"|"+project;
@@ -46,7 +46,7 @@ final class ContentArt {
             }
             if(!id.isEmpty()) return ProjectIcons.fetch(id,"");
         } catch(Exception ignored) { /* A private mod may have no matching Modrinth project. */ }
-        if(ProfileUpgrade.isHud(file.getFileName().toString()))try(var in=ContentArt.class.getResourceAsStream("/sonder.png")){return decode(in);}catch(IOException ignored){}
+        if(ProfileUpgrade.isHud(file.getFileName().toString()))try(var in=ContentArt.class.getResourceAsStream("/vesper.png")){return decode(in);}catch(IOException ignored){}
         return null;
     }
     static Icon decode(InputStream stream)throws IOException{

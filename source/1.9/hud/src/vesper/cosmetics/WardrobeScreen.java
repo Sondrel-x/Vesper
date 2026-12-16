@@ -18,7 +18,7 @@ public final class WardrobeScreen extends class_437 {
     private String piece="twilight";
     public WardrobeScreen(){super(class_2561.method_43470("Vesper wardrobe"));}
     @Override public boolean method_25421(){return false;}
-    @Override public void method_25419(){class_310.method_1551().method_1507(new sonder.hud.Menu());}
+    @Override public void method_25419(){class_310.method_1551().method_1507(new vesper.hud.Menu());}
     private void text(class_332 g,String s,int x,int y,int color){g.method_25303(field_22793,s,x,y,color);}
     private void tile(class_332 g,int x,int y,int w,int h,boolean active,Runnable action){
         var hit=new Hit(x,y,w,h,action); hits.add(hit);

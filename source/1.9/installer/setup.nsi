@@ -3,20 +3,23 @@ RequestExecutionLevel user
 !include "MUI2.nsh"
 !include "x64.nsh"
 !include "installation.nsh"
+!ifndef VERSION
+!define VERSION "2.2"
+!endif
 !define APP_NAME "Vesper Launcher"
 !define APP_FOLDER "Vesper Launcher"
 !define UNINSTALL_KEY "${UNINSTALL_ROOT}\$Registration"
 Name "${APP_NAME}"
-OutFile "../../../Vesper-Launcher-Setup-2.1-Windows-x64.exe"
+OutFile "../../../Vesper-Launcher-Setup-${VERSION}-Windows-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\${APP_FOLDER}"
 BrandingText "Vesper Client"
 SetCompressor zlib
 Icon "Vesper.ico"
 UninstallIcon "Vesper.ico"
-VIProductVersion "2.1.0.0"
+VIProductVersion "${VERSION}.0.0"
 VIAddVersionKey /LANG=1033 "ProductName" "${APP_NAME}"
 VIAddVersionKey /LANG=1033 "FileDescription" "Vesper Launcher Setup"
-VIAddVersionKey /LANG=1033 "FileVersion" "2.1"
+VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "Vesper Client"
 !define MUI_ICON "Vesper.ico"
 !define MUI_UNICON "Vesper.ico"
@@ -80,7 +83,7 @@ Function SetupPage
  Pop $1
  ${NSD_OnClick} $1 PickFolder
  !endif
- ${NSD_CreateLabel} 10% 152u 83% 18u "Vesper 2.1  ·  Windows x64"
+ ${NSD_CreateLabel} 10% 152u 83% 18u "Vesper ${VERSION}  ·  Windows x64"
  Pop $1
  SetCtlColors $1 ${MUTED} ${SURFACE}
  !ifndef PREVIEW_ID
@@ -114,14 +117,14 @@ Function .onInit
   MessageBox MB_ICONSTOP "No installed Vesper launcher was found. Install the full Windows launcher first."
   Abort
  ${EndIf}
- StrCpy $InstalledText "Update this launcher to the 2.1 preview. Close Vesper and Minecraft first."
+ StrCpy $InstalledText "Update this launcher to the Vesper ${VERSION} preview. Your profiles, accounts and worlds stay as they are. Close Vesper and Minecraft first."
  !else
  ${If} $Registration == ""
   StrCpy $Registration "VesperLauncher"
   StrCpy $Shortcut "${APP_NAME}"
-  StrCpy $InstalledText "Install Vesper 2.1 for Windows."
+  StrCpy $InstalledText "Install Vesper ${VERSION} for Windows."
  ${Else}
-  StrCpy $InstalledText "Update your installed Vesper Launcher to Vesper 2.1."
+  StrCpy $InstalledText "Update your installed Vesper Launcher to Vesper ${VERSION}."
  ${EndIf}
  !endif
  ${IfNot} ${RunningX64}
@@ -179,11 +182,11 @@ Section "Vesper Launcher"
  !endif
  CreateShortcut "$SMPROGRAMS\$Shortcut.lnk" "$INSTDIR\VesperLauncher.exe" "" "$INSTDIR\Vesper.ico" 0
  !ifdef PREVIEW_ID
- WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "2.1 Preview"
+ WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION} Preview"
  !else
  WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP_NAME}"
- WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "2.1"
+ WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
  !endif
  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\Vesper.ico"
  WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'

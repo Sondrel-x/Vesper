@@ -12,7 +12,7 @@ abstract class WardrobeAssetsMixin {
     @ModifyExpressionValue(method="method_45857", at=@At(value="INVOKE",
             target="Lnet/minecraft/class_7665;method_45206([Ljava/lang/String;)Lnet/minecraft/class_7665;"))
     private static class_7665 vesperAssets(class_7665 builder) {
-        FabricLoader.getInstance().getModContainer("sonderhud").flatMap(mod->mod.findPath("assets"))
+        FabricLoader.getInstance().getModContainer("vesperhud").flatMap(mod->mod.findPath("assets"))
                 .ifPresent(path->builder.method_45206("vesper").method_45201(class_3264.field_14188,path));
         return builder;
     }

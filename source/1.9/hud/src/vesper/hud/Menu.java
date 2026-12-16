@@ -1,7 +1,7 @@
-package sonder.hud;
+package vesper.hud;
 import net.minecraft.*;
 import java.util.*;
-import static sonder.hud.Layout.Widget;
+import static vesper.hud.Layout.Widget;
 
 public final class Menu extends class_437 {
     enum Page { WIDGETS, EFFECTS, MOVE }

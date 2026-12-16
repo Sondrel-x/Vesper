@@ -8,7 +8,7 @@ import java.nio.channels.*;
 import java.util.*;
 import java.util.List;
 
-public final class Sonder extends JFrame {
+public final class Vesper extends JFrame {
     static final Color BG=new Color(15,25,29), INK=new Color(241,247,239), MUTED=new Color(177,196,198), PURPLE=new Color(64,176,157);
     final Engine e;
     final Studio studio=new Studio(this);
@@ -52,7 +52,7 @@ public final class Sonder extends JFrame {
             return "Vesper could not access "+file+". "+Objects.toString(err.getReason(),"Check file permissions.");
         }
         return ProfileUpgrade.display(ex.getMessage()==null?ex.toString():ex.getMessage());}
-    static JButton action(String name,Action a,Sonder owner){var b=button(name,false);b.addActionListener(v->owner.safe(()->{if(!owner.busy)a.run();}));return b;}
+    static JButton action(String name,Action a,Vesper owner){var b=button(name,false);b.addActionListener(v->owner.safe(()->{if(!owner.busy)a.run();}));return b;}
     Properties personal(Engine.Profile p)throws IOException{return Engine.personalSettings(p);}
     void personal(Engine.Profile p,Properties v)throws IOException{Engine.save(p.dir().resolve("personal.properties"),v);}
 
@@ -61,9 +61,9 @@ public final class Sonder extends JFrame {
     static JButton button(String text,boolean solid){return Look.button(text,solid);}
     static JPanel row(){var p=new JPanel(new FlowLayout(FlowLayout.LEFT,8,5));p.setOpaque(false);return p;}
     void safe(Action a){try{a.run();}catch(Exception ex){JOptionPane.showMessageDialog(this,message(ex),"Vesper Client",JOptionPane.ERROR_MESSAGE);}}
-    Sonder(Engine engine)throws Exception{
-        super("Vesper 2.1");e=engine;discordId=DiscordPresence.applicationId();shelf=new AccountShelf(e.base);accounts=shelf.current();
-        setIconImage(new ImageIcon(getClass().getResource("/sonder.png")).getImage());setDefaultCloseOperation(EXIT_ON_CLOSE);setMinimumSize(new Dimension(870,680));
+    Vesper(Engine engine)throws Exception{
+        super("Vesper "+ReleaseUpdates.LABEL);e=engine;discordId=DiscordPresence.applicationId();shelf=new AccountShelf(e.base);accounts=shelf.current();
+        setIconImage(new ImageIcon(getClass().getResource("/vesper.png")).getImage());setDefaultCloseOperation(EXIT_ON_CLOSE);setMinimumSize(new Dimension(870,680));
         var body=new CustomTheme.Background();setContentPane(body);play.putClientProperty("launch",true);
         var mast=new JPanel(new BorderLayout(12,0));mast.setBackground(new Color(22,22,29));
         mast.setBorder(new EmptyBorder(9,20,9,20));
@@ -422,12 +422,12 @@ public final class Sonder extends JFrame {
                 busy=false;official.setEnabled(true);play.setEnabled(true);list.setEnabled(true);
                 try{String result=get();if(result!=null)status.setText(result);refresh();}
                 catch(Exception ex){
-                    safe(Sonder.this::refresh);
+                    safe(Vesper.this::refresh);
                     if(ex.getCause() instanceof Net.MinecraftAccessDenied denied && Files.isRegularFile(accounts.vault())){
                         status.setText("Sign-in saved. To play now, use Play via Minecraft Launcher.");
                         status.setToolTipText(denied.getMessage());
                         if(launchTarget!=null){
-                            int next=JOptionPane.showOptionDialog(Sonder.this,"Minecraft declined direct access for Vesper. Open "+launchTarget.name()+" in the official launcher?","Minecraft sign-in",JOptionPane.DEFAULT_OPTION,JOptionPane.PLAIN_MESSAGE,null,new String[]{"Open Minecraft Launcher","Stay in Vesper"},"Open Minecraft Launcher");
+                            int next=JOptionPane.showOptionDialog(Vesper.this,"Minecraft declined direct access for Vesper. Open "+launchTarget.name()+" in the official launcher?","Minecraft sign-in",JOptionPane.DEFAULT_OPTION,JOptionPane.PLAIN_MESSAGE,null,new String[]{"Open Minecraft Launcher","Stay in Vesper"},"Open Minecraft Launcher");
                             if(next==0)safe(()->openOfficial(launchTarget));
                         }
                         return;
@@ -436,7 +436,7 @@ public final class Sonder extends JFrame {
                     while (failure instanceof java.util.concurrent.ExecutionException && failure.getCause() != null)
                         failure = failure.getCause();
                     if (failure instanceof ModDownload.Failure modFailure) {
-                        int choice=JOptionPane.showOptionDialog(Sonder.this, message(modFailure)+"\nSearch for an exact copy locally or on Modrinth?",
+                        int choice=JOptionPane.showOptionDialog(Vesper.this, message(modFailure)+"\nSearch for an exact copy locally or on Modrinth?",
                             "Mod download",JOptionPane.DEFAULT_OPTION,JOptionPane.WARNING_MESSAGE,null,new String[]{"Auto-fix","Cancel"},"Auto-fix");
                         if (choice==0) work("Repairing "+modFailure.request.filename(), updates->{
                             ModDownload.repair(e,modFailure.request);
@@ -446,12 +446,12 @@ public final class Sonder extends JFrame {
                     }
                     if (failure instanceof Game.DownloadFailure) {
                         status.setText("Game file download failed.");
-                        int choice = JOptionPane.showOptionDialog(Sonder.this, message(failure), "Game file download",
+                        int choice = JOptionPane.showOptionDialog(Vesper.this, message(failure), "Game file download",
                                 JOptionPane.DEFAULT_OPTION, JOptionPane.ERROR_MESSAGE, null, new String[]{"Retry", "Cancel"}, "Retry");
                         if (choice == 0) work(start, job, launchTarget);
                         return;
                     }
-                    status.setText("Action stopped.");JOptionPane.showMessageDialog(Sonder.this,message(ex),"Vesper Launcher",JOptionPane.ERROR_MESSAGE);
+                    status.setText("Action stopped.");JOptionPane.showMessageDialog(Vesper.this,message(ex),"Vesper Launcher",JOptionPane.ERROR_MESSAGE);
                 }
             }
         }.execute();
@@ -541,6 +541,6 @@ public final class Sonder extends JFrame {
         }catch(IOException ex){
             JOptionPane.showMessageDialog(null,"Cannot open Vesper data folder.\n"+ex,"Vesper Launcher",JOptionPane.ERROR_MESSAGE);return;
         }
-        SwingUtilities.invokeLater(()->{try{new Sonder(new Engine(home)).setVisible(true);}catch(Exception ex){JOptionPane.showMessageDialog(null,ex.toString(),"Vesper Client",JOptionPane.ERROR_MESSAGE);System.exit(1);}});
+        SwingUtilities.invokeLater(()->{try{new Vesper(new Engine(home)).setVisible(true);}catch(Exception ex){JOptionPane.showMessageDialog(null,ex.toString(),"Vesper Client",JOptionPane.ERROR_MESSAGE);System.exit(1);}});
     }
 }

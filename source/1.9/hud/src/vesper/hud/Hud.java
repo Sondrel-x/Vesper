@@ -1,7 +1,7 @@
-package sonder.hud;
+package vesper.hud;
 import net.minecraft.*;
 import java.util.*;
-import static sonder.hud.Layout.Widget;
+import static vesper.hud.Layout.Widget;
 
 public final class Hud {
     static final int TEXT=0xfff6effb, SOFT=0xffd2a9f1, MUTED=0xffc0b0ca, PANEL=0xd9251e31;

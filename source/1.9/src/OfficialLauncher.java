@@ -35,7 +35,7 @@ final class OfficialLauncher {
         return null;
     }
     static void writeJson(Path path,JsonObject data)throws IOException{
-        Files.createDirectories(path.getParent());Path tmp=Files.createTempFile(path.getParent(),"sonder-",".tmp");
+        Files.createDirectories(path.getParent());Path tmp=Files.createTempFile(path.getParent(),"vesper-",".tmp");
         try{Files.writeString(tmp,data.toString(),StandardCharsets.UTF_8);Engine.commit(tmp,path);}finally{Files.deleteIfExists(tmp);}
     }
     static boolean running(){return ProcessHandle.allProcesses().anyMatch(p->p.info().command().map(c->Mac.active?(c.contains("/Minecraft.app/Contents/MacOS/")||c.contains("/Minecraft Launcher.app/Contents/MacOS/")):Path.of(c).getFileName().toString().equalsIgnoreCase("MinecraftLauncher.exe")).orElse(false));}
@@ -49,13 +49,13 @@ final class OfficialLauncher {
         JsonObject root=original==null?new JsonObject():JsonParser.parseString(original).getAsJsonObject();
         if(!root.has("profiles"))root.add("profiles",new JsonObject());
         var profiles=root.getAsJsonObject("profiles");
-        String key="sonder-"+UUID.nameUUIDFromBytes(p.dir().toAbsolutePath().normalize().toString().getBytes(StandardCharsets.UTF_8));
+        String key="vesper-"+UUID.nameUUIDFromBytes(p.dir().toAbsolutePath().normalize().toString().getBytes(StandardCharsets.UTF_8));
         JsonObject previous=profiles.has(key)?profiles.getAsJsonObject(key):new JsonObject();
         var entry=previous.deepCopy();entry.addProperty("type","custom");entry.addProperty("name",p.name());entry.addProperty("gameDir",p.game().toAbsolutePath().toString());entry.addProperty("lastVersionId",version);
         boolean changed=!entry.equals(previous);
         boolean installManifest=modded&&!Files.exists(manifest);
         if(modded&&!installManifest){
-            // Upgrade only the version descriptor written by Sonder 0.5.
+            // Upgrade only the version descriptor written by Vesper 0.5.
             JsonElement installed=JsonParser.parseString(Files.readString(manifest));
             installManifest=installed.equals(Game.resource("/fabric.json"));
         }

@@ -15,7 +15,7 @@ final class Net {
     static String query(Map<String,String> data){return String.join("&",data.entrySet().stream().map(e->enc(e.getKey())+"="+enc(e.getValue())).toList());}
     static JsonObject obj(Object... params){JsonObject o=new JsonObject();for(int i=0;i<params.length;i+=2)o.add((String)params[i],JSON.toJsonTree(params[i+1]));return o;}
     static String str(JsonObject o,String k){return o.has(k)&&!o.get(k).isJsonNull()?o.get(k).getAsString():"";}
-    static HttpRequest.Builder req(String url){return HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofMinutes(2)).header("User-Agent","SonderLauncher/0.4 (Minecraft Java)");}
+    static HttpRequest.Builder req(String url){return HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofMinutes(2)).header("User-Agent","VesperLauncher/2.2 (Minecraft Java)");}
     static final class MinecraftAccessDenied extends IOException{
         MinecraftAccessDenied(String details){super(details);}
     }

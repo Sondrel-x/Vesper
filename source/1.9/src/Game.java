@@ -146,9 +146,9 @@ final class Game {
         int required=vanilla.getAsJsonObject("javaVersion").get("majorVersion").getAsInt();
         if(required==Runtime.version().feature())return Path.of(System.getProperty("java.home"),"bin",os.equals("windows")?"javaw.exe":"java");
         if(Mac.active && required==25)return Mac.app().resolve("runtime25/bin/java");
-        if(required!=25||System.getenv("SONDER_EXECUTABLE")==null)throw new IOException("This game version needs Java "+required+". Use Play via Minecraft Launcher on this device.");
+        if(required!=25||System.getenv("VESPER_EXECUTABLE")==null)throw new IOException("This game version needs Java "+required+". Use Play via Minecraft Launcher on this device.");
         status.accept("Preparing Java 25 for Minecraft…");
-        var helper=new ProcessBuilder(System.getenv("SONDER_EXECUTABLE"),"--game-java25").redirectErrorStream(true).start();
+        var helper=new ProcessBuilder(System.getenv("VESPER_EXECUTABLE"),"--game-java25").redirectErrorStream(true).start();
         List<String> output;try(var reader=helper.inputReader(java.nio.charset.StandardCharsets.UTF_8)){output=reader.lines().toList();}
         if(helper.waitFor()!=0||output.isEmpty())throw new IOException("Could not prepare Java 25. Check your connection and try again.");
         Path executable=Path.of(output.getLast());if(!Files.isRegularFile(executable))throw new IOException("Java 25 installation is incomplete.");
@@ -182,7 +182,9 @@ final class Game {
         Path natives=root.resolve(Mac.active?"natives-"+System.getProperty("os.arch"):"natives");Files.createDirectories(natives);
         Map<String,String> vars=new HashMap<>(Map.of("auth_player_name",user.name(),"auth_uuid",user.uuid(),"auth_access_token",user.token(),"clientid",user.app(),"auth_xuid",user.xuid(),"version_name",profile.version(),"version_type","release","game_directory",profile.game().toString(),"assets_root",assets.toString(),"assets_index_name",id));
         vars.put("user_type","msa");vars.put("classpath",String.join(File.pathSeparator,cp));vars.put("natives_directory",natives.toString());vars.put("launcher_name","Vesper");vars.put("launcher_version",ReleaseUpdates.VERSION);
-        var cmd=new ArrayList<String>();cmd.add(executable.toString());cmd.add("-Xmx"+memory+"G");
+        var cmd=new ArrayList<String>();cmd.add(executable.toString());
+        int javaFeature=vanilla.getAsJsonObject("javaVersion").get("majorVersion").getAsInt();
+        cmd.addAll(Tuning.jvm(memory,javaFeature,Tuning.mode(Engine.personalSettings(profile))));
         args(cmd,vanilla.getAsJsonObject("arguments").getAsJsonArray("jvm"),vars,this,user.demo());
         args(cmd,fabric.getAsJsonObject("arguments").getAsJsonArray("jvm"),vars,this,user.demo());
         cmd.add(Net.str(log,"argument").replace("${path}",logAsset.path.toString()));

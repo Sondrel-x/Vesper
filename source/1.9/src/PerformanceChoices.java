@@ -163,7 +163,7 @@ final class PerformanceChoices {
             {"perf-loading","Loading and memory"},
             {"perf-audio","Sound and frame pacing"},
             {"experimental","Experimental · test individually"}}){
-            pane.add(Sonder.label(row[1],14,true));
+            pane.add(Vesper.label(row[1],14,true));
             var rows=new ArrayList<Engine.Mod>();
             for(var m:engine.catalog)if(added(m)){
                 String section=m.group().equals("perf-alt")?"perf-alt":FPS_MODS.contains(m.slug())?"fps":m.group();
@@ -183,7 +183,7 @@ final class PerformanceChoices {
         long alternatives=boxes.entrySet().stream().filter(x->x.getKey().group().equals("perf-alt")&&x.getValue().isSelected()).count();
         return total+" additional mods selected  ·  "+alternatives+" in Alternatives  ·  Click OK to apply";
     }
-    static void open(Sonder app,Engine.Profile profile)throws Exception{
+    static void open(Vesper app,Engine.Profile profile)throws Exception{
         if(!app.editable(profile))return;
         var checks=new LinkedHashMap<Engine.Mod,JCheckBox>();
         var current=installed(app.e,profile);
@@ -220,9 +220,9 @@ final class PerformanceChoices {
         var picks=checks.entrySet().stream().filter(x->x.getValue().isEnabled()&&x.getValue().isSelected()).map(Map.Entry::getKey).toList();
         install(app,profile,picks);
     }
-    static void install(Sonder app,Engine.Profile profile,List<Engine.Mod> picks){
+    static void install(Vesper app,Engine.Profile profile,List<Engine.Mod> picks){
         try{if(PerformanceWarnings.confirmAdd(app.e,profile,picks))install(app,profile,picks,0);}
-        catch(Exception ex){JOptionPane.showMessageDialog(app,Sonder.message(ex));}
+        catch(Exception ex){JOptionPane.showMessageDialog(app,Vesper.message(ex));}
     }
     static void enableOne(Engine engine,Engine.Profile profile,Engine.Mod m,java.util.function.Consumer<String> update)throws Exception{
         var catalog=new Catalog(engine,profile,false);String name=names.get(m.slug());
@@ -253,7 +253,7 @@ final class PerformanceChoices {
         if(profile.hud()&&expected!=null&&!Net.str(expected,"id").equals(Catalog.modId(jar)))
             throw new java.io.IOException("Unexpected mod in "+file);
     }
-    static void install(Sonder app,Engine.Profile profile,List<Engine.Mod> picks,int tuning){
+    static void install(Vesper app,Engine.Profile profile,List<Engine.Mod> picks,int tuning){
         if(picks.isEmpty()&&tuning==0)return;
         app.work("Checking compatible performance mods…",update->{
             var issues=new ArrayList<String>();int enabled=0;
@@ -261,14 +261,14 @@ final class PerformanceChoices {
                 String name=names.get(m.slug());update.accept("Checking "+name+"…");
                 try{
                     enableOne(app.e,profile,m,update);enabled++;
-                }catch(Exception ex){issues.add(name+" — "+Sonder.message(ex));}
+                }catch(Exception ex){issues.add(name+" — "+Vesper.message(ex));}
             }
             String result=picks.isEmpty()?"":"Enabled "+enabled+" of "+picks.size()+" performance mods. ";
             if(tuning!=0){
                 try{
                     if(tuning>0)RenderCompatibility.tune(profile);else RenderCompatibility.restore(profile);
                     result+=tuning>0?"Rendering tuned.":"Rendering settings restored.";
-                }catch(Exception ex){issues.add("Rendering settings — "+Sonder.message(ex));result+="Check rendering settings.";}
+                }catch(Exception ex){issues.add("Rendering settings — "+Vesper.message(ex));result+="Check rendering settings.";}
             }
             if(!issues.isEmpty())SwingUtilities.invokeLater(()->JOptionPane.showMessageDialog(app,String.join("\n",issues),"Performance mod results",JOptionPane.INFORMATION_MESSAGE));
             return result;
