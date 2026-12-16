@@ -140,13 +140,15 @@ jobs:
           open(sys.argv[1],'w').write('\n'.join(rows)+'\n')
           PY
           cd "$game"
+          printf 'onboardAccessibility:false\nnarrator:0\nsoundCategory_master:0.0\nrenderDistance:6\nsimulationDistance:5\n' > options.txt
           export LIBGL_ALWAYS_SOFTWARE=1 ALSOFT_DRIVERS=null
           main=$(jq -r .mainClass ~/.cache/vesper-showcase/fabric.json)
           timeout 1500 xvfb-run -a -s '-screen 0 1280x720x24' java -Xmx3G -Dvesper.showcase="$home/shots.txt" \
             -cp "$HOME/.cache/vesper-showcase/libs/*" "$main" --username Showcase --accessToken 0 --version 1.21.11 \
             --gameDir . --assetsDir assets --assetIndex test --width 1280 --height 720 > "$home/game.log" 2>&1 || true
-          grep -iE "vesper|exception|error" "$home/game.log" | grep -v "Missing sound\|sounds.json" | head -60 || true
-          ls screenshots | head -100
+          grep -iE "vesper|exception|error" "$home/game.log" | grep -v "Missing sound\|sounds.json\|flite\|resource path" | head -60 || true
+          tail -25 "$home/game.log" | cut -c1-300
+          ls screenshots | head -150 || true
           test -s screenshots/benchmark.txt && cat screenshots/benchmark.txt
           cat ../../show/game/vesper-benchmarks/*.csv 2>/dev/null || cat vesper-benchmarks/*.csv || true
       - name: Publish screenshots to the internal draft release
@@ -158,7 +160,7 @@ jobs:
           set -uo pipefail
           dir="$RUNNER_TEMP/show/game"
           cd "$dir" || exit 0
-          mkdir -p out; cp screenshots/*.png out/ 2>/dev/null; cp vesper-benchmarks/*.csv out/ 2>/dev/null; cp ../game.log out/ 2>/dev/null
+          mkdir -p out; cp screenshots/*.png out/ 2>/dev/null || true; cp vesper-benchmarks/*.csv out/ 2>/dev/null || true; cp ../game.log out/ 2>/dev/null || true
           (cd out && zip -q ../shots.zip *) || exit 0
           tag=cosmetics-ci-shots
           id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[]|select(.name==\"$tag\")|.id" | head -1)

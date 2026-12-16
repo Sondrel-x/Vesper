@@ -28,7 +28,9 @@ public final class Showcase {
             }
             switch(phase){
                 case 0 -> {
-                    if(mc.field_1687==null&&mc.field_1755 instanceof class_442&&++wait>40){
+                    // Title screen, or any first-run screen (accessibility onboarding) after a while.
+                    if(mc.field_1687==null&&(mc.field_1755 instanceof class_442&&++wait>40||++wait>400)){
+                        System.out.println("[Vesper] showcase: creating the demo world from "+mc.field_1755);
                         mc.method_41735().method_41895("Showcase",net.minecraft.server.MinecraftServer.field_17704,
                             class_5285.field_40367,class_5317::method_41598,null);
                         phase=1;wait=0;
@@ -37,6 +39,7 @@ public final class Showcase {
                 case 1 -> {
                     if(mc.field_1724!=null&&mc.field_1687!=null&&mc.field_1755==null&&++wait>300){
                         mc.field_1690.field_1842=true;
+                        System.out.println("[Vesper] showcase: in world, "+shots.size()+" shots");
                         phase=2;wait=0;index=0;
                     }
                 }
@@ -64,7 +67,7 @@ public final class Showcase {
                     }
                 }
                 case 3 -> {
-                    if(++wait==20){mc.field_1690.method_31043(class_5498.values()[1]);Bench.start();}
+                    if(++wait==20){System.out.println("[Vesper] showcase: benchmark");mc.field_1690.method_31043(class_5498.values()[1]);Bench.start();}
                     if(wait>40&&!Bench.running()){
                         Files.writeString(mc.field_1697.toPath().resolve("screenshots/benchmark.txt"),Bench.status+"\n");
                         phase=-1;mc.method_1592();
