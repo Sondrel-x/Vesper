@@ -25,6 +25,7 @@ mkdir -p "$src/vendor" "$src/resources" "$src/installer"
 for f in "$out/legacy/vendor/"*; do cp "$f" "$src/vendor/$(basename "$f" | sed 's/^sonder-/vesper-/')"; done
 (cd "$out/legacy/resources" && find . -type f ! -name 'sonder*' -exec cp --parents {} "$src/resources/" \;)
 cp "$out/legacy/installer/"*.bmp "$src/installer/"
+bash "$here/tools/fetch-vendor.sh" "$src/vendor"
 # Everything else comes from this repository.
 cp -r "$here/." "$src/"
 python3 - "$root/assets/vesper-logo.png" "$src/installer/Vesper.ico" <<'ICON'

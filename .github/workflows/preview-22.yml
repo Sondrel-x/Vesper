@@ -74,6 +74,7 @@ jobs:
           mkdir -p resources vendor
           (cd legacy/resources && find . -type f ! -name 'sonder*' -exec cp --parents {} ../../resources/ \;)
           for f in legacy/vendor/*; do cp "$f" "vendor/$(basename "$f" | sed 's/^sonder-/vesper-/')"; done
+          bash source/1.9/tools/fetch-vendor.sh vendor
           cp -r source/1.9/resources/. resources/
           cp 'base/$PROFILE/.sonder-client/game/libraries/net/fabricmc/intermediary/1.21.11/intermediary-1.21.11.jar' resources/
           mkdir -p stage/input stage/tests classes
