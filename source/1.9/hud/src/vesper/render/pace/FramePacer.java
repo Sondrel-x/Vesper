@@ -1,6 +1,5 @@
 package vesper.render.pace;
 import net.fabricmc.loader.api.FabricLoader;
-import java.util.concurrent.locks.LockSupport;
 
 /**
  * Vesper Render: precise frame cap. When Max Framerate is set below Unlimited, the game waits between frames with a
@@ -16,7 +15,8 @@ public final class FramePacer{
         &&!FabricLoader.getInstance().isModLoaded("framepacer");
     private static final PaceClock clock=new PaceClock(new PaceClock.Clock(){
         public long now(){return System.nanoTime();}
-        public void sleep(long n){LockSupport.parkNanos(n);}
+        // Event-aware wait like the game's own: input and window events are handled while waiting.
+        public void sleep(long n){org.lwjgl.glfw.GLFW.glfwWaitEventsTimeout(n/1e9);}
         public void spin(){Thread.onSpinWait();}
     });
     /** Replaces RenderSystem.limitDisplayFPS. */

@@ -8,6 +8,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 class LimitFpsMixin{
     @Inject(method="limitDisplayFPS",at=@At("HEAD"),cancellable=true)
     private static void vesperPace(int fps,CallbackInfo ci){
-        if(vesper.render.pace.FramePacer.ON){vesper.render.pace.FramePacer.limit(fps);ci.cancel();}
+        if(vesper.render.pace.FramePacer.ON&&vesper.render.pace.PaceClock.paces(fps)){vesper.render.pace.FramePacer.limit(fps);ci.cancel();}
     }
 }

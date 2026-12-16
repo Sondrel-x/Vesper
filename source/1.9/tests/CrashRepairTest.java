@@ -30,6 +30,8 @@ class CrashRepairTest {
         check(p.action()==null&&p.text().contains("0.20.1")&&p.text().contains("Java 25"),"loader and Java: clear advice, nothing applied");
         p=CrashRepair.plan(List.of(f("UNKNOWN_CRASH",fix("BISECT","","",1))),mods,4096,12288);
         check("BISECT".equals(p.action()),"unknown crash offers the mod finder");
+        p=CrashRepair.plan(List.of(f("UNKNOWN_CRASH",fix("BISECT","","",1))),mods,4096,12288,false);
+        check(p.action()==null,"a running mod search is never restarted");
         System.out.println("Crash repair decisions verified.");
     }
 }

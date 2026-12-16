@@ -41,6 +41,7 @@ public final class CrashDoctor {
     private String culprit, culpritFrame;
     private static final Pattern FRAME = pattern("^\\s+at (?:[\\w.-]+//)?([\\w$]+(?:\\.[\\w$]+)+)\\.[\\w$<>]+\\(");
     private static final Pattern MOD_LINE = pattern("^\\t\\t+([a-z0-9_-]+): ");
+    private static final Set<String> GENERIC = Set.of("core","common","client","util","utils","api","impl","mixin","mixins","main","base","render","config","lib","mods","world");
     private static final List<String> FRAMEWORK = List.of("java.","javax.","jdk.","sun.","com.sun.","net.minecraft.","com.mojang.",
             "net.fabricmc.","org.spongepowered.","com.llamalad7.","it.unimi.","org.lwjgl.","com.google.","org.joml.","io.netty.","org.slf4j.","org.apache.");
 
@@ -153,11 +154,12 @@ public final class CrashDoctor {
         int frames=0;
         for(String line:lines){
             var m=FRAME.matcher(line);if(!m.find())continue;
-            if(++frames>40)break;
+            if(++frames>25)break;
             String cls=m.group(1);
             if(FRAMEWORK.stream().anyMatch(cls::startsWith))continue;
             String id=modFor(cls,ids);
-            if(id!=null){culprit=id;culpritFrame=line.strip();return;}
+            if(id!=null){culprit=id;culpritFrame=line.strip();}
+            return; // only the frame that threw first counts; unattributable -> leave it to the mod finder
         }
     }
     /** Longest mod id equal to a run of leading package segments joined without dots (xaero.lib.common -> xaerolib). */
@@ -169,7 +171,7 @@ public final class CrashDoctor {
                 joined.append(seg[i].toLowerCase(Locale.ROOT));
                 String key=joined.toString();
                 for(String id:ids){String n=id.replace("-","").replace("_","");
-                    if(n.length()>=4&&n.equals(key)&&(best==null||n.length()>best.replace("-","").replace("_","").length()))best=id;}
+                    if(n.length()>=4&&!GENERIC.contains(n)&&n.equals(key)&&(best==null||n.length()>best.replace("-","").replace("_","").length()))best=id;}
             }
         }
         return best;

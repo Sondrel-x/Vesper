@@ -47,6 +47,7 @@ public class CrashDoctorTest {
         assert "xaerolib".equals(CrashDoctor.modFor("xaero.lib.common.event.CommonEvents",ids));
         assert "sodium".equals(CrashDoctor.modFor("net.caffeinemc.mods.sodium.client.render.Foo",ids));
         assert CrashDoctor.modFor("org.example.unknown.Thing",ids)==null;
+        assert CrashDoctor.modFor("com.example.core.Renderer",List.of("core"))==null:"generic ids never match";
         // A warning stack trace in a log without a crash report never blames a mod.
         assert CrashDoctor.diagnose(List.of("[WARN] oops","java.lang.RuntimeException: x","\tat xaero.lib.common.Foo.bar(Foo.java:1)"),List.of()).isEmpty();
         Path log=dir.resolve("loader-and-java.log");

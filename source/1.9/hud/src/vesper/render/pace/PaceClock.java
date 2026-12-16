@@ -9,15 +9,21 @@ package vesper.render.pace;
  */
 public final class PaceClock{
     public interface Clock{long now();void sleep(long nanos);void spin();}
-    private final Clock clock;private long deadline;private long overshoot=500_000;
+    private final Clock clock;private long deadline;private long overshoot=500_000;private int lastFps;
+    /** Caps this clock paces; others (unlimited, nonsense) are left to the game. */
+    public static boolean paces(int fps){return fps>0&&fps<=1000;}
     public PaceClock(Clock clock){this.clock=clock;}
     public long spinNanos(){return Math.max(250_000,Math.min(2_000_000,overshoot*2));}
     /** Waits for the next frame slot at {@code fps}; returns how late the slot was met (ns, >= 0). */
     public long waitFrame(int fps){
-        long period=1_000_000_000L/Math.max(1,fps);
+        long period=1_000_000_000L/fps;
         long now=clock.now();
-        if(deadline==0||now-deadline>period)deadline=now; // first frame, or far behind: restart the cadence
+        if(deadline==0||fps!=lastFps){deadline=now;lastFps=fps;} // first frame or a new cap: start the cadence here
         long target=deadline+period;
+        if(now>=target){ // the frame itself took longer than a period: never add a wait on top
+            deadline=now-target>period?now:target; // slightly late keeps the cadence; far behind restarts it
+            return now-target;
+        }
         while(true){
             long left=target-clock.now();
             if(left<=spinNanos())break;

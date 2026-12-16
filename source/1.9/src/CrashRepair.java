@@ -16,7 +16,8 @@ final class CrashRepair {
     record Plan(String cause,String text,String action,String target,String button){}
 
     /** Pure decision, unit-tested: findings plus installed mods (mod id -> "version\tjar file name") -> plan. */
-    static Plan plan(List<CrashDoctor.Finding> findings,Map<String,String> mods,int ramMb,int maxRamMb){
+    static Plan plan(List<CrashDoctor.Finding> findings,Map<String,String> mods,int ramMb,int maxRamMb){return plan(findings,mods,ramMb,maxRamMb,true);}
+    static Plan plan(List<CrashDoctor.Finding> findings,Map<String,String> mods,int ramMb,int maxRamMb,boolean bisectAllowed){
         if(findings.isEmpty())return null;
         var why=new StringBuilder();
         for(var f:findings)why.append("• ").append(f.summary()).append('\n');
@@ -36,6 +37,7 @@ final class CrashRepair {
                         return new Plan(f.cause(),why+"\nVesper can move the broken "+fix.target()+" aside so the mod writes a fresh one.","RESET_CONFIG",fix.target(),"Reset this file");
                 }
                 case "BISECT" -> {
+                    if(!bisectAllowed)continue;
                     return new Plan(f.cause(),why+"\nNo single mod is named. Vesper's mod finder can test halves of your mods to find the cause.","BISECT","","Find the mod");
                 }
                 default -> {}
@@ -86,7 +88,7 @@ final class CrashRepair {
             var props=Engine.personalSettings(p);
             int ram=Integer.parseInt(props.getProperty("ram",Tuning.defaultMemory()));
             int max=(int)Math.max(ram,Math.min(16384,Tuning.systemMemoryGb()*1024*3/4));
-            plan=plan(CrashDoctor.diagnose(lines,files),installed(p),ram,max);
+            plan=plan(CrashDoctor.diagnose(lines,files),installed(p),ram,max,!Bisect.running(p)); // never restart a search in progress
         }catch(Exception ex){return false;}
         if(plan==null)return false;
         String[] choices=plan.action()==null?new String[]{"Show crash details","Close"}:new String[]{plan.button(),"Show crash details","Close"};
@@ -95,6 +97,8 @@ final class CrashRepair {
         if(choice<0||choices[choice].equals("Close"))return true;
         if(choices[choice].equals("Show crash details"))return false;
         try{
+            // A restore point only brings back files that existed: make sure the file this fix writes is captured.
+            if("RAISE_MEMORY".equals(plan.action())&&!Files.exists(p.dir().resolve("personal.properties")))Engine.save(p.dir().resolve("personal.properties"),new Properties());
             RestorePoints.create(p,"Before crash fix ("+plan.cause().toLowerCase(Locale.ROOT).replace('_',' ')+")");
             String done=apply(engine,p,plan);
             JOptionPane.showMessageDialog(parent,done+"\nPress Play to try again. Restore points can undo this.");
@@ -115,10 +119,13 @@ final class CrashRepair {
                 return "Minecraft now gets "+Integer.parseInt(plan.target())/1024+" GB of memory.";
             }
             case "RESET_CONFIG" -> {
-                Path file=p.game().resolve(plan.target()).normalize();
-                if(!file.startsWith(p.game().resolve("config")))throw new IOException("not a config file");
-                if(Files.isRegularFile(file))Files.move(file,file.resolveSibling(file.getFileName()+".broken-"+System.currentTimeMillis()));
-                return plan.target()+" was moved aside; the mod will write a fresh one.";
+                Path root=p.game().resolve("config").toRealPath(),file=p.game().resolve(plan.target()).normalize();
+                if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))throw new IOException(plan.target()+" is no longer there.");
+                // Real paths: a junction or link inside config/ must not lead the rename outside the profile.
+                if(!file.getParent().toRealPath().startsWith(root))throw new IOException("not a config file");
+                String kept=file.getFileName()+".broken-"+System.currentTimeMillis();
+                Files.move(file,file.resolveSibling(kept));
+                return plan.target()+" was moved aside (kept as "+kept+"); the mod will write a fresh one.";
             }
             case "BISECT" -> {return Bisect.start(engine,p);}
             default -> throw new IOException("unknown fix "+plan.action());
@@ -129,8 +136,11 @@ final class CrashRepair {
         var out=new LinkedHashMap<String,String>();var nested=new LinkedHashMap<String,String>();
         Path dir=p.game().resolve("mods");
         if(!Files.isDirectory(dir))return out;
+        Properties state;try{state=Engine.read(Content.stateFile(p));}catch(IOException ex){state=new Properties();}
+        final Properties controls=state;
         try(var s=Files.list(dir)){
-            for(Path jar:s.filter(f->f.toString().endsWith(".jar")).sorted().toList())try{
+            // Only jars that will actually launch: Vesper profiles keep turned-off jars in mods/.
+            for(Path jar:s.filter(f->f.toString().endsWith(".jar")&&Content.active(controls,f.getFileName().toString())).sorted().toList())try{
                 for(var m:Compatibility.read(jar)){
                     String v=m.version()+"\t"+jar.getFileName();
                     if(m.nested()){nested.putIfAbsent(m.id(),v);continue;} // a bundled library maps to the jar that carries it

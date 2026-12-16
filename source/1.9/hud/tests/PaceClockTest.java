@@ -23,7 +23,14 @@ public class PaceClockTest{
         check(late<1_000_000,"with the wider spin window slots are met despite 1.5 ms oversleep");
         // A 100 ms stall resets the cadence instead of rushing frames.
         oversleep=0;t+=100_000_000;long before=t;clock.waitFrame(144);
-        check(t-before>=period-20_000,"after a stall the next frame still waits a full period");
+        check(t==before,"a stalled frame gets no extra wait");
+        before=t;t+=1_000_000;clock.waitFrame(144);
+        check(t-before>=period-20_000,"after a stall the cadence restarts from the late frame");
+        // Frames slightly over the period (60 cap, 17 ms frames) must run at ~58 FPS, not 30.
+        var c2=new PaceClock(new PaceClock.Clock(){public long now(){return t;}public void sleep(long n){t+=n;}public void spin(){t+=10_000;}});
+        c2.waitFrame(60);long s=t;for(int i=0;i<60;i++){t+=17_000_000;c2.waitFrame(60);}
+        check(t-s<60*17_000_000L+5_000_000,"frames over the cap get no added wait");
+        check(!PaceClock.paces(0)&&!PaceClock.paces(-1)&&!PaceClock.paces(5000)&&PaceClock.paces(144),"only real caps are paced");
         System.out.println("Frame pacing clock verified.");
     }
 }
