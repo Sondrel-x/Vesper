@@ -191,9 +191,10 @@ def archive(run, label, setup, start, rows, status):
     stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(start))
     dest = RESULTS / f"{stamp}-{setup}-{label or 'run'}"
     dest.mkdir(parents=True, exist_ok=True)
-    for f in ("local-run.log", "runner.txt", "logs/latest.log", "vesper-render.json", "vesper-render-gui.json", "vesper-startup.json", "options.txt", "profile.jfr"):
+    for f in ("local-run.log", "runner.txt", "logs/latest.log", "vesper-render.json", "vesper-render-gui.json", "vesper-startup.json",
+              "vesper-engine.json", "options.txt", "profile.jfr"):
         src = run / f
-        if src.exists():
+        if src.exists() and (src.stat().st_mtime >= start - 1 or f in ("options.txt",)):  # only what this run wrote
             shutil.copy2(src, dest / src.name)
     if (run / "crash-reports").exists():
         for c in (run / "crash-reports").glob("*.txt"):
