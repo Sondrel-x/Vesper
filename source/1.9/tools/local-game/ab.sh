@@ -18,6 +18,11 @@ run(){ local label=$1 jar=$2 props=$3; local args=(); for kv in $common; do args
   for attempt in 1 2 3; do   # invalid results (throttled, capped, no row) are repeated, at most 3 attempts
     set +e; py "$here/run_local.py" --setup "$setup" ${SETUP_FILE:+--setup-file "$SETUP_FILE"} --world "$world" --seconds 200 --label "$label" --hud "$(win "$jar")" "${args[@]}" > "$batch/last.txt" 2>&1; rc=$?; set -e
     grep -E "benchmark:|Status|CRASH|Saved results|GPU|refus|skipping" "$batch/last.txt" | tee -a "$batch/log.txt" || true
+    if [ $rc -eq 0 ]; then  # collect this batch's own valid rows (never older rows with the same label)
+      d=$(sed -n 's/^Saved results to //p' "$batch/last.txt" | tail -1); g=$(sed -n 's/^Running .* in //p' "$batch/last.txt" | tail -1)
+      [ -s "$batch/rows.csv" ] || head -1 "$(cygpath -u "$g" 2>/dev/null || echo "$g")/vesper-benchmarks.csv" > "$batch/rows.csv"
+      cat "$(cygpath -u "$d" 2>/dev/null || echo "$d")/benchmark-rows.csv" >> "$batch/rows.csv"
+    fi
     [ $rc -eq 3 ] || break; echo "  repeating $label (attempt $((attempt+1)))" | tee -a "$batch/log.txt"
   done; }
 # ABBA order (A B, B A, A B, ...) so warm-up, clocks and thermal drift do not favour one side.
@@ -25,4 +30,5 @@ for i in $(seq 1 "$runs"); do echo "== round $i" | tee -a "$batch/log.txt"
   if [ $((i % 2)) -eq 1 ]; then run "$la" "$batch/hud-A.jar" "$pa"; run "$lb" "$batch/hud-B.jar" "$pb"
   else run "$lb" "$batch/hud-B.jar" "$pb"; run "$la" "$batch/hud-A.jar" "$pa"; fi
 done
-py "$here/../benchmark_report.py" --compare "$la" "$lb" "$(win "$cache/local-game/$setup/vesper-benchmarks.csv")" | tee "$batch/report.txt"
+[ -s "$batch/rows.csv" ] || { echo "No valid runs in this batch." | tee "$batch/report.txt"; exit 1; }
+py "$here/../benchmark_report.py" --compare "$la" "$lb" "$(win "$batch/rows.csv")" | tee "$batch/report.txt"

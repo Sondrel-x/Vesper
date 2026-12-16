@@ -71,9 +71,11 @@ def test_javas():
     ps = ("Get-CimInstance Win32_Process -Filter \"Name='java.exe' or Name='javaw.exe'\" | "
           "ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }")
     try:
-        out = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=60).stdout
-    except Exception:
-        return []
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=60)
+        if r.returncode: raise OSError(r.stderr[:200])
+        out = r.stdout
+    except Exception as e:
+        return None  # unknown: callers must treat this as "maybe running" (fail closed)
     pids = []
     for line in out.splitlines():
         pid, _, cmd = line.partition("\t")
@@ -86,32 +88,50 @@ def ensure_no_test_instance(wait=900):
     runner did not start: if one is still there after `wait` seconds, refuse to launch."""
     end = time.time() + wait
     while time.time() < end:
-        if not test_javas():
+        if test_javas() == []:  # None (could not check) counts as busy
             return
         time.sleep(5)
     raise SystemExit("Another test instance is still running; not launching a second one (GPU busy).")
 
+GPU_LOCK = CACHE / "local-game" / ".gpu.lock"
+_lock_handle = None
+
 def take_lock(wait=1800):
-    """Shared GPU lock (~/.cache/vesper-dev/local-game/.run.lock, holding the owner PID), also used by other
-    Claude sessions. Waits while a live process holds it; takes over a stale one."""
-    LOCK.parent.mkdir(parents=True, exist_ok=True)
+    """Shared GPU lock for every session: an OS byte-range lock on local-game/.gpu.lock (msvcrt), held for the whole
+    run and released by Windows if the process dies, so there is no stale-lock takeover race. While a runner from
+    before this change may still hold the legacy PID file (.run.lock), wait for it too."""
+    global _lock_handle
+    import msvcrt
+    GPU_LOCK.parent.mkdir(parents=True, exist_ok=True)
     end = time.time() + wait
+    f = open(GPU_LOCK, "a+b")
     while True:
         try:
-            fd = os.open(LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.write(fd, str(os.getpid()).encode()); os.close(fd)
-            return
-        except FileExistsError:
-            try:
-                old = int(LOCK.read_text().strip() or 0)
-                alive = old > 0 and str(old) in subprocess.run(["tasklist", "/FI", f"PID eq {old}", "/NH"], capture_output=True, text=True).stdout
-            except Exception:
-                alive = True
-            if not alive:
-                LOCK.unlink(missing_ok=True); continue
-            if time.time() > end:
-                raise SystemExit(f"GPU lock held by PID {old} for too long; skipping this run.")
+            f.seek(0); msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            break
+        except OSError:
+            if time.time() > end: f.close(); raise SystemExit("GPU lock busy for too long; skipping this run.")
             time.sleep(5)
+    while LOCK.exists():  # legacy holder (older runner version still finishing a run)
+        try:
+            old = int(LOCK.read_text().strip() or 0)
+            alive = old > 0 and str(old) in subprocess.run(["tasklist", "/FI", f"PID eq {old}", "/NH"], capture_output=True, text=True).stdout
+        except Exception:
+            alive = True
+        if not alive: break
+        if time.time() > end:
+            f.seek(0); msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1); f.close()
+            raise SystemExit(f"Legacy GPU lock held by PID {old} for too long; skipping this run.")
+        time.sleep(5)
+    _lock_handle = f
+
+def release_lock():
+    global _lock_handle
+    if _lock_handle is None: return
+    import msvcrt
+    try: _lock_handle.seek(0); msvcrt.locking(_lock_handle.fileno(), msvcrt.LK_UNLCK, 1)
+    except OSError: pass
+    _lock_handle.close(); _lock_handle = None
 
 PERF_OPTIONS = {  # identical for every run, re-applied before each launch; maximum-performance testing
     "maxFps": "260", "enableVsync": "false", "inactivityFpsLimit": '"minimized"', "pauseOnLostFocus": "false",
@@ -143,6 +163,10 @@ def validity(header, row):
         try: return float(d.get(k, "") or "nan")
         except ValueError: return float("nan")
     avg, med, low01, spread = f("average_fps"), f("median_fps"), f("low_0_1_percent"), f("frame_time_spread_ms")
+    if not header.startswith("time,average_fps"):
+        return ["benchmark CSV has no valid header (cannot read the row)"]
+    if any(v != v for v in (avg, f("low_1_percent"), low01)):
+        return ["required metric missing or not a number"]
     bad = []
     if med == med and low01 == low01 and low01 <= 31 and med > 90:
         bad.append(f"inactivity/background throttle signature (0.1% low {low01:.0f} FPS vs median {med:.0f})")
@@ -369,9 +393,10 @@ def run_once(a, spec, exclude):
     another run (same setup folder) is still playing."""
     take_lock()
     try:
+        ensure_no_test_instance()  # an orphaned test game from a dead runner must not have its folder changed
         return _run_locked(a, spec, exclude)
     finally:
-        LOCK.unlink(missing_ok=True)
+        release_lock()
 
 def _run_locked(a, spec, exclude):
     run = CACHE / "local-game" / a.setup
@@ -387,6 +412,10 @@ def _run_locked(a, spec, exclude):
         shutil.copy2(a.hud, run / "mods" / "Vesper-HUD.jar")
     world = None
     if a.make_world is not None:
+        if a.quickplay or a.no_hud: raise SystemExit("--make-world needs the HUD and the title-screen join (no --quickplay/--no-hud).")
+        have = {x.split("=", 1)[0] for x in a.prop}
+        a.prop = list(a.prop) + [x for x in ("vesper.bench.auto=40", "vesper.bench.length=60", "vesper.bench.path=spin",
+                                              "vesper.bench.quit=true") if x.split("=", 1)[0] not in have]
         world = f"vesper-bench-{a.make_world}"
         dest = run / "saves" / world
         if dest.exists(): shutil.rmtree(dest)
@@ -465,18 +494,28 @@ def _run_locked(a, spec, exclude):
         reasons = validity(header, rows[-1] if rows else "")
         if reasons:
             invalid = rows; status = "invalid: " + "; ".join(reasons)
-            bench.write_text("\n".join(after[:len(before)]) + "\n", encoding="utf-8")  # keep bad rows out of reports
+            if before: bench.write_text("\n".join(before) + "\n", encoding="utf-8")  # keep bad rows out of reports
+            else: bench.unlink(missing_ok=True)  # it did not exist: the next run must write a fresh header
     for row in rows:
         print("benchmark:" if not invalid else "INVALID benchmark:", row)
     print("Status", status)
-    if a.make_world is not None and status == "exited" and (run / "saves" / world / "level.dat").exists():
-        tpl = CACHE / "local-game" / "worlds" / f"seed-{a.make_world}"
-        if tpl.exists(): shutil.rmtree(tpl)
-        shutil.copytree(run / "saves" / world, tpl, ignore=shutil.ignore_patterns("session.lock"))
-        print("Saved benchmark world template", tpl, f"({sum(f.stat().st_size for f in tpl.rglob('*') if f.is_file()) // 1048576} MB)")
+    made = None
+    if a.make_world is not None:
+        made = False
+        if status == "exited" and (run / "saves" / world / "level.dat").exists():
+            tpl = CACHE / "local-game" / "worlds" / f"seed-{a.make_world}"
+            stage = tpl.with_name(tpl.name + ".new")
+            if stage.exists(): shutil.rmtree(stage)
+            shutil.copytree(run / "saves" / world, stage, ignore=shutil.ignore_patterns("session.lock"))
+            if tpl.exists(): shutil.rmtree(tpl)
+            stage.rename(tpl); made = True
+            print("Saved benchmark world template", tpl, f"({sum(f.stat().st_size for f in tpl.rglob('*') if f.is_file()) // 1048576} MB)")
+        else:
+            print("World template NOT saved (no new level.dat or the run did not exit cleanly).")
     dest = archive(run, a.label, a.setup, start, rows, status)
     print("Saved results to", dest)
     rc = 0 if status == "exited" else (3 if status.startswith("invalid") else 1)
+    if made is False: rc = 1
     if rc == 3 and not rows and status != "exited" and child.returncode not in (0, None): rc = 1
     findings = crash_doctor(run, start, dest) if rc == 1 or (rc == 3 and not rows) else []
     if not findings and status in ("frozen", "timeout"):
