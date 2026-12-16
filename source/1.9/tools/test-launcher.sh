@@ -20,5 +20,5 @@ printf 'import java.awt.image.*;class P{public static void main(String[] a)throw
 java "$IMG/P.java" "$IMG"; rm -f "$IMG/P.java"
 tests="${*:-GpuRendererTest TuningTest BoosterTest}"
 for t in $tests; do javac --release 21 -proc:none -nowarn -cp "$work/c$sep$V/*" -d "$work/t" "$base/tests/$t.java"; done
-for t in $tests; do java -ea -Djava.awt.headless=true -cp "$work/t$sep$work/c$sep$base/resources$sep$IMG$sep$V/*" "$t" ${TEST_ARGS:-}; done
+for t in $tests; do java -ea -Djava.awt.headless="${HEADLESS:-true}" -cp "$work/t$sep$work/c$sep$base/resources$sep$IMG$sep$V/*" "$t" ${TEST_ARGS:-}; done
 echo "Launcher tests passed: $tests"
