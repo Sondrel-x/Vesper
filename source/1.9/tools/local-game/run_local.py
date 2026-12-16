@@ -111,7 +111,7 @@ def take_lock(wait=1800):
             break
         except OSError:
             if time.time() > end: f.close(); raise SystemExit("GPU lock busy for too long; skipping this run.")
-            time.sleep(5)
+            time.sleep(0.5)  # poll fast: a waiting runner must win against a batch that relaunches right after releasing
     # Older runners (other worktrees) only know the legacy PID file .run.lock: wait for its holder, then hold it too,
     # so they wait for us. Created with O_EXCL; a dead holder's file is replaced only while we hold the OS lock.
     while True:
