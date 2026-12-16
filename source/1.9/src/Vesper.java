@@ -327,6 +327,14 @@ public final class Vesper extends JFrame {
             return "Imported "+imported.name()+".";
         });
     }
+    void exportPack(Engine.Profile target){
+        if(busy)return;
+        var picker=new JFileChooser();picker.setSelectedFile(new java.io.File(target.name().replaceAll("[\\\\/:*?\"<>|]","_")+".mrpack"));
+        picker.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Modrinth modpacks (*.mrpack)","mrpack"));
+        if(picker.showSaveDialog(this)!=JFileChooser.APPROVE_OPTION)return;
+        Path out=picker.getSelectedFile().toPath();if(!out.getFileName().toString().endsWith(".mrpack"))out=out.resolveSibling(out.getFileName()+".mrpack");
+        Path dest=out;work("Exporting "+target.name()+"…",updates->ModpackExport.export(e,target,dest,updates));
+    }
     void deleteProfile(Engine.Profile target)throws Exception{
         if(!editable(target))return;
         String prompt="Delete "+target.name()+" from your library?\nIts worlds, mods, and settings will be kept in "

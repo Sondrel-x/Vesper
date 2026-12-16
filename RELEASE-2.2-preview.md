@@ -46,6 +46,8 @@ install in place: profiles, accounts, worlds and settings stay where they are.
   them next to the originals.
 - **Mod browser** has sort, category and "works on the client" filters, and the
   Content tab has **Update all** for mods you added from Modrinth.
+- **Modpack export.** Export on a profile tile writes a Modrinth .mrpack that
+  Prism, the Modrinth App and Vesper can import.
 - **Screenshots page** with thumbnails, copy to clipboard and delete.
 - **Themes** can be exported and imported as .vespertheme files, and built-in
   themes can be copied into Custom.

@@ -151,6 +151,7 @@ final class Studio {
             var actions=new JPanel(new GridLayout(1,3,5,0));actions.setOpaque(false);
             actions.add(Vesper.action("Launch",()->{app.list.setSelectedValue(profile,true);app.runGame(profile,false);},app));
             actions.add(Vesper.action("Duplicate",()->app.duplicateProfile(profile),app));
+            actions.add(Vesper.action("Export",()->app.exportPack(profile),app));
             actions.add(Vesper.action("Delete",()->app.deleteProfile(profile),app));
             tile.add(actions,BorderLayout.SOUTH);
             tile.putClientProperty("filter",(profile.name()+" "+profile.loader()+" "+profile.version()).toLowerCase(Locale.ROOT));rows.add(tile);
