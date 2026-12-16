@@ -112,23 +112,34 @@ def take_lock(wait=1800):
         except OSError:
             if time.time() > end: f.close(); raise SystemExit("GPU lock busy for too long; skipping this run.")
             time.sleep(5)
-    while LOCK.exists():  # legacy holder (older runner version still finishing a run)
+    # Older runners (other worktrees) only know the legacy PID file .run.lock: wait for its holder, then hold it too,
+    # so they wait for us. Created with O_EXCL; a dead holder's file is replaced only while we hold the OS lock.
+    while True:
         try:
-            old = int(LOCK.read_text().strip() or 0)
-            alive = old > 0 and str(old) in subprocess.run(["tasklist", "/FI", f"PID eq {old}", "/NH"], capture_output=True, text=True).stdout
-        except Exception:
-            alive = True
-        if not alive: break
-        if time.time() > end:
-            f.seek(0); msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1); f.close()
-            raise SystemExit(f"Legacy GPU lock held by PID {old} for too long; skipping this run.")
-        time.sleep(5)
+            fd = os.open(LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, str(os.getpid()).encode()); os.close(fd)
+            break
+        except FileExistsError:
+            try:
+                old = int(LOCK.read_text().strip() or 0)
+                alive = old > 0 and str(old) in subprocess.run(["tasklist", "/FI", f"PID eq {old}", "/NH"], capture_output=True, text=True).stdout
+            except Exception:
+                old, alive = 0, True
+            if not alive:
+                LOCK.unlink(missing_ok=True); continue
+            if time.time() > end:
+                f.seek(0); msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1); f.close()
+                raise SystemExit(f"Legacy GPU lock held by PID {old} for too long; skipping this run.")
+            time.sleep(5)
     _lock_handle = f
 
 def release_lock():
     global _lock_handle
     if _lock_handle is None: return
     import msvcrt
+    try:
+        if LOCK.read_text().strip() == str(os.getpid()): LOCK.unlink()
+    except OSError: pass
     try: _lock_handle.seek(0); msvcrt.locking(_lock_handle.fileno(), msvcrt.LK_UNLCK, 1)
     except OSError: pass
     _lock_handle.close(); _lock_handle = None
