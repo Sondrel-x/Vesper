@@ -1,16 +1,43 @@
 name: Vesper 2.2 preview
-# Builds a test preview from the development branch. Nothing is published:
-# the installers are workflow artifacts on the run page.
+# Builds a test preview from the development branch.
+# Every run uploads the installers as workflow artifacts. A manual run (or a push
+# whose commit message contains [prerelease]) also publishes a numbered GitHub
+# pre-release, so the preview has a direct .exe link. Pre-releases are never
+# marked latest and Vesper's in-app updater ignores them, so the stable release
+# and automatic updates stay unchanged.
 on:
   push:
     branches: ['claude/project-thread-a272fk', 'preview/2.2']
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a numbered pre-release with direct download links
+        type: boolean
+        default: true
 permissions:
   contents: read
 env:
   VESPER_VERSION: '2.2'
   GH_TOKEN: ${{ github.token }}
 jobs:
+  # Preview numbers count up from the pre-releases already published: 01, 02, ...
+  number:
+    runs-on: ubuntu-24.04
+    outputs:
+      n: ${{ steps.n.outputs.n }}
+      publish: ${{ steps.n.outputs.publish }}
+    steps:
+      - id: n
+        env:
+          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          last=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' | sed -n 's/^v'"$VESPER_VERSION"'-preview\.\([0-9][0-9]*\)$/\1/p' | sort -n | tail -1)
+          n=$(printf '%02d' $(( 10#${last:-0} + 1 )))
+          publish=false
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "${{ inputs.publish }}" = true ]; then publish=true; fi
+          case "$HEAD_MESSAGE" in *"[prerelease]"*) publish=true;; esac
+          echo "n=$n" >> "$GITHUB_OUTPUT"; echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "Preview $n, publish=$publish"
   compile:
     runs-on: ubuntu-24.04
     steps:
@@ -126,7 +153,7 @@ jobs:
           retention-days: 3
 
   windows:
-    needs: compile
+    needs: [number, compile]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -163,16 +190,17 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y nsis p7zip-full gcc-mingw-w64-x86-64-posix python3-pil
           (cd source/1.9/windows && GO111MODULE=off go vet . >/dev/null 2>&1 || true)
-          VESPER_PREVIEW_ID=2.2-${{ github.run_number }} bash source/1.9/build-release.sh
-          mv Vesper-Launcher-Setup-2.2-Windows-x64.exe Vesper-2.2-Preview-${{ github.run_number }}-Update-Windows-x64.exe
+          n=${{ needs.number.outputs.n }}
+          VESPER_PREVIEW_ID=2.2-$n bash source/1.9/build-release.sh
+          mv Vesper-Launcher-Setup-2.2-Windows-x64.exe Vesper-2.2-Preview-$n.exe
           bash source/1.9/build-release.sh
-          mv Vesper-Launcher-Setup-2.2-Windows-x64.exe Vesper-2.2-Preview-${{ github.run_number }}-Full-Setup-Windows-x64.exe
+          mv Vesper-Launcher-Setup-2.2-Windows-x64.exe Vesper-2.2-Preview-$n-Full-Setup.exe
           sha256sum Vesper-2.2-Preview-*.exe | tee SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: Vesper-2.2-Preview-Windows-x64
           path: |
-            Vesper-2.2-Preview-*.exe
+            Vesper-2.2-*.exe
             SHA256SUMS.txt
           if-no-files-found: error
           compression-level: 0
@@ -215,6 +243,32 @@ jobs:
           path: '*.dmg'
           compression-level: 0
           if-no-files-found: error
+
+  # Publishes the numbered pre-release with direct download links.
+  prerelease:
+    needs: [number, windows, macos, game-boot]
+    if: needs.number.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Vesper-2.2-Preview-*
+          merge-multiple: true
+          path: out
+      - run: |
+          n=${{ needs.number.outputs.n }};tag=v2.2-preview.$n
+          for f in out/*.dmg; do mv "$f" "out/$(basename "$f" | sed "s/-Preview-/-Preview-$n-/")"; done
+          ls -la out; test -s "out/Vesper-2.2-Preview-$n.exe"
+          (cd out && rm -f SHA256SUMS.txt && sha256sum * > SHA256SUMS.txt)
+          { echo "**Already have Vesper?** Run \`Vesper-2.2-Preview-$n.exe\`. It updates your install in place and keeps accounts, profiles, mods, worlds and settings."
+            echo; echo "New PC: \`Vesper-2.2-Preview-$n-Full-Setup.exe\`. Mac: the DMG for your chip."
+            echo; echo "Built from ${GITHUB_SHA::7}. This is a test build: it is not the latest release and Vesper won't offer it as an update."
+            echo; cat RELEASE-2.2-preview.md; } > notes.md
+          gh release create "$tag" out/* --prerelease --latest=false --target "$GITHUB_SHA" --title "Vesper 2.2 Preview $n" --notes-file notes.md
+          echo "Direct download: https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/Vesper-2.2-Preview-$n.exe" | tee -a "$GITHUB_STEP_SUMMARY"
 
   game-boot:
     needs: compile

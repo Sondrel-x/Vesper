@@ -3,6 +3,19 @@
 All builds run in GitHub Actions. `.github/workflows/preview-22.yml` builds a test
 preview from the development branch; release workflows publish tagged versions.
 
+## Previews
+
+- Every push to the development branch builds the installers as workflow artifacts.
+- Run the workflow by hand (Actions > Vesper 2.2 preview > Run workflow), or push a
+  commit whose message contains `[prerelease]`, to also publish a numbered GitHub
+  pre-release `v2.2-preview.NN` with direct download links:
+  - `Vesper-2.2-Preview-NN.exe` updates an existing install in place (it refuses to
+    run without one and ships no runtime, packs or app data).
+  - `Vesper-2.2-Preview-NN-Full-Setup.exe` is for a new PC; DMGs for macOS.
+- Preview numbers count up from the pre-releases already published.
+- Pre-releases are never marked latest, and the in-app updater skips them, so the
+  stable release and automatic updates are unchanged.
+
 ## Windows (Ubuntu runner)
 `VESPER_VERSION=2.2 bash source/1.9/build-release.sh` from the repository root.
 Needs Java 21, Go 1.24+, NSIS, p7zip, mingw-w64 and Pillow. Set `VESPER_PREVIEW_ID`
