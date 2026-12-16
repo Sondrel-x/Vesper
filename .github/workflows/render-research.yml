@@ -2,27 +2,25 @@ name: Vesper Render research
 # Lists where Minecraft 1.21.11 (intermediary names) calls the methods Vesper Render hooks.
 # Prints only method signatures and call sites (names and descriptors), never decompiled code,
 # because this repository is public and Minecraft's code is not ours to share.
+# Runs when .github/render-research.txt changes: line 1 = classes, line 2 = call regex.
 on:
-  workflow_dispatch:
-    inputs:
-      classes:
-        description: Space-separated intermediary classes, e.g. net.minecraft.class_340
-        required: true
-      calls:
-        description: Regex of call targets to show, e.g. class_11632
-        required: true
+  push:
+    branches: ['claude/project-thread-p1u0bo']
+    paths: ['.github/render-research.txt']
 permissions:
   contents: read
 jobs:
   sites:
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
+        with: {sparse-checkout: .github}
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '21'}
       - name: Call sites
-        env: {CLASSES: '${{ inputs.classes }}', CALLS: '${{ inputs.calls }}'}
         run: |
           set -euo pipefail
+          CLASSES=$(sed -n 1p .github/render-research.txt); CALLS=$(sed -n 2p .github/render-research.txt)
           get(){ curl -fsSL --retry 6 --retry-all-errors --retry-delay 5 "$1" -o "$2"; }
           get https://maven.fabricmc.net/net/fabricmc/tiny-remapper/0.12.0/tiny-remapper-0.12.0-fat.jar remap.jar
           get https://maven.fabricmc.net/net/fabricmc/intermediary/1.21.11/intermediary-1.21.11-v2.jar inter.jar
