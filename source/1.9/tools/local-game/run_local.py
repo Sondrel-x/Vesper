@@ -260,12 +260,23 @@ def crash_doctor(run, start, dest):
     return findings
 
 def mod_jars(run):
-    """Fabric mod id -> jar file name for the mods installed in this test game folder."""
+    """Fabric mod id -> jar file names (outer jars, jar-in-jar included) installed in this test game folder."""
     import zipfile
     ids = {}
-    for j in (run / "mods").glob("*.jar"):
+    import io
+    def walk(z, jar_name, depth=0):
         try:
-            with zipfile.ZipFile(j) as z: ids[json.loads(z.read("fabric.mod.json").decode("utf-8", "replace"), strict=False)["id"]] = j.name
+            mid = json.loads(z.read("fabric.mod.json").decode("utf-8", "replace"), strict=False)["id"]
+            if jar_name not in ids.setdefault(mid, []): ids[mid].append(jar_name)
+        except Exception: pass
+        if depth < 2:  # jar-in-jar (e.g. xaerolib inside Xaero's Minimap) maps to the outer jar
+            for n in z.namelist():
+                if n.startswith("META-INF/jars/") and n.endswith(".jar"):
+                    try: walk(zipfile.ZipFile(io.BytesIO(z.read(n))), jar_name, depth + 1)
+                    except Exception: pass
+    for j in sorted((run / "mods").glob("*.jar")):
+        try:
+            with zipfile.ZipFile(j) as z: walk(z, j.name)
         except Exception: pass
     return ids
 
@@ -277,8 +288,9 @@ def repair_plan(findings, run):
         for x in f.get("fixes", []):
             if x.get("action") in ("DISABLE_MOD", "REMOVE_MOD", "REPLACE_MOD"):
                 mid = (x.get("target") or "").split(" ")[0]
-                if mid in jars and jars[mid] != "Vesper-HUD.jar":
-                    return f"{f.get('cause')}:{mid}", jars[mid]
+                found = [j for j in jars.get(mid, []) if j != "Vesper-HUD.jar"]
+                if found:
+                    return f"{f.get('cause')}:{mid}", found
     return None
 
 
@@ -318,8 +330,8 @@ def main():
         if not plan or plan[0] in tried:
             print("REPAIR: no new safe fix for the test folder; stopping." if findings else "REPAIR: nothing diagnosed; stopping.")
             break
-        tried.add(plan[0]); exclude = exclude + [plan[1]]; quarantined.append(plan[1])
-        print(f"REPAIR: turning off {plan[1]} in the test folder ({plan[0]}) and retrying ({attempt + 1}/{a.repair})")
+        tried.add(plan[0]); exclude = exclude + plan[1]; quarantined += plan[1]
+        print(f"REPAIR: turning off {', '.join(plan[1])} in the test folder ({plan[0]}) and retrying ({attempt + 1}/{a.repair})")
     if quarantined:
         q = run / "quarantine.json"
         old = json.loads(q.read_text(encoding="utf-8")) if q.exists() else []
@@ -328,6 +340,15 @@ def main():
     return rc
 
 def run_once(a, spec, exclude):
+    """Take the shared lock FIRST: preparing the folder deletes and copies mod jars, which must never happen while
+    another run (same setup folder) is still playing."""
+    take_lock()
+    try:
+        return _run_locked(a, spec, exclude)
+    finally:
+        LOCK.unlink(missing_ok=True)
+
+def _run_locked(a, spec, exclude):
     run = CACHE / "local-game" / a.setup
     (run / "mods").mkdir(parents=True, exist_ok=True)
     for old in (run / "mods").glob("*.jar"):
@@ -363,9 +384,8 @@ def run_once(a, spec, exclude):
     bench = run / "vesper-benchmarks.csv"
     before = bench.read_text(encoding="utf-8").splitlines() if bench.exists() else []
     print(f"Running {a.setup} ({len(list((run / 'mods').glob('*.jar')))} mods) in {run}", flush=True)
-    take_lock()
     status = "unknown"
-    try:
+    if True:
         ensure_no_test_instance()
         log = open(run / "local-run.log", "w", encoding="utf-8", errors="replace")
         child = subprocess.Popen(cmd, cwd=run, stdout=log, stderr=subprocess.STDOUT)
@@ -388,8 +408,6 @@ def run_once(a, spec, exclude):
             log.close()
         if status == "unknown": status = "exited" if child.returncode == 0 else f"failed (exit {child.returncode})"
         if test_javas() and child.poll() is None: raise SystemExit("own test instance did not exit")
-    finally:
-        LOCK.unlink(missing_ok=True)
     print(f"Status {status}, exit code {child.returncode} after {time.time() - start:.0f} s; no test instance left running")
     text = (run / "local-run.log").read_text(encoding="utf-8", errors="replace")
     for line in text.splitlines():
