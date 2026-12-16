@@ -126,7 +126,12 @@ def report(batch):
         print("| " + " | ".join(cells + [verdict]) + " |")
     print("Changes show removal vs base. Verdict describes the item, prioritizing the first significant column.")
     print(analyze.FOOTNOTE)
-    print("Superflat worlds under-test terrain and entity mods.")
+    world = str(state.get("world", ""))
+    if "seed-" not in world.replace("\\", "/").split("/")[-1]:  # normal fixed-seed templates are named seed-<n>
+        print("World:", world or "unknown", "- if this is a superflat world, absolute FPS is higher than in real terrain"
+              " and terrain/entity mods are under-tested.")
+    else:
+        print("World:", world.replace("\\", "/").split("/")[-1], "(normal fixed-seed terrain).")
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
