@@ -111,7 +111,10 @@ def main():
                 change = 100 * (new - old) / old if old else None
                 delta = f'{change:+.2f}%' if change is not None else 'n/a'
                 significant = p < .05 and change is not None and abs(change) >= 3
-                verdict = 'significant' if significant else 'inconclusive (overlapping runs)'
+                apart = max(x) < min(y) or max(y) < min(x)
+                verdict = ('significant' if significant else
+                           'inconclusive (change under 3%)' if p < .05 else
+                           'inconclusive (too few runs to be sure)' if apart else 'inconclusive (overlapping runs)')
                 print(f'{name:10} {delta} {a} [{min(x)}-{max(x)}] {b} [{min(y)}-{max(y)}] p={p:.6g} {verdict}')
                 continue
             if not old or new is None:
