@@ -31,7 +31,7 @@ The Performance page in the launcher shows the last five results.
 4. Load the same world, stand at the same spot facing the same way (write the
    coordinates down from F3), wait 20 seconds for chunks to finish, then run
    the benchmark. Move along the same path if you want to test chunk loading.
-5. Run each setup **at least three times**, closing the game between runs.
+5. Run each setup **at least five times**, closing the game between runs.
 6. Compare the medians:
 
    ```
@@ -40,6 +40,23 @@ The Performance page in the launcher shows the last five results.
 
    With no arguments the report scans Vesper profiles. Pass one or more
    profile folders or CSV files to narrow the search.
+
+Repeat **ABBA** blocks (A, B, B, A) to balance drift. Three blocks give six
+runs per side. Superflat worlds do not represent normal terrain. For occlusion
+tests pick ground at least 24 solid blocks deep and keep the start pose fixed.
+
+## Optional scenes
+
+Use `-Dvesper.bench.scene=f3`, `-Dvesper.bench.scene=particles` or
+`-Dvesper.bench.scene=f3,particles` with any path in private singleplayer.
+F3 is enabled after warm-up and restored on completion or cancellation.
+Particles adds 200 client end rods per measured frame from seed 42, half
+inside a 24-block sphere around the starting eye position and half 8?24
+blocks below starting foot level. Faster runs request more particles per
+second. Engine limits and particle lifetimes affect visible counts. Spawning
+stops at the window boundary and existing particles expire naturally.
+The final CSV column `scene` follows `menu_transitions` and is blank when
+inactive. Use separate labels for different scenes and paths.
 
 ## Unattended runs
 
@@ -84,8 +101,12 @@ py tools/benchmark_report.py --compare A B
 ```
 
 Each column shows the median across runs. The comparison reports percentage
-change from A to B and flags changes under 3% as within noise. This is a
-rule of thumb. Missing metrics and percentages with a zero baseline are
+change from A to B. For average FPS and 1% low it shows each range and a
+two-sided permutation p-value for the absolute difference in run medians.
+It enumerates every group assignment with up to ten runs on each side,
+otherwise sampling 10,000 assignments with seed 42. Each metric is significant
+only for p < 0.05 and an absolute change of at least 3%. Otherwise the report
+says "inconclusive (overlapping runs)" even if ranges are disjoint. Missing metrics and percentages with a zero baseline are
 unavailable. Old rows remain readable even under the original CSV header.
 
 The appended fields record median instantaneous FPS, nearest-rank p99 and

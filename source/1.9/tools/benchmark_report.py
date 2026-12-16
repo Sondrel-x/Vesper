@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Report median Vesper benchmark results by label or profile/preset/tuning."""
-import argparse, csv, statistics, sys
+import argparse, csv, itertools, random, statistics, sys
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -32,6 +32,26 @@ def profile_name(csv_file):
     return folder.name
 
 METRICS = ('Avg FPS', 'Median FPS', '1% low', '0.1% low', 'Spread ms')
+
+def permutation_p(a, b):
+    """Two-sided absolute median gap, counting tied outcomes as extreme."""
+    pool = sorted(a + b)
+    indices = range(len(pool))
+    observed = abs(statistics.median(a) - statistics.median(b))
+    exact = max(len(a), len(b)) <= 10
+    if exact:
+        splits = itertools.combinations(indices, len(a))
+    else:
+        rng = random.Random(42)
+        splits = (rng.sample(indices, len(a)) for _ in range(10000))
+    extreme = total = 0 if exact else 1  # Include observed split in Monte Carlo estimate.
+    for split in splits:
+        chosen = set(split)
+        left = [pool[i] for i in indices if i in chosen]
+        right = [pool[i] for i in indices if i not in chosen]
+        extreme += abs(statistics.median(left) - statistics.median(right)) >= observed
+        total += 1
+    return extreme / total
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -84,6 +104,16 @@ def main():
         note = 'lower spread and menu times are better, transitions are a count' if menus else 'lower spread is better'
         print(f'Change from {a} to {b} ({note})')
         for name, old, new in zip(metrics, summary[a,], summary[b,]):
+            if name in ('Avg FPS', '1% low'):
+                i = metrics.index(name)
+                x, y = ([run[i] for run in groups[label,]] for label in (a, b))
+                p = permutation_p(x, y)
+                change = 100 * (new - old) / old if old else None
+                delta = f'{change:+.2f}%' if change is not None else 'n/a'
+                significant = p < .05 and change is not None and abs(change) >= 3
+                verdict = 'significant' if significant else 'inconclusive (overlapping runs)'
+                print(f'{name:10} {delta} {a} [{min(x)}-{max(x)}] {b} [{min(y)}-{max(y)}] p={p:.6g} {verdict}')
+                continue
             if not old or new is None:
                 print(f'{name:10} n/a')
                 continue

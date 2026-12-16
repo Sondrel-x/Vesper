@@ -3,6 +3,11 @@ import java.util.Arrays;
 
 /** Frame intervals in nanoseconds. Percentiles use nearest rank. */
 public record BenchStats(double average,double median,double low1,double low01,double spreadMs,double p99Ms,double p999Ms){
+    public static String scene(String list){
+        var names=Arrays.stream(list.split(",")).map(String::strip).toList();
+        return names.contains("f3")?(names.contains("particles")?"f3,particles":"f3"):
+            names.contains("particles")?"particles":"";
+    }
     public static BenchStats of(long[] frames,int count){
         if(count==0)return new BenchStats(0,0,0,0,0,0,0);
         long[] sorted=Arrays.copyOf(frames,count);Arrays.sort(sorted);

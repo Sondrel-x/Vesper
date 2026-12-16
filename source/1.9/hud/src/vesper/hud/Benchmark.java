@@ -14,6 +14,10 @@ public final class Benchmark{
     static final long LENGTH=(SECONDS>0?SECONDS:60)*SECOND;
     private static final int AUTO=Integer.getInteger("vesper.bench.auto",-1);
     private static boolean pending=AUTO>=0,waiting,spin,measuring,menus;
+    private static String scene;
+    private static boolean f3,previousF3;
+    private static Random particles;
+    private static double x,feet,eye,z;
     private static class_490 inventory;
     private static long transition,peak;
     private static final List<Long> opens=new ArrayList<>(),closes=new ArrayList<>();
@@ -32,6 +36,10 @@ public final class Benchmark{
         pending=false;owner=new WeakReference<>(p);
         spin="spin".equals(System.getProperty("vesper.bench.path"))&&local(mc);
         menus="menus".equals(System.getProperty("vesper.bench.path"))&&local(mc);
+        scene=local(mc)?BenchStats.scene(System.getProperty("vesper.bench.scene","")):"";
+        f3=scene.contains("f3");
+        particles=scene.contains("particles")?new Random(42):null;
+        if(particles!=null){x=p.method_23317();feet=p.method_23318();eye=p.method_23320();z=p.method_23321();}
         opens.clear();closes.clear();
         if(spin){yaw=p.method_36454();pitch=p.method_36455();}
         collectors=ManagementFactory.getGarbageCollectorMXBeans();
@@ -42,6 +50,8 @@ public final class Benchmark{
     private static void stop(){
         var mc=Hud.game();var p=owner.get();
         if(spin&&p!=null&&p==mc.field_1724&&local(mc)){p.method_36456(yaw);p.method_36457(pitch);}
+        if(measuring&&f3)mc.field_61504.method_72770(previousF3);
+        particles=null;
         owner=null;
         if(inventory!=null&&mc.field_1755==inventory)mc.method_1507(null);
         inventory=null;
@@ -57,13 +67,15 @@ public final class Benchmark{
             if(now-spawn>=AUTO*SECOND)start();
             return;
         }
-        if(p==null||p!=owner.get()||((spin||menus)&&!local(mc))||(menus&&mc.field_1755!=inventory)){cancel();return;}
+        if(p==null||p!=owner.get()||((spin||menus||!scene.isEmpty())&&!local(mc))||(menus&&mc.field_1755!=inventory)){cancel();return;}
         long elapsed=now-started;
         if(spin){p.method_36456(yaw+(float)(elapsed*18.0/SECOND));p.method_36457(0);}
         if(elapsed<WARMUP)return;
         if(!measuring){
             measuring=true;sampleStart=last=now;gcCount=gcMs=0;
             for(var bean:collectors){gcCount-=Math.max(0,bean.getCollectionCount());gcMs-=Math.max(0,bean.getCollectionTime());}
+            if(f3)previousF3=mc.field_61504.method_72776();
+            sceneFrame(mc);
             if(menus)toggle(mc,now);
             return;
         }
@@ -82,6 +94,19 @@ public final class Benchmark{
             }
         }
         if(elapsedSample>=LENGTH)finish();
+        else sceneFrame(mc);
+    }
+    private static void sceneFrame(class_310 mc){
+        if(f3)mc.field_61504.method_72770(true);
+        if(particles==null)return;
+        for(int i=0;i<200;i++){
+            double dx,dy,dz;
+            do{
+                dx=particles.nextDouble(-24,24);dy=particles.nextDouble(-24,24);dz=particles.nextDouble(-24,24);
+            }while(dx*dx+dy*dy+dz*dz>576);
+            double y=i<100?eye+dy:feet-particles.nextDouble(8,24);
+            mc.field_1713.method_3056(class_2398.field_11207,x+dx,y,z+dz,0,0,0);
+        }
     }
     private static void toggle(class_310 mc,long now){
         transition=now;peak=0;
@@ -106,13 +131,14 @@ public final class Benchmark{
         String flags="render="+flag("")+";f3="+flag(".f3")+";particles="+flag(".particles");
         String header="time,average_fps,low_1_percent,low_0_1_percent,frames,tuning,preset,frame_time_spread_ms,"
             +"median_fps,p99_ms,p999_ms,gc_count,gc_ms,heap_avg_mb,heap_max_mb,label,path,render_flags,sodium"
-            +",menu_open_ms,menu_open_max_ms,menu_close_ms,menu_close_max_ms,menu_transitions";
+            +",menu_open_ms,menu_open_max_ms,menu_close_ms,menu_close_max_ms,menu_transitions,scene";
         String line=String.format(Locale.ROOT,"%s,%.0f,%.0f,%.0f,%d,%s,%s,%.2f,%.2f,%.3f,%.3f,%d,%d,%.2f,%.2f,%s,%s,%s,%s",
             java.time.LocalDateTime.now().withNano(0),s.average(),s.low1(),s.low01(),count,
             csv(System.getProperty("vesper.tuning","unknown")),csv(System.getProperty("vesper.preset","custom")),
             s.spreadMs(),s.median(),s.p99Ms(),s.p999Ms(),gcCount,gcMs,heapSum/1048576.0/count,heapMax/1048576.0,
             csv(System.getProperty("vesper.bench.label","")),spin?"spin":menus?"menus":"free",csv(flags),csv(sodium));
         line+=menus?","+spikes(opens)+","+spikes(closes)+","+(opens.size()+closes.size()):",,,,,";
+        line+=","+csv(scene);
         try{
             Path file=loader.getGameDir().resolve("vesper-benchmarks.csv");
             try{Files.writeString(file,header+"\n",StandardOpenOption.CREATE_NEW);}
