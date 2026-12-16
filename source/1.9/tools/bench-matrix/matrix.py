@@ -15,7 +15,7 @@ batch resumes where it stopped:
   py analyze.py <batch dir> --baseline velocity-off
 
 Config entry: {"name": "velocity-on", "setup": "velocity", "props": {"vesper.render": "on"}, "exclude": [], "no_hud": false,
-               "setup_file": null, "note": "..."}
+               "setup_file": null, "runner_args": [], "note": "..."}
 """
 import argparse, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
@@ -57,6 +57,7 @@ def command(cfg, world, hud, seconds, label, flags):
         props = {k: v for k, v in props.items() if not k.startswith("vesper.")}
     for k, v in props.items():
         cmd += ["--prop", f"{k}={v}"]
+    cmd += [str(x) for x in cfg.get("runner_args", [])]  # e.g. ["--collector", "low-latency"]
     return cmd
 
 def run_one(cfg, rnd, batch, args, flags):
