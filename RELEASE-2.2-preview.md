@@ -37,6 +37,23 @@ install in place: profiles, accounts, worlds and settings stay where they are.
 - Nightfall from Preview 01 is gone: Tide is the default again, and Solstice,
   Ion and fully custom themes with background images are unchanged.
 
+## New in Preview 11
+- Vesper Render (still off by default) now also refreshes the F3 debug text 4 times a second instead of every frame, and skips drawing particles in parts of the world you can't see.
+
+## Fixed in Preview 10
+- Emotes work again (wave, cheer, dance, facepalm). In Preview 06 to 09 they did nothing in game.
+
+## New in Preview 09
+- Nvidium (GPU terrain rendering) is picked automatically by Optimal FPS on NVIDIA graphics cards that support it (RTX and GTX 16 series). It stays off in Distant Terrain and Competitive.
+- If a crash points at Nvidium, the crash dialog offers "Turn off Nvidium" for that profile.
+- Vesper Render milestone 1 (off by default): a checkbox under Choose mods. For now it only checks what your GPU supports and changes nothing you see. If a launch with it on fails, Vesper turns it off.
+
+## New in Preview 08
+- Profiles: new profile cards with Play, Mods and More, the selected profile outlined, and when you last played each one.
+- Account page rebuilt: all your saved Microsoft accounts in one list, switch with one click, add an account, and a short profile note instead of the large empty box.
+- Mods page: a cleaner header bar.
+- Intel Mac build is back (its startup check now waits for the launcher instead of a fixed 10 seconds).
+
 ## New in Preview 07: the redesign begins
 - New top navigation: a floating pill with Home, Profiles, Mods, Performance, Wardrobe and Settings. Your account sits at the top right; click it to switch accounts, add an account, or open Account, Screenshots and Themes.
 - The tabs now work while a game is launching (Ctrl+1 to 4 and Ctrl+, too).

@@ -31,13 +31,18 @@ public final class Showcase {
                     // Title screen, or any first-run screen (accessibility onboarding) after a while.
                     if(mc.field_1687==null&&(mc.field_1755 instanceof class_442&&++wait>40||++wait>400)){
                         System.out.println("[Vesper] showcase: creating the demo world from "+mc.field_1755);
-                        mc.method_41735().method_41895("Showcase",net.minecraft.server.MinecraftServer.field_17704,
+                        mc.method_41735().method_41895("Showcase",net.minecraft.server.MinecraftServer.field_17704.method_28382(class_1934.method_8384(1)),
                             class_5285.field_40367,class_5317::method_41598,null);
                         phase=1;wait=0;
                     }
                 }
                 case 1 -> {
                     if(mc.field_1724!=null&&mc.field_1687!=null&&mc.field_1755==null&&++wait>300){
+                        // Creative flight, then rise clear of trees so the back camera isn't blocked.
+                        var player=mc.field_1724;
+                        if(wait==301){player.method_31549().field_7479=true;player.method_7355();}
+                        if(wait<340){player.method_18800(0,.8,0);return;}
+                        player.method_18800(0,0,0);
                         mc.field_1690.field_1842=true;
                         System.out.println("[Vesper] showcase: in world, "+shots.size()+" shots");
                         phase=2;wait=0;index=0;

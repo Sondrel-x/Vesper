@@ -9,8 +9,8 @@ import vesper.cosmetics.Emotes;
 /** BipedEntityModel.setAngles: overlay a playing emote on the vanilla player pose. */
 @Mixin(class_572.class)
 abstract class EmoteMixin {
-    @Inject(method="method_2819(Lnet/minecraft/class_10034;)V",at=@At("TAIL"),require=0)
-    private void vesperEmote(class_10034 state, CallbackInfo ci) {
-        Emotes.pose((class_572<?>)(Object)this,state);
+    @Inject(method="method_2819(Ljava/lang/Object;)V",at=@At("TAIL"),require=0)
+    private void vesperEmote(Object state, CallbackInfo ci) {
+        if (state instanceof class_10034 biped) Emotes.pose((class_572<?>)(Object)this,biped);
     }
 }
