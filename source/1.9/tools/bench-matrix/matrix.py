@@ -49,7 +49,7 @@ def command(cfg, world, hud, seconds, label, flags):
         if "--setup-file" not in flags: return None
         cmd += ["--setup-file", str((HERE / cfg["setup_file"]).resolve())]
     if cfg.get("no_hud"): cmd.append("--no-hud")
-    elif hud: cmd += ["--hud", str(hud)]
+    elif cfg.get("hud") or hud: cmd += ["--hud", str(cfg.get("hud") or hud)]  # per-config HUD for jar A/B tests
     for slug in ["dynamic-fps"] + list(cfg.get("exclude", [])):
         cmd += ["--exclude", slug]
     props = dict(COMMON); props.update(cfg.get("props", {}))
