@@ -298,6 +298,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--setup", choices=SETUPS, default="sodium", help="named setup (game folder local-game/<setup>)")
     ap.add_argument("--setup-file", help='JSON {"name": "...", "groups": [...], "mods": [...], "fps_defaults": false} (mods: catalog names or Modrinth ids); overrides --setup')
+    ap.add_argument("--make-world", type=int, metavar="SEED",
+                    help="create a normal fixed-seed world client-side, play the spin path once to generate chunks, and save it as "
+                         "local-game/worlds/seed-SEED (then pass that folder as --world); identical start state for every run")
     ap.add_argument("--repair", type=int, default=0, help="after a diagnosed crash, turn off the named mod in the TEST folder and retry, up to N times")
     ap.add_argument("--quickplay", action="store_true", help="join with --quickPlaySingleplayer instead of from the title screen")
     ap.add_argument("--list-mods", action="store_true", help="print the setup's mod files and exit (no game)")
@@ -358,7 +361,12 @@ def _run_locked(a, spec, exclude):
     if not a.no_hud:
         shutil.copy2(a.hud, run / "mods" / "Vesper-HUD.jar")
     world = None
-    if a.world:
+    if a.make_world is not None:
+        world = f"vesper-bench-{a.make_world}"
+        dest = run / "saves" / world
+        if dest.exists(): shutil.rmtree(dest)
+        a.prop = list(a.prop) + [f"vesper.bench.create={a.make_world}"]
+    elif a.world:
         world = "vesper-local-test"
         dest = run / "saves" / world
         if dest.exists():
@@ -431,6 +439,11 @@ def _run_locked(a, spec, exclude):
     for row in rows:
         print("benchmark:" if not invalid else "INVALID benchmark:", row)
     print("Status", status)
+    if a.make_world is not None and status == "exited" and (run / "saves" / world / "level.dat").exists():
+        tpl = CACHE / "local-game" / "worlds" / f"seed-{a.make_world}"
+        if tpl.exists(): shutil.rmtree(tpl)
+        shutil.copytree(run / "saves" / world, tpl, ignore=shutil.ignore_patterns("session.lock"))
+        print("Saved benchmark world template", tpl, f"({sum(f.stat().st_size for f in tpl.rglob('*') if f.is_file()) // 1048576} MB)")
     dest = archive(run, a.label, a.setup, start, rows, status)
     print("Saved results to", dest)
     rc = 0 if status == "exited" else (3 if status.startswith("invalid") else 1)
