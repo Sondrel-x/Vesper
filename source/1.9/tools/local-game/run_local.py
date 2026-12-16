@@ -476,6 +476,14 @@ def _run_locked(a, spec, exclude):
     rc = 0 if status == "exited" else (3 if status.startswith("invalid") else 1)
     if rc == 3 and not rows and status != "exited" and child.returncode not in (0, None): rc = 1
     findings = crash_doctor(run, start, dest) if rc == 1 or (rc == 3 and not rows) else []
+    if not findings and status in ("frozen", "timeout"):
+        # A hang has no exception, so CrashDoctor sees nothing: record where the log stopped instead.
+        tail = [l for l in (run / "local-run.log").read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()][-12:]
+        findings = [{"cause": "FROZEN" if status == "frozen" else "TIMEOUT",
+                     "summary": f"The game stopped logging and was closed by the runner ({status}). Last line: {tail[-1][:200] if tail else '-'}",
+                     "evidence": tail, "fixes": [{"action": "BISECT", "target": "", "detail": "", "risk": 1}]}]
+        (dest / "diagnosis.json").write_text(json.dumps(findings, indent=1), encoding="utf-8")
+        print("DIAGNOSIS", findings[0]["cause"] + ":", findings[0]["summary"])
     if findings and rc == 3: rc = 1  # it crashed rather than benchmarked badly
     return rc, findings, run
 
