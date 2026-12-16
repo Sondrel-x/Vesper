@@ -4,7 +4,7 @@ import net.minecraft.*;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.*;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import vesper.cosmetics.Wearables;
+import vesper.cosmetics.Cosmetics;
 
 @Mixin(class_976.class)
 abstract class WearableLayerMixin {
@@ -13,6 +13,6 @@ abstract class WearableLayerMixin {
             class_10042 state, float yaw, float pitch, CallbackInfo ci) {
         if (state instanceof class_10055 player &&
                 ((class_3887<?, ?>)(Object)this).method_17165() instanceof class_591 model)
-            Wearables.draw(matrices, queue, light, player, model);
+            Cosmetics.draw(matrices, queue, light, player, model);
     }
 }

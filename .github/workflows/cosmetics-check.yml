@@ -1,0 +1,172 @@
+name: Cosmetics check
+# Fast feedback for the cosmetics branch: bake the wardrobe art, compile the whole HUD against
+# Fabric 1.21.11, run the cosmetic catalog checks and the wardrobe service tests. Builds nothing
+# for release; the showcase job posts screenshots to an internal draft release only.
+on:
+  push:
+    branches: ['claude/project-thread-8qoc6x']
+    paths: ['source/1.9/hud/**', 'source/1.9/art/**', 'source/1.9/wardrobe-service/**', 'source/1.9/tests/**', '.github/workflows/cosmetics-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Bake wardrobe artwork
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-pil python3-numpy
+          /usr/bin/python3 source/1.9/art/collection.py
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/vesper-ci
+          key: hud-deps-1.21.11-loader-0.18.4-v1
+      - name: Compile the HUD against Fabric 1.21.11
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="$PWD/source/1.9"
+          cache=~/.cache/vesper-ci
+          mkdir -p "$cache/libs" "$RUNNER_TEMP/wardrobe/classes"
+          get(){ [ -s "$2" ] || curl -fsSL --retry 6 --retry-all-errors --retry-delay 5 "$1" -o "$2"; }
+          fabric=https://maven.fabricmc.net/net/fabricmc
+          get "$fabric/tiny-remapper/0.12.0/tiny-remapper-0.12.0-fat.jar" "$cache/remap.jar"
+          get "$fabric/intermediary/1.21.11/intermediary-1.21.11-v2.jar" "$cache/inter.jar"
+          get "$fabric/fabric-loader/0.18.4/fabric-loader-0.18.4.jar" "$cache/loader.jar"
+          if [ ! -s "$cache/game.json" ]; then
+            manifest=$(curl -fsSL --retry 6 --retry-all-errors --retry-delay 5 https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r '.versions[]|select(.id=="1.21.11")|.url')
+            get "$manifest" "$cache/game.json"
+          fi
+          get "$(jq -r .downloads.client.url "$cache/game.json")" "$cache/mc.jar"
+          jq -r '.libraries[] | select(.name|test("^(com.mojang:(authlib|brigadier|datafixerupper)|org.joml:joml|it.unimi.dsi:fastutil|com.google.guava:guava:|org.slf4j:slf4j-api|com.google.code.gson:gson|org.lwjgl:lwjgl:|org.lwjgl:lwjgl-glfw:)")) | .downloads.artifact.url' "$cache/game.json" | sort -u | while read -r u; do get "$u" "$cache/libs/$(basename "$u")"; done
+          get "https://maven.fabricmc.net/net/fabricmc/sponge-mixin/0.17.0+mixin.0.8.7/sponge-mixin-0.17.0+mixin.0.8.7.jar" "$cache/libs/mixin.jar"
+          get "https://repo1.maven.org/maven2/io/github/llamalad7/mixinextras-common/0.4.1/mixinextras-common-0.4.1.jar" "$cache/libs/mixinextras.jar"
+          cd "$RUNNER_TEMP/wardrobe"
+          cp -r "$cache/." .
+          unzip -p inter.jar mappings/mappings.tiny > map.tiny
+          java -jar remap.jar mc.jar mapped.jar map.tiny official intermediary
+          find "$base/hud/src" -name '*.java' > sources.txt
+          if ! javac -proc:none --release 21 -encoding UTF-8 -Xmaxerrs 200 -cp "mapped.jar:loader.jar:libs/*" -d classes @sources.txt 2> javac.log; then
+            cat javac.log
+            grep -E '^/.*\.java:[0-9]+: error:' javac.log | head -50 | sed -E 's#^(/[^:]+):([0-9]+): error: (.*)#::error file=\1,line=\2::\3#'
+            exit 1
+          fi
+          hud="$base/resources/vesper-hud.jar"
+          rm -f "$hud"
+          (cd classes && zip -qr "$hud" .)
+          (cd "$base/hud/resources" && zip -qr "$hud" fabric.mod.json vesper-hud.mixins.json vesper-wardrobe.mixins.json assets)
+          unzip -l "$hud" | tail -1
+          javac -proc:none --release 21 -cp "$hud:libs/*" -d tests "$base/hud/tests/FitCheck.java"
+          java -cp "tests:$hud:libs/*" vesper.cosmetics.FitCheck
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hud-jar
+          path: source/1.9/resources/vesper-hud.jar
+          retention-days: 3
+      - run: node --test source/1.9/wardrobe-service/test.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cosmetic-previews
+          path: source/1.9/art/previews/
+          retention-days: 7
+
+  # Boot plain Fabric with only the Vesper HUD in a virtual display, wear each outfit and save
+  # screenshots through the real renderer, then run the in-game cosmetic benchmark once. Software
+  # rendering: the screenshots check placement and art; benchmark numbers are CPU-side only.
+  showcase:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v4
+        with:
+          name: hud-jar
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/vesper-showcase
+          key: showcase-1.21.11-loader-0.18.4-v1
+      - name: Fetch Minecraft and Fabric Loader
+        shell: bash
+        run: |
+          set -euo pipefail
+          cache=~/.cache/vesper-showcase; mkdir -p "$cache/libs"
+          get(){ [ -s "$2" ] || curl -fsSL --retry 6 --retry-all-errors --retry-delay 5 "$1" -o "$2"; }
+          if [ ! -s "$cache/game.json" ]; then
+            url=$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r '.versions[]|select(.id=="1.21.11")|.url')
+            get "$url" "$cache/game.json"
+          fi
+          get "$(jq -r .downloads.client.url "$cache/game.json")" "$cache/libs/minecraft-client.jar"
+          jq -r '.libraries[] | select((.rules // []) | all(.os.name != "osx" and .os.name != "windows")) | select(.name | test("natives-(windows|macos)") | not) | .downloads.artifact.url' "$cache/game.json" | sort -u | while read -r u; do get "$u" "$cache/libs/$(basename "$u")"; done
+          get https://meta.fabricmc.net/v2/versions/loader/1.21.11/0.18.4/profile/json "$cache/fabric.json"
+          jq -r '.libraries[] | .name + " " + .url' "$cache/fabric.json" | while read -r name url; do
+            IFS=: read -r group art ver <<< "$name"
+            get "${url%/}/${group//.//}/$art/$ver/$art-$ver.jar" "$cache/libs/$art-$ver.jar"
+          done
+          ls "$cache/libs" | wc -l
+      - name: Wear every outfit and take screenshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y xvfb mesa-utils >/dev/null
+          home="$RUNNER_TEMP/show"; game="$home/game"
+          mkdir -p "$game/mods" "$game/assets/indexes" "$game/config"
+          echo '{"objects":{}}' > "$game/assets/indexes/test.json"
+          cp source/1.9/resources/vesper-hud.jar "$game/mods/" 2>/dev/null || cp vesper-hud.jar "$game/mods/"
+          python3 - "$home/shots.txt" <<'PY'
+          import json,sys
+          cat=json.load(open('source/1.9/art/cosmetics/catalog.json'))
+          rows=[]
+          for it in cat['items']:
+              if it.get('kind','mesh') in ('mesh','cape'):
+                  rows.append(f"{it['id']}-back|{it['id']}|back")
+                  if it['slot'] in ('head','face','ears','halo','wrist','neck'):
+                      rows.append(f"{it['id']}-front|{it['id']}|front")
+          mesh=[it for it in cat['items'] if it.get('kind','mesh')=='mesh']
+          by={}
+          for it in mesh: by.setdefault(it['slot'],it['id'])
+          full=','.join(by.values())
+          rows.append(f"zz-outfit-back|{full}|back"); rows.append(f"zz-outfit-front|{full}|front")
+          open(sys.argv[1],'w').write('\n'.join(rows)+'\n')
+          PY
+          cd "$game"
+          printf 'onboardAccessibility:false\nnarrator:0\nsoundCategory_master:0.0\nrenderDistance:6\nsimulationDistance:5\n' > options.txt
+          export LIBGL_ALWAYS_SOFTWARE=1 ALSOFT_DRIVERS=null
+          main=$(jq -r .mainClass ~/.cache/vesper-showcase/fabric.json)
+          timeout 1500 xvfb-run -a -s '-screen 0 1280x720x24' java -Xmx3G -Dvesper.showcase="$home/shots.txt" \
+            -cp "$HOME/.cache/vesper-showcase/libs/*" "$main" --username Showcase --accessToken 0 --version 1.21.11 \
+            --gameDir . --assetsDir assets --assetIndex test --width 1280 --height 720 > "$home/game.log" 2>&1 || true
+          grep -iE "vesper|exception|error" "$home/game.log" | grep -v "Missing sound\|sounds.json\|flite\|resource path" | head -60 || true
+          tail -25 "$home/game.log" | cut -c1-300
+          ls screenshots | head -150 || true
+          test -s screenshots/benchmark.txt && cat screenshots/benchmark.txt
+          cat ../../show/game/vesper-benchmarks/*.csv 2>/dev/null || cat vesper-benchmarks/*.csv || true
+      - name: Publish screenshots to the internal draft release
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          dir="$RUNNER_TEMP/show/game"
+          cd "$dir" || exit 0
+          mkdir -p out; cp screenshots/*.png out/ 2>/dev/null || true; cp vesper-benchmarks/*.csv out/ 2>/dev/null || true; cp ../game.log out/ 2>/dev/null || true
+          (cd out && zip -q ../shots.zip *) || exit 0
+          tag=cosmetics-ci-shots
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[]|select(.name==\"$tag\")|.id" | head -1)
+          if [ -z "$id" ]; then
+            id=$(gh api "repos/$GITHUB_REPOSITORY/releases" -f name="$tag" -f tag_name="$tag" -F draft=true -f body="Internal CI screenshots for cosmetic art review. Not a release." --jq .id)
+          fi
+          for a in $(gh api "repos/$GITHUB_REPOSITORY/releases/$id/assets" --jq '.[].id'); do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$a"; done
+          curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/zip" \
+            --data-binary @shots.zip "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$id/assets?name=shots-${GITHUB_SHA::7}.zip" | jq -r .name

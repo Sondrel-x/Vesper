@@ -30,7 +30,7 @@ public final class WorldTrails {
             String equipped=visible.computeIfAbsent(mark.owner,id->{
                 var player=mc.field_1687.method_18470(id);
                 if(player==null || player.method_7325())return "";
-                return Closet.slot(Wardrobe.styleFor(id),"Trails");
+                String aura=Wardrobe.auraFor(id);return aura==null?"":aura;
             });
             if(!mark.id.equals(equipped))continue;
             var layer=layers.computeIfAbsent(mark.id,id->class_12249.method_75994(
