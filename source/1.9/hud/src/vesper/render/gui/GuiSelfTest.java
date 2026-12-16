@@ -11,6 +11,9 @@ import java.util.*;
  * a normally drawn paused frame and one of a reused frame, compares them pixel by pixel, then
  * alternates 4 s with reuse off and 4 s on (3 rounds each) and records the menu frame rate.
  * Writes vesper-render-gui.json in the game folder. Measurement only: it never edits the world.
+ * -Dvesper.render.gui.selftest.screen=inventory opens the player inventory instead (a screen that does not
+ * pause, so only the opt-in "menus" mode reuses frames there). The world keeps moving behind an inventory, so
+ * no pixel comparison is made for it: the reused frames are up to 1/menuHz s old by design.
  */
 public final class GuiSelfTest{
     private GuiSelfTest(){}
@@ -20,6 +23,7 @@ public final class GuiSelfTest{
     private static long t0,frames,skipMark;private static int phase;
     private static final List<Double> off=new ArrayList<>(),on=new ArrayList<>();
     private static String shot="";
+    private static final boolean INVENTORY="inventory".equals(System.getProperty("vesper.render.gui.selftest.screen"));
 
     public static void frame(){
         if(step<0)return;
@@ -29,8 +33,10 @@ public final class GuiSelfTest{
         var mc=class_310.method_1551();long now=System.nanoTime();
         if(mc.field_1724==null){t0=0;return;}
         switch(step){
-            case 0 -> {if(t0==0)t0=now;if(now-t0>=DELAY*S){mc.method_1507(new class_433(true));t0=now;step=1;}}
-            case 1 -> {if(now-t0>=3*S){if(!mc.method_1493()){finish("the game did not pause (is the world open to LAN?)");return;}WorldReuse.forceDraw=true;step=2;}}
+            case 0 -> {if(t0==0)t0=now;if(now-t0>=DELAY*S){mc.method_1507(INVENTORY?new class_490(mc.field_1724):new class_433(true));t0=now;step=1;}}
+            case 1 -> {if(now-t0>=3*S){
+                if(INVENTORY){shot="\"not compared: inventory does not pause\"";phase=0;frames=0;t0=now;WorldReuse.forceDraw=true;step=5;return;}
+                if(!mc.method_1493()){finish("the game did not pause (is the world open to LAN?)");return;}WorldReuse.forceDraw=true;step=2;}}
             case 2 -> {save(mc,"vesper-gui-drawn.png");WorldReuse.forceDraw=false;skipMark=WorldReuse.lastSkipped;step=3;}
             case 3 -> {if(WorldReuse.lastSkipped>skipMark){save(mc,"vesper-gui-reused.png");t0=now;step=4;}else if(++frames>30){finish("no frame was reused");}}
             case 4 -> {if(now-t0>=2*S){shot=compare(mc);phase=0;frames=0;t0=now;WorldReuse.forceDraw=true;step=5;}}
@@ -68,8 +74,8 @@ public final class GuiSelfTest{
     private static void finish(String error){
         step=-1;WorldReuse.forceDraw=false;
         double a=median(off),b=median(on);
-        String json=String.format(Locale.ROOT,"{\"error\":\"%s\",\"mode\":\"%s\",\"screenshotDiff\":%s,\"fpsDrawn\":%s,\"fpsReused\":%s,\"medianDrawn\":%.1f,\"medianReused\":%.1f,\"gainPercent\":%.1f,\"stats\":\"%s\"}",
-            error,WorldReuse.MODE,shot.isEmpty()?"null":shot,off,on,a,b,a>0?(b/a-1)*100:0,WorldReuse.stats());
+        String json=String.format(Locale.ROOT,"{\"error\":\"%s\",\"screen\":\"%s\",\"mode\":\"%s\",\"screenshotDiff\":%s,\"fpsDrawn\":%s,\"fpsReused\":%s,\"medianDrawn\":%.1f,\"medianReused\":%.1f,\"gainPercent\":%.1f,\"stats\":\"%s\"}",
+            error,INVENTORY?"inventory":"pause",WorldReuse.MODE,shot.isEmpty()?"null":shot,off,on,a,b,a>0?(b/a-1)*100:0,WorldReuse.stats());
         System.out.println("Vesper Render GUI self-test: "+json);
         try{Files.writeString(FabricLoader.getInstance().getGameDir().resolve("vesper-render-gui.json"),json);}catch(Exception ignored){}
         if(Boolean.getBoolean("vesper.render.gui.selftest.quit"))class_310.method_1551().method_1592();
