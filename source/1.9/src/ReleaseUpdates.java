@@ -5,7 +5,8 @@ import java.nio.file.*;
 import java.time.Duration;
 
 final class ReleaseUpdates {
-    static final String VERSION="2.2", LABEL="2.2 Preview", REPO="Sondrel-x/Vesper";
+    // Below 2.2 on purpose, so preview installs are offered the final 2.2 release.
+    static final String VERSION="2.1.99", LABEL="2.2 Preview", REPO="Sondrel-x/Vesper";
     record Release(String version,String name,String url,String hash){}
     static long numeric(String version){
         String[] parts=version.split("[.]");
