@@ -38,7 +38,7 @@ find "$base/hud/src" -name '*.java' > "$work/sources.txt"
 javac -proc:none --release 21 -encoding UTF-8 -nowarn -cp "$cache/mapped.jar$sep$cache/loader.jar$sep$cache/libs/*" -d "$work/classes" @"$work/sources.txt"
 rm -f "$out"
 jar cf "$out" -C "$work/classes" .
-(cd "$base/hud/resources" && jar uf "$out" fabric.mod.json vesper-hud.mixins.json vesper-wardrobe.mixins.json vesper-render.mixins.json assets)
+(cd "$base/hud/resources" && jar uf "$out" fabric.mod.json *.mixins.json assets)  # every mixin config, incl. new ones
 if [ ! -d "$base/hud/resources/assets/vesper/cosmetics" ] && [ -s "$base/resources/vesper-hud.jar" ]; then
   mkdir -p "$work/baked" && (cd "$work/baked" && jar xf "$base/resources/vesper-hud.jar" assets/vesper/cosmetics)
   [ -d "$work/baked/assets" ] && jar uf "$out" -C "$work/baked" assets && echo "Cosmetic artwork copied from the committed vesper-hud.jar (not re-baked)."

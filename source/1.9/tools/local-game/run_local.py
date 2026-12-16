@@ -28,6 +28,116 @@ SETUPS = {
                  "fadeless", "reload", "optional-performance", "perf-visual", "perf-loading", "perf-dep"],
 }
 
+
+LOCK = CACHE / "local-game" / ".run.lock"
+RESULTS = CACHE / "local-game" / "results"
+
+def test_javas():
+    """PIDs of Java processes whose command line points into the isolated test folder (never anything else)."""
+    marker = str(CACHE).replace("/", "\\").lower()  # classpath lives in the dev cache; plus the test user name below
+    ps = ("Get-CimInstance Win32_Process -Filter \"Name='java.exe' or Name='javaw.exe'\" | "
+          "ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }")
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, timeout=60).stdout
+    except Exception:
+        return []
+    pids = []
+    for line in out.splitlines():
+        pid, _, cmd = line.partition("\t")
+        if pid.strip().isdigit() and marker in cmd.lower().replace("/", "\\") and "vesperlocaltest" in cmd.lower():
+            pids.append(int(pid))
+    return pids
+
+def ensure_no_test_instance(wait=900):
+    """Wait until no TEST instance runs (another session may be benchmarking). Never kills a process this
+    runner did not start: if one is still there after `wait` seconds, refuse to launch."""
+    end = time.time() + wait
+    while time.time() < end:
+        if not test_javas():
+            return
+        time.sleep(5)
+    raise SystemExit("Another test instance is still running; not launching a second one (GPU busy).")
+
+def take_lock(wait=1800):
+    """Shared GPU lock (~/.cache/vesper-dev/local-game/.run.lock, holding the owner PID), also used by other
+    Claude sessions. Waits while a live process holds it; takes over a stale one."""
+    LOCK.parent.mkdir(parents=True, exist_ok=True)
+    end = time.time() + wait
+    while True:
+        try:
+            fd = os.open(LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, str(os.getpid()).encode()); os.close(fd)
+            return
+        except FileExistsError:
+            try:
+                old = int(LOCK.read_text().strip() or 0)
+                alive = old > 0 and str(old) in subprocess.run(["tasklist", "/FI", f"PID eq {old}", "/NH"], capture_output=True, text=True).stdout
+            except Exception:
+                alive = True
+            if not alive:
+                LOCK.unlink(missing_ok=True); continue
+            if time.time() > end:
+                raise SystemExit(f"GPU lock held by PID {old} for too long; skipping this run.")
+            time.sleep(5)
+
+PERF_OPTIONS = {  # identical for every run, re-applied before each launch; maximum-performance testing
+    "maxFps": "260", "enableVsync": "false", "inactivityFpsLimit": '"minimized"', "pauseOnLostFocus": "false",
+    "renderDistance": "12", "simulationDistance": "8", "fullscreen": "false", "overrideWidth": "1600",
+    "overrideHeight": "900", "onboardAccessibility": "false", "narrator": "0", "graphicsMode": "1",
+    "particles": "0", "entityDistanceScaling": "1.0", "fov": "70", "guiScale": "0", "biomeBlendRadius": "2",
+}
+
+def apply_options(path):
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    seen, out = set(), []
+    for line in lines:
+        k = line.split(":", 1)[0]
+        if k in PERF_OPTIONS:
+            out.append(f"{k}:{PERF_OPTIONS[k]}"); seen.add(k)
+        else:
+            out.append(line)
+    out += [f"{k}:{v}" for k, v in PERF_OPTIONS.items() if k not in seen]
+    path.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+CAPS = (20, 30, 60, 75, 90, 100, 120, 144, 165, 180, 200, 240)
+
+def validity(header, row):
+    """Reasons a benchmark row cannot be trusted (empty list = valid)."""
+    if not row:
+        return ["no benchmark row written"]
+    d = dict(zip(header.split(","), row.split(",")))
+    def f(k):
+        try: return float(d.get(k, "") or "nan")
+        except ValueError: return float("nan")
+    avg, med, low01, spread = f("average_fps"), f("median_fps"), f("low_0_1_percent"), f("frame_time_spread_ms")
+    bad = []
+    if med == med and low01 == low01 and low01 <= 31 and med > 90:
+        bad.append(f"inactivity/background throttle signature (0.1% low {low01:.0f} FPS vs median {med:.0f})")
+    if avg == avg and med == med and med > 0 and avg < 0.7 * med:
+        bad.append(f"average {avg:.0f} far below median {med:.0f}: throttled or stalled part of the run")
+    if med == med and spread == spread and spread < 0.3 and any(abs(med - c) <= c * 0.02 for c in CAPS):
+        bad.append(f"frame rate pinned at a cap ({med:.0f} FPS)")
+    return bad
+
+def archive(run, label, setup, start, rows, status):
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(start))
+    dest = RESULTS / f"{stamp}-{setup}-{label or 'run'}"
+    dest.mkdir(parents=True, exist_ok=True)
+    for f in ("local-run.log", "logs/latest.log", "vesper-render.json", "options.txt", "profile.jfr"):
+        src = run / f
+        if src.exists():
+            shutil.copy2(src, dest / src.name)
+    if (run / "crash-reports").exists():
+        for c in (run / "crash-reports").glob("*.txt"):
+            if c.stat().st_mtime >= start:
+                shutil.copy2(c, dest / c.name)
+    for h in run.glob("hs_err_pid*.log"):
+        if h.stat().st_mtime >= start:
+            shutil.copy2(h, dest / h.name)
+    (dest / "benchmark-rows.csv").write_text("\n".join(rows) + ("\n" if rows else ""), encoding="utf-8")
+    (dest / "status.txt").write_text(status + "\n", encoding="utf-8")
+    return dest
+
 def get(url, dest, digest=None, algo="sha512"):
     dest = Path(dest)
     if dest.exists() and dest.stat().st_size and (digest is None or hashlib.new(algo, dest.read_bytes()).hexdigest() == digest):
@@ -74,7 +184,7 @@ def classpath():
     client = get(game["downloads"]["client"]["url"], CACHE / f"client-{MC}.jar", game["downloads"]["client"]["sha1"], "sha1")
     return jars + [client], fabric["mainClass"]
 
-def mods(setup):
+def mods(setup, exclude=()):
     want = SETUPS[setup]
     rows = [r.split("\t") for r in (BASE / "resources" / "catalog.tsv").read_text(encoding="utf-8").splitlines() if r.strip()]
     byslug = {r[2]: r for r in rows}
@@ -89,7 +199,8 @@ def mods(setup):
         for dep in (r[6].split(",") if r and len(r) > 6 and r[6] else []):
             if dep in byslug and dep not in picked:
                 picked.add(dep); todo.append(dep)
-    return [get(byslug[s][5], CACHE / "mods" / byslug[s][3], byslug[s][4]) for s in sorted(picked)]
+    picked -= {r[2] for r in rows if r[1] in exclude or r[2] in exclude}
+    return [get(byslug[s][5], CACHE / "mods" / byslug[s][3], byslug[s][4]) for s in sorted(picked) if s in byslug]
 
 def main():
     ap = argparse.ArgumentParser()
@@ -101,13 +212,18 @@ def main():
     ap.add_argument("--label", default="")
     ap.add_argument("--seconds", type=int, default=120, help="hard stop after this many seconds")
     ap.add_argument("--xmx", default="4G")
+    ap.add_argument("--jfr", action="store_true", help="record a Java Flight Recorder profile (saved with the results)")
+    ap.add_argument("--freeze", type=int, default=90, help="stop if the game log has not grown for this many seconds")
+    ap.add_argument("--exclude", action="append", default=None,
+                    help="catalog slug to leave out (repeatable). Default: dynamic-fps, which throttles unfocused windows")
     a = ap.parse_args()
 
     run = CACHE / "local-game" / a.setup
     (run / "mods").mkdir(parents=True, exist_ok=True)
     for old in (run / "mods").glob("*.jar"):
         old.unlink()
-    for m in mods(a.setup):
+    exclude = a.exclude if a.exclude is not None else ["dynamic-fps"]
+    for m in mods(a.setup, exclude):
         shutil.copy2(m, run / "mods" / m.name)
     if not a.no_hud:
         shutil.copy2(a.hud, run / "mods" / "Vesper-HUD.jar")
@@ -120,14 +236,14 @@ def main():
         shutil.copytree(a.world, dest, ignore=shutil.ignore_patterns("session.lock"))
     (run / "assets" / "indexes").mkdir(parents=True, exist_ok=True)
     (run / "assets" / "indexes" / "local.json").write_text('{"objects":{}}')
-    opts = run / "options.txt"
-    if not opts.exists():  # same window and limits for every run; no first-run screens
-        opts.write_text("onboardAccessibility:false\nmaxFps:260\nenableVsync:false\nrenderDistance:12\nsimulationDistance:8\n"
-                        "fullscreen:false\noverrideWidth:1600\noverrideHeight:900\nnarrator:0\npauseOnLostFocus:false\n")
+    apply_options(run / "options.txt")  # same settings every run; no throttling when unfocused/idle
     for f in ("vesper-render.json",):
         (run / f).unlink(missing_ok=True)
     cp, main_class = classpath()
     props = [f"-D{p}" for p in a.prop] + ([f"-Dvesper.bench.label={a.label}"] if a.label else [])
+    (run / "profile.jfr").unlink(missing_ok=True)
+    if a.jfr:
+        props.append("-XX:StartFlightRecording=settings=profile,filename=profile.jfr,dumponexit=true")
     cmd = ["java", f"-Xmx{a.xmx}", "-XX:+UseG1GC", *props, "-cp", os.pathsep.join(str(j) for j in cp), main_class,
            "--username", "VesperLocalTest", "--accessToken", "0", "--version", MC, "--gameDir", ".",
            "--assetsDir", "assets", "--assetIndex", "local", "--width", "1600", "--height", "900"]
@@ -136,19 +252,34 @@ def main():
     bench = run / "vesper-benchmarks.csv"
     before = bench.read_text(encoding="utf-8").splitlines() if bench.exists() else []
     print(f"Running {a.setup} ({len(list((run / 'mods').glob('*.jar')))} mods) in {run}", flush=True)
-    log = open(run / "local-run.log", "w", encoding="utf-8", errors="replace")
-    child = subprocess.Popen(cmd, cwd=run, stdout=log, stderr=subprocess.STDOUT)
-    start = time.time()
+    take_lock()
+    status = "unknown"
     try:
-        while child.poll() is None and time.time() - start < a.seconds:
-            time.sleep(1)
+        ensure_no_test_instance()
+        log = open(run / "local-run.log", "w", encoding="utf-8", errors="replace")
+        child = subprocess.Popen(cmd, cwd=run, stdout=log, stderr=subprocess.STDOUT)
+        start = time.time(); grew = start; size = 0
+        try:
+            while child.poll() is None:
+                time.sleep(1)
+                now = time.time()
+                cur = (run / "local-run.log").stat().st_size
+                if cur != size: size, grew = cur, now
+                if now - start >= a.seconds: status = "timeout"; break
+                if now - grew >= a.freeze: status = "frozen"; break
+        finally:
+            if child.poll() is None:  # only the child this runner started
+                child.terminate()
+                try: child.wait(20)
+                except subprocess.TimeoutExpired:
+                    subprocess.run(["taskkill", "/PID", str(child.pid), "/T", "/F"], capture_output=True)
+                    child.wait(20)
+            log.close()
+        if status == "unknown": status = "exited" if child.returncode == 0 else f"failed (exit {child.returncode})"
+        if test_javas() and child.poll() is None: raise SystemExit("own test instance did not exit")
     finally:
-        if child.poll() is None:
-            child.terminate()
-            try: child.wait(20)
-            except subprocess.TimeoutExpired: child.kill()
-        log.close()
-    print(f"Exit code {child.returncode} after {time.time() - start:.0f} s")
+        LOCK.unlink(missing_ok=True)
+    print(f"Status {status}, exit code {child.returncode} after {time.time() - start:.0f} s; no test instance left running")
     text = (run / "local-run.log").read_text(encoding="utf-8", errors="replace")
     for line in text.splitlines():
         low = line.lower()
@@ -160,9 +291,19 @@ def main():
     if (run / "vesper-render.json").exists():
         print("vesper-render.json:", (run / "vesper-render.json").read_text())
     after = bench.read_text(encoding="utf-8").splitlines() if bench.exists() else []
-    for row in after[len(before):]:
-        print("benchmark:", row)
-    return 0 if child.returncode in (0, None) or not crash else 1
+    rows = after[len(before):]
+    header = after[0] if after else ""
+    invalid = []
+    if any(p.startswith("vesper.bench.auto") for p in a.prop):
+        reasons = validity(header, rows[-1] if rows else "")
+        if reasons:
+            invalid = rows; status = "invalid: " + "; ".join(reasons)
+            bench.write_text("\n".join(after[:len(before)]) + "\n", encoding="utf-8")  # keep bad rows out of reports
+    for row in rows:
+        print("benchmark:" if not invalid else "INVALID benchmark:", row)
+    print("Status", status)
+    print("Saved results to", archive(run, a.label, a.setup, start, rows, status))
+    return 0 if status == "exited" else (3 if status.startswith("invalid") else 1)
 
 if __name__ == "__main__":
     sys.exit(main())
