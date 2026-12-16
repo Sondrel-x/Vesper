@@ -230,13 +230,63 @@ def mods(spec, exclude=()):
         for dep in (r[6].split(",") if r and len(r) > 6 and r[6] else []):
             if dep in byid and dep not in picked:
                 picked.add(dep); todo.append(dep)
-    picked -= {r[2] for r in rows if r[1] in exclude or r[2] in exclude}
+    picked -= {r[2] for r in rows if r[1] in exclude or r[2] in exclude or r[3] in exclude}
     return [get(byid[s][5], CACHE / "mods" / byid[s][3], byid[s][4]) for s in sorted(picked) if s in byid]
+
+def crash_doctor(run, start, dest):
+    """Diagnose a failed run with the launcher's own CrashDoctor (src/CrashDoctor.java), so the runner and the
+    launcher agree. Writes diagnosis.json into the results folder and returns the findings (or [])."""
+    src = BASE / "src" / "CrashDoctor.java"
+    out = CACHE / "crashdoctor"
+    vendor = CACHE / "vendor"
+    if not src.exists(): return []
+    stamp = out / "CrashDoctor.class"
+    if not stamp.exists() or stamp.stat().st_mtime < src.stat().st_mtime:
+        out.mkdir(parents=True, exist_ok=True)
+        r = subprocess.run(["javac", "--release", "21", "-proc:none", "-nowarn", "-encoding", "UTF-8",
+                            "-cp", f"{vendor}/*", "-d", str(out), str(src)], capture_output=True, text=True)
+        if r.returncode: print("CrashDoctor did not compile:", r.stderr[:500]); return []
+    files = [run / "local-run.log"]
+    files += [c for c in (run / "crash-reports").glob("*.txt") if c.stat().st_mtime >= start] if (run / "crash-reports").exists() else []
+    files += [h for h in run.glob("hs_err_pid*.log") if h.stat().st_mtime >= start]
+    r = subprocess.run(["java", "-cp", os.pathsep.join([str(out), f"{vendor}/*"]), "CrashDoctor", *map(str, files)],
+                       capture_output=True, text=True, timeout=120)
+    try: findings = json.loads(r.stdout or "[]")
+    except ValueError: findings = []
+    (dest / "diagnosis.json").write_text(json.dumps(findings, indent=1), encoding="utf-8")
+    for f in findings:
+        print(f"DIAGNOSIS {f.get('cause')}: {f.get('summary')}")
+        for x in f.get("fixes", []): print(f"   fix {x.get('action')} {x.get('target', '')} {x.get('detail', '')} (risk {x.get('risk')})")
+    return findings
+
+def mod_jars(run):
+    """Fabric mod id -> jar file name for the mods installed in this test game folder."""
+    import zipfile
+    ids = {}
+    for j in (run / "mods").glob("*.jar"):
+        try:
+            with zipfile.ZipFile(j) as z: ids[json.loads(z.read("fabric.mod.json").decode("utf-8", "replace"), strict=False)["id"]] = j.name
+        except Exception: pass
+    return ids
+
+def repair_plan(findings, run):
+    """The safest automatic fix for an isolated TEST folder: turn one named mod off. Returns (fix key, jar) or None.
+    Loader/Java problems are fixed in the runner itself, never by changing anything outside the dev cache."""
+    jars = mod_jars(run)
+    for f in findings:
+        for x in f.get("fixes", []):
+            if x.get("action") in ("DISABLE_MOD", "REMOVE_MOD", "REPLACE_MOD"):
+                mid = (x.get("target") or "").split(" ")[0]
+                if mid in jars and jars[mid] != "Vesper-HUD.jar":
+                    return f"{f.get('cause')}:{mid}", jars[mid]
+    return None
+
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--setup", choices=SETUPS, default="sodium", help="named setup (game folder local-game/<setup>)")
     ap.add_argument("--setup-file", help='JSON {"name": "...", "groups": [...], "mods": [...], "fps_defaults": false} (mods: catalog names or Modrinth ids); overrides --setup')
+    ap.add_argument("--repair", type=int, default=0, help="after a diagnosed crash, turn off the named mod in the TEST folder and retry, up to N times")
     ap.add_argument("--quickplay", action="store_true", help="join with --quickPlaySingleplayer instead of from the title screen")
     ap.add_argument("--list-mods", action="store_true", help="print the setup's mod files and exit (no game)")
     ap.add_argument("--world", help="world folder to copy in (e.g. a profile's saves/New World)")
@@ -260,6 +310,24 @@ def main():
     if a.list_mods:
         for m in mods(spec, exclude): print(m.name)
         return 0
+    tried, quarantined = set(), []
+    for attempt in range(a.repair + 1):
+        rc, findings, run = run_once(a, spec, exclude)
+        if rc != 1 or attempt == a.repair: break
+        plan = repair_plan(findings, run)
+        if not plan or plan[0] in tried:
+            print("REPAIR: no new safe fix for the test folder; stopping." if findings else "REPAIR: nothing diagnosed; stopping.")
+            break
+        tried.add(plan[0]); exclude = exclude + [plan[1]]; quarantined.append(plan[1])
+        print(f"REPAIR: turning off {plan[1]} in the test folder ({plan[0]}) and retrying ({attempt + 1}/{a.repair})")
+    if quarantined:
+        q = run / "quarantine.json"
+        old = json.loads(q.read_text(encoding="utf-8")) if q.exists() else []
+        q.write_text(json.dumps(sorted(set(old) | set(quarantined)), indent=1), encoding="utf-8")
+        print("Quarantined for this setup (recorded in", q, "):", ", ".join(quarantined))
+    return rc
+
+def run_once(a, spec, exclude):
     run = CACHE / "local-game" / a.setup
     (run / "mods").mkdir(parents=True, exist_ok=True)
     for old in (run / "mods").glob("*.jar"):
@@ -345,8 +413,13 @@ def main():
     for row in rows:
         print("benchmark:" if not invalid else "INVALID benchmark:", row)
     print("Status", status)
-    print("Saved results to", archive(run, a.label, a.setup, start, rows, status))
-    return 0 if status == "exited" else (3 if status.startswith("invalid") else 1)
+    dest = archive(run, a.label, a.setup, start, rows, status)
+    print("Saved results to", dest)
+    rc = 0 if status == "exited" else (3 if status.startswith("invalid") else 1)
+    if rc == 3 and not rows and status != "exited" and child.returncode not in (0, None): rc = 1
+    findings = crash_doctor(run, start, dest) if rc == 1 or (rc == 3 and not rows) else []
+    if findings and rc == 3: rc = 1  # it crashed rather than benchmarked badly
+    return rc, findings, run
 
 if __name__ == "__main__":
     sys.exit(main())
