@@ -193,6 +193,9 @@ final class Game {
             cmd.add("-Dvesper.preset="+preset.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]+","-").replaceAll("^-|-$",""));}catch(IOException ignored){}
         try{cmd.addAll(DistantTerrain.prepare(profile));}catch(Exception ex){status.accept("Distant terrain tuning skipped: "+Vesper.message(ex));}
         try{cmd.addAll(GpuRenderer.launchArgs(profile,status));}catch(Exception ex){status.accept("Vesper Render skipped: "+Vesper.message(ex));}
+        // From here until a process is returned, a failure means Minecraft never ran: drop this attempt's
+        // Vesper Render marker so the next launch does not mistake it for a failed GPU start.
+        try{
         args(cmd,vanilla.getAsJsonObject("arguments").getAsJsonArray("jvm"),vars,this,user.demo());
         args(cmd,fabric.getAsJsonObject("arguments").getAsJsonArray("jvm"),vars,this,user.demo());
         cmd.add(Net.str(log,"argument").replace("${path}",logAsset.path.toString()));
@@ -218,5 +221,6 @@ final class Game {
                 return proc;
             }catch(Exception ex){Files.deleteIfExists(argfile);throw ex;}
         }catch(Exception ex){launchMods.close();throw ex;}
+        }catch(Exception|Error ex){GpuRenderer.launchAborted(profile);throw ex;}
     }
 }

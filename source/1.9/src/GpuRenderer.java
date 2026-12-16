@@ -111,8 +111,25 @@ final class GpuRenderer {
             return List.of();
         }
         Files.createDirectories(mark.getParent());
-        Files.writeString(mark,java.time.Instant.now().toString());
+        String token=java.time.Instant.now()+" "+UUID.randomUUID();
+        Files.writeString(mark,token);
+        written.put(mark.toAbsolutePath().normalize(),token);
         return List.of("-Dvesper.render=on");
+    }
+    /** Marker contents this launcher wrote, per marker path, for {@link #launchAborted}. */
+    private static final Map<Path,String> written=new java.util.concurrent.ConcurrentHashMap<>();
+    /**
+     * Call when a launch failed before Minecraft started (mod staging, argument
+     * file, process spawn). Removes the marker only if it is still the one this
+     * launcher wrote for that attempt, so the next launch keeps Vesper Render on.
+     * Once a process has been returned, never call this: an early game crash must
+     * leave the marker so the fallback can switch Vesper Render off.
+     */
+    static void launchAborted(Engine.Profile p){
+        Path mark=marker(p);
+        String token=written.remove(mark.toAbsolutePath().normalize());
+        if(token==null)return;
+        try{if(token.equals(Files.readString(mark)))Files.delete(mark);}catch(IOException ignored){}
     }
     /** One line about the last in-game GPU check, or null when there is none. */
     static String lastCheck(Engine.Profile p){
