@@ -31,6 +31,7 @@ public final class Menu extends class_437 {
         g.method_25294(0,0,width,height,Paint.fade(0x880b0710,open));
         Paint.panel(g,x,y,w,h);
         Hud.text(g,"VESPER   /   HUD",x+10,y+10,Hud.TEXT);
+        button(g,x+w-207,y+6,77,17,Benchmark.running()?"Stop  "+Benchmark.remaining()+"s":"Benchmark",Benchmark.running(),mx,my,()->{if(Benchmark.running())Benchmark.cancel();else{Benchmark.start();method_25419();}});
         button(g,x+w-127,y+6,77,17,"Wardrobe",true,mx,my,()->Hud.game().method_1507(new vesper.cosmetics.WardrobeScreen()));
         button(g,x+w-45,y+6,36,17,"Done",true,mx,my,this::method_25419);
         button(g,x+10,y+28,col,18,"Widgets",page==Page.WIDGETS,mx,my,()->page=Page.WIDGETS);

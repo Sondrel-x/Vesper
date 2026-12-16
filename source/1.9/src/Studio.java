@@ -182,6 +182,14 @@ final class Studio {
     SignaturePanel profileMark(Engine.Profile p,int scene){
         var mark=new SignaturePanel(scene,colour);Path icon=p.dir().resolve("profile-icon.jpg");if(Files.isRegularFile(icon))mark.cover=new ImageIcon(icon.toString()).getImage();mark.plainCover=true;return mark;
     }
+    /** The last five results the in-game benchmark saved, newest first. */
+    static List<String> benchmarks(Engine.Profile p){
+        try{var lines=Files.readAllLines(p.game().resolve("vesper-benchmarks.csv"));var out=new ArrayList<String>();
+            for(int i=lines.size()-1;i>=1&&out.size()<5;i--){var c=lines.get(i).split(",");if(c.length<6)continue;
+                String mode=switch(c[5]){case "low-latency"->"ZGC";case "plain"->"Java defaults";case "balanced"->"Balanced";default->c[5];};
+                out.add(c[0].replace('T',' ').substring(0,Math.min(16,c[0].length()))+"   "+c[1]+" FPS average   "+c[2]+" FPS 1% low   ·   "+mode);}
+            return out;}catch(Exception none){return List.of();}
+    }
     JPanel content(Engine.Profile p){
         var body=sheet();var toolbar=new SignaturePanel(theme,colour);if(app.cover.image!=app.cover.art)toolbar.cover=app.cover.image;toolbar.setBorder(new EmptyBorder(14,15,14,15));var profileBadge=profileMark(p,theme);profileBadge.setPreferredSize(new Dimension(46,46));toolbar.add(profileBadge,BorderLayout.WEST);
         toolbar.add(Vesper.label(p.loader()+"   /   Minecraft "+p.version(),14,true));var commands=Vesper.row();
@@ -352,6 +360,9 @@ final class Studio {
         laptop.addActionListener(ev->app.safe(()->{var f=app.e.base.resolve("launcher.properties");var pr=Engine.read(f);pr.setProperty("laptopMode",Boolean.toString(laptop.isSelected()));Engine.save(f,pr);Battery.laptopMode=laptop.isSelected();
             if(!laptop.isSelected())for(var each:app.e.profiles())Battery.restore(each);}));
         choices.add(laptop);
+        var bench=benchmarks(p);
+        choices.add(Vesper.label(bench.isEmpty()?"Benchmark: press Right Shift in a world, then Benchmark, to measure 60 seconds of real play.":"Recent benchmarks (Right Shift > Benchmark in game)",12,true));
+        for(String b:bench)choices.add(Vesper.label(b,12,false));
         if(Battery.discordRunning()){var hint=Vesper.label("<html>Discord is running. If you use its in-game overlay, turning it off in Discord's settings can smooth out frame times.</html>",12,false);hint.setForeground(Vesper.MUTED);choices.add(hint);}
         display.add(choices);
         var panel=sheet();panel.add(display,BorderLayout.NORTH);if(grid.getComponentCount()>0)panel.add(grid,BorderLayout.CENTER);else if(!p.hud())panel.add(Vesper.label("No performance mods are selected in this profile.",15,false),BorderLayout.CENTER);

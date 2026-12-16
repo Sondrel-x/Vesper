@@ -53,6 +53,9 @@ install in place: profiles, accounts, worlds and settings stay where they are.
 - **Screenshots page** with thumbnails, copy to clipboard and delete.
 - **Themes** can be exported and imported as .vespertheme files, and built-in
   themes can be copied into Custom.
+- **Benchmark.** Right Shift > Benchmark in a world records 60 seconds of real
+  frame times and reports average, 1% low and 0.1% low FPS. Results (with the
+  Java tuning used) show on the Performance page so you can compare settings.
 - **Laptop mode** (Performance > Display, off by default): when you launch on
   battery it caps FPS at 60 and view distance at 8, and restores your settings
   next time you launch plugged in.
