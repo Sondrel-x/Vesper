@@ -39,7 +39,7 @@ install in place: profiles, accounts, worlds and settings stay where they are.
 
 ## New in Preview 12
 - **Faster for everyone, even with Vesper Render off.** Vesper's own game hooks now load only when their feature is on.
-  Measured on the FPS Boost preset: +9% average FPS and +11% on the 1% lows (RTX 5060, same world, 9 runs).
+  Measured on the FPS Boost preset in a particle-heavy test: +9% average FPS and +11% on the 1% lows (RTX 5060, same world, 9 runs).
 - Pause and options menus reuse the last world image while the game is paused (pixel-identical, about 60–80% higher FPS
   in those menus) when Vesper Render is on. An optional "menus" mode does the same behind the inventory.
 - When a launch fails, the launcher explains why and offers one safe fix (with a restore point). Crashes inside Java itself
