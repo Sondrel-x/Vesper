@@ -39,8 +39,8 @@ final class Studio {
         colour=theme==3?custom.colors[4]:accents[theme];Look.palette(theme,colour);}
     JPanel navigation(){
         var holder=sheet();var rail=new JPanel(new FlowLayout(FlowLayout.CENTER,4,0));rail.setOpaque(false);
-        var names=Map.of("Play","Home","Profiles","Profiles","Add-ons","Content","Player","Account","Performance","Performance","Themes","Themes","Settings","Settings","Wardrobe","Wardrobe");
-        for(String tab:List.of("Play","Profiles","Add-ons","Player","Performance","Themes","Wardrobe","Settings")){
+        var names=Map.of("Play","Home","Profiles","Profiles","Add-ons","Content","Player","Account","Performance","Performance","Themes","Themes","Settings","Settings","Wardrobe","Wardrobe","Screenshots","Screenshots");
+        for(String tab:List.of("Play","Profiles","Add-ons","Screenshots","Player","Performance","Themes","Wardrobe","Settings")){
             var button=Vesper.action(names.get(tab),()->{page=tab;if(tab.equals("Add-ons"))app.activeTab=0;app.refresh();},app);
             button.putClientProperty("navigation",true);button.setIconTextGap(9);
             button.setBorder(new EmptyBorder(15,16,15,16));button.setHorizontalAlignment(SwingConstants.CENTER);nav.put(tab,button);rail.add(button);
@@ -71,6 +71,7 @@ final class Studio {
             case "Play" -> canvas.add(play(p));
             case "Themes" -> canvas.add(themes());
             case "Wardrobe" -> canvas.add(LauncherWardrobe.page(app,p));
+            case "Screenshots" -> canvas.add(Screenshots.page(app,p));
             case "Player" -> canvas.add(player(p));
             case "Add-ons" -> canvas.add(content(p));
             case "Performance" -> canvas.add(performance(p));
