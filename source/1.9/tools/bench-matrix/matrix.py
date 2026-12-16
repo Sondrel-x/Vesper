@@ -93,7 +93,18 @@ def run_one(cfg, rnd, batch, args, flags):
     return {"status": status, "exit": proc.returncode, "dir": str(saved) if saved else None, "out": str(out),
             "seconds": round(time.time() - t0)}
 
+def keep_awake():
+    """Ask Windows not to sleep while this batch runs (ES_CONTINUOUS | ES_SYSTEM_REQUIRED). Released automatically when
+    the process exits; no power settings are changed. The display may still turn off (that does not pause the GPU runs)."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001)
+        except Exception:
+            pass
+
 def main():
+    keep_awake()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--configs", default=str(HERE / "configs.json"))
     ap.add_argument("--world", required=True); ap.add_argument("--hud", default=str(BASE / "build" / "vesper-hud.jar"))
