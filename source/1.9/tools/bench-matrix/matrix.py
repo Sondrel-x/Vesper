@@ -90,8 +90,17 @@ def run_one(cfg, rnd, batch, args, flags):
         for f in ("benchmark-rows.csv", "status.txt"):
             if (saved / f).exists(): shutil.copy2(saved / f, out / f)
     status = {0: "valid", 3: "invalid"}.get(proc.returncode, f"failed (exit {proc.returncode})")
-    return {"status": status, "exit": proc.returncode, "dir": str(saved) if saved else None, "out": str(out),
-            "seconds": round(time.time() - t0)}
+    res = {"status": status, "exit": proc.returncode, "dir": str(saved) if saved else None, "out": str(out),
+           "seconds": round(time.time() - t0)}
+    return mark_disturbed(res)
+
+def mark_disturbed(res):
+    """A valid run during which other work used the PC (see sampler.py) is not comparable: mark it to be rerun."""
+    try: bg = json.loads((Path(res["out"]) / "resources.json").read_text()).get("background") or {}
+    except (OSError, ValueError, KeyError, TypeError): return res
+    if res["status"] == "valid" and bg.get("disturbed"):
+        res.update(status="disturbed", reasons=bg.get("reasons", []))
+    return res
 
 def keep_awake():
     """Ask Windows not to sleep while this batch runs (ES_CONTINUOUS | ES_SYSTEM_REQUIRED). Released automatically when
@@ -110,6 +119,7 @@ def main():
     ap.add_argument("--world", required=True); ap.add_argument("--hud", default=str(BASE / "build" / "vesper-hud.jar"))
     ap.add_argument("--rounds", type=int, default=3); ap.add_argument("--only", default="")
     ap.add_argument("--seconds", type=int, default=200); ap.add_argument("--retries", type=int, default=1)
+    ap.add_argument("--disturbed-retries", type=int, default=2, help="extra attempts for runs disturbed by other work on the PC")
     ap.add_argument("--gap", type=float, default=12, help="seconds to wait between runs (lets other sessions take the GPU lock)"); ap.add_argument("--batch", default=""); ap.add_argument("--tag", default="mx")
     args = ap.parse_args()
     configs = json.loads(Path(args.configs).read_text())["configs"]
@@ -125,19 +135,23 @@ def main():
     state.setdefault("configs", configs); state["world"] = str(args.world); save_state(batch, state)
     flags = runner_flags()
     done = {(r["config"], r["round"]) for r in state["runs"] if r["status"] in ("valid",) or r["status"].startswith("skipped")}
-    tries = {}
-    for r in state["runs"]: tries[(r["config"], r["round"])] = tries.get((r["config"], r["round"]), 0) + 1
+    tries, disturbed = {}, {}
+    for r in state["runs"]:
+        tries[(r["config"], r["round"])] = tries.get((r["config"], r["round"]), 0) + 1
+        if r["status"] == "disturbed": disturbed[(r["config"], r["round"])] = True
     print(f"Batch {batch}: {len(configs)} configs x {args.rounds} rounds", flush=True)
     for rnd in range(1, args.rounds + 1):
         order = configs[(rnd - 1) % len(configs):] + configs[:(rnd - 1) % len(configs)]
         for cfg in order:
             key = (cfg["name"], rnd)
-            while key not in done and tries.get(key, 0) <= args.retries:
+            while key not in done and tries.get(key, 0) <= args.retries + (args.disturbed_retries if disturbed.get(key) else 0):
                 tries[key] = tries.get(key, 0) + 1
                 res = run_one(cfg, rnd, batch, args, flags)
                 res.update(config=cfg["name"], round=rnd, time=time.strftime("%Y-%m-%dT%H:%M:%S"))
                 state["runs"].append(res); save_state(batch, state)
-                print(f"  round {rnd} {cfg['name']}: {res['status']} ({res.get('seconds', 0)} s)", flush=True)
+                print(f"  round {rnd} {cfg['name']}: {res['status']} ({res.get('seconds', 0)} s)"
+                      + (f" - {'; '.join(res['reasons'])}" if res.get("reasons") else ""), flush=True)
+                if res["status"] == "disturbed": disturbed[key] = True
                 time.sleep(args.gap)  # the GPU lock is not FIFO: give other sessions' waiting runs a chance
                 if res["status"] == "valid" or res["status"].startswith("skipped"):
                     done.add(key)
