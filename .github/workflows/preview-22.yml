@@ -206,7 +206,9 @@ jobs:
           compression-level: 0
 
   macos:
-    needs: compile
+    needs: [number, compile]
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -243,10 +245,19 @@ jobs:
           path: '*.dmg'
           compression-level: 0
           if-no-files-found: error
+      # Adds the DMG to the pre-release once it exists (the Windows build publishes it).
+      - if: needs.number.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          n=${{ needs.number.outputs.n }};tag=v2.2-preview.$n
+          for i in $(seq 1 40); do gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && break; sleep 30; done
+          for f in *.dmg; do mv "$f" "$(echo "$f" | sed "s/-Preview-/-Preview-$n-/")"; done
+          gh release upload "$tag" *.dmg -R "$GITHUB_REPOSITORY" --clobber
 
   # Publishes the numbered pre-release with direct download links.
   prerelease:
-    needs: [number, windows, macos, game-boot]
+    needs: [number, windows, game-boot]
     if: needs.number.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     permissions:
@@ -255,16 +266,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          pattern: Vesper-2.2-Preview-*
-          merge-multiple: true
+          name: Vesper-2.2-Preview-Windows-x64
           path: out
       - run: |
           n=${{ needs.number.outputs.n }};tag=v2.2-preview.$n
-          for f in out/*.dmg; do mv "$f" "out/$(basename "$f" | sed "s/-Preview-/-Preview-$n-/")"; done
           ls -la out; test -s "out/Vesper-2.2-Preview-$n.exe"
           (cd out && rm -f SHA256SUMS.txt && sha256sum * > SHA256SUMS.txt)
           { echo "**Already have Vesper?** Run \`Vesper-2.2-Preview-$n.exe\`. It updates your install in place and keeps accounts, profiles, mods, worlds and settings."
-            echo; echo "New PC: \`Vesper-2.2-Preview-$n-Full-Setup.exe\`. Mac: the DMG for your chip."
+            echo; echo "New PC: \`Vesper-2.2-Preview-$n-Full-Setup.exe\`. Mac: the DMG for your chip (added when the Mac build finishes)."
             echo; echo "Built from ${GITHUB_SHA::7}. This is a test build: it is not the latest release and Vesper won't offer it as an update."
             echo; cat RELEASE-2.2-preview.md; } > notes.md
           gh release create "$tag" out/* --prerelease --latest=false --target "$GITHUB_SHA" --title "Vesper 2.2 Preview $n" --notes-file notes.md
