@@ -25,13 +25,15 @@ java="$app/runtime/Contents/Home/bin/java"
 "$java" -version
 "$app/runtime25/bin/java" -version
 "$java" -cp "$app/app/*:stage/tests" MacSmoke
+echo "Checking VesperVault"
 printf 'sample' | "$app/MacOS/VesperVault" --protect > test.bin
 test "$("$app/MacOS/VesperVault" --unprotect < test.bin)" = sample
 "$app/MacOS/Vesper" > launcher.log 2>&1 &
 pid=$!
-sleep 10
+echo "Waiting for the launcher to start"
+for i in $(seq 1 30); do test -e "$HOME/Library/Application Support/Vesper/launcher.lock" && break; kill -0 "$pid" 2>/dev/null || break; sleep 1; done
 cat launcher.log
-kill -0 "$pid"
+kill -0 "$pid" || { echo "Launcher exited early"; exit 1; }
 test -e "$HOME/Library/Application Support/Vesper/launcher.lock"
 jcmd "$pid" Thread.print > threads.txt
 grep 'AWT-EventQueue' threads.txt

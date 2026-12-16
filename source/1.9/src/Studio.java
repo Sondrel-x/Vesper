@@ -187,16 +187,28 @@ final class Studio {
         var rows=new JPanel(new GridLayout(0,3,12,12));rows.setOpaque(false);
         for(int i=0;i<app.model.size();i++){
             var profile=app.model.get(i);
-            var tile=profileMark(profile,theme==3?3:i%3);tile.setPreferredSize(new Dimension(210,156));
-            var open=Vesper.action(profile.name(),()->openProfile(profile),app);
-            open.setFont(Look.font(21,true));open.setToolTipText("Open mods and resource packs");
-            open.setHorizontalAlignment(SwingConstants.LEFT);
-            tile.setBorder(new EmptyBorder(14,14,14,14));
-            tile.add(Vesper.label(profile.loader()+"  /  "+profile.version(),12,true),BorderLayout.NORTH);
-            tile.add(open,BorderLayout.CENTER);
-            var actions=new JPanel(new GridLayout(1,2,5,0));actions.setOpaque(false);
-            actions.add(Vesper.action("Launch",()->{app.list.setSelectedValue(profile,true);app.runGame(profile,false);},app));
-            var more=Vesper.button("More  ⌄",false);var menu=new JPopupMenu();
+            boolean active=profile.equals(app.profile());
+            var tile=new JPanel(new BorderLayout(0,14)){
+                protected void paintComponent(Graphics raw){var g=Look.brush(raw);Look.surface(g,getWidth(),getHeight(),Look.surface);
+                    if(active){g.setColor(Look.accent);g.setStroke(new BasicStroke(2f));g.drawRoundRect(1,1,getWidth()-3,getHeight()-3,18,18);}g.dispose();}
+            };tile.setOpaque(false);tile.setBorder(new EmptyBorder(16,16,16,16));
+            var head=new JPanel(new BorderLayout(12,0));head.setOpaque(false);
+            var mark=profileMark(profile,theme==3?3:i%3);mark.setPreferredSize(new Dimension(52,52));head.add(mark,BorderLayout.WEST);
+            var names=HomePage.column();
+            var open=new JButton(profile.name());open.setFont(Look.font(19,true));open.setForeground(Vesper.INK);open.setContentAreaFilled(false);open.setBorderPainted(false);
+            open.setBorder(new EmptyBorder(0,0,0,0));open.setHorizontalAlignment(SwingConstants.LEFT);open.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            open.setToolTipText("Open mods and resource packs");open.addActionListener(ev->app.safe(()->openProfile(profile)));
+            names.add(open);names.add(HomePage.gap(3));names.add(HomePage.muted(profile.loader()+" "+profile.version(),12));
+            head.add(names);
+            if(active){var badge=HomePage.chip("Selected");badge.setForeground(Look.accent);badge.setFont(Look.font(11,true));var east=new JPanel(new BorderLayout());east.setOpaque(false);east.add(badge,BorderLayout.NORTH);head.add(east,BorderLayout.EAST);}
+            tile.add(head,BorderLayout.NORTH);
+            long played=history.last(profile);
+            tile.add(HomePage.muted(played>0?"Last played "+java.time.Instant.ofEpochMilli(played).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("MMM d, HH:mm")):"Not played yet",12));
+            var actions=new JPanel(new GridLayout(1,3,6,0));actions.setOpaque(false);
+            var launch=Look.button("Play",true);launch.addActionListener(ev->app.safe(()->{app.list.setSelectedValue(profile,true);app.runGame(profile,false);}));
+            launch.getAccessibleContext().setAccessibleName("Play "+profile.name());actions.add(launch);
+            var modsButton=Vesper.action("Mods",()->openProfile(profile),app);modsButton.getAccessibleContext().setAccessibleName("Mods in "+profile.name());actions.add(modsButton);
+            var more=Vesper.button("More",false);more.setIcon(Look.icon("Down"));more.setHorizontalTextPosition(SwingConstants.LEFT);more.getAccessibleContext().setAccessibleName("More for "+profile.name());var menu=new JPopupMenu();
             for(var entry:new Object[][]{{"Customize icon and cover…",(Vesper.Action)()->{app.list.setSelectedValue(profile,true);app.customize();}},{"Duplicate",(Vesper.Action)()->app.duplicateProfile(profile)},
                 {"Export as .mrpack…",(Vesper.Action)()->app.exportPack(profile)},{"Open folder",(Vesper.Action)()->Desktop.getDesktop().open(profile.game().toFile())},{"Delete…",(Vesper.Action)()->app.deleteProfile(profile)}}){
                 var item=new JMenuItem((String)entry[0]);var run=(Vesper.Action)entry[1];item.addActionListener(ev->app.safe(()->{if(!app.busy)run.run();}));menu.add(item);}
