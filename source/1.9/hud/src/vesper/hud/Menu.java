@@ -9,24 +9,27 @@ public final class Menu extends class_437 {
     Page page=Page.WIDGETS;int effectPage,widgetPage;
     final List<Button> buttons=new ArrayList<>();Map<Widget,Hud.Box> boxes=Map.of();
     Widget dragging,selected;int offsetX,offsetY;
+    final Paint.Hover hover=new Paint.Hover();final long opened=System.nanoTime();
     public Menu(){super(class_2561.method_43470("Vesper HUD"));}
     @Override public boolean method_25421(){return false;}
     @Override public void method_25432(){Hud.cfg.save();}
     void button(class_332 g,int x,int y,int w,int h,String name,boolean active,int mx,int my,Runnable action){
         var box=new Hud.Box(x,y,w,h);buttons.add(new Button(box,action));
-        g.method_25294(x,y,x+w,y+h,box.hit(mx,my)?0xff775d88:active?0xff4b3b61:0xff39313f);
-        Hud.text(g,name,x+5,y+(h-8)/2,active?0xfff1d7ff:Hud.TEXT);
+        float t=hover.value(x+","+y,box.hit(mx,my));
+        Paint.round(g,x,y,w,h,Paint.mix(active?Paint.ACTIVE:Paint.IDLE,Paint.HOVER,t));
+        if(active)g.method_25294(x+1,y+h-1,x+w-1,y+h,Paint.fade(Paint.ACCENT,.55f+.45f*t));
+        Hud.text(g,name,x+6,y+(h-8)/2,active?0xfff3eaff:Paint.mix(Hud.MUTED,Hud.TEXT,t));
     }
     @Override public void method_25394(class_332 g,int mx,int my,float delta){
-        buttons.clear();int width=g.method_51421(),height=g.method_51443();
+        buttons.clear();hover.frame();int width=g.method_51421(),height=g.method_51443();float open=Paint.opening(opened);
         if(page==Page.MOVE){
             boxes=Hud.draw(g,true);
             String hint=selected==null?"Drag to move  •  Scroll a widget to resize":"Drag / scroll  •  "+Hud.label(selected)+"  "+Hud.cfg.percent(selected)+"%";int n=Hud.game().field_1772.method_1727(hint);
             Hud.text(g,hint,Math.max(2,(width-n)/2),height-11,Hud.SOFT);return;
         }
-        int w=Math.min(310,width-6),h=202,x=(width-w)/2,y=Math.max(0,(height-h)/2),col=(w-28)/2;
-        g.method_25294(0,0,width,height,0x740b0710);
-        g.method_25294(x,y,x+w,y+h,0xed201b2b);g.method_25294(x,y,x+w,y+2,Hud.SOFT);
+        int w=Math.min(310,width-6),h=204,x=(width-w)/2,y=Math.max(0,(height-h)/2+Math.round((1-open)*8)),col=(w-28)/2;
+        g.method_25294(0,0,width,height,Paint.fade(0x880b0710,open));
+        Paint.panel(g,x,y,w,h);
         Hud.text(g,"VESPER   /   HUD",x+10,y+10,Hud.TEXT);
         button(g,x+w-127,y+6,77,17,"Wardrobe",true,mx,my,()->Hud.game().method_1507(new vesper.cosmetics.WardrobeScreen()));
         button(g,x+w-45,y+6,36,17,"Done",true,mx,my,this::method_25419);

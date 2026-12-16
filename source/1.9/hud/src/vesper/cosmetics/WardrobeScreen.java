@@ -16,14 +16,16 @@ public final class WardrobeScreen extends class_437 {
     private int mx,my;
     private int view, page;
     private String piece="twilight";
+    private final vesper.hud.Paint.Hover hover=new vesper.hud.Paint.Hover();private final long opened=System.nanoTime();
     public WardrobeScreen(){super(class_2561.method_43470("Vesper wardrobe"));}
     @Override public boolean method_25421(){return false;}
     @Override public void method_25419(){class_310.method_1551().method_1507(new vesper.hud.Menu());}
     private void text(class_332 g,String s,int x,int y,int color){g.method_25303(field_22793,s,x,y,color);}
     private void tile(class_332 g,int x,int y,int w,int h,boolean active,Runnable action){
         var hit=new Hit(x,y,w,h,action); hits.add(hit);
-        g.method_25294(x,y,x+w,y+h,active?0xff493d60:hit.contains(mx,my)?0xff393343:0xff2b2635);
-        if(active)g.method_25294(x,y,x+2,y+h,ACCENT);
+        float t=hover.value(x+","+y,hit.contains(mx,my));
+        vesper.hud.Paint.round(g,x,y,w,h,vesper.hud.Paint.mix(active?vesper.hud.Paint.ACTIVE:vesper.hud.Paint.IDLE,vesper.hud.Paint.HOVER,t*.8f));
+        if(active)g.method_25294(x+1,y+2,x+3,y+h-2,ACCENT);
     }
     private void button(class_332 g,int x,int y,int w,String s,boolean active,Runnable action){
         tile(g,x,y,w,17,active,action);text(g,s,x+5,y+4,INK);
@@ -32,14 +34,14 @@ public final class WardrobeScreen extends class_437 {
         g.method_52706(class_10799.field_56883,class_2960.method_60655("vesper","wardrobe/"+id),x,y,size,size);
     }
     @Override public void method_25394(class_332 g,int mouseX,int mouseY,float delta){
-        hits.clear(); mx=mouseX;my=mouseY;
+        hits.clear(); mx=mouseX;my=mouseY;hover.frame();float open=vesper.hud.Paint.opening(opened);
         int w=Math.min(480,field_22789-6),h=Math.min(219,field_22790-6);
-        int x=(field_22789-w)/2,y=(field_22790-h)/2;
+        int x=(field_22789-w)/2,y=(field_22790-h)/2+Math.round((1-open)*8);
         int rail=w>=370?74:67, preview=w>=370?108:75;
         int body=x+rail+8, right=x+w-preview, grid=right-body-5;
-        g.method_25294(x,y,x+w,y+h,0xf41c1824);
-        g.method_25294(x,y,x+rail,y+h,0xf5221b2c);
-        g.method_25294(x,y,x+w,y+2,0xffa484ce);
+        g.method_25294(0,0,field_22789,field_22790,vesper.hud.Paint.fade(0x660b0710,open));
+        vesper.hud.Paint.panel(g,x,y,w,h);
+        vesper.hud.Paint.round(g,x+2,y+3,rail-2,h-5,0x40000000);
         text(g,"VESPER",x+6,y+10,ACCENT);
         for(int i=0;i<tabs.size();i++){
             String tab=tabs.get(i);button(g,x+3,y+26+i*Math.min(20,Math.max(17,(h-28)/7)),rail-6,tab,category.equals(tab),()->{category=tab;page=0;});
