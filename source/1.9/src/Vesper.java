@@ -532,6 +532,7 @@ public final class Vesper extends JFrame {
         JButton applied=null;for(var b:presets)if(Boolean.TRUE.equals(b.getClientProperty("fpsApplied")))applied=b;
         var preset=applied==null?null:(PerformanceChoices.Preset)applied.getClientProperty("preset");
         var point=RestorePoints.create(p,"Before "+(preset==null?"Preset options":preset.label));
+        if(preset!=null)try{LauncherWardrobe.applyPerformancePreset(p.game(),preset.name());}catch(IOException ex){status.setText("Cosmetic quality not updated: "+message(ex));}
         if(preset==PerformanceChoices.Preset.COMPETITIVE)selected.remove("fps-defaults");
         else if(preset!=null){
             selected.add("fps-defaults");

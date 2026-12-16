@@ -37,6 +37,14 @@ install in place: profiles, accounts, worlds and settings stay where they are.
 - Nightfall from Preview 01 is gone: Tide is the default again, and Solstice,
   Ion and fully custom themes with background images are unchanged.
 
+## New in Preview 06
+- **Rebuilt cosmetics and wardrobe** from the cosmetics work (see the wardrobe
+  notes in the cosmetics thread). Performance presets now also set cosmetic
+  render quality: Optimal FPS, Distant Terrain and Competitive each pick a
+  lighter cosmetic budget, and your outfits stay as they are.
+- Until the wardrobe service is redeployed, full outfits and emotes from 2.2
+  only sync as 2.1-compatible outfits; emotes show locally.
+
 ## Fixed in Preview 05
 - **"Vesper could not access ... being used by another process."** When a mod
   file is held open (usually by a Minecraft that is still running, or a virus

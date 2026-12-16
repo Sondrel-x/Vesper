@@ -94,8 +94,8 @@ jobs:
           (cd "$base/hud/resources" && zip -qr "$hud" fabric.mod.json vesper-hud.mixins.json vesper-wardrobe.mixins.json assets)
           unzip -l "$hud" | tail -1
           if unzip -l "$hud" | grep -i sonder; then echo 'legacy names in HUD'; exit 1; fi
-          javac -proc:none --release 21 -cp "$hud" -d tests "$base/hud/tests/FitCheck.java"
-          java -cp "tests:$hud" vesper.cosmetics.FitCheck
+          javac -proc:none --release 21 -cp "$hud:libs/*" -d tests "$base/hud/tests/FitCheck.java"
+          java -cp "tests:$hud:libs/*" vesper.cosmetics.FitCheck
       - run: node --test source/1.9/wardrobe-service/test.mjs
       - uses: actions/upload-artifact@v4
         with:
