@@ -211,7 +211,33 @@ final class Studio {
             card.add(preview);
             var bar=sheet();bar.add(Vesper.label(titles[i],18,true));
             var actions=Vesper.row();
-            if(i==3)actions.add(Vesper.action("Customize…",()->new ThemeEditor(this).setVisible(true),app));
+            if(i==3){
+                actions.add(Vesper.action("Customize…",()->new ThemeEditor(this).setVisible(true),app));
+                var share=Vesper.action("Share ⌄",()->{},app);
+                for(var l:share.getActionListeners())share.removeActionListener(l);
+                share.addActionListener(ev->{
+                    var menu=new JPopupMenu();
+                    menu.add("Export theme…").addActionListener(x->app.safe(()->{
+                        var fc=new JFileChooser();fc.setSelectedFile(new java.io.File("My theme."+ThemeShare.EXTENSION));
+                        if(fc.showSaveDialog(app)!=JFileChooser.APPROVE_OPTION)return;
+                        var target=fc.getSelectedFile().toPath();
+                        if(!target.toString().endsWith("."+ThemeShare.EXTENSION))target=target.resolveSibling(target.getFileName()+"."+ThemeShare.EXTENSION);
+                        ThemeShare.export(custom,target);app.status.setText("Theme exported to "+target.getFileName()+".");}));
+                    menu.add("Import theme…").addActionListener(x->app.safe(()->{
+                        var fc=new JFileChooser();fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Vesper themes","vespertheme"));
+                        if(fc.showOpenDialog(app)!=JFileChooser.APPROVE_OPTION)return;
+                        var t=ThemeShare.read(fc.getSelectedFile().toPath());t.save(app.e.base);custom=t;app.refresh();app.status.setText("Theme imported and applied.");}));
+                    menu.show(share,0,share.getHeight());
+                });
+                actions.add(share);
+            }else{
+                final int from=i;
+                actions.add(Vesper.action("Copy to Custom",()->{
+                    if(JOptionPane.showConfirmDialog(app,"Replace your Custom theme colours with "+titles[from]+"'s, so you can edit them?","Copy theme",JOptionPane.OK_CANCEL_OPTION)!=0)return;
+                    Look.palette(from,accents[from]);var t=ThemeShare.from(Look.base,accents[from]);t.image=custom.image;t.file=custom.file;
+                    t.save(app.e.base);custom=t;app.refresh();app.status.setText("Copied "+titles[from]+" to Custom. Customize it from the Custom card.");
+                },app));
+            }
             var apply=Vesper.action(theme==i?"Selected":"Apply theme",()->{
                 var file=app.e.base.resolve("launcher.properties");var prefs=Engine.read(file);
                 prefs.setProperty("studioTheme",titles[n]);Engine.save(file,prefs);app.refresh();
