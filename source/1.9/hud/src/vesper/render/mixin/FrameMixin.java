@@ -7,5 +7,5 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(class_310.class)
 class FrameMixin{
     @Inject(method="method_1523",at=@At("TAIL"),require=0)
-    private void vesperRenderFrame(boolean tick,CallbackInfo ci){vesper.render.VesperRender.frame();}
+    private void vesperRenderFrame(boolean tick,CallbackInfo ci){vesper.render.VesperRender.frame();vesper.hud.BenchJoin.frame();}
 }

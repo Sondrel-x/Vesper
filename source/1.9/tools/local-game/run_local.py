@@ -20,7 +20,21 @@ HERE = Path(__file__).resolve().parent
 BASE = HERE.parent.parent                      # source/1.9
 CACHE = Path(os.environ.get("VESPER_DEV_CACHE", Path.home() / ".cache" / "vesper-dev"))
 HUD_CACHE = CACHE / "hud-1.21.11"              # filled by tools/build-hud.sh
-MC, LOADER = "1.21.11", "0.18.4"
+def _engine(name, default):
+    """Read a constant from src/Engine.java so the runner uses what the launcher uses."""
+    m = re.search(name + r'="([^"]+)"', (BASE / "src" / "Engine.java").read_text(encoding="utf-8"))
+    return m.group(1) if m else default
+MC, LOADER = _engine("MC", "1.21.11"), _engine("LOADER", "0.20.1")
+
+def java25():
+    """Java 25 like the launcher (Mojang's 1.21.11 manifest asks for 21, but catalog mods such as C2ME natives
+    and zfastnoise-ocl need 25). Uses the Zulu 25 JRE in the dev cache, or $VESPER_TEST_JAVA."""
+    env = os.environ.get("VESPER_TEST_JAVA")
+    if env: return env
+    for d in sorted((CACHE / "java25").glob("zulu25*"), reverse=True):
+        exe = d / "bin" / "java.exe"
+        if exe.exists(): return str(exe)
+    sys.exit("No Java 25 found: put a JRE in ~/.cache/vesper-dev/java25/zulu25*/ or set VESPER_TEST_JAVA")
 # Setups mirror the launcher's preset logic (Engine.chosen): groups = profile extras + core + OS group
 # (+ qol for "FPS + QoL"); "fps-defaults" adds PerformanceChoices.FPS_MODS; catalog dependencies are added.
 OS = ["os-windows"]
@@ -142,7 +156,7 @@ def archive(run, label, setup, start, rows, status):
     stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(start))
     dest = RESULTS / f"{stamp}-{setup}-{label or 'run'}"
     dest.mkdir(parents=True, exist_ok=True)
-    for f in ("local-run.log", "logs/latest.log", "vesper-render.json", "options.txt", "profile.jfr"):
+    for f in ("local-run.log", "logs/latest.log", "vesper-render.json", "vesper-render-gui.json", "vesper-startup.json", "options.txt", "profile.jfr"):
         src = run / f
         if src.exists():
             shutil.copy2(src, dest / src.name)
@@ -207,7 +221,7 @@ def mods(spec, exclude=()):
     """spec: {"groups": [...], "slugs": [...], "fps_defaults": bool} (catalog names or Modrinth ids for slugs)."""
     rows = [r.split("\t") for r in (BASE / "resources" / "catalog.tsv").read_text(encoding="utf-8").splitlines() if r.strip()]
     byid = {r[2]: r for r in rows}
-    groups, names = set(spec.get("groups", [])), set(spec.get("slugs", []))
+    groups, names = set(spec.get("groups", [])), set(spec.get("slugs", [])) | set(spec.get("mods", []))
     if spec.get("fps_defaults"): names |= fps_mods()
     picked = {r[2] for r in rows if r[0] in groups or r[1] in names or r[2] in names}
     todo = list(picked)
@@ -222,7 +236,8 @@ def mods(spec, exclude=()):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--setup", choices=SETUPS, default="sodium", help="named setup (game folder local-game/<setup>)")
-    ap.add_argument("--setup-file", help='JSON {"name": "...", "groups": [...], "slugs": [...], "fps_defaults": false}; overrides --setup')
+    ap.add_argument("--setup-file", help='JSON {"name": "...", "groups": [...], "mods": [...], "fps_defaults": false} (mods: catalog names or Modrinth ids); overrides --setup')
+    ap.add_argument("--quickplay", action="store_true", help="join with --quickPlaySingleplayer instead of from the title screen")
     ap.add_argument("--list-mods", action="store_true", help="print the setup's mod files and exit (no game)")
     ap.add_argument("--world", help="world folder to copy in (e.g. a profile's saves/New World)")
     ap.add_argument("--hud", default=str(BASE / "build" / "vesper-hud.jar"))
@@ -268,12 +283,14 @@ def main():
     cp, main_class = classpath()
     props = [f"-D{p}" for p in a.prop] + ([f"-Dvesper.bench.label={a.label}"] if a.label else [])
     (run / "profile.jfr").unlink(missing_ok=True)
+    if world and not a.quickplay:  # join from the title screen like a player (quick-play crashes Xaero's lib)
+        props.append(f"-Dvesper.bench.join={world}")
     if a.jfr:
         props.append("-XX:StartFlightRecording=settings=profile,filename=profile.jfr,dumponexit=true")
-    cmd = ["java", f"-Xmx{a.xmx}", "-XX:+UseG1GC", *props, "-cp", os.pathsep.join(str(j) for j in cp), main_class,
+    cmd = [java25(), f"-Xmx{a.xmx}", "-XX:+UseG1GC", *props, "-cp", os.pathsep.join(str(j) for j in cp), main_class,
            "--username", "VesperLocalTest", "--accessToken", "0", "--version", MC, "--gameDir", ".",
            "--assetsDir", "assets", "--assetIndex", "local", "--width", "1600", "--height", "900"]
-    if world:
+    if world and a.quickplay:
         cmd += ["--quickPlaySingleplayer", world]
     bench = run / "vesper-benchmarks.csv"
     before = bench.read_text(encoding="utf-8").splitlines() if bench.exists() else []
