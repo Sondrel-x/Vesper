@@ -46,6 +46,8 @@ install in place: profiles, accounts, worlds and settings stay where they are.
   them next to the originals.
 - **Mod browser** has sort, category and "works on the client" filters, and the
   Content tab has **Update all** for mods you added from Modrinth.
+- **Import instance** (Home and Profiles) copies a Prism/MultiMC, CurseForge or
+  Modrinth App instance folder into a new profile: mods, configs, packs, worlds.
 - **Modpack export.** Export on a profile tile writes a Modrinth .mrpack that
   Prism, the Modrinth App and Vesper can import.
 - **Screenshots page** with thumbnails, copy to clipboard and delete.

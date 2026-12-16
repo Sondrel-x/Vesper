@@ -63,7 +63,7 @@ final class Studio {
                 var origin=(Component)((BorderLayout)header.getLayout()).getLayoutComponent(BorderLayout.EAST);menu.show(origin,0,origin.getHeight());
             },app);
             if(page.equals("Add-ons")){var crumb=Vesper.action("‹  Profiles",()->{page="Profiles";app.refresh();},app);header.add(crumb,BorderLayout.WEST);}
-            if(page.equals("Play")||page.equals("Profiles")){var buttons=Vesper.row();buttons.add(Vesper.action("Import modpack",app::importPack,app));buttons.add(Vesper.action("+  New profile",app::create,app));header.add(buttons,BorderLayout.EAST);}else header.add(switcher,BorderLayout.EAST);canvas.add(header,BorderLayout.NORTH);
+            if(page.equals("Play")||page.equals("Profiles")){var buttons=Vesper.row();buttons.add(Vesper.action("Import modpack",app::importPack,app));buttons.add(Vesper.action("Import instance",app::importInstance,app));buttons.add(Vesper.action("+  New profile",app::create,app));header.add(buttons,BorderLayout.EAST);}else header.add(switcher,BorderLayout.EAST);canvas.add(header,BorderLayout.NORTH);
         }
         switch(page){
             case "Profiles" -> canvas.add(library());

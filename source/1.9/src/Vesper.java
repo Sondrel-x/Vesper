@@ -327,6 +327,21 @@ public final class Vesper extends JFrame {
             return "Imported "+imported.name()+".";
         });
     }
+    void importInstance(){
+        if(busy)return;
+        var picker=new JFileChooser();picker.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);picker.setDialogTitle("Choose a Prism, CurseForge or Modrinth App instance folder");
+        if(picker.showOpenDialog(this)!=JFileChooser.APPROVE_OPTION)return;
+        safe(()->{
+            var found=InstanceImport.detect(picker.getSelectedFile().toPath());String mc=found.mc();
+            if(mc.isEmpty()){var pick=(String)JOptionPane.showInputDialog(this,"Which Minecraft version does "+found.name()+" use?","Import instance",JOptionPane.QUESTION_MESSAGE,null,Engine.VERSIONS,Engine.MC);if(pick==null)return;mc=pick;}
+            String version=mc;
+            work("Importing "+found.name()+"…",updates->{
+                var imported=InstanceImport.install(e,found,version,updates);
+                SwingUtilities.invokeLater(()->safe(()->{model.addElement(imported);studio.openProfile(imported);}));
+                return "Imported "+imported.name()+" from "+found.source()+".";
+            });
+        });
+    }
     void exportPack(Engine.Profile target){
         if(busy)return;
         var picker=new JFileChooser();picker.setSelectedFile(new java.io.File(target.name().replaceAll("[\\\\/:*?\"<>|]","_")+".mrpack"));
