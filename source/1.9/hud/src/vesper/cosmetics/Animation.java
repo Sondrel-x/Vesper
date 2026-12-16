@@ -13,7 +13,7 @@ import java.util.*;
  */
 public final class Animation {
     private record Track(String bone,float[] times,float[] values){}   // values: rx ry rz per key, degrees
-    private record Clip(float length,List<Track> tracks){}
+    private record Clip(float length,Track[] tracks){}
     private record Follow(String bone,int lag,float pitchForward,float pitchVertical,float yawTurn,float rollTurn,float limit){}
 
     private final Clip[] clips=new Clip[Motion.STATES];
@@ -49,7 +49,7 @@ public final class Animation {
                 }
                 tracks.add(new Track(e.getKey(),t,v));
             }
-            clips[s]=new Clip(c.get("length").getAsFloat(),tracks);
+            clips[s]=new Clip(c.get("length").getAsFloat(),tracks.toArray(Track[]::new));
         }
         // States without a clip fall back to related ones.
         int[][] fallback={{},{0},{1,0},{0},{0},{4,0},{5,4,0},{4,0}};
@@ -90,7 +90,8 @@ public final class Animation {
             String twin=mirror.get(e.getKey());
             if(twin!=null)apply(model,twin,e.getValue()[0],e.getValue()[1],e.getValue()[2],1,out,true);
         }
-        for(var f:follow){
+        for(int j=0;j<follow.size();j++){
+            var f=follow.get(j);
             float pitch=m.forward[f.lag]*f.pitchForward+m.vertical[f.lag]*f.pitchVertical;
             float yaw=m.turn[f.lag]*f.yawTurn, roll=m.turn[f.lag]*f.rollTurn;
             pitch=Math.clamp(pitch,-f.limit,f.limit);yaw=Math.clamp(yaw,-f.limit,f.limit);roll=Math.clamp(roll,-f.limit,f.limit);
@@ -117,11 +118,13 @@ public final class Animation {
             ry=cr(track.values[k0*3+1],track.values[k*3+1],track.values[k2*3+1],track.values[k3*3+1],u);
             rz=cr(track.values[k0*3+2],track.values[k*3+2],track.values[k2*3+2],track.values[k3*3+2],u);
         }
-        apply(model,bone,rx,ry,rz,w,out,mirrored);
+        rotate(i,rx,ry,rz,w,out,mirrored);
     }
     private static void apply(VcmModel model,String bone,float rx,float ry,float rz,float w,float[] out,boolean mirrored){
         int i=model.bone(bone);
-        if(i<0)return;
+        if(i>=0)rotate(i,rx,ry,rz,w,out,mirrored);
+    }
+    private static void rotate(int i,float rx,float ry,float rz,float w,float[] out,boolean mirrored){
         final float d=(float)(Math.PI/180);
         out[i*3]+=rx*d*w;
         out[i*3+1]+=(mirrored?-ry:ry)*d*w;

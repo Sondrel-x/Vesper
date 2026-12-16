@@ -13,13 +13,17 @@ public final class Hud {
     record Box(int x,int y,int w,int h){boolean hit(double a,double b){return a>=x&&a<x+w&&b>=y&&b<y+h;}}
     private static final java.time.format.DateTimeFormatter CLOCK_FORMAT=java.time.format.DateTimeFormatter.ofPattern("HH:mm");
     static String label(Widget w){return switch(w){case SPEED->"Speed meter";case PLAYERS->"Player count";case ADDRESS->"Server address";case HEARTS->"Hearts";case SATURATION->"Saturation";case SPRINT->"Sprint status";case CLOCK->"Local time";case SCOREBOARD->"Server scoreboard";case PING->"Server ping";case EFFECTS->"Potion effects";case KEYS->"Movement keys";case COORDS->"Coordinates";case FACING->"Direction";case ARMOR->"Armor durability";default->w.name();};}
+    private static final Comparator<class_1293> EFFECT_ORDER=Comparator
+        .comparing((class_1293 effect)->!effect.method_5579().equals(class_1294.field_5904))
+        .thenComparing(Hud::effectName);
     static List<class_1293> effects(){
         if(game().field_1724==null)return List.of();
         var active=game().field_1724.method_6026();
         // Keep Speed on the first row even when a server grants many effects.
-        return active.stream().sorted(Comparator
-            .comparing((class_1293 effect)->!effect.method_5579().equals(class_1294.field_5904))
-            .thenComparing(Hud::effectName)).toList();
+        if(active.isEmpty())return List.of();
+        var sorted=new ArrayList<>(active);
+        sorted.sort(EFFECT_ORDER);
+        return sorted;
     }
     static String effectName(class_1293 ef){return ef.method_5579().comp_349().method_5560().getString();}
     static String duration(int ticks){int seconds=Math.max(0,ticks)/20;return seconds/60+":"+(seconds%60<10?"0":"")+seconds%60;}
@@ -49,10 +53,11 @@ public final class Hud {
         int width(){var font=game().field_1772;return font.method_27525(title)+(value==null?0:5+font.method_27525(value))+(item!=null||effect!=null?20:0);}
         int height(){return item!=null||effect!=null?20:11;}
     }
+    private static final class_1304[] ARMOR={class_1304.field_6169,class_1304.field_6174,class_1304.field_6172,class_1304.field_6166};
     static List<Row> rows(Widget w,boolean preview){
         var player=game().field_1724;var result=new ArrayList<Row>();
         if(w==Widget.ARMOR){
-            for(var slot:List.of(class_1304.field_6169,class_1304.field_6174,class_1304.field_6172,class_1304.field_6166)){
+            for(var slot:ARMOR){
                 var stack=player.method_6118(slot);if(stack.method_7960())continue;
                 boolean damageable=stack.method_7963();
                 String amount=damageable?(stack.method_7936()-stack.method_7919())+"/"+stack.method_7936():"—";
@@ -76,7 +81,7 @@ public final class Hud {
                 result.add(new Row(objective.method_1114(),null,null,null,TEXT));
                 var format=objective.method_55380(class_9025.field_47567);
                 board.method_1184(objective).stream().filter(entry->!entry.method_55385())
-                    .sorted(Comparator.comparing(class_9011::comp_2128).reversed().thenComparing(class_9011::comp_2127,String.CASE_INSENSITIVE_ORDER))
+                    .sorted(Comparator.comparingInt(class_9011::comp_2128).reversed().thenComparing(class_9011::comp_2127,String.CASE_INSENSITIVE_ORDER))
                     .limit(15).forEach(entry->result.add(new Row(class_268.method_1142(board.method_1164(entry.comp_2127()),entry.method_55387()),entry.method_55386(format),null,null,TEXT)));
             }else if(preview){result.add(Row.text("Server scoreboard"));result.add(Row.text("Score preview"));}
         }else for(var line:lines(w,preview))result.add(Row.text(line));
@@ -92,7 +97,11 @@ public final class Hud {
         var boxes=new EnumMap<Widget,Box>(Widget.class);int width=g.method_51421(),height=g.method_51443();
         for(Widget w:DRAW_ORDER){
             if(!cfg.flag(w.name()))continue;var rows=rows(w,preview);if(rows.isEmpty())continue;
-            int bw=12+rows.stream().mapToInt(Row::width).max().orElse(48),bh=6+rows.stream().mapToInt(Row::height).sum();
+            int bw=12,bh=6;
+            for(int i=0;i<rows.size();i++){
+                var row=rows.get(i);
+                bw=Math.max(bw,12+row.width());bh+=row.height();
+            }
             float scale=cfg.percent(w)/100f;int sw=(int)Math.ceil(bw*scale),sh=(int)Math.ceil(bh*scale);
             int dx=w==Widget.EFFECTS||w==Widget.SCOREBOARD?width-sw-4:w.ordinal()>=Widget.SPEED.ordinal()?width-sw-4:6;
             int dy=switch(w){case FPS,EFFECTS->6;case PING->26;case CPS->46;case ARMOR->68;case COORDS->160;case KEYS->182;case FACING->204;case SCOREBOARD->(height-sh)/2;default->26+(w.ordinal()-Widget.SPEED.ordinal())*20;};
@@ -101,7 +110,8 @@ public final class Hud {
             try{matrices.translate((float)b.x,(float)b.y);matrices.scale(scale,scale);
                 if(preview||cfg.flag("background"))g.method_25294(0,0,bw,bh,PANEL);g.method_25294(0,0,2,bh,SOFT);
                 int y=3;var font=game().field_1772;
-                for(var row:rows){
+                for(int i=0;i<rows.size();i++){
+                    var row=rows.get(i);
                     int x=6;if(row.item!=null){g.method_51427(row.item,x,y+2);x+=20;}
                     if(row.effect!=null){g.method_52706(class_10799.field_56883,class_329.method_71644(row.effect.method_5579()),x,y+2,16,16);x+=20;}
                     int ty=y+(row.height()-9)/2;g.method_51439(font,row.title,x,ty,row.color,true);

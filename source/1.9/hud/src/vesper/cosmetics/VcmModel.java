@@ -18,6 +18,8 @@ public final class VcmModel {
     public final int[] fixed;
     public final byte[] pixels;
     public final String[] boneNames;
+    // Owned by this immutable model. Reloading a model builds a fresh index (at most 255 bones).
+    private final java.util.Map<String,Integer> boneIndex=new java.util.HashMap<>();
     public final int[] parent;
     /** Bone pivot relative to its parent pivot (blocks) and rest rotation (radians), xyz each. */
     public final float[] pivot, rest;
@@ -50,6 +52,7 @@ public final class VcmModel {
         boolean anyDetail=false;
         for(int b=0;b<bones;b++){
             byte[] n=new byte[in.readUnsignedShort()];in.readFully(n);boneNames[b]=new String(n,java.nio.charset.StandardCharsets.UTF_8);
+            boneIndex.putIfAbsent(boneNames[b],b);
             parent[b]=in.readByte();
             if(parent[b]>=b)throw new IOException(name+": bone order");
             for(int k=0;k<3;k++)pivot[b*3+k]=in.readFloat();
@@ -70,8 +73,7 @@ public final class VcmModel {
     }
 
     public int bone(String name){
-        for(int i=0;i<boneNames.length;i++)if(boneNames[i].equals(name))return i;
-        return -1;
+        return boneIndex.getOrDefault(name,-1);
     }
 
     /** ARGB texels for a colour choice (four channel base colours, RGB). */
