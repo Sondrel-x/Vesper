@@ -1,21 +1,36 @@
-Sonder 0.9 • Java 21 / Fabric 1.21.11 / Windows x64
+# Building Vesper
 
-Compile src/*.java with Java 21, FlatLaf 3.6.1 and Gson 2.13.2. For windows/Sonder.jar package the compiled classes, resources at archive root and the two dependency JAR contents (retain multi-release entries and licenses; omit module-info.class). Set Main-Class to Sonder and Multi-Release to true. Compile the windows directory with Go 1.24+, GO111MODULE=off, GOOS=windows, GOARCH=amd64, CGO_ENABLED=0. The syso includes the application icon. NSIS compiles installer/setup.nsi. Use the supplied pack files in the upload folder and adapt the build output path.
+All builds run in GitHub Actions. `.github/workflows/preview-22.yml` builds a test
+preview from the development branch; release workflows publish tagged versions.
 
-Minecraft starts directly through the bundled Java game installer, which uses publisher manifests for 1.21.11 and Fabric 0.20.1. Java is provisioned from Azul. Game binaries and account tokens are not embedded. resources/sonder-public.properties supplies Sonder’s public Microsoft application ID. The application must have desktop redirect http://localhost and permission to access Minecraft Services. Browser authorization uses PKCE; refresh tokens are encrypted with Windows DPAPI for the current user. Owner override: SONDER_MICROSOFT_CLIENT_ID. CurseForge opens the official site and imports the selected download by default. A developer can enable in-app CurseForge search and compatible direct downloads through an authorized SONDER_CURSEFORGE_API_KEY environment setting. Modrinth search and installation work without a key.
+## Windows (Ubuntu runner)
+`VESPER_VERSION=2.2 bash source/1.9/build-release.sh` from the repository root.
+Needs Java 21, Go 1.24+, NSIS, p7zip, mingw-w64 and Pillow. Set `VESPER_PREVIEW_ID`
+to build an in-place updater for an existing install instead of a full installer.
 
-The included HUD binary targets the 1.21.11 intermediary game names. Build its supplied source using the official client remapped with Fabric intermediary mappings and Fabric Loader/Sponge Mixin plus game dependencies. Include hud/resources. The selected pack ZIPs and original art stay local to the install. Older 0.2 profiles are discovered in place; new profiles go under .sonder-client/instances.
+The script still takes some binary inputs from the pinned 1.6 installer (vendor
+JARs, the bundled Java runtime, resource packs, installer artwork and game
+manifests). Every class, script and resource that exists in this tree comes from
+here. `tools/fetch-vendor.sh` adds JARs that are not in the 1.6 inputs (Inter font),
+verified by SHA-256. `tools/pack_launcher.py` builds the self-contained launcher JAR.
 
-Version 0.9 includes matching game and Fabric manifests for each supported release. Java 25 is provisioned for 26.x.
+## In-game HUD
+CI remaps the 1.21.11 client to intermediary names and compiles every file under
+`hud/src` against it with Fabric Loader, Sponge Mixin and MixinExtras, then packs
+`hud/resources` and the baked art into `resources/vesper-hud.jar`. `hud/tests/FitCheck`
+checks headwear, halo and pet placement.
 
-Version 0.10 includes matching game and Fabric manifests for each supported release. Java 25 is provisioned for 26.x.
+## Wardrobe art
+`python3 art/collection.py` bakes textures, meshes (VSM2 format: per-vertex normals
+and colours) and thumbnails, and writes contact sheets to `art/previews/`.
 
-Version 0.10 includes matching game and Fabric manifests for each supported release. Java 25 is provisioned for 26.x.
+## macOS
+`macos/package.sh` on macos-15 runners: jlink Java 21 and 25, jpackage, Keychain
+helper, ad hoc signing, a launch smoke test and a DMG. `VERSION` and `LABEL` set the
+version and file name.
 
-Version 0.10 includes matching game and Fabric manifests for each supported release. Java 25 is provisioned for 26.x.
-
-Version 0.10 includes matching game and Fabric manifests for each supported release. Java 25 is provisioned for 26.x.
-
-Version 0.10 includes matching game and Fabric manifests for each supported release. Java 25 is provisioned for 26.x.
-
-Vesper 1.1 uses the TwelveMonkeys ImageIO WebP 3.12.0 modules and Fabric Loader 0.16.14 version-predicate classes supplied in vendor/. Preserve ImageIO service descriptors in the launcher JAR.
+## Accounts
+`resources/vesper-public.properties` holds Vesper's public Microsoft application ID.
+Owners can override it with `VESPER_MICROSOFT_CLIENT_ID` (`SONDER_MICROSOFT_CLIENT_ID`
+is still read). Refresh tokens are encrypted with DPAPI on Windows and the Keychain
+on macOS.
