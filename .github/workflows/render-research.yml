@@ -2,7 +2,8 @@ name: Vesper Render research
 # Lists where Minecraft 1.21.11 (intermediary names) calls the methods Vesper Render hooks.
 # Prints only method signatures and call sites (names and descriptors), never decompiled code,
 # because this repository is public and Minecraft's code is not ours to share.
-# Runs when .github/render-research.txt changes: line 1 = classes, line 2 = call regex.
+# Runs when .github/render-research.txt changes: line 1 = classes, line 2 = call regex,
+# optional line 3 = a mod jar URL and line 4 = classes in it whose public members to list.
 on:
   push:
     branches: ['claude/project-thread-p1u0bo']
@@ -32,3 +33,7 @@ jobs:
             echo "== $c"
             javap -p -c -cp mapped.jar "$c" | grep -E "^  [a-z].*\(|invoke.*($CALLS)" | sed -E 's/^ +[0-9]+: //' | grep -B1 -E "invoke" | grep -vE '^--$' || true
           done
+          url=$(sed -n 3p .github/render-research.txt); if [ -n "$url" ]; then
+            get "$url" mod.jar
+            for c in $(sed -n 4p .github/render-research.txt); do echo "== $c"; javap -public -cp mod.jar:mapped.jar "$c" || true; done
+          fi
