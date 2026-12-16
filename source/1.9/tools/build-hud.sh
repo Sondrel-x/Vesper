@@ -30,6 +30,7 @@ const s=new Set();for(const l of g.libraries)if(re.test(l.name)&&l.downloads&&l.
   while read -r u; do get "$u" "$cache/libs/$(basename "$u")"; done
 get "$fabric/sponge-mixin/0.17.0+mixin.0.8.7/sponge-mixin-0.17.0+mixin.0.8.7.jar" "$cache/libs/mixin.jar"
 get "https://repo1.maven.org/maven2/io/github/llamalad7/mixinextras-common/0.4.1/mixinextras-common-0.4.1.jar" "$cache/libs/mixinextras.jar"
+get "https://repo1.maven.org/maven2/org/ow2/asm/asm-tree/9.9/asm-tree-9.9.jar" "$cache/libs/asm-tree.jar"  # mixin config plugin API (compile only)
 if [ ! -s "$cache/mapped.jar" ]; then
   (cd "$cache" && jar xf inter.jar mappings/mappings.tiny && mv -f mappings/mappings.tiny map.tiny && java -jar remap.jar mc.jar mapped.jar map.tiny official intermediary)
 fi
