@@ -6,7 +6,11 @@ import net.minecraft.class_332;
 
 /** Small drawing helpers shared by the in-game Vesper screens. */
 public final class Paint {
-    public static final int ACCENT=0xffa78bfa, PANEL=0xf0161320, EDGE=0x26ffffff, IDLE=0xff27213a, ACTIVE=0xff3b3056, HOVER=0xff574a7e;
+    // The launcher passes its theme colours so in-game menus match it.
+    static int prop(String key,int fallback){try{String v=System.getProperty(key);return v==null?fallback:0xff000000|Integer.parseInt(v,16);}catch(RuntimeException e){return fallback;}}
+    public static final int ACCENT=prop("vesper.accent",0xffa78bfa), BASE=prop("vesper.base",0xff100e18);
+    public static final int PANEL=0xf0000000|(mix(BASE,0xffffffff,.03f)&0xffffff), EDGE=0x26ffffff,
+        IDLE=mix(mix(BASE,0xffffffff,.07f),ACCENT,.10f), ACTIVE=mix(mix(BASE,0xffffffff,.10f),ACCENT,.28f), HOVER=mix(mix(BASE,0xffffffff,.14f),ACCENT,.45f);
     private Paint(){}
     /** A filled rectangle with its corner pixels cut, which reads as rounded at GUI scale. */
     public static void round(class_332 g,int x,int y,int w,int h,int color){

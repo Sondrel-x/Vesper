@@ -4,7 +4,7 @@ import java.util.*;
 import static vesper.hud.Layout.Widget;
 
 public final class Hud {
-    static final int TEXT=0xfff6effb, SOFT=0xffd2a9f1, MUTED=0xffc0b0ca, PANEL=0xd9251e31;
+    static final int TEXT=0xfff6effb, SOFT=Paint.mix(Paint.ACCENT,0xffffffff,.25f), MUTED=0xffc0b0ca, PANEL=0xd9000000|(Paint.mix(Paint.BASE,0xffffffff,.08f)&0xffffff);
     static final Deque<Long> left=new ArrayDeque<>(), right=new ArrayDeque<>();
     public static class_310 game(){return class_310.method_1551();}
     public static final Layout cfg=Layout.INSTANCE;

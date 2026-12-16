@@ -23,7 +23,7 @@ install in place: profiles, accounts, worlds and settings stay where they are.
   Custom themes are still there; built-in themes now tint every surface to match.
 - Inter font, rounded cards, eased hover fades, smooth scrolling, a compact top
   navigation and focus rings that only show when you use the keyboard.
-- The in-game HUD menu and wardrobe have rounded panels, hover fades and a short
+- The in-game HUD menu and wardrobe use your launcher theme colours, with rounded panels, hover fades and a short
   open animation.
 
 ## Cosmetics
