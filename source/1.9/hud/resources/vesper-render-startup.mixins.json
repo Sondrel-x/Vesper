@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "vesper.render.startup.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["StartupMixin"],
+  "injectors": {"defaultRequire": 0}
+}
