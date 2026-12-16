@@ -76,7 +76,11 @@ def run_one(cfg, rnd, batch, args, flags):
     (out / "runner.txt").write_text(proc.stdout + proc.stderr, encoding="utf-8")
     m = re.search(r"Saved results to (.+)", proc.stdout)
     saved = Path(m.group(1).strip()) if m else None
-    run_dir = CACHE / "local-game" / cfg.get("setup", "vanilla")
+    setup = cfg.get("setup", "vanilla")
+    if cfg.get("setup_file"):
+        spec = json.loads((HERE / cfg["setup_file"]).read_text(encoding="utf-8"))
+        setup = re.sub(r"[^a-z0-9-]+", "-", spec.get("name", "custom").lower()).strip("-") or "custom"
+    run_dir = CACHE / "local-game" / setup
     for name in EXTRA:
         src = run_dir / name
         if src.exists() and src.stat().st_mtime >= t0:
