@@ -1,0 +1,69 @@
+package vesper.cosmetics;
+
+import java.nio.file.*;
+import java.util.*;
+import net.minecraft.*;
+
+/**
+ * Automated art review for CI (-Dvesper.showcase=<shot list>). Creates a demo world, wears each
+ * outfit from the list, saves third-person screenshots through the real renderer, runs the cosmetic
+ * benchmark once, then quits. Never active in normal play.
+ */
+public final class Showcase {
+    private record Shot(String name,String look,boolean front){}
+    private static List<Shot> shots;
+    private static int phase,index,wait;
+    private Showcase(){}
+
+    public static void tick(class_310 mc){
+        String list=System.getProperty("vesper.showcase");
+        if(list==null||phase<0)return;
+        try{
+            if(shots==null){
+                shots=new ArrayList<>();
+                for(String line:Files.readAllLines(Path.of(list))){
+                    var p=line.split("\\|");
+                    if(p.length==3)shots.add(new Shot(p[0],p[1],p[2].equals("front")));
+                }
+            }
+            switch(phase){
+                case 0 -> {
+                    if(mc.field_1687==null&&mc.field_1755 instanceof class_442&&++wait>40){
+                        mc.method_41735().method_41895("Showcase",net.minecraft.server.MinecraftServer.field_17704,
+                            class_5285.field_40367,class_5317::method_41598,null);
+                        phase=1;wait=0;
+                    }
+                }
+                case 1 -> {
+                    if(mc.field_1724!=null&&mc.field_1687!=null&&mc.field_1755==null&&++wait>300){
+                        mc.field_1690.field_1842=true;
+                        phase=2;wait=0;index=0;
+                    }
+                }
+                case 2 -> {
+                    if(index>=shots.size()){phase=3;wait=0;Wardrobe.wear(Look.parse(shots.isEmpty()?"":shots.get(0).look(),null));return;}
+                    var shot=shots.get(index);
+                    if(wait==0){
+                        Wardrobe.wear(Look.parse(shot.look(),null));
+                        mc.field_1690.method_31043(class_5498.values()[shot.front()?2:1]);
+                    }
+                    if(++wait==40){
+                        class_318.method_22690(mc.field_1697,shot.name()+".png",mc.method_1522(),1,t->{});
+                        index++;wait=0;
+                    }
+                }
+                case 3 -> {
+                    if(++wait==20){mc.field_1690.method_31043(class_5498.values()[1]);Bench.start();}
+                    if(wait>40&&!Bench.running()){
+                        Files.writeString(mc.field_1697.toPath().resolve("screenshots/benchmark.txt"),Bench.status+"\n");
+                        phase=-1;mc.method_1592();
+                    }
+                }
+                default -> {}
+            }
+        }catch(Exception e){
+            System.err.println("[Vesper] showcase failed: "+e);
+            phase=-1;mc.method_1592();
+        }
+    }
+}

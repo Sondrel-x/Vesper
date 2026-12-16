@@ -16,6 +16,17 @@ function validStyle(style, expanded=false) {
   const groups = style.split(',').map(id => expandedSlots.findIndex((extra, i) => slots[i]?.includes(id) || (expanded && extra.includes(id))));
   return !groups.includes(-1) && new Set(groups).size === groups.length;
 }
+// Full outfits from Vesper 2.2: comma-separated pieces with customisation options. The service only
+// checks shape and ownership; clients validate pieces against their own catalog and clamp options.
+const lookToken = /^[a-z0-9_]{1,32}(?:~(?:v\d{1,2}|c(?:[0-9a-f]{6}|-)(?:\.(?:[0-9a-f]{6}|-)){0,3}|s\d{2,3}|y-?\d|p\d|a\d|h))*$/;
+function validLook(look) {
+  if (look === undefined) return true;
+  if (typeof look !== 'string' || look.length > 480) return false;
+  if (look === '') return true;
+  const tokens = look.split(',');
+  return tokens.length <= 12 && tokens.every(t => t.length <= 64 && lookToken.test(t));
+}
+const lookIds = look => (look || '').split(',').filter(Boolean).map(t => t.split('~')[0]);
 const fail = status => { throw Object.assign(new Error(), { status }); };
 
 export function createPresence(verify = verifyMinecraft, now = Date.now) {
@@ -31,7 +42,7 @@ export function createPresence(verify = verifyMinecraft, now = Date.now) {
       res.end(JSON.stringify(body));
     }
     try {
-      if (req.method === 'GET' && req.url === '/health') return reply(200,{version:'1.9',catalog:2});
+      if (req.method === 'GET' && req.url === '/health') return reply(200,{version:'2.2',catalog:2,looks:true});
       if (req.method !== 'POST') fail(405);
       const ip = req.socket.remoteAddress;
       let quota = rate.get(ip);
@@ -78,6 +89,8 @@ export function createPresence(verify = verifyMinecraft, now = Date.now) {
       if (!validStyle(outfit,true)) fail(400);
       const legacy=outfit.split(',').filter(id=>slots.some(group=>group.includes(id))).join(',') || 'badge';
       if (legacy!==data.style) fail(400);
+      if (!validLook(data.look)) fail(400);
+      if (lookIds(data.look).some(id => owners.has(id) && owners.get(id)!==session.id && owners.get('sondrel_void')!==session.id)) fail(403);
       if (outfit.split(',').some(id => owners.has(id) && owners.get(id)!==session.id && owners.get('sondrel_void')!==session.id)) fail(403);
       let fullOutfit=outfit;
       if(data.extraWing!==undefined){
@@ -87,13 +100,15 @@ export function createPresence(verify = verifyMinecraft, now = Date.now) {
         fullOutfit=outfit==='badge'?data.extraWing:outfit+','+data.extraWing;
         if(fullOutfit.length>64) fail(400);
       }
-      online.set(session.id,{style:data.style,outfit,fullOutfit,key,until:now()+45000});
-      const players = {};
+      online.set(session.id,{style:data.style,outfit,fullOutfit,look:typeof data.look==='string'?data.look:undefined,key,until:now()+45000});
+      const players = {}, looks = {};
       for (const id of data.players) {
         const p = online.get(id);
-        if (p && p.until > now()) players[id] = data.catalog===2 ? (data.wingCollection===true?p.fullOutfit:p.outfit) : p.style;
+        if (!p || p.until <= now()) continue;
+        players[id] = data.catalog===2 ? (data.wingCollection===true?p.fullOutfit:p.outfit) : p.style;
+        if (data.look !== undefined && p.look !== undefined) looks[id] = p.look;
       }
-      reply(200,{players});
+      reply(200, data.look !== undefined ? {players, looks} : {players});
     } catch (error) { reply(error.status || 503,{}); }
   });
   server.on('close',()=>clearInterval(timer));
