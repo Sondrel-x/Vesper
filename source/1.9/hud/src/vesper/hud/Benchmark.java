@@ -13,6 +13,10 @@ public final class Benchmark{
     private static final int SECONDS=Integer.getInteger("vesper.bench.length",60);
     static final long LENGTH=(SECONDS>0?SECONDS:60)*SECOND;
     private static final int AUTO=Integer.getInteger("vesper.bench.auto",-1);
+    // Validation only: one plain world screenshot halfway through the measurement (stalls one frame), so a surprising
+    // result can be checked by eye (e.g. a renderer that draws less). Saved as screenshots/vesper-bench-<label>.png.
+    private static final boolean SHOT=Boolean.getBoolean("vesper.bench.shot");
+    private static boolean shotTaken;
     private static boolean pending=AUTO>=0,waiting,spin,measuring,menus;
     private static String scene;
     private static boolean f3,previousF3;
@@ -43,7 +47,7 @@ public final class Benchmark{
         opens.clear();closes.clear();
         if(spin){yaw=p.method_36454();pitch=p.method_36455();}
         collectors=ManagementFactory.getGarbageCollectorMXBeans();
-        frames=new long[20000];count=0;heapSum=heapMax=0;measuring=false;
+        frames=new long[20000];count=0;heapSum=heapMax=0;measuring=false;shotTaken=false;
         started=System.nanoTime();
         say("Benchmark started. "+(spin?"Camera spinning":menus?"Cycling inventory":"Play normally")+" for "+LENGTH/SECOND+" seconds.");
     }
@@ -92,6 +96,11 @@ public final class Benchmark{
                 (inventory!=null?opens:closes).add(peak);
                 if(elapsedSample<LENGTH)toggle(mc,now);
             }
+        }
+        if(SHOT&&!shotTaken&&elapsedSample>=LENGTH/2){
+            shotTaken=true;
+            String label=System.getProperty("vesper.bench.label","run").replaceAll("[^A-Za-z0-9._-]","_");
+            net.minecraft.class_318.method_22690(mc.field_1697,"vesper-bench-"+label+".png",mc.method_1522(),1,msg->{});
         }
         if(elapsedSample>=LENGTH)finish();
         else sceneFrame(mc);
