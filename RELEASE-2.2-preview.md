@@ -38,6 +38,12 @@ install in place: profiles, accounts, worlds and settings stay where they are.
   Ion and fully custom themes with background images are unchanged.
 
 ## New in Preview 12
+- **Friends and parties.** A new Friends & party card on Home: add friends by Minecraft name, see who is online and
+  where, invite friends to a party, and press **Join** to launch straight into the party leader's server. The leader can
+  hand over leadership or remove members. Your server is shown to friends only if you turn that on (party members always
+  see the leader's server). Sign-in proves your Minecraft account through Mojang, like joining a server; your Microsoft
+  login never goes to Vesper. Your friends list is stored on your computer. Until the Vesper service update goes live,
+  the card says friends and parties aren't available yet.
 - **Faster for everyone, even with Vesper Render off.** Vesper's own game hooks now load only when their feature is on.
   Measured on the FPS Boost preset in a particle-heavy test: +9% average FPS and +11% on the 1% lows (RTX 5060, same world, 9 runs).
 - Pause and options menus reuse the last world image while the game is paused (pixel-identical, about 60–80% higher FPS

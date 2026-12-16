@@ -158,6 +158,8 @@ final class Party {
         return verified.get("token").getAsString();
     }
     static String explain(String path,int code){
+        if(code==404&&(path.equals("/social/presence")||path.equals("/challenge")||path.equals("/verify")))
+            return "Friends and parties aren't available yet: the Vesper service is being updated. Try again later.";
         return switch(code){
             case 404->path.startsWith("/social")?"That player isn't online in Vesper right now.":"That party or invite no longer exists.";
             case 409->"That isn't possible right now (the party or its invite list may be full, or the request was already sent).";
