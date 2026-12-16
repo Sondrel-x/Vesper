@@ -8,7 +8,20 @@ import java.util.List;
 
 final class Studio {
     final Vesper app;
-    final JPanel canvas=new JPanel(new BorderLayout(0,14));
+    long shown;
+    /** Pages fade and settle in over 220 ms with an ease-out curve. */
+    final JPanel canvas=new JPanel(new BorderLayout(0,14)){
+        public void paint(Graphics raw){
+            float t=Math.min(1f,(System.nanoTime()-shown)/220e6f);
+            if(t>=1||CustomTheme.active!=null&&CustomTheme.active.radius<0){super.paint(raw);return;}
+            float e=1-(1-t)*(1-t)*(1-t);
+            var g=(Graphics2D)raw.create();
+            g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER,.35f+.65f*e));
+            g.translate(0,Math.round((1-e)*10));
+            super.paint(g);g.dispose();
+            SwingUtilities.invokeLater(this::repaint);
+        }
+    };
     final Map<String,JButton> nav=new LinkedHashMap<>();
     final String[] titles={"Tide","Solstice","Ion","Custom","Nightfall"};
     final Color[] accents={new Color(115,229,194),new Color(255,180,86),new Color(145,176,255),new Color(167,139,250),new Color(167,139,250)};
@@ -17,7 +30,7 @@ final class Studio {
     int theme,settingsIndex;
     Color colour=accents[4];
     final PlayHistory history=new PlayHistory();
-    String page="Play";
+    String page="Play",lastPage="";
     JPanel browser;
     JScrollPane settings;
     Studio(Vesper app){this.app=app;canvas.setOpaque(false);}
@@ -41,7 +54,7 @@ final class Studio {
     JPanel sheet(){var p=new JPanel(new BorderLayout(12,12));p.setOpaque(false);return p;}
     JPanel card(){var p=Look.card(new BorderLayout(8,8));p.setBorder(new EmptyBorder(15,18,15,18));p.setBackground(app.side.tint(14));return p;}
     void show(Engine.Profile p)throws Exception{
-        boolean browsing=page.equals("Browse");if(!browsing)browser=null;canvas.removeAll();nav.forEach((n,b)->{b.putClientProperty("selected",(n.equals(page)||(browsing&&n.equals("Add-ons"))));b.setBackground(app.side.tint((n.equals(page)||(browsing&&n.equals("Add-ons")))?23:9));b.setForeground((n.equals(page)||(browsing&&n.equals("Add-ons")))?Color.WHITE:Vesper.MUTED);});
+        boolean browsing=page.equals("Browse");if(!browsing)browser=null;if(!page.equals(lastPage)){shown=System.nanoTime();lastPage=page;}canvas.removeAll();nav.forEach((n,b)->{b.putClientProperty("selected",(n.equals(page)||(browsing&&n.equals("Add-ons"))));b.setBackground(app.side.tint((n.equals(page)||(browsing&&n.equals("Add-ons")))?23:9));b.setForeground((n.equals(page)||(browsing&&n.equals("Add-ons")))?Color.WHITE:Vesper.MUTED);});
         if(!browsing){
             var header=sheet();header.add(Vesper.label(switch(page){case "Play"->"Play";case "Profiles"->"Your library";case "Add-ons"->p.name();case "Player"->"Java account";case "Themes"->"Appearance";default->page;},31,true));
             var switcher=Vesper.action(p.name()+"  ⌄",()->{

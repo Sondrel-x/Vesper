@@ -132,13 +132,27 @@ final class Look {
                 var g=brush(raw);
                 if(CustomTheme.active!=null){CustomTheme.active.panel(g,getWidth(),getHeight());g.dispose();return;}
                 int w=getWidth(),h=getHeight();var bg=getBackground();
-                g.setColor(bg);g.fillRoundRect(0,0,w,h,RADIUS,RADIUS);
-                // A faint top light gives cards depth without a heavy outline.
-                g.setPaint(new GradientPaint(0,0,new Color(255,255,255,10),0,Math.min(h,60),new Color(255,255,255,0)));
-                g.fillRoundRect(0,0,w,h,RADIUS,RADIUS);
-                g.setColor(edge);g.drawRoundRect(0,0,w-1,h-1,RADIUS,RADIUS);g.dispose();
+                surface(g,w,h,bg);g.dispose();
             }
         };p.setOpaque(false);p.setBackground(surface);return p;
+    }
+    /**
+     * A raised surface: a soft drop shadow, the fill, a faint accent glow from the
+     * top-left corner, a top light and a hairline edge. Depth instead of flat paint.
+     */
+    static void surface(Graphics2D g,int w,int h,Color bg){
+        int lift=3,body=h-lift;
+        for(int i=lift;i>=1;i--){g.setColor(new Color(0,0,0,22));g.fillRoundRect(i/2,i,w-i,body,RADIUS+2,RADIUS+2);}
+        g.setColor(bg);g.fillRoundRect(0,0,w,body,RADIUS,RADIUS);
+        var clip=g.getClip();g.clip(new RoundRectangle2D.Float(0,0,w,body,RADIUS,RADIUS));
+        float r=Math.max(w,body)*.9f;
+        g.setPaint(new RadialGradientPaint(new Point2D.Float(0,0),r,new float[]{0,1},new Color[]{alpha(accent,22),alpha(accent,0)}));
+        g.fillRect(0,0,w,body);
+        g.setPaint(new GradientPaint(0,0,new Color(255,255,255,14),0,Math.min(body,48),new Color(255,255,255,0)));
+        g.fillRect(0,0,w,body);
+        g.setClip(clip);
+        g.setColor(new Color(255,255,255,30));g.drawLine(RADIUS/2,0,w-RADIUS/2,0);
+        g.setColor(edge);g.drawRoundRect(0,0,w-1,body-1,RADIUS,RADIUS);
     }
     static JButton button(String title,boolean primary) {
         var b=new JButton(title){
@@ -156,11 +170,18 @@ final class Look {
                     else if(hover>0){g.setColor(alpha(glow,(int)(glow.getAlpha()*Math.min(1,hover))));g.fillRoundRect(0,4,w,h-8,arc,arc);}
                     if(selected){g.setColor(t!=null?getForeground():accent);g.fillRoundRect(w/2-11,h-6,22,3,3,3);}
                 }else{
-                    Color fill=t!=null&&hover>0?blend(base,lit,Math.min(1,hover)):blend(base,lit,Math.min(1,hover));
+                    float k=Math.min(1,hover);
+                    Color fill=blend(base,lit,k);
                     if(!isEnabled())fill=alpha(base,140);
-                    g.setColor(fill);g.fillRoundRect(0,0,w,h,arc,arc);
-                    if(!primary&&t==null){g.setColor(edge);g.drawRoundRect(0,0,w-1,h-1,arc,arc);}
-                    if(t!=null){g.setColor(t.colors[12]);g.drawRoundRect(0,0,w-1,h-1,arc,arc);}
+                    if(primary&&t==null&&isEnabled()){
+                        // A soft glow under accent buttons that grows on hover.
+                        for(int i=3;i>=1;i--){g.setColor(alpha(base,(int)((14+22*k)/i)));g.fillRoundRect(-i+2,i,w+2*i-4,h-2,arc+i*2,arc+i*2);}
+                    }
+                    g.setColor(fill);g.fillRoundRect(0,0,w,h-1,arc,arc);
+                    g.setPaint(new GradientPaint(0,0,new Color(255,255,255,(int)(18+14*k)),0,h,new Color(255,255,255,0)));
+                    g.fillRoundRect(0,0,w,h-1,arc,arc);
+                    if(!primary&&t==null){g.setColor(blend(edge,alpha(accent,90),k));g.drawRoundRect(0,0,w-1,h-2,arc,arc);}
+                    if(t!=null){g.setColor(t.colors[12]);g.drawRoundRect(0,0,w-1,h-2,arc,arc);}
                 }
                 if(hasFocus()&&keyboard){
                     g.setStroke(new BasicStroke(2f));g.setColor(t!=null?t.colors[4]:alpha(accent,220));
