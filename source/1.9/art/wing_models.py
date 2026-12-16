@@ -165,7 +165,15 @@ def bake(index,family,key,colors,assets):
         mask=paint(index,family)
     pixels={(x,y):c for y in range(SIZE) for x in range(SIZE) if (c:=mask.getpixel((x,y)))!=CLEAR}
     atlas=Image.new('RGBA',(64,64))
-    for pos,c in pixels.items(): atlas.putpixel(pos,(*colors[c],255))
+    # Shade the painted palette so the wing reads as a lit surface: light falls
+    # from the shoulder toward the tips, outlines sink, upper edges catch light.
+    for (x,y),c in pixels.items():
+        light=1.10-.30*(y/SIZE)-.10*(x/SIZE)
+        if (x,y-1) not in pixels: light+=.16
+        elif (x,y+1) not in pixels or (x+1,y) not in pixels: light-=.14
+        if c>=3 and (x+y)%7==0: light+=.08
+        rgb=tuple(max(0,min(255,int(v*light+6))) for v in colors[c])
+        atlas.putpixel((x,y),(*rgb,255))
     atlas.putpixel((63,63),(255,255,255,255))
     atlas.save(assets/'textures/wear'/f'{key}.png')
     m=Mesh()

@@ -6,13 +6,16 @@ import java.io.*;
 public class FitCheck {
     record Bounds(float top, float bottom, float contact){}
     static Bounds measure(String id)throws IOException{
-        try(var in=new DataInputStream(FitCheck.class.getResourceAsStream("/assets/vesper/models/solid/"+id+".bin"))){
+        try(var in=new DataInputStream(new BufferedInputStream(FitCheck.class.getResourceAsStream("/assets/vesper/models/solid/"+id+".bin")))){
             float top=-100,bottom=100,contact=100;
-            int count=in.readUnsignedShort();
+            in.mark(8);boolean smooth=in.readInt()==SolidMesh.MAGIC;if(!smooth)in.reset();
+            int count=smooth?in.readInt():in.readUnsignedShort();
             for(int i=0;i<count;i++){
-                in.skipNBytes(16);
+                boolean flat=!smooth||(in.readByte()&4)!=0;
+                if(flat)in.skipNBytes(16);
                 for(int j=0;j<4;j++){
                     float x=in.readFloat()*16,h=-in.readFloat()*16,z=in.readFloat()*16;
+                    if(!flat)in.skipNBytes(16);
                     top=Math.max(top,h);bottom=Math.min(bottom,h);
                     if(Math.max(Math.abs(x),Math.abs(z))<=4)contact=Math.min(contact,h);
                 }

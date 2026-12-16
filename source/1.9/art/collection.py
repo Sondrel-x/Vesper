@@ -150,8 +150,22 @@ def bake():
             for path in [ROOT/'resources/wardrobe-icons',ASSETS/'textures/gui/sprites/wardrobe']:thumb.save(path/f'{key}.png')
             catalog.append(f'{key}\t{name}\t{group}\t{bytes(c[3]).hex()}\n')
     (ASSETS/'collection.tsv').write_text(''.join(catalog))
+    contact_sheet()
     path=ROOT/'resources/wardrobe.tsv'
     base=[s for s in path.read_text().splitlines() if s.split('\t')[0] not in {row.split('\t')[0] for row in catalog}]
     path.write_text('\n'.join(base)+'\n'+''.join(catalog))
+
+def contact_sheet():
+    """A preview of every baked thumbnail per group, for reviewing art changes."""
+    out=ROOT/'art/previews';out.mkdir(exist_ok=True)
+    rows=[l.split('\t') for l in (ASSETS/'collection.tsv').read_text().splitlines()]
+    for group in GROUPS:
+        keys=[r[0] for r in rows if r[2]==group]
+        cols=8;cell=136
+        sheet=Image.new('RGBA',(cols*cell,((len(keys)+cols-1)//cols)*cell),(22,19,32,255))
+        for i,key in enumerate(keys):
+            icon=Image.open(ROOT/'resources/wardrobe-icons'/f'{key}.png').convert('RGBA').resize((128,128),Image.Resampling.LANCZOS)
+            sheet.alpha_composite(icon,((i%cols)*cell+4,(i//cols)*cell+4))
+        sheet.save(out/f'{group.lower()}.png')
 
 if __name__=='__main__':bake()
