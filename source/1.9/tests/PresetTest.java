@@ -20,19 +20,37 @@ class PresetTest {
             var boxes=new LinkedHashMap<Engine.Mod,JCheckBox>();
             var pane=new JPanel();
             PerformanceChoices.presetRows(restart,p,pane,items,boxes);
-            assert boxes.values().stream().filter(AbstractButton::isSelected).count()==14;
+            // Every listed option that the preset's FPS_MODS names starts ticked, and nothing else (list ported from OneClient 2.15).
+            var on=new TreeSet<String>();var want=new TreeSet<String>();
+            boxes.forEach((m,b)->{if(b.isSelected())on.add(m.slug());if(PerformanceChoices.FPS_MODS.contains(m.slug()))want.add(m.slug());});
+            assert on.equals(want)&&want.size()>=10:kind+": ticked "+on+", expected "+want;
             for(boolean far:List.of(false,true)){
                 boxes.values().forEach(b->b.setSelected(false));
                 PerformanceChoices.optimalButton(boxes,Map.of(),far).doClick(0);
-                var selected=new HashSet<String>();
+                var byBox=new HashMap<JCheckBox,Engine.Mod>();boxes.forEach((m,b)->byBox.put(b,m));
+                var selected=new TreeSet<String>();var expected=new TreeSet<String>();
                 boolean alternatives=false;
                 for(var component:pane.getComponents()){
                     if(component instanceof JLabel label)alternatives=label.getText().startsWith("Alternatives");
-                    if(alternatives&&component instanceof JCheckBox box&&box.isSelected())
-                        selected.add(box.getText().split("  ·")[0]);
+                    if(alternatives&&component instanceof JCheckBox box&&byBox.get(box) instanceof Engine.Mod m){
+                        if(box.isSelected())selected.add(m.slug());
+                        if(PerformanceChoices.FPS_MODS.contains(m.slug()))expected.add(m.slug());
+                    }
                 }
-                assert selected.equals(Set.of("Optimized Block Entities","Smart Particles","Lazy Language Loader")):selected;
-                assert PerformanceChoices.selectionCount(boxes).contains("3 in Alternatives");
+                // Optimal ticks the preset's own list (OneClient 2.15 port) and no other alternative.
+                assert selected.equals(expected):selected+" vs "+expected;
+            }
+            // Standard set: of each same-job pair exactly one stays on, the one the preset names.
+            boxes.values().forEach(b->b.setSelected(false));
+            PerformanceChoices.enableStandard(boxes);
+            var ticked=new HashSet<String>();boxes.forEach((m,b)->{if(b.isSelected())ticked.add(m.slug());});
+            for(var pair:List.of(List.of("language-reload","lazy-language-loader"),List.of("obe","better-block-entities"))){
+                boolean both=boxes.keySet().stream().filter(m->pair.contains(m.slug())).count()==2;
+                if(!both)continue;
+                long both_on=pair.stream().filter(ticked::contains).count();
+                assert both_on==1:kind+": "+pair+" ticked "+both_on;
+                String pick=PerformanceChoices.FPS_MODS.contains(pair.get(0))?pair.get(0):PerformanceChoices.FPS_MODS.contains(pair.get(1))?pair.get(1):null;
+                assert pick==null||ticked.contains(pick):kind+": expected "+pick;
             }
             for(var m:boxes.keySet())if(PerformanceChoices.FPS_MODS.contains(m.slug())){
                 var item=items.get(m);

@@ -210,13 +210,18 @@ final class PerformanceChoices {
             }
         }
     }
+    /** Mods that do the same job, both ways round; ALTERNATIVE_FIRST is the pick when the preset names neither. */
+    static final Map<String,String> ALTERNATIVE=Map.of("language-reload","lazy-language-loader","lazy-language-loader","language-reload",
+        "better-block-entities","obe","obe","better-block-entities");
+    static final Set<String> ALTERNATIVE_FIRST=Set.of("lazy-language-loader","obe");
     static void enableStandard(Map<Engine.Mod,JCheckBox> checks){
         var available=new HashSet<String>();
         checks.keySet().forEach(m->available.add(m.slug()));
         checks.forEach((m,c)->{
             if(!c.isEnabled())return;
-            if(m.slug().equals("language-reload")&&available.contains("lazy-language-loader")
-                ||m.slug().equals("better-block-entities")&&available.contains("obe"))c.setSelected(false);
+            // Pairs that do the same job: keep only one. The preset's own pick (FPS_MODS) wins; otherwise the first.
+            String other=ALTERNATIVE.get(m.slug());
+            if(other!=null&&available.contains(other)&&(FPS_MODS.contains(other)||!FPS_MODS.contains(m.slug())&&ALTERNATIVE_FIRST.contains(other)))c.setSelected(false);
             else if(!experimental(m)||FPS_MODS.contains(m.slug()))c.setSelected(true);
         });
     }
