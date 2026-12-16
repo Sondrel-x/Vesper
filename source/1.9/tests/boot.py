@@ -39,7 +39,7 @@ voxy_keys={'section_render_distance':12,'service_threads':2,'sub_division_size':
 (game/'config').mkdir(exist_ok=True)
 (game/'config/voxy-config.json').write_text(json.dumps(voxy_keys))
 with (home/'boot.log').open('w') as out:
-    child=subprocess.Popen(['java','@launch.args','-Xmx4G','-XX:ActiveProcessorCount=4','-Dvesper.adaptiveTerrain=2','-Dvesper.targetFps=30','-cp',str(libs)+'/*','net.fabricmc.loader.impl.launch.knot.KnotClient','--demo','--username','PreviewTest','--accessToken','0','--version','1.21.11','--gameDir','.', '--assetsDir','assets','--assetIndex','test'],cwd=game,stdout=out,stderr=subprocess.STDOUT)
+    child=subprocess.Popen(['java','@launch.args','-Xmx4G','-Dvesper.render=on','-XX:ActiveProcessorCount=4','-Dvesper.adaptiveTerrain=2','-Dvesper.targetFps=30','-cp',str(libs)+'/*','net.fabricmc.loader.impl.launch.knot.KnotClient','--demo','--username','PreviewTest','--accessToken','0','--version','1.21.11','--gameDir','.', '--assetsDir','assets','--assetIndex','test'],cwd=game,stdout=out,stderr=subprocess.STDOUT)
     try:
         for _ in range(110):
             time.sleep(1)
@@ -52,6 +52,10 @@ with (home/'boot.log').open('w') as out:
                     for line in log.splitlines():
                         low=line.lower()
                         if 'vesper' in low or 'nvidium' in low or 'loading' in low and 'mods' in low or 'mixin' in low and ('warn' in low or 'error' in low):print('  ',line[:240])
+                    # Vesper Render milestone 1: the GPU check must run, report, and leave Sodium in charge on this software renderer.
+                    report=json.loads((game/'vesper-render.json').read_text())
+                    print('Vesper Render report:',json.dumps(report))
+                    if 'Vesper Render: GPU check' not in log or report.get('status')!='inactive':raise RuntimeError('Vesper Render GPU check did not run or did not fall back')
                     saved=json.loads((game/'config/voxy-config.json').read_text())
                     lost=[k for k,v in voxy_keys.items() if saved.get(k)!=v]
                     print('Voxy config after boot:',json.dumps(saved))

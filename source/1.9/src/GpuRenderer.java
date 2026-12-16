@@ -79,4 +79,49 @@ final class GpuRenderer {
         Content.change(p,new Content.Item("mods",name,true,true,true),false,false);
         return name;
     }
+
+    // ---- Vesper Render (own GPU renderer, opt-in) ---------------------------
+    // Milestone 1: toggle, in-game GPU check and a crash guard. It does not change
+    // how terrain is drawn yet. See the "Vesper Render: GPU renderer plan" doc.
+    static final String RENDER_KEY="vesperRender";
+    static final String RENDER_LABEL="Vesper Render (experimental, milestone 1: GPU check only)";
+    static boolean renderOn(Engine.Profile p){
+        try{return "on".equals(Engine.personalSettings(p).getProperty(RENDER_KEY));}catch(IOException ex){return false;}
+    }
+    static void setRender(Engine.Profile p,boolean on)throws IOException{
+        var s=Engine.personalSettings(p);
+        if(on)s.setProperty(RENDER_KEY,"on");else s.remove(RENDER_KEY);
+        Engine.save(p.dir().resolve("personal.properties"),s);
+        if(!on)Files.deleteIfExists(marker(p));
+    }
+    /** Written before a launch with Vesper Render on; the game removes it once the GPU check and first frames are done. */
+    static Path marker(Engine.Profile p){return p.game().resolve("vesper-render.starting");}
+    static Path report(Engine.Profile p){return p.game().resolve("vesper-render.json");}
+    /**
+     * JVM arguments for this launch. A marker left by the previous launch means
+     * that launch never got through the GPU check: switch Vesper Render off and
+     * let Sodium's renderer take over.
+     */
+    static List<String> launchArgs(Engine.Profile p,java.util.function.Consumer<String> status)throws IOException{
+        Path mark=marker(p);
+        if(!renderOn(p)){Files.deleteIfExists(mark);return List.of();}
+        if(Files.exists(mark)){
+            setRender(p,false);
+            status.accept("Vesper Render turned off: the last launch with it on did not finish starting. Sodium's renderer is used.");
+            return List.of();
+        }
+        Files.createDirectories(mark.getParent());
+        Files.writeString(mark,java.time.Instant.now().toString());
+        return List.of("-Dvesper.render=on");
+    }
+    /** One line about the last in-game GPU check, or null when there is none. */
+    static String lastCheck(Engine.Profile p){
+        try{
+            var o=com.google.gson.JsonParser.parseString(Files.readString(report(p))).getAsJsonObject();
+            String status=o.has("status")?o.get("status").getAsString():"unknown";
+            String gpu=o.has("renderer")?o.get("renderer").getAsString():"";
+            String why=o.has("reason")?o.get("reason").getAsString():"";
+            return "Last GPU check: "+status+(gpu.isEmpty()?"":" on "+gpu)+(why.isEmpty()?"":" ("+why+")");
+        }catch(Exception ex){return null;}
+    }
 }

@@ -52,6 +52,19 @@ class GpuRendererTest {
         check(!Content.active(Engine.read(Content.stateFile(p)),name),"marked off in content.properties");
         check(Files.exists(jar)||Files.exists(Content.parked(p,name)),"jar kept for switching back on");
         check(!GpuRenderer.blamed(p,new CrashReport(report,"Rendering overlay","")),"no longer blamed once off");
+        // Vesper Render: off by default, marker per launch, auto-off after a launch that never finished starting.
+        var said=new ArrayList<String>();
+        check(!GpuRenderer.renderOn(p)&&GpuRenderer.launchArgs(p,said::add).isEmpty(),"off by default");
+        GpuRenderer.setRender(p,true);
+        check(GpuRenderer.launchArgs(p,said::add).equals(List.of("-Dvesper.render=on")),"on: passes the flag");
+        check(Files.exists(GpuRenderer.marker(p)),"marker written before launch");
+        Files.delete(GpuRenderer.marker(p)); // the game clears it after a good start
+        check(GpuRenderer.launchArgs(p,said::add).size()==1&&said.isEmpty(),"good start keeps it on");
+        check(GpuRenderer.launchArgs(p,said::add).isEmpty(),"marker left behind: falls back");
+        check(!GpuRenderer.renderOn(p)&&!Files.exists(GpuRenderer.marker(p))&&said.size()==1,"switched off and told the player");
+        check(GpuRenderer.lastCheck(p)==null,"no report yet");
+        Files.writeString(GpuRenderer.report(p),"{\"status\":\"inactive\",\"renderer\":\"llvmpipe\",\"reason\":\"no indirect parameters\"}");
+        check(GpuRenderer.lastCheck(p).equals("Last GPU check: inactive on llvmpipe (no indirect parameters)"),GpuRenderer.lastCheck(p));
         System.out.println("GPU renderer choice and Nvidium crash fallback verified.");
     }
 }

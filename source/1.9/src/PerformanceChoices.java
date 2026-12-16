@@ -310,8 +310,13 @@ final class PerformanceChoices {
         var all=new JButton("Enable all standard and additional mods");
         all.addActionListener(e->enableStandard(checks));
         var scroll=scroll(body,app.getWidth(),app.getHeight());
-        if(JOptionPane.showConfirmDialog(app,new Object[]{"Choose mods to enable in "+profile.name()+". Disable existing mods under Content.",all,scroll},
+        var render=new JCheckBox(GpuRenderer.RENDER_LABEL,GpuRenderer.renderOn(profile));
+        String last=GpuRenderer.lastCheck(profile);
+        render.setToolTipText("<html><body style='width:320px'>Vesper's own GPU renderer, off by default. Milestone 1 checks what your GPU supports and changes nothing you see. If a launch with it on fails, Vesper turns it off and Sodium's renderer takes over."+(last==null?"":"<br><br>"+last)+"</body></html>");
+        render.setVisible(profile.hud());
+        if(JOptionPane.showConfirmDialog(app,new Object[]{"Choose mods to enable in "+profile.name()+". Disable existing mods under Content.",all,scroll,render},
                 "Performance mods",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return;
+        if(profile.hud()&&render.isSelected()!=GpuRenderer.renderOn(profile))GpuRenderer.setRender(profile,render.isSelected());
         var picks=checks.entrySet().stream().filter(x->x.getValue().isEnabled()&&x.getValue().isSelected()).map(Map.Entry::getKey).toList();
         install(app,profile,picks);
     }
