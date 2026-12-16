@@ -110,7 +110,7 @@ def main():
     ap.add_argument("--world", required=True); ap.add_argument("--hud", default=str(BASE / "build" / "vesper-hud.jar"))
     ap.add_argument("--rounds", type=int, default=3); ap.add_argument("--only", default="")
     ap.add_argument("--seconds", type=int, default=200); ap.add_argument("--retries", type=int, default=1)
-    ap.add_argument("--batch", default=""); ap.add_argument("--tag", default="mx")
+    ap.add_argument("--gap", type=float, default=12, help="seconds to wait between runs (lets other sessions take the GPU lock)"); ap.add_argument("--batch", default=""); ap.add_argument("--tag", default="mx")
     args = ap.parse_args()
     configs = json.loads(Path(args.configs).read_text())["configs"]
     if args.only:
@@ -138,6 +138,7 @@ def main():
                 res.update(config=cfg["name"], round=rnd, time=time.strftime("%Y-%m-%dT%H:%M:%S"))
                 state["runs"].append(res); save_state(batch, state)
                 print(f"  round {rnd} {cfg['name']}: {res['status']} ({res.get('seconds', 0)} s)", flush=True)
+                time.sleep(args.gap)  # the GPU lock is not FIFO: give other sessions' waiting runs a chance
                 if res["status"] == "valid" or res["status"].startswith("skipped"):
                     done.add(key)
                 elif res["status"].startswith("failed"):
