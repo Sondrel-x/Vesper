@@ -148,11 +148,13 @@ final class Studio {
             tile.setBorder(new EmptyBorder(14,14,14,14));
             tile.add(Vesper.label(profile.loader()+"  /  "+profile.version(),12,true),BorderLayout.NORTH);
             tile.add(open,BorderLayout.CENTER);
-            var actions=new JPanel(new GridLayout(1,3,5,0));actions.setOpaque(false);
+            var actions=new JPanel(new GridLayout(1,2,5,0));actions.setOpaque(false);
             actions.add(Vesper.action("Launch",()->{app.list.setSelectedValue(profile,true);app.runGame(profile,false);},app));
-            actions.add(Vesper.action("Duplicate",()->app.duplicateProfile(profile),app));
-            actions.add(Vesper.action("Export",()->app.exportPack(profile),app));
-            actions.add(Vesper.action("Delete",()->app.deleteProfile(profile),app));
+            var more=Vesper.button("More  ⌄",false);var menu=new JPopupMenu();
+            for(var entry:new Object[][]{{"Customize icon and cover…",(Vesper.Action)()->{app.list.setSelectedValue(profile,true);app.customize();}},{"Duplicate",(Vesper.Action)()->app.duplicateProfile(profile)},
+                {"Export as .mrpack…",(Vesper.Action)()->app.exportPack(profile)},{"Open folder",(Vesper.Action)()->Desktop.getDesktop().open(profile.game().toFile())},{"Delete…",(Vesper.Action)()->app.deleteProfile(profile)}}){
+                var item=new JMenuItem((String)entry[0]);var run=(Vesper.Action)entry[1];item.addActionListener(ev->app.safe(()->{if(!app.busy)run.run();}));menu.add(item);}
+            more.addActionListener(ev->menu.show(more,0,more.getHeight()));actions.add(more);
             tile.add(actions,BorderLayout.SOUTH);
             tile.putClientProperty("filter",(profile.name()+" "+profile.loader()+" "+profile.version()).toLowerCase(Locale.ROOT));rows.add(tile);
         }
