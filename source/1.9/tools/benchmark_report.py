@@ -39,6 +39,7 @@ def main():
     parser.add_argument('paths', nargs='*', help='CSV files or profile folders (default all profiles)')
     args = parser.parse_args()
     groups = {}
+    menus = False
     for f, profile in find_files(args.paths):
         with f.open(newline='', encoding='utf-8-sig') as fh:
             rows = csv.reader(fh)
@@ -46,24 +47,29 @@ def main():
             for row in rows:
                 if len(row) < 6:
                     continue
-                row += [''] * max(0, 16 - len(row))
+                row += [''] * max(0, 24 - len(row))
                 key = (row[15],) if row[15] else (profile, row[6] or 'custom', row[5] or 'unknown')
                 try:
                     values = (Decimal(row[1]), Decimal(row[8]) if row[8] else None,
                               Decimal(row[2]), Decimal(row[3]), Decimal(row[7]) if row[7] else None)
+                    values += tuple(Decimal(v) if v else None for v in row[19:24])
                     if any(v is not None and not v.is_finite() for v in values):
                         continue
                 except InvalidOperation:
                     continue
+                menus |= any(row[19:24])
                 groups.setdefault(key, []).append(values)
     if not groups:
         print('No benchmark results yet. In game, press Right Shift > Benchmark.')
         return 1
+    metrics = METRICS
+    if menus:
+        metrics += ('Open ms', 'Open max', 'Close ms', 'Close max', 'Transitions')
     summary = {}
-    print(f"{'Label or profile/preset/tuning':32} Runs", *(f'{m:>10}' for m in METRICS))
+    print(f"{'Label or profile/preset/tuning':32} Runs", *(f'{m:>10}' for m in metrics))
     for key, runs in sorted(groups.items()):
         medians = []
-        for column in zip(*runs):
+        for column in list(zip(*runs))[:len(metrics)]:
             samples = [v for v in column if v is not None]
             medians.append(statistics.median(samples) if samples else None)
         summary[key] = medians
@@ -75,8 +81,9 @@ def main():
                 parser.error(f'unknown label {label!r}')
             if len(groups[label,]) < 3:
                 print(f'Warning: {label} has fewer than 3 runs.')
-        print(f'Change from {a} to {b} (lower spread is better)')
-        for name, old, new in zip(METRICS, summary[a,], summary[b,]):
+        note = 'lower spread and menu times are better, transitions are a count' if menus else 'lower spread is better'
+        print(f'Change from {a} to {b} ({note})')
+        for name, old, new in zip(metrics, summary[a,], summary[b,]):
             if not old or new is None:
                 print(f'{name:10} n/a')
                 continue

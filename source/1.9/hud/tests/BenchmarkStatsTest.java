@@ -15,6 +15,9 @@ public class BenchmarkStatsTest{
         assert BenchStats.of(frames,1).low1()==10;
         assert BenchStats.of(frames,2).median()==55;
         assert BenchStats.of(new long[0],0).average()==0;
+        assert BenchStats.spikeMedianMs(java.util.List.of(900_000_000L,3_000_000L,12_000_000L))==12;
+        assert BenchStats.spikeMedianMs(java.util.List.of(900_000_000L,3_000_000L,12_000_000L,5_000_000L))==8.5;
+        assert Double.isNaN(BenchStats.spikeMedianMs(java.util.List.of()));
         System.out.println("BenchmarkStatsTest passed.");
     }
 }

@@ -58,6 +58,22 @@ or cancellation in the same private world. Servers and worlds open to LAN
 always use free movement, the default. Opening to LAN during spin cancels
 the run without further rotation. Keep your hands off the controls during spin.
 
+For inventory stalls, replace spin with `-Dvesper.bench.path=menus` in a
+private singleplayer survival world. Use the same view and leave controls
+alone. The camera does not rotate. Inventory opens at measurement start,
+then closes and reopens on alternating two-second intervals. A delayed frame
+delays the next switch. No new switch starts with less than 500 ms left.
+Leaving, opening to LAN or changing screens cancels the run. Cleanup closes
+only the benchmark inventory and does not count as a transition.
+
+Each switch records the longest full HUD frame starting in its first 500 ms,
+including freezes that end later. The appended CSV fields `menu_open_ms`,
+`menu_open_max_ms`, `menu_close_ms`, `menu_close_max_ms` give the median
+and maximum spike in milliseconds by direction. Missing directions are blank.
+`menu_transitions` counts measured switches. All five are blank on other paths.
+Use distinct labels for each setup. The report compares run medians.
+Lower times are better. Check counts for comparable exposure.
+
 Repeat with label B for the second setup. Compare only runs on the same
 hardware, world, position, initial facing and settings except for the one
 change being tested. Use distinct labels because the report pools matching

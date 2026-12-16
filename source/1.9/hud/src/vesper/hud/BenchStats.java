@@ -13,6 +13,12 @@ public record BenchStats(double average,double median,double low1,double low01,d
             fps(sorted,Math.max(1,(int)Math.round(count*.001))),Math.sqrt(variance/count)/1e6,
             sorted[count-1-count/100]/1e6,sorted[count-1-count/1000]/1e6);
     }
+    /** Median of per-transition maxima in nanoseconds, returned in milliseconds. */
+    public static double spikeMedianMs(java.util.List<Long> spikes){
+        long[] sorted=spikes.stream().mapToLong(Long::longValue).sorted().toArray();
+        int n=sorted.length;
+        return n==0?Double.NaN:(sorted[(n-1)/2]/1e6+sorted[n/2]/1e6)/2;
+    }
     private static double fps(long[] sorted,int n){
         long sum=0;for(int i=sorted.length-n;i<sorted.length;i++)sum+=sorted[i];
         return n*1e9/sum;
