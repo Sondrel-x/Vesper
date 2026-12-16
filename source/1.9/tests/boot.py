@@ -55,7 +55,7 @@ with (home/'boot.log').open('w') as out:
                     # Vesper Render milestone 1: the GPU check must run, report, and leave Sodium in charge on this software renderer.
                     report=json.loads((game/'vesper-render.json').read_text())
                     print('Vesper Render report:',json.dumps(report))
-                    if 'Vesper Render: GPU check' not in log or report.get('status')!='inactive':raise RuntimeError('Vesper Render GPU check did not run or did not fall back')
+                    if report.get('milestone')!=1 or report.get('status')!='inactive' or 'llvmpipe' not in report.get('renderer',''):raise RuntimeError('Vesper Render GPU check did not run or did not fall back')
                     saved=json.loads((game/'config/voxy-config.json').read_text())
                     lost=[k for k,v in voxy_keys.items() if saved.get(k)!=v]
                     print('Voxy config after boot:',json.dumps(saved))

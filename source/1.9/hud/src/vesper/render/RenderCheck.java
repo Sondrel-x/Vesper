@@ -20,7 +20,8 @@ public final class RenderCheck{
     public static Result decide(Input in){
         if(in.sodium()==null)return off("Sodium is not installed");
         if(!in.sodium().startsWith(SODIUM))return off("needs Sodium "+SODIUM+", found "+in.sodium());
-        if(in.nvidium())return off("Nvidium is on and draws terrain itself");
+        // Nvidium switches itself off without mesh shaders, so only a mesh-shader GPU makes it active.
+        if(in.nvidium()&&in.meshShaders())return off("Nvidium is on and draws terrain itself");
         if(in.irisShaders())return off("a shader pack is on");
         var missing=new ArrayList<String>();
         if(!in.compute())missing.add("compute shaders");

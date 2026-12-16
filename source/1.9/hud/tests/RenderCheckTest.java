@@ -16,6 +16,7 @@ class RenderCheckTest{
         check(RenderCheck.decide(gpu("Intel(R) HD Graphics 4000",false,false)).reason().contains("indirect parameters"),"says what is missing");
         check(!RenderCheck.decide(gpu("llvmpipe (LLVM 17.0.6, 256 bits)",false,true)).active(),"software renderer");
         check(!RenderCheck.decide(new Input("NVIDIA RTX","4.6",true,true,true,true,true,"0.8.12",true,false)).active(),"Nvidium loaded");
+        check(RenderCheck.decide(new Input("AMD Radeon RX 7800 XT","4.6",true,true,true,true,false,"0.8.12",true,false)).active(),"Nvidium off by itself without mesh shaders");
         check(!RenderCheck.decide(new Input("NVIDIA RTX","4.6",true,true,true,true,true,"0.8.12",false,true)).active(),"shader pack on");
         check(!RenderCheck.decide(new Input("NVIDIA RTX","4.6",true,true,true,true,true,"0.9.0",false,false)).active(),"other Sodium");
         check(!RenderCheck.decide(new Input("NVIDIA RTX","4.6",true,true,true,true,true,null,false,false)).active(),"no Sodium");
