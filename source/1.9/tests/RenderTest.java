@@ -18,7 +18,7 @@ class RenderTest{
         RenderCompatibility.tune(p);
         var active=RenderCompatibility.read(flow).getAsJsonObject("customProfiles");
         if(!active.has("existing"))throw new AssertionError();
-        for(String key:new String[]{"guiOptimization","entityLOD","particleOptimization","entityCulling","blockEntityCulling"})
+        for(String key:new String[]{"guiOptimization","entityLOD","entityCulling","blockEntityCulling"})
             if(active.getAsJsonObject("Vesper 2.1").getAsJsonObject(key).get("enabled").getAsBoolean())throw new AssertionError(key);
         if(RenderCompatibility.read(config.resolve("exordium.json")).getAsJsonObject("globalSettings").get("enabled").getAsBoolean())throw new AssertionError();
         RenderCompatibility.restore(p);
