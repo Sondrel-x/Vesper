@@ -40,6 +40,11 @@ grep 'AWT-EventQueue' threads.txt
 kill "$pid"
 ln -s /Applications disk/Applications
 dmg="$GITHUB_WORKSPACE/Vesper-${VERSION:-2.2}${LABEL:-}-macOS-$ARCH.dmg"
-hdiutil create -volname Vesper -srcfolder disk -format UDZO -ov "$dmg"
+# hdiutil sometimes reports "Resource busy" on CI Macs; try again after a pause.
+for attempt in 1 2 3 4; do
+  hdiutil create -volname Vesper -srcfolder disk -format UDZO -ov "$dmg" && break
+  test "$attempt" = 4 && exit 1
+  echo "hdiutil busy, retrying in $((attempt*10)) seconds"; sleep $((attempt*10))
+done
 hdiutil verify "$dmg"
 shasum -a 256 "$dmg"
