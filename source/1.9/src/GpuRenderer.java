@@ -84,7 +84,29 @@ final class GpuRenderer {
     // Milestone 1: toggle, in-game GPU check and a crash guard. It does not change
     // how terrain is drawn yet. See the "Vesper Render: GPU renderer plan" doc.
     static final String RENDER_KEY="vesperRender";
-    static final String RENDER_LABEL="Vesper Render (experimental, milestone 1: GPU check only)";
+    static final String RENDER_LABEL="Vesper Render (experimental): Sodium-aware particle culling, lighter F3 screen, GPU check";
+    // Per-optimization settings, read by the companion mod as -D switches. Defaults add no flag.
+    static final String F3_KEY="vesperRender.f3",PARTICLES_KEY="vesperRender.particles";
+    static final String[] F3_CHOICES={"250","100","500","1000","off"};
+    static String f3Interval(Engine.Profile p){
+        try{String v=Engine.personalSettings(p).getProperty(F3_KEY,"250");return Arrays.asList(F3_CHOICES).contains(v)?v:"250";}catch(IOException ex){return "250";}
+    }
+    static boolean particleCulling(Engine.Profile p){
+        try{return !"off".equals(Engine.personalSettings(p).getProperty(PARTICLES_KEY));}catch(IOException ex){return true;}
+    }
+    static void setOptions(Engine.Profile p,String f3,boolean particles)throws IOException{
+        var s=Engine.personalSettings(p);
+        if(f3==null||"250".equals(f3)||!Arrays.asList(F3_CHOICES).contains(f3))s.remove(F3_KEY);else s.setProperty(F3_KEY,f3);
+        if(particles)s.remove(PARTICLES_KEY);else s.setProperty(PARTICLES_KEY,"off");
+        Engine.save(p.dir().resolve("personal.properties"),s);
+    }
+    /** The extra switches for the chosen per-optimization settings (empty when all are default). */
+    static List<String> optionArgs(Engine.Profile p){
+        var out=new ArrayList<String>();
+        String f3=f3Interval(p);if(!"250".equals(f3))out.add("-Dvesper.render.f3="+f3);
+        if(!particleCulling(p))out.add("-Dvesper.render.particles=off");
+        return out;
+    }
     static boolean renderOn(Engine.Profile p){
         try{return "on".equals(Engine.personalSettings(p).getProperty(RENDER_KEY));}catch(IOException ex){return false;}
     }
@@ -114,7 +136,8 @@ final class GpuRenderer {
         String token=java.time.Instant.now()+" "+UUID.randomUUID();
         Files.writeString(mark,token);
         written.put(mark.toAbsolutePath().normalize(),token);
-        return List.of("-Dvesper.render=on");
+        var args=new ArrayList<String>(List.of("-Dvesper.render=on"));args.addAll(optionArgs(p));
+        return List.copyOf(args);
     }
     /** Marker contents this launcher wrote, per marker path, for {@link #launchAborted}. */
     private static final Map<Path,String> written=new java.util.concurrent.ConcurrentHashMap<>();

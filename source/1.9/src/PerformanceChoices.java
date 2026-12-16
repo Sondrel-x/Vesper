@@ -314,9 +314,21 @@ final class PerformanceChoices {
         String last=GpuRenderer.lastCheck(profile);
         render.setToolTipText("<html><body style='width:320px'>Vesper's own GPU renderer, off by default. Milestone 1 checks what your GPU supports and changes nothing you see. If a launch with it on fails, Vesper turns it off and Sodium's renderer takes over."+(last==null?"":"<br><br>"+last)+"</body></html>");
         render.setVisible(profile.hud());
-        if(JOptionPane.showConfirmDialog(app,new Object[]{"Choose mods to enable in "+profile.name()+". Disable existing mods under Content.",all,scroll,render},
+        // Vesper Render's individual optimizations: each maps to a switch the companion mod reads at startup.
+        var f3=new JComboBox<String>(new String[]{"Every 250 ms (default)","Every 100 ms","Every 500 ms","Every second","Off (every frame)"});
+        f3.setSelectedIndex(Arrays.asList(GpuRenderer.F3_CHOICES).indexOf(GpuRenderer.f3Interval(profile)));
+        f3.setToolTipText("How often slow F3 lines (chunk stats, light, biome, memory) are recomputed. Coordinates, FPS and the targeted block stay live every frame.");
+        var particles=new JCheckBox("Skip particles inside chunk sections Sodium has already hidden",GpuRenderer.particleCulling(profile));
+        particles.setToolTipText("Uses Sodium's own visibility result, so only particles you could not see are skipped. Gameplay is unchanged.");
+        var f3Row=new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT,0,0));f3Row.setOpaque(false);f3Row.add(new JLabel("F3 slow lines refresh:  "));f3Row.add(f3);
+        var options=new JPanel();options.setOpaque(false);options.setLayout(new BoxLayout(options,BoxLayout.Y_AXIS));
+        options.setBorder(BorderFactory.createEmptyBorder(0,24,0,0));options.add(particles);options.add(f3Row);
+        Runnable sync=()->{particles.setEnabled(render.isSelected());f3.setEnabled(render.isSelected());};
+        render.addActionListener(e->sync.run());sync.run();options.setVisible(profile.hud());
+        if(JOptionPane.showConfirmDialog(app,new Object[]{"Choose mods to enable in "+profile.name()+". Disable existing mods under Content.",all,scroll,render,options},
                 "Performance mods",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return;
         if(profile.hud()&&render.isSelected()!=GpuRenderer.renderOn(profile))GpuRenderer.setRender(profile,render.isSelected());
+        if(profile.hud())GpuRenderer.setOptions(profile,GpuRenderer.F3_CHOICES[Math.max(0,f3.getSelectedIndex())],particles.isSelected());
         var picks=checks.entrySet().stream().filter(x->x.getValue().isEnabled()&&x.getValue().isSelected()).map(Map.Entry::getKey).toList();
         install(app,profile,picks);
     }
