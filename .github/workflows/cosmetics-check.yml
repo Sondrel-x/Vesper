@@ -62,6 +62,8 @@ jobs:
           (cd classes && zip -qr "$hud" .)
           (cd "$base/hud/resources" && zip -qr "$hud" fabric.mod.json vesper-hud.mixins.json vesper-wardrobe.mixins.json assets)
           unzip -l "$hud" | tail -1
+          # Signatures of the model methods the emote hooks target (intermediary), for reference in logs.
+          javap -p -cp mapped.jar net.minecraft.class_572 net.minecraft.class_591 net.minecraft.class_583 | grep -E "method_2819|class net" || true
           javac -proc:none --release 21 -cp "$hud:libs/*" -d tests "$base/hud/tests/FitCheck.java"
           java -cp "tests:$hud:libs/*" vesper.cosmetics.FitCheck
       - uses: actions/upload-artifact@v4
@@ -143,7 +145,7 @@ jobs:
           printf 'onboardAccessibility:false\nnarrator:0\nsoundCategory_master:0.0\nrenderDistance:6\nsimulationDistance:5\n' > options.txt
           export LIBGL_ALWAYS_SOFTWARE=1 ALSOFT_DRIVERS=null
           main=$(jq -r .mainClass ~/.cache/vesper-showcase/fabric.json)
-          timeout 1500 xvfb-run -a -s '-screen 0 1280x720x24' java -Xmx3G -Dmixin.debug.countInjections=true -Dvesper.showcase="$home/shots.txt" \
+          timeout 1500 xvfb-run -a -s '-screen 0 1280x720x24' java -Xmx3G -Dvesper.showcase="$home/shots.txt" \
             -cp "$HOME/.cache/vesper-showcase/libs/*" "$main" --username Showcase --accessToken 0 --version 1.21.11 \
             --gameDir . --assetsDir assets --assetIndex test --width 1280 --height 720 > "$home/game.log" 2>&1 || true
           grep -iE "vesper|exception|error" "$home/game.log" | grep -v "Missing sound\|sounds.json\|flite\|resource path" | head -60 || true
