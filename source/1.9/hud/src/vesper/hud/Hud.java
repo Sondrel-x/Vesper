@@ -50,7 +50,7 @@ public final class Hud {
     }
     record Row(class_2561 title,class_2561 value,class_1799 item,class_1293 effect,int color){
         static Row text(String s){return new Row(class_2561.method_43470(s),null,null,null,TEXT);}
-        int width(){var font=game().field_1772;return font.method_27525(title)+(value==null?0:5+font.method_27525(value))+(item!=null||effect!=null?20:0);}
+        int width(){return Glyphs.width(title)+(value==null?0:5+Glyphs.width(value))+(item!=null||effect!=null?20:0);}
         int height(){return item!=null||effect!=null?20:11;}
     }
     private static final class_1304[] ARMOR={class_1304.field_6169,class_1304.field_6174,class_1304.field_6172,class_1304.field_6166};
@@ -114,8 +114,8 @@ public final class Hud {
                     var row=rows.get(i);
                     int x=6;if(row.item!=null){g.method_51427(row.item,x,y+2);x+=20;}
                     if(row.effect!=null){g.method_52706(class_10799.field_56883,class_329.method_71644(row.effect.method_5579()),x,y+2,16,16);x+=20;}
-                    int ty=y+(row.height()-9)/2;g.method_51439(font,row.title,x,ty,row.color,true);
-                    if(row.value!=null)g.method_51439(font,row.value,bw-6-font.method_27525(row.value),ty,TEXT,true);
+                    int ty=y+(row.height()-9)/2;g.method_51430(font,Glyphs.ordered(row.title),x,ty,row.color,true);
+                    if(row.value!=null)g.method_51430(font,Glyphs.ordered(row.value),bw-6-Glyphs.width(row.value),ty,TEXT,true);
                     y+=row.height();
                 }
             }finally{matrices.popMatrix();}
