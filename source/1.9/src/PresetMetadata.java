@@ -99,6 +99,7 @@ final class PresetMetadata {
 "fix-keyboard-on-linux":{"id":"fix-keyboard-on-linux","version":"1.0.2"},
 "gla":{"id":"gla","version":"1.2.0"},
 "slipstream":{"id":"slipstream","version":"0.2.0"},
-"resourceful-config":{"id":"resourcefulconfig","version":"3.11.3"}}
+"resourceful-config":{"id":"resourcefulconfig","version":"3.11.3"},
+"vulkanmod":{"id":"vulkanmod","version":"0.6.8+1.21.11"}}
 """).getAsJsonObject();
 }
