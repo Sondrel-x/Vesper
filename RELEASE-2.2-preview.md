@@ -37,6 +37,9 @@ install in place: profiles, accounts, worlds and settings stay where they are.
 - Nightfall from Preview 01 is gone: Tide is the default again, and Solstice,
   Ion and fully custom themes with background images are unchanged.
 
+## Fixed in Preview 10
+- Emotes work again (wave, cheer, dance, facepalm). In Preview 06 to 09 they did nothing in game.
+
 ## New in Preview 09
 - Nvidium (GPU terrain rendering) is picked automatically by Optimal FPS on NVIDIA graphics cards that support it (RTX and GTX 16 series). It stays off in Distant Terrain and Competitive.
 - If a crash points at Nvidium, the crash dialog offers "Turn off Nvidium" for that profile.
