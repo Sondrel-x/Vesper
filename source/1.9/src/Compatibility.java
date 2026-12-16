@@ -142,7 +142,7 @@ final class Compatibility {
         var wanted=new HashSet<String>();
         if(!p.kind().equals("Custom"))try{for(var m:engine.chosen(p,engine.extras(p)))wanted.add(m.file());}catch(IOException ignored){}
         Path backup=null;
-        var verifiedFile=p.dir().resolve("verified-mods.properties");var verified=Engine.read(verifiedFile);boolean verifiedChanged=false;
+        var verifiedFile=p.dir().resolve("verified-mods.properties");var verified=Engine.read(verifiedFile);boolean verifiedChanged=false,controlsChanged=false;
         for(var entry:groups.entrySet()){
             var copies=entry.getValue();
             if(copies.size()<2)continue;
@@ -153,13 +153,19 @@ final class Compatibility {
                 if(m==keep||!Files.exists(m.jar()))continue;
                 if(backup==null)backup=Files.createDirectories(p.dir().resolve("duplicate-mods").resolve(java.time.LocalDateTime.now().withNano(0).toString().replace(':','-')));
                 String name=m.jar().getFileName().toString();
-                Files.move(m.jar(),backup.resolve(name),StandardCopyOption.REPLACE_EXISTING);
-                if(verified.remove(name)!=null)verifiedChanged=true;
-                moved.add(m.version());
+                if(ModFiles.move(m.jar(),backup.resolve(name))){
+                    if(verified.remove(name)!=null)verifiedChanged=true;
+                    moved.add(m.version());
+                }else if(p.hud()){
+                    // Locked by a running game: leave it out of this launch and try again next time.
+                    controls.setProperty("mods/"+name,ModFiles.LOCKED);controlsChanged=true;
+                    moved.add(m.version()+" (left out: in use)");
+                }else throw new IOException(ModFiles.stillRunning(name));
             }
             if(!moved.isEmpty())out.add(entry.getKey()+": kept "+keep.version()+", moved "+String.join(", ",moved));
         }
         if(verifiedChanged)Engine.save(verifiedFile,verified);
+        if(controlsChanged)Engine.save(Content.stateFile(p),controls);
         return out;
     }
     static int compareVersions(String a,String b){

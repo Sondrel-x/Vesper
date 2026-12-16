@@ -262,6 +262,9 @@ final class Engine {
         }
         if(p.kind.equals("Custom"))return;
         var groups=extras(p);
+        // Jars that were locked last time get another try below.
+        boolean unlocked=controls.entrySet().removeIf(e->ModFiles.LOCKED.equals(e.getValue()));
+        if(unlocked)save(Content.stateFile(p),controls);
         // Exclude previously managed rendering jars without deleting a file held open by Windows.
         var verifiedBefore=read(p.dir.resolve("verified-mods.properties"));
         boolean changed=false;
@@ -299,14 +302,22 @@ final class Engine {
                 try{Files.copy(entry.getValue(),tmp,StandardCopyOption.REPLACE_EXISTING);commit(tmp,entry.getKey());}finally{Files.deleteIfExists(tmp);}}
         }
         for(Mod m:selected)if(!verified.containsKey(m.file))verified.setProperty(m.file,stamp(m,mods.resolve(m.file)));
-        for(Mod m:catalog)if(Content.active(controls,m.file)&&!wanted.contains(m.file)&&previous.containsKey(m.file)){Path dst=mods.resolve(m.file);if(Files.exists(dst)&&hash(dst).equals(m.hash))Files.delete(dst);}
+        var lockedNow=new ArrayList<String>();
+        for(Mod m:catalog)if(Content.active(controls,m.file)&&!wanted.contains(m.file)&&previous.containsKey(m.file)){Path dst=mods.resolve(m.file);if(Files.exists(dst)&&hash(dst).equals(m.hash)&&!ModFiles.delete(dst))lockedNow.add(m.file);}
         // Files Vesper placed for an older catalog (a mod updated to a new version) are no
         // longer catalog entries: move them out so the old and new versions never load together.
         var catalogFiles=new HashSet<String>();for(Mod m:catalog)catalogFiles.add(m.file);
         for(String name:previous.stringPropertyNames()){
             if(wanted.contains(name)||catalogFiles.contains(name)||!RestorePoints.safe(name))continue;
             Path old=mods.resolve(name);
-            if(Files.isRegularFile(old)){Path retired=Files.createDirectories(p.dir.resolve("retired-mods"));Files.move(old,retired.resolve(name),StandardCopyOption.REPLACE_EXISTING);}
+            if(Files.isRegularFile(old)&&!ModFiles.move(old,p.dir.resolve("retired-mods").resolve(name)))lockedNow.add(name);
+        }
+        if(!lockedNow.isEmpty()){
+            // Fabric-HUD profiles launch from an explicit file list, so a locked jar can simply be left out.
+            if(!p.hud())throw new IOException(ModFiles.stillRunning(lockedNow.getFirst()));
+            for(String name:lockedNow)controls.setProperty("mods/"+name,ModFiles.LOCKED);
+            save(Content.stateFile(p),controls);
+            for(String name:lockedNow)verified.setProperty(name,"locked");
         }
         if(!verified.equals(previous))save(manifest,verified);
     }

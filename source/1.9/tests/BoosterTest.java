@@ -79,6 +79,10 @@ class BoosterTest {
         check(Files.exists(cm.resolve("sodium.jar")),"single copies untouched");
         try(var moved=Files.walk(custom.dir().resolve("duplicate-mods"))){check(moved.filter(f->f.toString().endsWith(".jar")).count()==2,"extras kept in duplicate-mods");}
         check(Compatibility.resolveDuplicates(engine,custom).isEmpty(),"second run finds nothing");
+        // Windows' "in use" error counts as locked; a missing file does not.
+        check(ModFiles.locked(new java.nio.file.FileSystemException("a.jar",null,"The process cannot access the file because it is being used by another process")),"in-use is locked");
+        check(!ModFiles.locked(new java.nio.file.NoSuchFileException("a.jar")),"missing is not locked");
+        check(ModFiles.move(cm.resolve("gone.jar"),cm.resolve("x/gone.jar")),"moving a missing file is fine");
         System.out.println("Hardware detection, distant terrain tuning and restore points passed ("+result+")");
     }
     static void jar(Path file,String id,String version)throws Exception{

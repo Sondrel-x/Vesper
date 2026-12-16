@@ -37,6 +37,13 @@ install in place: profiles, accounts, worlds and settings stay where they are.
 - Nightfall from Preview 01 is gone: Tide is the default again, and Solstice,
   Ion and fully custom themes with background images are unchanged.
 
+## Fixed in Preview 05
+- **"Vesper could not access ... being used by another process."** When a mod
+  file is held open (usually by a Minecraft that is still running, or a virus
+  scan), Vesper now waits and retries, then leaves that file out of this launch
+  instead of stopping, and tries again next time. If a profile can't launch
+  without it, the message says plainly to close the open Minecraft window.
+
 ## Fixed in Preview 04
 - **"Multiple installed JARs provide ..." on launch.** When Vesper updated
   preset mods to newer versions, the old copies could stay next to the new ones.

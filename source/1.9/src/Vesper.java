@@ -50,6 +50,7 @@ public final class Vesper extends JFrame {
     int activeTab;
     static String message(Throwable ex){while(ex.getCause()!=null&&(ex instanceof java.util.concurrent.ExecutionException||ex instanceof java.util.concurrent.CompletionException))ex=ex.getCause();if(ex instanceof FileSystemException err&&err.getFile()!=null){
             String file=Path.of(err.getFile()).getFileName().toString();
+            if(ModFiles.locked(err))return ModFiles.stillRunning(file);
             return "Vesper could not access "+file+". "+Objects.toString(err.getReason(),"Check file permissions.");
         }
         return ProfileUpgrade.display(ex.getMessage()==null?ex.toString():ex.getMessage());}
