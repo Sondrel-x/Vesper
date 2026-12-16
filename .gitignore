@@ -6,3 +6,5 @@ source/1.9/art/previews/
 source/1.9/art/cosmetics/__pycache__/
 source/1.9/art/cosmetics/draft/__pycache__/
 source/1.9/art/__pycache__/
+# Local builds (tools/build-hud.sh)
+source/1.9/build/
