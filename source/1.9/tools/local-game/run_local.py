@@ -499,7 +499,7 @@ def _run_locked(a, spec, exclude):
     if (run / "vesper-render.json").exists():
         print("vesper-render.json:", (run / "vesper-render.json").read_text())
     after = bench.read_text(encoding="utf-8").splitlines() if bench.exists() else []
-    rows = after[len(before):]
+    rows = [r for r in after[len(before):] if r.strip() and not r.startswith("time,")]  # a fresh file starts with its header
     header = after[0] if after else ""
     invalid = []
     if any(p.startswith("vesper.bench.auto") for p in a.prop):
