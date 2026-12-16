@@ -44,6 +44,11 @@ if [ ! -d "$base/hud/resources/assets/vesper/cosmetics" ] && [ -s "$base/resourc
   mkdir -p "$work/baked" && (cd "$work/baked" && jar xf "$base/resources/vesper-hud.jar" assets/vesper/cosmetics)
   [ -d "$work/baked/assets" ] && jar uf "$out" -C "$work/baked" assets && echo "Cosmetic artwork copied from the committed vesper-hud.jar (not re-baked)."
 fi
+if ! jar tf "$out" | grep -q '^assets/vesper/cosmetics/catalog.json$'; then
+  echo "No cosmetic artwork: hud/resources/assets/vesper/cosmetics is git-ignored and must be baked first." >&2
+  echo "  Bake it with: py art/collection.py   (needs Pillow and numpy), or copy that folder from a checkout that has it." >&2
+  exit 1
+fi
 if jar tf "$out" | grep -i sonder; then echo 'legacy names in HUD' >&2; exit 1; fi
 echo "Built $out ($(jar tf "$out" | wc -l) entries)"
 # Unit checks that need no running game.
