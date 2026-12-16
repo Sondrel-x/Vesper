@@ -10,27 +10,27 @@ final class Studio {
     final Vesper app;
     final JPanel canvas=new JPanel(new BorderLayout(0,14));
     final Map<String,JButton> nav=new LinkedHashMap<>();
-    final String[] titles={"Tide","Solstice","Ion","Custom"};
-    final Color[] accents={new Color(115,229,194),new Color(255,180,86),new Color(145,176,255)};
-    final String[] lines={"Sea glass","Burnished amber","Electric blue"};
+    final String[] titles={"Tide","Solstice","Ion","Custom","Nightfall"};
+    final Color[] accents={new Color(115,229,194),new Color(255,180,86),new Color(145,176,255),new Color(167,139,250),new Color(167,139,250)};
+    final String[] lines={"Sea glass","Burnished amber","Electric blue","","Vesper violet"};
     CustomTheme custom;
     int theme,settingsIndex;
-    Color colour=accents[0];
+    Color colour=accents[4];
     final PlayHistory history=new PlayHistory();
     String page="Play";
     JPanel browser;
     JScrollPane settings;
     Studio(Vesper app){this.app=app;canvas.setOpaque(false);}
-    void load(Properties prefs){theme=Math.max(0,List.of(titles).indexOf(prefs.getProperty("studioTheme",titles[0])));if(custom==null||theme==3)custom=CustomTheme.load(app.e.base,prefs,custom);
+    void load(Properties prefs){theme=List.of(titles).indexOf(prefs.getProperty("studioTheme","Nightfall"));if(theme<0)theme=4;if(custom==null||theme==3)custom=CustomTheme.load(app.e.base,prefs,custom);
         CustomTheme.active=theme==3?custom:null;
-        colour=theme==3?custom.colors[4]:accents[theme];}
+        colour=theme==3?custom.colors[4]:accents[theme];Look.palette(theme,colour);}
     JPanel navigation(){
-        var holder=sheet();var rail=new JPanel(new GridLayout(1,0,3,0));rail.setOpaque(false);
+        var holder=sheet();var rail=new JPanel(new FlowLayout(FlowLayout.CENTER,4,0));rail.setOpaque(false);
         var names=Map.of("Play","Home","Profiles","Profiles","Add-ons","Content","Player","Account","Performance","Performance","Themes","Themes","Settings","Settings","Wardrobe","Wardrobe");
         for(String tab:List.of("Play","Profiles","Add-ons","Player","Performance","Themes","Wardrobe","Settings")){
             var button=Vesper.action(names.get(tab),()->{page=tab;if(tab.equals("Add-ons"))app.activeTab=0;app.refresh();},app);
             button.putClientProperty("navigation",true);button.setIconTextGap(9);
-            button.setBorder(new EmptyBorder(13,2,13,2));button.setHorizontalAlignment(SwingConstants.CENTER);nav.put(tab,button);rail.add(button);
+            button.setBorder(new EmptyBorder(15,16,15,16));button.setHorizontalAlignment(SwingConstants.CENTER);nav.put(tab,button);rail.add(button);
         }
         holder.add(rail);return holder;
     }
@@ -177,8 +177,8 @@ final class Studio {
         body.add(toolbar,BorderLayout.NORTH);body.add(app.tabs);return body;
     }
     JPanel themes(){
-        var cards=new JPanel(new GridLayout(2,2,14,14));cards.setOpaque(false);
-        for(int i=0;i<titles.length;i++){
+        var cards=new JPanel(new GridLayout(0,3,14,14));cards.setOpaque(false);
+        for(int i:new int[]{4,0,1,2,3}){
             final int n=i;
             var card=sheet();var preview=new SignaturePanel(i,i==3?custom.colors[4]:accents[i]);
             preview.putClientProperty("themeSample",true);

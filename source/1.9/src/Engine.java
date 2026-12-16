@@ -111,7 +111,7 @@ final class Engine {
         Files.createDirectories(p.game().resolve("mods"));
         var props=new Properties();props.setProperty("name",name);props.setProperty("kind",kind);props.setProperty("version",version);props.setProperty("loader",loader);
         if(kind.equals("FPS Boost")||kind.equals("FPS + QoL"))
-            props.setProperty("extras","fps-defaults,threadtweak,oneclient,c2me-fabric");
+            props.setProperty("extras","fps-defaults,krypton");
         save(ProfileUpgrade.settings(dir,"vesper.properties"),props);return p;
     }
     Set<String> extras(Profile p)throws IOException{

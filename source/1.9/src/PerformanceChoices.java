@@ -92,27 +92,49 @@ final class PerformanceChoices {
         Map.entry("perceptiframe","Adaptive entity detail"),Map.entry("ayg7iYUG","Entity rendering and culling"));
     static boolean experimental(Engine.Mod m){return m.group().equals("experimental")||m.group().equals("perf-alt");}
     static boolean added(Engine.Mod m){return experimental(m)||m.group().equals("optional-performance")||names.containsKey(m.slug())&&m.group().startsWith("perf-");}
-    static final Set<String> FPS_MODS=Set.of("lazy-language-loader","sodium-extra","obe","smart-particles","block-entity-rd","optis","gnetum","scalablelux","asynclogger","optipainting-reloaded","quick-pack","hotbar-lag-fixer","sound-culling","dimension-leak-fix");
-    private static final Set<String> FPS_GROUPS=Set.of("threadtweak","oneclient","c2me-fabric");
+    // One tested default on top of the core group (Sodium, Lithium, FerriteCore, ImmediatelyFast,
+    // Entity Culling, More Culling, Dynamic FPS). Each of these is widely used and does not
+    // overlap with another entry. Everything else stays available under Advanced.
+    static final Set<String> FPS_MODS=Set.of("sodium-extra","scalablelux","fastquit","modernfix","krypton");
+    private static final Set<String> FPS_GROUPS=Set.of("krypton");
     static JButton optimalButton(Map<Engine.Mod,JCheckBox> additions,Map<String,JCheckBox> toggles){
         return optimalButton(additions,toggles,false);
     }
     static JButton optimalButton(Map<Engine.Mod,JCheckBox> additions,Map<String,JCheckBox> toggles,boolean distant){
         var button=Look.button(distant?"Optimal FPS + Distant Terrain":"Optimal FPS",true);
-        button.setToolTipText(distant?"Enable Voxy, LOD Server Support and Voxy Extra. Distant terrain costs GPU time and memory.":"Prioritize frame rate with distant terrain off. FastQuit stays as selected.");
+        button.setToolTipText(distant?"The recommended mods plus Voxy distant terrain. Distant terrain costs GPU time and memory."
+            :"Sodium Extra, ScalableLux, ModernFix, Krypton and FastQuit on top of the core mods. Other additions are switched off; Undo puts them back.");
         button.addActionListener(event->{
-            additions.forEach((mod,box)->{
-                if(FPS_MODS.contains(mod.slug()))box.setSelected(true);
-                else if(!mod.slug().equals("fastquit"))box.setSelected(false);
-            });
+            var before=new LinkedHashMap<JCheckBox,Boolean>();
+            additions.values().forEach(box->before.put(box,box.isSelected()));
+            toggles.values().forEach(box->before.put(box,box.isSelected()));
+            button.putClientProperty("undo",before);
+            additions.forEach((mod,box)->box.setSelected(FPS_MODS.contains(mod.slug())));
             toggles.forEach((group,box)->{
                 if(FPS_GROUPS.contains(group))box.setSelected(true);
                 else if(group.equals("extra-render"))box.setSelected(false);
                 else if(group.equals("terrain")||group.equals("voxy-extra"))box.setSelected(distant);
             });
             button.putClientProperty("fpsApplied",Boolean.TRUE);
+            if(button.getClientProperty("undoButton") instanceof JButton undo)undo.setEnabled(true);
         });
         return button;
+    }
+    /** Restores the check boxes as they were before the last preset button was pressed. */
+    static JButton undoButton(JButton... presets){
+        var undo=Look.button("Undo",false);undo.setEnabled(false);
+        undo.setToolTipText("Put back the selection from before you pressed a preset");
+        for(var preset:presets)preset.putClientProperty("undoButton",undo);
+        undo.addActionListener(event->{
+            for(var preset:presets){
+                if(preset.getClientProperty("undo") instanceof Map<?,?> saved){
+                    saved.forEach((box,on)->((JCheckBox)box).setSelected((Boolean)on));
+                    preset.putClientProperty("undo",null);preset.putClientProperty("fpsApplied",null);
+                }
+            }
+            undo.setEnabled(false);
+        });
+        return undo;
     }
     static void restoreFpsGroups(Engine engine,Engine.Profile profile,Set<String> selected)throws Exception{
         var controls=Engine.read(Content.stateFile(profile));
@@ -155,28 +177,38 @@ final class PerformanceChoices {
     static void presetRows(Engine engine,Engine.Profile p,JPanel pane,Map<Engine.Mod,Content.Item> installed,
                            Map<Engine.Mod,JCheckBox> checks){
         if(!p.hud())return;
+        var advanced=new JPanel(new java.awt.GridLayout(0,1,0,3));advanced.setOpaque(false);
+        var drawer=Look.button("",false);
+        boolean[] anyAdvanced={false};
         for(String[] row:new String[][]{
-            {"fps","Optimal FPS · common selections"},
-            {"perf-alt","Alternatives · recommended choices are marked below"},
+            {"fps","Recommended · part of Optimal FPS"},
             {"optional-performance","Additional performance mods"},
             {"perf-visual","Rendering and view distance"},
             {"perf-loading","Loading and memory"},
             {"perf-audio","Sound and frame pacing"},
-            {"experimental","Experimental · test individually"}}){
-            pane.add(Vesper.label(row[1],14,true));
+            {"perf-alt","Alternatives · these overlap, pick one per job"},
+            {"experimental","Experimental · test one at a time"}}){
+            var target=row[0].equals("fps")?pane:advanced;
             var rows=new ArrayList<Engine.Mod>();
             for(var m:engine.catalog)if(added(m)){
-                String section=m.group().equals("perf-alt")?"perf-alt":FPS_MODS.contains(m.slug())?"fps":m.group();
+                String section=FPS_MODS.contains(m.slug())?"fps":m.group();
                 if(section.equals(row[0]))rows.add(m);
             }
-            rows.sort(Comparator.comparing(m->!FPS_MODS.contains(m.slug())));
+            if(rows.isEmpty())continue;
+            target.add(Vesper.label(row[1],14,true));
+            rows.sort(Comparator.comparing(m->names.getOrDefault(m.slug(),m.slug())));
             for(var m:rows){
                 var item=installed.get(m);
-                boolean recommended=m.group().equals("perf-alt")&&FPS_MODS.contains(m.slug());
-                var box=new JCheckBox(names.get(m.slug())+(recommended?"  ·  Both FPS presets":""),item!=null&&item.on());
-                box.setToolTipText(tips.get(m.slug()));checks.put(m,box);pane.add(box);
+                var box=new JCheckBox(names.get(m.slug()),item!=null&&item.on());
+                box.setToolTipText(tips.get(m.slug()));checks.put(m,box);target.add(box);
+                if(target==advanced&&box.isSelected())anyAdvanced[0]=true;
             }
         }
+        int count=advanced.getComponentCount();
+        Runnable label=()->drawer.setText((advanced.isVisible()?"Hide":"Show")+" advanced performance mods");
+        advanced.setVisible(anyAdvanced[0]);label.run();
+        drawer.addActionListener(e->{advanced.setVisible(!advanced.isVisible());label.run();pane.revalidate();pane.repaint();});
+        if(count>0){pane.add(drawer);pane.add(advanced);}
     }
     static String selectionCount(Map<Engine.Mod,JCheckBox> boxes){
         long total=boxes.values().stream().filter(AbstractButton::isSelected).count();

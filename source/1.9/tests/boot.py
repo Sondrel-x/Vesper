@@ -36,6 +36,9 @@ with (home/'boot.log').open('w') as out:
                 time.sleep(12)
                 if child.poll() is None:
                     print('Fabric survived renderer and atlas initialization with',len(list(mods.glob('*.jar'))),'JARs')
+                    for line in log.splitlines():
+                        low=line.lower()
+                        if 'vesper' in low or 'loading' in low and 'mods' in low or 'mixin' in low and ('warn' in low or 'error' in low):print('  ',line[:240])
                     exit(0)
                 break
         print((home/'boot.log').read_text(errors='replace')[-25000:])

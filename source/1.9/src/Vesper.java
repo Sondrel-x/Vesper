@@ -9,7 +9,7 @@ import java.util.*;
 import java.util.List;
 
 public final class Vesper extends JFrame {
-    static final Color BG=new Color(15,25,29), INK=new Color(241,247,239), MUTED=new Color(177,196,198), PURPLE=new Color(64,176,157);
+    static final Color BG=new Color(16,14,24), INK=new Color(244,241,250), MUTED=new Color(178,172,194), PURPLE=new Color(167,139,250);
     final Engine e;
     final Studio studio=new Studio(this);
     final DefaultListModel<Engine.Profile> model=new DefaultListModel<>();
@@ -22,6 +22,7 @@ public final class Vesper extends JFrame {
     final JLabel accountState=label("",12,false);
     final JButton official=button("Play via Minecraft Launcher",false);
     final Landscape cover=new Landscape();
+    JPanel mast;
     volatile Accounts accounts;
     final AccountShelf shelf;
     final Map<Path,Process> running=new HashMap<>();
@@ -57,7 +58,7 @@ public final class Vesper extends JFrame {
     void personal(Engine.Profile p,Properties v)throws IOException{Engine.save(p.dir().resolve("personal.properties"),v);}
 
     interface Action{void run()throws Exception;}
-    static JLabel label(String t,int size,boolean bold){var l=new JLabel(t);l.setFont(new Font(size>=22?"Dialog":"SansSerif",bold?Font.BOLD:Font.PLAIN,size));l.setForeground(bold?INK:MUTED);return l;}
+    static JLabel label(String t,int size,boolean bold){var l=new JLabel(t);l.setFont(Look.font(size,bold));l.setForeground(bold?INK:MUTED);return l;}
     static JButton button(String text,boolean solid){return Look.button(text,solid);}
     static JPanel row(){var p=new JPanel(new FlowLayout(FlowLayout.LEFT,8,5));p.setOpaque(false);return p;}
     void safe(Action a){try{a.run();}catch(Exception ex){JOptionPane.showMessageDialog(this,message(ex),"Vesper Client",JOptionPane.ERROR_MESSAGE);}}
@@ -65,10 +66,10 @@ public final class Vesper extends JFrame {
         super("Vesper "+ReleaseUpdates.LABEL);e=engine;discordId=DiscordPresence.applicationId();shelf=new AccountShelf(e.base);accounts=shelf.current();
         setIconImage(new ImageIcon(getClass().getResource("/vesper.png")).getImage());setDefaultCloseOperation(EXIT_ON_CLOSE);setMinimumSize(new Dimension(870,680));
         var body=new CustomTheme.Background();setContentPane(body);play.putClientProperty("launch",true);
-        var mast=new JPanel(new BorderLayout(12,0));mast.setBackground(new Color(22,22,29));
+        mast=new JPanel(new BorderLayout(12,0));
         mast.setBorder(new EmptyBorder(9,20,9,20));
         var brand=label("VESPER",20,true);brand.setIcon(new ImageIcon(getIconImage().getScaledInstance(34,34,Image.SCALE_SMOOTH)));brand.setIconTextGap(10);
-        brand.setForeground(INK);mast.setBackground(new Color(15,27,31));
+        brand.setForeground(INK);mast.setBackground(Look.base);
         mast.setBorder(new EmptyBorder(8,17,8,12));mast.add(brand,BorderLayout.WEST);
         mast.putClientProperty("mast",true);mast.add(studio.navigation(),BorderLayout.CENTER);body.add(mast,BorderLayout.NORTH);
         var main=new JPanel(new BorderLayout(0,10));main.setOpaque(false);main.setBorder(new EmptyBorder(20,24,10,24));body.add(main);
@@ -93,9 +94,10 @@ public final class Vesper extends JFrame {
         if(!p.dir().getFileName().toString().equals(prefs.getProperty("lastProfile"))){prefs.setProperty("lastProfile",p.dir().getFileName().toString());Engine.save(settingsFile,prefs);}
         refreshAccount();var prefsProfile=personal(p);
         CustomTheme.active=null;CustomTheme.style(getContentPane());studio.load(prefs);Color accent=studio.colour;
+        for(String key:List.of("ComboBox.background","Spinner.background","TextArea.background","TextField.background","TabbedPane.contentAreaColor","TabbedPane.selectedBackground"))UIManager.put(key,Look.surface);
         side.accent=accent;side.style=prefsProfile.getProperty("district",Neighborhood.styles[studio.theme%3]);cover.scene=studio.theme%3;side.repaint();cover.showProfile(p,prefsProfile,accent);play.setBackground(Color.decode(prefsProfile.getProperty("accent",String.format("#%06x",accent.getRGB()&0xffffff))));play.setForeground(play.getBackground().getRed()*.299+play.getBackground().getGreen()*.587+play.getBackground().getBlue()*.114>145?BG:Color.WHITE);list.setSelectionBackground(accent.darker().darker());
         Color shade=new Color(17+accent.getRed()/20,17+accent.getGreen()/20,19+accent.getBlue()/20);
-        UIManager.put("Panel.background",side.tint(7));UIManager.put("TabbedPane.background",side.tint(10));UIManager.put("Component.focusColor",accent);UIManager.put("ScrollPane.background",side.tint(7));getContentPane().setBackground(new Color(13,23,26));list.setBackground(shade);tabs.putClientProperty("JTabbedPane.showTabSeparators",false);tabs.putClientProperty("JTabbedPane.tabType","card");
+        UIManager.put("Panel.background",side.tint(7));UIManager.put("TabbedPane.background",side.tint(10));UIManager.put("Component.focusColor",accent);UIManager.put("ScrollPane.background",side.tint(7));getContentPane().setBackground(Look.base);mast.setBackground(Look.mix(Look.base,accent,.03f,3));list.setBackground(shade);tabs.putClientProperty("JTabbedPane.showTabSeparators",false);tabs.putClientProperty("JTabbedPane.tabType","card");
         if(studio.page.equals("Add-ons")||studio.page.equals("Settings")){
         int index=activeTab;
         boolean showContent=studio.page.equals("Add-ons");
@@ -108,14 +110,25 @@ public final class Vesper extends JFrame {
         var appearance=row();appearance.setAlignmentX(Component.LEFT_ALIGNMENT);
         appearance.add(action("Customize this profile",this::customize,this));if(!p.kind().equals("Custom"))appearance.add(action("Preset options",this::options,this));
         appearance.add(action("Open folder",()->Desktop.getDesktop().open(p.game().toFile()),this));
-        var memory=row();memory.setAlignmentX(Component.LEFT_ALIGNMENT);var ram=new JSpinner(new SpinnerNumberModel(Integer.parseInt(prefsProfile.getProperty("ram","4")),2,16,1));memory.add(label("Direct launch memory (GB)",14,true));memory.add(ram);ram.addChangeListener(ev->safe(()->{var values=personal(p);values.setProperty("ram",ram.getValue().toString());personal(p,values);}));
+        var memory=row();memory.setAlignmentX(Component.LEFT_ALIGNMENT);var ram=new JSpinner(new SpinnerNumberModel(Integer.parseInt(prefsProfile.getProperty("ram","4")),2,32,1));memory.add(label("Game memory (GB)",14,true));memory.add(ram);ram.addChangeListener(ev->safe(()->{var values=personal(p);values.setProperty("ram",ram.getValue().toString());personal(p,values);}));
+        var recommend=button("Recommend",false);long systemGb=Tuning.systemMemoryGb();
+        recommend.setToolTipText("Pick a memory limit from this computer's "+(systemGb>0?systemGb+" GB":"memory")+" and the profile's mods. More is not faster.");
+        recommend.addActionListener(ev->safe(()->{var groups=e.extras(p);int mods=Content.list(e,p,false).size();
+            int gb=Tuning.recommendedMemory(systemGb,mods,groups.contains("terrain"),groups.contains("iris"));ram.setValue(gb);
+            status.setText("Recommended "+gb+" GB for "+mods+" mods"+(systemGb>0?" on a "+systemGb+" GB computer.":"."));}));
+        memory.add(recommend);
+        var tuningRow=row();tuningRow.setAlignmentX(Component.LEFT_ALIGNMENT);tuningRow.add(label("Java tuning",14,true));
+        var collector=new JComboBox<>(Tuning.MODES);collector.setSelectedItem(Tuning.mode(prefsProfile));
+        collector.setRenderer(new DefaultListCellRenderer(){public Component getListCellRendererComponent(JList<?> l,Object v,int i,boolean sel,boolean focus){return super.getListCellRendererComponent(l,Tuning.label(String.valueOf(v)),i,sel,focus);}});
+        collector.addActionListener(ev->safe(()->{var values=personal(p);values.setProperty("collector",(String)collector.getSelectedItem());personal(p,values);status.setText("Java tuning saved for the next launch.");}));
+        tuningRow.add(collector);
         var extras=row();extras.setAlignmentX(Component.LEFT_ALIGNMENT);extras.add(action("Play Minecraft demo",()->runGame(p,true),this));
         var restore=row();restore.setAlignmentX(Component.LEFT_ALIGNMENT);restore.add(action("Restore removed preset entries",()->{if(!editable(p))return;var state=Engine.read(Content.stateFile(p));Set<String> keys=new HashSet<>();keys.add("mods/"+p.hudName());for(var m:e.chosen(p,e.extras(p)))keys.add("mods/"+m.file());for(String k:keys)if("removed".equals(state.getProperty(k)))state.remove(k);Engine.save(Content.stateFile(p),state);refresh();},this));
         var groupsView=new JPanel();groupsView.setOpaque(false);groupsView.setLayout(new BoxLayout(groupsView,BoxLayout.Y_AXIS));
         for(var group:List.of("Game","Appearance","Maintenance")){
             var block=studio.card();var fields=new JPanel();fields.setOpaque(false);fields.setLayout(new BoxLayout(fields,BoxLayout.Y_AXIS));
             block.add(label(group,18,true),BorderLayout.WEST);
-            if(group.equals("Game")){fields.add(memory);fields.add(discordToggle());fields.add(contents);fields.add(extras);}
+            if(group.equals("Game")){fields.add(memory);fields.add(tuningRow);fields.add(discordToggle());fields.add(contents);fields.add(extras);}
             if(group.equals("Appearance"))fields.add(appearance);
             if(group.equals("Maintenance"))fields.add(restore);
             block.add(fields);block.setMaximumSize(new Dimension(Integer.MAX_VALUE,block.getPreferredSize().height));groupsView.add(block);groupsView.add(Box.createVerticalStrut(10));
@@ -296,14 +309,14 @@ public final class Vesper extends JFrame {
         PerformanceChoices.presetRows(e,p,pane,installed,additions);
         pane.add(label("Preset features",15,true));
         var toggles=new LinkedHashMap<String,JCheckBox>();
-        String[][] options={{"extra-render","Better Block Entities + BadOptimizations (some PvP servers may ban you)"},{"threadtweak","ThreadTweak • thread scheduling"},{"zoom","Zoomify • adjustable in-game zoom"},{"oneclient","OneClient performance mods • ModernFix, Particle Core, ZFastNoise"},{"terrain","Distant terrain • Voxy + LOD Server Support"},{"maps","Xaero’s world map and minimap (SMP)"},{"voxy-extra","Voxy Extra settings (also enables distant terrain)"},{"iris","Iris shader support"},{"essential","Essential social features"},{"krypton","Krypton networking"},{"fast-ip-ping","Fast IP Ping"},{"fadeless","Fadeless transitions"},{"c2me-fabric","C2ME parallel chunk processing"}};
+        String[][] options={{"extra-render","Better Block Entities + BadOptimizations (some PvP servers may ban you)"},{"threadtweak","ThreadTweak • thread scheduling"},{"zoom","Zoomify • adjustable in-game zoom"},{"oneclient","Extra performance pack • Particle Core, ZFastNoise (ModernFix is in Optimal FPS)"},{"terrain","Distant terrain • Voxy + LOD Server Support"},{"maps","Xaero’s world map and minimap (SMP)"},{"voxy-extra","Voxy Extra settings (also enables distant terrain)"},{"iris","Iris shader support"},{"essential","Essential social features"},{"krypton","Krypton networking"},{"fast-ip-ping","Fast IP Ping"},{"fadeless","Fadeless transitions"},{"c2me-fabric","C2ME parallel chunk processing"}};
         for(var item:options){if(e.catalog.stream().noneMatch(m->m.group().equals(item[0])))continue;var cb=new JCheckBox(item[1],groups.contains(item[0]));toggles.put(item[0],cb);pane.add(cb);}
         var ping=e.catalog.stream().filter(m->m.slug().equals("fast-ip-ping")).findFirst().orElseThrow();
         var pingItem=installed.get(ping);
         var pingBox=toggles.get("fast-ip-ping");
         if(pingItem!=null)pingBox.setSelected(pingItem.on());
         var enablePerformance=button("Enable all standard options",false);
-        enablePerformance.addActionListener(ev->{PerformanceChoices.enableStandard(additions);toggles.get("extra-render").setSelected(false);for(String group:List.of("threadtweak","oneclient","krypton","fast-ip-ping","c2me-fabric")){
+        enablePerformance.addActionListener(ev->{PerformanceChoices.enableStandard(additions);toggles.get("extra-render").setSelected(false);for(String group:List.of("krypton","fast-ip-ping")){
             var box=toggles.get(group);if(box!=null)box.setSelected(true);
         }});
         var scroll=PerformanceChoices.scroll(pane,getWidth(),getHeight());
@@ -323,10 +336,13 @@ public final class Vesper extends JFrame {
         var state=Engine.read(Content.stateFile(p));
         if(p.hud()){
             var actions=new JPanel(new GridLayout(1,2,8,0));actions.setOpaque(false);
+            actions.setLayout(new BorderLayout(8,0));
+            var presetButtons=new JPanel(new GridLayout(1,2,8,0));presetButtons.setOpaque(false);
             for(var button:List.of(optimal,distant)){
-                actions.add(button);
+                presetButtons.add(button);
                 button.addActionListener(ev->scroll.getVerticalScrollBar().setValue(0));
             }
+            actions.add(presetButtons);actions.add(PerformanceChoices.undoButton(optimal,distant),BorderLayout.EAST);
             controls.add(actions);
             var count=label("",13,true);
             Runnable updateCount=()->count.setText(PerformanceChoices.selectionCount(additions));
@@ -345,8 +361,10 @@ public final class Vesper extends JFrame {
             if(pingBox.isSelected()!=pingItem.on())Content.change(p,pingItem,pingBox.isSelected(),false);
         }
         if(selected.contains("voxy-extra"))selected.add("terrain");
-        if(Boolean.TRUE.equals(optimal.getClientProperty("fpsApplied"))||Boolean.TRUE.equals(distant.getClientProperty("fpsApplied")))
+        if(Boolean.TRUE.equals(optimal.getClientProperty("fpsApplied"))||Boolean.TRUE.equals(distant.getClientProperty("fpsApplied"))){
+            selected.add("fps-defaults");
             PerformanceChoices.restoreFpsGroups(e,p,selected);
+        }
         e.extras(p,selected);
         var picks=new ArrayList<Engine.Mod>();
         for(var entry:additions.entrySet()){
@@ -520,13 +538,24 @@ public final class Vesper extends JFrame {
     }
     public static void main(String[] args)throws Exception{
         watchLauncher();
+        Look.installFonts();
         com.formdev.flatlaf.FlatDarkLaf.setup();
+        Look.trackFocusSource();
+        UIManager.put("defaultFont",Look.font(13,false));
+        UIManager.put("ScrollPane.smoothScrolling",true);
+        UIManager.put("ScrollBar.showButtons",false);UIManager.put("ScrollBar.thumbInsets",new Insets(2,2,2,2));
+        UIManager.put("ScrollBar.track",new Color(0,0,0,0));
+        UIManager.put("Component.innerFocusWidth",0);UIManager.put("Component.focusWidth",1);
+        UIManager.put("TextComponent.arc",10);UIManager.put("CheckBox.arc",6);
+        UIManager.put("PopupMenu.borderCornerRadius",10);UIManager.put("Popup.dropShadowPainted",true);
+        UIManager.put("ToolTip.background",new Color(36,32,50));UIManager.put("ToolTip.foreground",INK);
+        UIManager.put("Component.accentColor",PURPLE);UIManager.put("ProgressBar.arc",999);
         for(String key:List.of("ComboBox.background","Spinner.background","TextArea.background","TextField.background","Viewport.background","TabbedPane.contentAreaColor"))UIManager.put(key,Look.surface);
         UIManager.put("TextArea.foreground",INK);UIManager.put("TabbedPane.selectedBackground",Look.surface);
-        UIManager.put("TabbedPane.underlineColor",new Color(115,229,194));UIManager.put("TabbedPane.tabHeight",40);
-        UIManager.put("ScrollBar.width",9);UIManager.put("ScrollBar.thumbArc",12);
-        UIManager.put("Component.arc",5);UIManager.put("Button.arc",5);
-        UIManager.put("Component.focusColor",new Color(115,229,194));UIManager.put("Panel.background",BG);
+        UIManager.put("TabbedPane.underlineColor",PURPLE);UIManager.put("TabbedPane.tabHeight",40);
+        UIManager.put("ScrollBar.width",10);UIManager.put("ScrollBar.thumbArc",999);
+        UIManager.put("Component.arc",10);UIManager.put("Button.arc",10);
+        UIManager.put("Component.focusColor",PURPLE);UIManager.put("Panel.background",BG);
         UIManager.put("OptionPane.background",BG);UIManager.put("Label.foreground",INK);
         Path current=Mac.active?Mac.support.resolve("Vesper"):Path.of(System.getProperty("user.home"),".vesper-client");
         final Path home;

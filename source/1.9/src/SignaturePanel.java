@@ -23,9 +23,10 @@ final class SignaturePanel extends JPanel {
             if(cover==null||!plainCover)t.panel(g,w,h);
             g.dispose();return;
         }
-        g.clip(new RoundRectangle2D.Double(0,0,w,h,9,9));
-        g.setPaint(new GradientPaint(0,h,new Color(14,31,36),w,0,accent.darker().darker()));g.fillRect(0,0,w,h);
-        if(cover!=null){Look.crop(g,cover,w,h);g.setColor(new Color(8,17,21,155));g.fillRect(0,0,w,h);}
+        g.clip(new RoundRectangle2D.Double(0,0,w,h,Look.RADIUS,Look.RADIUS));
+        var floor=Look.mix(Look.base,accent,.06f,4);
+        g.setPaint(new GradientPaint(0,h,floor,w,0,Look.mix(Look.base,accent,.42f,0)));g.fillRect(0,0,w,h);
+        if(cover!=null){Look.crop(g,cover,w,h);g.setColor(Look.alpha(Look.base,155));g.fillRect(0,0,w,h);}
         else{
             int baseline=h*(5+motif%3)/9;
             for(int layer=0;layer<4;layer++){
@@ -35,7 +36,7 @@ final class SignaturePanel extends JPanel {
                     ridge.lineTo(k*w/12.0,baseline+rise+layer*h*.07);
                 }
                 ridge.lineTo(w,h);ridge.closePath();
-                g.setColor(new Color(10+layer*3,33+layer*2,40+layer*2,195));g.fill(ridge);
+                g.setColor(Look.alpha(Look.mix(Look.base,accent,.05f+layer*.02f,layer*3),200));g.fill(ridge);
                 g.setColor(new Color(accent.getRed(),accent.getGreen(),accent.getBlue(),72-layer*10));g.draw(ridge);
             }
         }

@@ -45,6 +45,8 @@ final class Tuning {
                 "-XX:+ParallelRefProcEnabled",
                 "-XX:+UseStringDeduplication"));
         }
+        // Java 25 packs object headers into 8 bytes: less memory and less collector work.
+        if(javaFeature>=25)args.add("-XX:+UseCompactObjectHeaders");
         // Mods sometimes call System.gc(), which forces a full pause mid-game.
         args.add("-XX:+DisableExplicitGC");
         // Java writes timing counters to a memory-mapped file; on slow disks that stalls frames.
@@ -71,7 +73,8 @@ final class Tuning {
         if(shaders)want+=1;
         if(systemGb<=0)return Math.min(want,4);
         // Leave room for the operating system, the GPU driver and the launcher itself.
-        int cap=(int)Math.max(2,Math.min(systemGb/2,systemGb-4));
+        // Never more than half; on 8 GB machines 3 GB keeps Windows and the browser responsive.
+        int cap=(int)(systemGb<=8?Math.max(2,Math.min(3,systemGb/2)):systemGb/2);
         return (int)Math.clamp(want,2,Math.max(2,cap));
     }
 }

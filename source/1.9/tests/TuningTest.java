@@ -14,7 +14,8 @@ class TuningTest {
             if(proc.waitFor()!=0||out.contains("Ignoring option")||out.contains("Unrecognized"))
                 throw new AssertionError(mode+" on Java "+feature+":\n"+out);
         }
-        if(Tuning.recommendedMemory(8,20,false,false)!=4)throw new AssertionError("8 GB computer");
+        if(Tuning.recommendedMemory(8,20,false,false)!=3)throw new AssertionError("8 GB computer");
+        if(Tuning.recommendedMemory(16,20,false,false)!=4)throw new AssertionError("16 GB computer");
         if(Tuning.recommendedMemory(4,20,false,false)!=2)throw new AssertionError("4 GB computer");
         if(Tuning.recommendedMemory(32,150,true,true)!=9)throw new AssertionError("large profile");
         if(Tuning.recommendedMemory(16,40,true,false)!=6)throw new AssertionError("distant terrain");

@@ -8,7 +8,7 @@ final class Neighborhood extends JPanel {
     Color accent=Vesper.PURPLE;
     String style=styles[0];
     Neighborhood(){super(new BorderLayout(0,16));setOpaque(false);setBorder(BorderFactory.createEmptyBorder(19,12,12,12));}
-    Color tint(int level){return new Color(18+accent.getRed()*level/100,31+accent.getGreen()*level/100,36+accent.getBlue()*level/100);}
+    Color tint(int level){var b=Look.base;return new Color(Math.min(255,b.getRed()+accent.getRed()*level/100),Math.min(255,b.getGreen()+accent.getGreen()*level/100),Math.min(255,b.getBlue()+accent.getBlue()*level/100));}
     protected void paintComponent(Graphics raw){
         var g=Look.brush(raw);int w=getWidth(),h=getHeight();Color rail=tint(7);
         g.clip(new RoundRectangle2D.Double(0,0,w,h,20,20));g.setColor(rail);g.fillRect(0,0,w,h);
