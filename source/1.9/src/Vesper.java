@@ -62,8 +62,8 @@ public final class Vesper extends JFrame {
         for(String key:List.of("Component.borderColor","Button.borderColor","PopupMenu.borderColor","Separator.foreground","ScrollBar.thumb","TitlePane.borderColor"))UIManager.put(key,line);
         UIManager.put("Button.background",card);UIManager.put("Button.foreground",INK);UIManager.put("Button.hoverBackground",Look.mix(card,Color.WHITE,.06f,0));UIManager.put("Button.pressedBackground",Look.mix(card,Color.WHITE,.10f,0));
         UIManager.put("Button.hoverBorderColor",Look.mix(line,accent,.45f,0));
-        UIManager.put("Button.default.background",accent);UIManager.put("Button.default.foreground",Look.on(accent));UIManager.put("Button.default.borderColor",accent);
-        UIManager.put("Button.default.hoverBackground",Look.mix(accent,Color.WHITE,.12f,0));UIManager.put("Button.default.focusedBackground",accent);UIManager.put("Button.default.boldText",true);
+        // Button.default.* is left to FlatLaf: it caches part of those colours per look and feel,
+        // so changing them here could pair dark text with a dark fill (a blank-looking button).
         UIManager.put("Component.focusColor",accent);UIManager.put("Component.focusedBorderColor",Look.mix(line,accent,.6f,0));UIManager.put("Component.accentColor",accent);
         UIManager.put("CheckBox.icon.selectedBackground",accent);UIManager.put("CheckBox.icon.selectedBorderColor",accent);UIManager.put("CheckBox.icon.checkmarkColor",Look.on(accent));
         UIManager.put("CheckBox.icon.background",card);UIManager.put("CheckBox.icon.borderColor",Look.mix(line,Color.WHITE,.12f,0));

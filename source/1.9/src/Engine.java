@@ -300,6 +300,14 @@ final class Engine {
         }
         for(Mod m:selected)if(!verified.containsKey(m.file))verified.setProperty(m.file,stamp(m,mods.resolve(m.file)));
         for(Mod m:catalog)if(Content.active(controls,m.file)&&!wanted.contains(m.file)&&previous.containsKey(m.file)){Path dst=mods.resolve(m.file);if(Files.exists(dst)&&hash(dst).equals(m.hash))Files.delete(dst);}
+        // Files Vesper placed for an older catalog (a mod updated to a new version) are no
+        // longer catalog entries: move them out so the old and new versions never load together.
+        var catalogFiles=new HashSet<String>();for(Mod m:catalog)catalogFiles.add(m.file);
+        for(String name:previous.stringPropertyNames()){
+            if(wanted.contains(name)||catalogFiles.contains(name)||!RestorePoints.safe(name))continue;
+            Path old=mods.resolve(name);
+            if(Files.isRegularFile(old)){Path retired=Files.createDirectories(p.dir.resolve("retired-mods"));Files.move(old,retired.resolve(name),StandardCopyOption.REPLACE_EXISTING);}
+        }
         if(!verified.equals(previous))save(manifest,verified);
     }
     List<Path> importSources(Path source)throws IOException{

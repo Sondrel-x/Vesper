@@ -37,6 +37,15 @@ install in place: profiles, accounts, worlds and settings stay where they are.
 - Nightfall from Preview 01 is gone: Tide is the default again, and Solstice,
   Ion and fully custom themes with background images are unchanged.
 
+## Fixed in Preview 04
+- **"Multiple installed JARs provide ..." on launch.** When Vesper updated
+  preset mods to newer versions, the old copies could stay next to the new ones.
+  Vesper now cleans this up automatically before launch: it keeps the version
+  the preset wants (or the newest) and moves the extras to `duplicate-mods` in
+  the profile folder, so nothing is deleted. Auto-fix does the same first, and
+  presets no longer leave old versions behind when a mod updates.
+- Error dialogs no longer show a blank button.
+
 ## New in Preview 03: performance booster rebuild
 - **Vesper reads your hardware**: CPU and threads, memory, every graphics chip
   with its video memory and whether it's integrated or dedicated, OS, Java,
