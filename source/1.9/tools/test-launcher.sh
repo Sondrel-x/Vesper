@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Compile the launcher and run the launcher unit tests that need no 1.6 base installer.
+# Vendor jars (FlatLaf, Gson, Fabric Loader) are fetched once into ~/.cache/vesper-dev/vendor.
+set -euo pipefail
+mixed(){ if command -v cygpath >/dev/null; then cygpath -m "$1"; else printf %s "$1"; fi; }
+base="$(mixed "$(cd "$(dirname "$0")/.." && pwd)")"
+V="$(mixed "${VESPER_DEV_CACHE:-$HOME/.cache/vesper-dev}/vendor")"; mkdir -p "$V"
+sep=":"; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) sep=";";; esac
+for u in https://repo1.maven.org/maven2/com/formdev/flatlaf/3.6.1/flatlaf-3.6.1.jar \
+         https://repo1.maven.org/maven2/com/formdev/flatlaf-fonts-inter/4.1/flatlaf-fonts-inter-4.1.jar \
+         https://repo1.maven.org/maven2/com/google/code/gson/gson/2.13.2/gson-2.13.2.jar \
+         https://maven.fabricmc.net/net/fabricmc/fabric-loader/0.16.14/fabric-loader-0.16.14.jar; do
+  [ -s "$V/$(basename "$u")" ] || curl -fsSL "$u" -o "$V/$(basename "$u")"
+done
+work="$(mktemp -d)"; raw="$work"; work="$(mixed "$work")"; trap 'rm -rf "$raw"' EXIT
+javac --release 21 -proc:none -encoding UTF-8 -nowarn -cp "$V/*" -d "$work/c" "$base"/src/*.java 2>&1 | grep -v '^Note:' || true
+tests="${*:-GpuRendererTest TuningTest BoosterTest}"
+for t in $tests; do javac --release 21 -proc:none -nowarn -cp "$work/c$sep$V/*" -d "$work/t" "$base/tests/$t.java"; done
+for t in $tests; do java -ea -Djava.awt.headless=true -cp "$work/t$sep$work/c$sep$base/resources$sep$V/*" "$t"; done
+echo "Launcher tests passed: $tests"
