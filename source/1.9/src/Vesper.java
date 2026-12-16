@@ -154,7 +154,19 @@ public final class Vesper extends JFrame {
                     fields.add(gpu);
                 }fields.add(discordToggle());fields.add(contents);fields.add(extras);}
             if(group.equals("Appearance"))fields.add(appearance);
-            if(group.equals("Maintenance"))fields.add(restore);
+            if(group.equals("Maintenance")){fields.add(restore);
+                var bisect=row();bisect.setAlignmentX(Component.LEFT_ALIGNMENT);
+                if(!Bisect.running(p))bisect.add(action("Find a broken mod",()->{if(!editable(p))return;
+                    if(JOptionPane.showConfirmDialog(this,"Vesper will switch off half of the mods you added, you play, and you say whether the problem is still there.\nAfter a few rounds it names the mod. Your mods are put back at the end.","Find a broken mod",JOptionPane.OK_CANCEL_OPTION)!=0)return;
+                    String m=Bisect.start(e,p);refresh();JOptionPane.showMessageDialog(this,m);},this));
+                else{
+                    bisect.add(label("Finding a broken mod:",14,true));
+                    bisect.add(action("Problem still happens",()->{if(!editable(p))return;String m=Bisect.answer(e,p,true);refresh();JOptionPane.showMessageDialog(this,m);},this));
+                    bisect.add(action("Problem is gone",()->{if(!editable(p))return;String m=Bisect.answer(e,p,false);refresh();JOptionPane.showMessageDialog(this,m);},this));
+                    bisect.add(action("Stop and restore",()->{if(!editable(p))return;Bisect.stop(e,p);refresh();status.setText("Mods restored.");},this));
+                }
+                fields.add(bisect);
+            }
             if(group.equals("Worlds")){
                 var worlds=row();worlds.setAlignmentX(Component.LEFT_ALIGNMENT);
                 worlds.add(action("Back up worlds",()->{if(!editable(p))return;work("Backing up worlds…",updates->"Saved "+Worlds.backup(p,updates).getFileName()+".");},this));
