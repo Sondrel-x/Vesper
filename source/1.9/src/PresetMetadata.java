@@ -3,7 +3,7 @@
 final class PresetMetadata {
     static final com.google.gson.JsonObject data=com.google.gson.JsonParser.parseString("""
 {"fabric-api":{"id":"fabric-api","version":"0.141.7+1.21.11"},
-"sodium":{"id":"sodium","version":"0.8.15+mc1.21.11","breaks":{"embeddium":"*","optifabric":"*","canvas":"*","vulkanmod":"*","optimalaim":"<2.0.0","sodium-blendingregistry":"*","ocrenderfix_sodium":"*","betterfpsdist":"<=1.21-4.5","bobby":"<5.2.4","chunksfadein":"<2.0.2-1.21.2","cull-less-leaves":"<=1.3.0","cullleaves":"<=3.4.0-fabric","custom_hud":"<3.4.2","farsight":"<=1.21-4.3","iceberg":"<1.2.7","iris":"<=1.10.7","movingelevators":"<=1.4.7","notenoughcrashes":"<4.4.8","noxesium":"<2.3.3","reeses-sodium-options":"<2.0.2","fabric-api":"<0.140.0","sodium-extra":"<0.8.0","audio_engine_tweaks":"<1.2.12","sspb":"<6.0.0","moreculling":"<1.6.0-beta.2","simply-no-shading":"<7.6.2","betterend":"<=21.0.11","enchanteds_sodium_options":"<1.0.1"}},
+"sodium":{"id":"sodium","version":"0.8.12+mc1.21.11","breaks":{"embeddium":"*","optifabric":"*","canvas":"*","vulkanmod":"*","optimalaim":"<2.0.0","sodium-blendingregistry":"*","ocrenderfix_sodium":"*","betterfpsdist":"<=1.21-4.5","bobby":"<5.2.4","chunksfadein":"<2.0.2-1.21.2","cull-less-leaves":"<=1.3.0","cullleaves":"<=3.4.0-fabric","custom_hud":"<3.4.2","farsight":"<=1.21-4.3","iceberg":"<1.2.7","iris":"<=1.10.6","movingelevators":"<=1.4.7","notenoughcrashes":"<4.4.8","noxesium":"<2.3.3","reeses-sodium-options":"<2.0.2","fabric-api":"<0.140.0","sodium-extra":"<0.8.0","audio_engine_tweaks":"<1.2.12","sspb":"<6.0.0","moreculling":"<1.6.0-beta.2","simply-no-shading":"<7.6.2","betterend":"<=21.0.11","enchanteds_sodium_options":"<1.0.1"}},
 "lithium":{"id":"lithium","version":"0.21.4+mc1.21.11","breaks":{"optifabric":"*"}},
 "ferrite-core":{"id":"ferritecore","version":"8.2.0","breaks":{"hydrogen":"<=0.3"}},
 "immediatelyfast":{"id":"immediatelyfast","version":"1.14.4+1.21.11"},
@@ -53,7 +53,7 @@ final class PresetMetadata {
 "exordium":{"id":"exordium","version":"2.1.1","breaks":{"tlskincape":"*","ichor":"*"}},
 "perceptiframe":{"id":"perceptiframe","version":"2.0.0"},
 "ayg7iYUG":{"id":"fpsflow","version":"1.8.3"},
-"sodium-extra":{"id":"sodium-extra","version":"0.9.6+mc1.21.11","breaks":{"iris":"<1.7.0","reeses-sodium-options":"<1.8.4"}},
+"sodium-extra":{"id":"sodium-extra","version":"0.9.1+mc1.21.11","breaks":{"iris":"<1.7.0","reeses-sodium-options":"<1.8.4"}},
 "entity-view-distance":{"id":"entity-view-distance","version":"1.7.1+1.21.11"},
 "block-entity-rd":{"id":"blockentitydistance","version":"1.0.0"},
 "better-biome-blend":{"id":"betterbiomeblend","version":"1.4.0"},
