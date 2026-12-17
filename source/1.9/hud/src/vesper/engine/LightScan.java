@@ -31,10 +31,13 @@ public final class LightScan {
         }
     }
 
-    public static void report(JsonObject entry){
+    static Modules.State report(JsonObject entry,Modules.State state){
         entry.addProperty("chunksHandled",chunksHandled);
         entry.addProperty("sectionsVisited",sectionsVisited);
         entry.addProperty("sectionsSkipped",sectionsSkipped);
         entry.addProperty("failed",failed);
+        if(failed)return new Modules.State(false,"light scan failed");
+        if(chunksHandled==0)return new Modules.State(false,"awaiting light chunks");
+        return state;
     }
 }

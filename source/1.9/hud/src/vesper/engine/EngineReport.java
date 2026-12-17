@@ -50,6 +50,7 @@ public final class EngineReport implements ClientModInitializer{
                 else if(!far.observed())state=new Modules.State(false,"awaiting Voxy traversal and readback");
                 far.report(entry);
             }
+            if(id.equals("lightscan")&&state.on())state=LightScan.report(entry,state);
             if(id.equals("entityvis")&&state.on())EntityVis.report(entry);
             if(id.equals("renderstack")&&state.on())RenderStack.report(entry);
             entry.addProperty("state",state.label());
@@ -95,7 +96,7 @@ public final class EngineReport implements ClientModInitializer{
         states.forEach((id,s)->line.add(id+"="+s.label()+" ("+s.reason()+")"));
         System.out.println("Vesper engine: "+line.setEmptyValue("no modules"));
         write(path,states,budget,light);
-        if(budget!=null||light!=null||FarBudgetHook.counters()!=null||states.get("entityvis").on()||states.get("renderstack").on()||states.get("cullreuse").on()){
+        if(budget!=null||light!=null||states.get("lightscan").on()||FarBudgetHook.counters()!=null||states.get("entityvis").on()||states.get("renderstack").on()||states.get("cullreuse").on()){
             TaskBudget counters=budget;
             LightBudget lightCounters=light;
             // The local harness archives this file after process exit. No per-frame file I/O.

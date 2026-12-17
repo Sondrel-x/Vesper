@@ -5,7 +5,7 @@ import net.fabricmc.loader.api.FabricLoader;
 
 public final class Modules{
     private Modules(){}
-    static { assert LightScanCheck.run(); }
+
     public static final List<Module> ALL=List.of(
         new Module("cullreuse","Sodium rotation culling cache",Set.of("iris","nvidium","vulkanmod"),false,Optional.empty()),
         new Module("taskbudget","Terrain packet budget",Set.of(),false,Optional.empty()),

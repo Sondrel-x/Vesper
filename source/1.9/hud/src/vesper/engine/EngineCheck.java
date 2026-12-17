@@ -55,6 +55,7 @@ public final class EngineCheck{
             TaskBudgetCheck.run();
             CullReuseCheck.run(plugin);
             LightBudgetCheck.run(plugin);
+            LightScanCheck.run();
             FarBudgetCheck.run(plugin);
             EntityVisCheck.run();
         }finally{System.setProperties(original);}
