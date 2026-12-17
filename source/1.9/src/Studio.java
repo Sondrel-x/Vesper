@@ -216,7 +216,7 @@ final class Studio {
             tile.add(actions,BorderLayout.SOUTH);
             tile.putClientProperty("filter",(profile.name()+" "+profile.loader()+" "+profile.version()).toLowerCase(Locale.ROOT));rows.add(tile);
         }
-        var results=sheet();results.add(rows,BorderLayout.NORTH);
+        var results=gridHolder(rows,3,1020);results.add(rows,BorderLayout.NORTH);
         var empty=Vesper.label("No matching profiles.",14,false);empty.setVisible(false);results.add(empty);
         filter.getDocument().addDocumentListener(new javax.swing.event.DocumentListener(){
             void update(){String query=filter.getText().strip().toLowerCase(Locale.ROOT);int hits=0;for(var c:rows.getComponents())if(c instanceof JPanel row){
@@ -224,6 +224,19 @@ final class Studio {
             }empty.setVisible(hits==0);rows.revalidate();rows.repaint();}
             public void insertUpdate(javax.swing.event.DocumentEvent e){update();}public void removeUpdate(javax.swing.event.DocumentEvent e){update();}public void changedUpdate(javax.swing.event.DocumentEvent e){update();}
         });library.add(Look.scroll(results));return library;
+    }
+    static JPanel gridHolder(JPanel grid,int columns,int breakpoint){
+        var layout=(GridLayout)grid.getLayout();
+        var holder=new PerformancePage.Fit(){
+            @Override public Dimension getPreferredSize(){
+                // Measure all rows before the viewport decides whether to scroll.
+                int width=getParent() instanceof JViewport v?v.getWidth():getWidth();
+                layout.setColumns(width<breakpoint?2:columns);
+                return super.getPreferredSize();
+            }
+        };
+        holder.setOpaque(false);
+        return holder;
     }
     JPanel identity()throws Exception{
         boolean connected=Files.isRegularFile(app.accounts.vault());
