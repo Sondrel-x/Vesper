@@ -57,6 +57,7 @@ public final class EngineCheck{
             LightBudgetCheck.run(plugin);
             FarBudgetCheck.run(plugin);
             EntityVisCheck.run();
+            EntityGlowCheck.run(plugin);
         }finally{System.setProperties(original);}
         System.out.println("Vesper engine modules verified.");
     }

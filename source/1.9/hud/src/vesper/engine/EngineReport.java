@@ -52,6 +52,7 @@ public final class EngineReport implements ClientModInitializer{
             }
             if(id.equals("entityvis")&&state.on())EntityVis.report(entry);
             if(id.equals("renderstack")&&state.on())RenderStack.report(entry);
+            if(id.equals("entityglow")&&state.on())EntityGlow.report(entry);
             entry.addProperty("state",state.label());
             entry.addProperty("reason",state.reason());
             modules.add(id,entry);
