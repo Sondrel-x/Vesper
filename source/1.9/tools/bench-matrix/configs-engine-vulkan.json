@@ -1,0 +1,41 @@
+{
+ "configs": [
+  {
+   "setup_file": "lineups/vulkan-plus.json",
+   "exclude": [
+    "AANobbMI",
+    "EIa1eiMm",
+    "PtjYWJkn"
+   ],
+   "name": "vulkan-noengine",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly"
+   },
+   "note": "build both jars with tools/build-engine.sh (branch claude/engine-standalone or later)"
+  },
+  {
+   "setup_file": "lineups/vulkan-plus.json",
+   "exclude": [
+    "AANobbMI",
+    "EIa1eiMm",
+    "PtjYWJkn"
+   ],
+   "name": "vulkan-engine",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly",
+    "vesper.engine.taskbudget": "on",
+    "vesper.engine.lightbudget": "on"
+   },
+   "note": "build both jars with tools/build-engine.sh (branch claude/engine-standalone or later)"
+  }
+ ]
+}

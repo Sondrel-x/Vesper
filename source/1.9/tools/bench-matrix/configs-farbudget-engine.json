@@ -1,0 +1,84 @@
+{
+ "configs": [
+  {
+   "name": "far-spin-off",
+   "setup": "far",
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "spin",
+    "vesper.bench.flySpeed": "16",
+    "vesper.adaptiveTerrain": "4",
+    "vesper.targetFps": "240",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off"
+   },
+   "note": "Shipped adaptive threads",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ]
+  },
+  {
+   "name": "far-spin-on",
+   "setup": "far",
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "spin",
+    "vesper.bench.flySpeed": "16",
+    "vesper.adaptiveTerrain": "4",
+    "vesper.targetFps": "240",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "on"
+   },
+   "note": "Paced Voxy requests",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ]
+  },
+  {
+   "name": "far-fly-off",
+   "setup": "far",
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly",
+    "vesper.bench.flySpeed": "16",
+    "vesper.adaptiveTerrain": "4",
+    "vesper.targetFps": "240",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off"
+   },
+   "note": "Shipped adaptive threads",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ]
+  },
+  {
+   "name": "far-fly-on",
+   "setup": "far",
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly",
+    "vesper.bench.flySpeed": "16",
+    "vesper.adaptiveTerrain": "4",
+    "vesper.targetFps": "240",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "on"
+   },
+   "note": "Paced Voxy requests",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ]
+  }
+ ]
+}
