@@ -5,7 +5,9 @@ import net.fabricmc.loader.api.FabricLoader;
 
 public final class Modules{
     private Modules(){}
-    public static final List<Module> ALL=List.of();
+    public static final List<Module> ALL=List.of(
+        new Module("taskbudget","Terrain packet budget",Set.of(),false,Optional.empty())
+    );
     public record State(boolean on,String reason){
         String label(){return on?"on":"off";}
     }

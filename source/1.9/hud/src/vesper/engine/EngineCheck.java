@@ -35,6 +35,18 @@ public final class EngineCheck{
                 {"modules":{"particles":{"state":"off","reason":"provided by particle_core"}}}
                 """)));
             check(EngineReport.json(Map.of()).equals(JsonParser.parseString("{\"modules\":{}}")));
+
+            System.clearProperty(master);
+            Module task=Modules.ALL.stream().filter(module->module.id().equals("taskbudget")).findFirst().orElseThrow();
+            String taskMixin="vesper.engine.mixin.taskbudget.PacketApplyBatcherMixin";
+            check(plugin.shouldApplyMixin("net.minecraft.class_11980",taskMixin)
+                    =="on".equals(System.getProperty(master+".taskbudget")));
+            for(String mode:List.of("auto","off","on")){
+                System.setProperty(master+".taskbudget",mode);
+                var state=Modules.state(task,id->false);
+                check(plugin.applies(taskMixin,Map.of(task.id(),state))==mode.equals("on"));
+            }
+            TaskBudgetCheck.run();
         }finally{System.setProperties(original);}
         System.out.println("Vesper engine modules verified.");
     }
