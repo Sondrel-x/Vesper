@@ -5,7 +5,6 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.ref.WeakReference;
 import net.minecraft.class_310;
-import vesper.hud.Benchmark;
 
 /** No Voxy linkage when the experiment is off. Only the render thread mutates the policy. */
 public final class FarBudgetHook {
@@ -51,7 +50,7 @@ public final class FarBudgetHook {
             }
             boolean playing=mc.field_1687!=null&&mc.field_1724!=null&&mc.field_1755==null
                     &&mc.method_18506()==null&&!mc.method_1493()&&!(boolean)hook.flawless.invokeExact();
-            return hook.budget.admit(stock,System.nanoTime(),playing,Benchmark.running());
+            return hook.budget.admit(stock,System.nanoTime(),playing,benchRunning());
         } catch(Throwable e) {
             if(e instanceof Error error&&!(error instanceof LinkageError))throw error;
             hook.budget.failure="Voxy guard unavailable: "+e;
@@ -63,5 +62,15 @@ public final class FarBudgetHook {
         var hook=active;
         if(hook!=null&&hook.owner.get()==source&&hook.budget.failure==null)hook.budget.readback(count);
         return count;
+    }
+    // The HUD's benchmark, looked up by name: Vesper Engine is its own mod and must load without the HUD (counters only).
+    private static final java.lang.invoke.MethodHandle BENCH=benchHandle();
+    private static java.lang.invoke.MethodHandle benchHandle(){
+        try{return java.lang.invoke.MethodHandles.publicLookup().findStatic(Class.forName("vesper.hud.Benchmark"),"running",java.lang.invoke.MethodType.methodType(boolean.class));}
+        catch(ReflectiveOperationException|LinkageError absent){return null;}
+    }
+    private static boolean benchRunning(){
+        if(BENCH==null)return false;
+        try{return (boolean)BENCH.invokeExact();}catch(Throwable t){return false;}
     }
 }

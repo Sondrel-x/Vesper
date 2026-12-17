@@ -1,4 +1,4 @@
-package vesper.hud;
+package vesper.engine;
 
 import java.lang.reflect.*;
 
@@ -24,7 +24,7 @@ public final class AdaptiveTerrain {
     private static long windowStart,lastFrame,worst;private static int frames,good,current,calm;
     private static double lastX=Double.NaN,lastZ;
 
-    /** Called once per rendered HUD frame on the render thread. */
+    /** Called once per rendered frame on the render thread (Vesper Engine frame hook). */
     public static void frame(){
         if(off)return;
         // The optional request controller leaves the configured pool steady. Voxy's
@@ -45,7 +45,7 @@ public final class AdaptiveTerrain {
         if(!ready&&!resolve())return;
         Object voxy=instance.invoke(null);
         if(voxy==null)return; // Not in a world yet.
-        var mc=Hud.game();var player=mc.field_1724;
+        var mc=net.minecraft.class_310.method_1551();var player=mc.field_1724;
         if(player==null||mc.field_1755!=null){lastX=Double.NaN;return;} // Menus: leave threads as they are.
         double x=player.method_23317(),z=player.method_23321();
         double speed=Double.isNaN(lastX)?0:Math.hypot(x-lastX,z-lastZ); // blocks per second
