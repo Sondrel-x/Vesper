@@ -11,16 +11,22 @@ public final class AutoRulesCheck {
 
     static void run() {
         var gpu = AutoRules.Gpu.classify("Intel", "Intel UHD Graphics 630");
+        check(AutoRules.Gpu.classify("ATI Technologies Inc.", "AMD Radeon(TM) Graphics")
+                .equals(new AutoRules.Gpu("AMD", "integrated")));
+        check(AutoRules.Gpu.classify("ATI Technologies Inc.", "AMD Radeon RX 6600")
+                .equals(new AutoRules.Gpu("AMD", "unknown")));
         var sodium = new AutoRules.Facts(4, gpu, Set.of("sodium", "voxy")::contains);
         var vulkan = new AutoRules.Facts(12, AutoRules.Gpu.UNKNOWN, id -> true);
         var sample = new AutoRules.Rule(true, "small integrated", f ->
                 f.processors() <= 4 && f.previousGpu().type().equals("integrated"));
         check(sample.decide("sample", sodium).on());
+        var unknown = new AutoRules.Facts(4, AutoRules.Gpu.UNKNOWN, sodium.loaded());
+        check(!sample.decide("sample", unknown).on());
         check(!sample.decide("sample", vulkan).on());
         check(AutoRules.TABLE.get("farbudget").decide("farbudget", sodium).reason().contains("unverified"));
         check(AutoRules.TABLE.get("farbudget").decide("farbudget", vulkan).reason().contains("unmatched"));
         check(AutoRules.TABLE.get("lightbudget").decide("lightbudget", sodium).reason().contains("unmatched"));
-        check(Modules.ALL.size() == AutoRules.TABLE.size());
+        check(AutoRules.TABLE.keySet().equals(Set.copyOf(Modules.ALL.stream().map(Module::id).toList())));
         for (Module module : Modules.ALL) {
             var rule = AutoRules.TABLE.get(module.id());
             check(!rule.verified());

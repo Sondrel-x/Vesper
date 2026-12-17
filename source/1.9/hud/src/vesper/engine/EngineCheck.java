@@ -52,6 +52,7 @@ public final class EngineCheck{
                 var state=Modules.state(task,id->false);
                 check(plugin.applies(taskMixin,Map.of(task.id(),state))==mode.equals("on"));
             }
+            AutoRulesCheck.run();
             TaskBudgetCheck.run();
             CullReuseCheck.run(plugin);
             LightBudgetCheck.run(plugin);

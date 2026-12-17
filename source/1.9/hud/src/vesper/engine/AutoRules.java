@@ -20,8 +20,11 @@ final class AutoRules {
             if (v.contains("intel")) return new Gpu("Intel",
                     r.contains("uhd graphics") || r.contains("hd graphics") || r.contains("iris")
                             ? "integrated" : "unknown");
-            if (v.contains("amd") || v.contains("advanced micro devices"))
-                return new Gpu("AMD", "unknown");
+            if (v.contains("amd") || v.contains("advanced micro devices") || v.contains("ati technologies")) {
+                boolean apu = r.contains("radeon") && (r.contains("ryzen") || r.contains("apu")
+                        || r.equals("amd radeon(tm) graphics") || r.equals("amd radeon graphics"));
+                return new Gpu("AMD", apu ? "integrated" : "unknown");
+            }
             return UNKNOWN;
         }
 
@@ -54,6 +57,8 @@ final class AutoRules {
         }
     }
 
+    // Previous GPU is diagnostic only (optional, possibly stale render report).
+    // GPU-specific rules must require positive current evidence and fail closed on UNKNOWN.
     // Candidate populations only. Verification requires evidence before enabling any row.
     static final Map<String, Rule> TABLE = Map.of(
         "cullreuse", new Rule(false, "Sodium", f -> f.renderer().equals("Sodium")),
