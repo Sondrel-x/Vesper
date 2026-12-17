@@ -22,7 +22,7 @@ public final class Benchmark{
      *  (where stutter shows). Same start, heading and speed every run. */
     private static final double FLY_SPEED=Double.parseDouble(System.getProperty("vesper.bench.flySpeed","16")); // blocks per second
     private static double flyX,flyY,flyZ,flyDist;
-    private static long flyLast,flyHeld;
+    private static long flyLast,flyHeld,nextBeat;
     private static String scene;
     private static boolean f3,previousF3;
     private static Random particles;
@@ -54,7 +54,7 @@ public final class Benchmark{
         opens.clear();closes.clear();
         if(spin){yaw=p.method_36454();pitch=p.method_36455();}
         collectors=ManagementFactory.getGarbageCollectorMXBeans();
-        frames=new long[20000];count=0;heapSum=heapMax=0;measuring=false;shotTaken=false;
+        frames=new long[20000];count=0;nextBeat=0;heapSum=heapMax=0;measuring=false;shotTaken=false;
         started=System.nanoTime();
         say("Benchmark started. "+(spin?"Camera spinning":menus?"Cycling inventory":fly?"Flying through new terrain":"Play normally")+" for "+LENGTH/SECOND+" seconds.");
     }
@@ -92,6 +92,11 @@ public final class Benchmark{
             else if(measuring)flyHeld+=dt;
             p.method_31549().field_7479=true;p.method_36456(-90f);p.method_36457(0f);p.method_18800(0,0,0);
             p.method_5814(flyX+flyDist,flyY,flyZ);
+        }
+        // Progress line every 30 s: long, quiet runs (soak, slow flight) otherwise look frozen to log-watching runners.
+        if(elapsed>=nextBeat){
+            if(nextBeat>0)System.out.println(String.format(java.util.Locale.ROOT,"Vesper benchmark: %d s%s",elapsed/SECOND,fly?String.format(java.util.Locale.ROOT,", %.0f blocks flown",flyDist):""));
+            nextBeat=(elapsed/(30*SECOND)+1)*30*SECOND;
         }
         if(elapsed<WARMUP)return;
         if(!measuring){
