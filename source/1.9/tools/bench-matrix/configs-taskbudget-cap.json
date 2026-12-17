@@ -1,0 +1,44 @@
+{
+ "configs": [
+  {
+   "name": "taskbudget-off",
+   "setup": "fps-boost",
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly",
+    "vesper.engine.cullreuse": "off",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off"
+   },
+   "note": "FPS Boost on Sodium, standalone engine jar on both sides, only taskbudget differs",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ]
+  },
+  {
+   "name": "taskbudget-on",
+   "setup": "fps-boost",
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly",
+    "vesper.engine.cullreuse": "off",
+    "vesper.engine.taskbudget": "on",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off"
+   },
+   "note": "FPS Boost on Sodium, standalone engine jar on both sides, only taskbudget differs (20 ms per-packet cap fix)",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ]
+  }
+ ]
+}

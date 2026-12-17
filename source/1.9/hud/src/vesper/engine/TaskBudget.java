@@ -4,19 +4,34 @@ import java.util.Arrays;
 import java.util.function.IntSupplier;
 import java.util.function.LongSupplier;
 
-/** Single consumer. The scheduler observes vanilla's loop, never owns or removes its entries. */
+/**
+ * Single consumer. The scheduler observes vanilla's loop, never owns or removes its entries.
+ *
+ * Cap rule (20 ms per packet): a cut is only a promise that the next apply() runs the suffix, so
+ * the wait of a deferred packet is the gap until that next invocation. Three rules keep it under
+ * the cap:
+ *  - each packet is deferred at most once: while any entry of an earlier suffix is still queued,
+ *    the frame drains in full instead of cutting again;
+ *  - the gap is forecast from the worst recent interval, not the median, and must fit a plan
+ *    with headroom below the cap (a median hides exactly the hitches that broke the cap);
+ *  - an observed overrun (a hitch nobody could forecast) suspends deferral for a cooldown.
+ */
 final class TaskBudget {
-    private static final long MS=1_000_000L, MAX_WAIT=20*MS;
+    static final long MS=1_000_000L, MAX_WAIT=20*MS;
+    /** Planned worst wait. The remaining quarter of the cap absorbs jitter around the forecast. */
+    static final long PLAN=MAX_WAIT*3/4;
+    static final long COOLDOWN=1_000*MS;
     private static final int MAX_SKIPS=2, WINDOW=9;
     private final long[] intervals=new long[WINDOW], sorted=new long[WINDOW];
     final long ceiling;
-    private long start, budget, forecast, deferredSince;
+    private long start, budget, forecast, deferredSince, quietUntil;
     private int cursor, samples, skips, pending;
-    private boolean sampling, limited;
+    private boolean sampling, limited, cooling;
 
     // Published to the shutdown reporter without locking the packet path.
     volatile String failure;
-    volatile long framesBudgeted, framesDeferred, tasksDeferred, maxDeferralNs, fullDrainsByCap, fullDrainsByVeto;
+    volatile long framesBudgeted, framesDeferred, tasksDeferred, maxDeferralNs, fullDrainsByCap, fullDrainsByVeto,
+            capOverruns;
 
     TaskBudget(String ms) {
         double value;
@@ -27,7 +42,16 @@ final class TaskBudget {
     }
 
     private void begin(long now,boolean empty,boolean playing) {
-        if(skips>0)maxDeferralNs=Math.max(maxDeferralNs,now-deferredSince);
+        if(skips>0) {
+            // Deferred entries sit at the head of the FIFO: they run right after this test.
+            long age=now-deferredSince;
+            if(age>maxDeferralNs)maxDeferralNs=age;
+            if(age>MAX_WAIT) {
+                capOverruns++;
+                quietUntil=now+COOLDOWN;
+                cooling=true;
+            }
+        }
         long dt=now-start;
         start=now;
         limited=false;
@@ -44,8 +68,9 @@ final class TaskBudget {
         System.arraycopy(intervals,0,sorted,0,WINDOW);
         Arrays.sort(sorted);
         long median=sorted[WINDOW/2];
-        forecast=Math.max(dt,median);
-        if(skips>=MAX_SKIPS||forecast>=MAX_WAIT||(skips>0&&now-deferredSince>=MAX_WAIT)) {
+        forecast=Math.max(dt,sorted[WINDOW-1]);
+        if(cooling&&now-quietUntil>=0)cooling=false;
+        if(skips>=MAX_SKIPS||forecast>=PLAN||cooling) {
             if(skips>0)fullDrainsByCap++;
             return;
         }
@@ -56,8 +81,7 @@ final class TaskBudget {
     }
 
     /**
-     * Called at every isEmpty test, including the first test on idle frames. After a cut,
-     * keep the original deadline while any of that suffix is still pending.
+     * Called at every isEmpty test, including the first test on idle frames.
      * safeTail counts only a wholly deferrable suffix, or returns zero to run to completion.
      */
     boolean stop(boolean first,boolean empty,boolean playing,LongSupplier clock,IntSupplier safeTail) {
@@ -73,22 +97,27 @@ final class TaskBudget {
         if(now-start<budget)return false;
 
         limited=false; // At most one tail inspection, even if vetoed by a critical packet.
+        if(pending>0) {
+            // Part of an earlier suffix is still queued: it was already deferred once.
+            fullDrainsByCap++;
+            return false;
+        }
         int count=safeTail.getAsInt();
         if(count<=0) {
             fullDrainsByVeto++;
             return false;
         }
-        // Include the cost of checking the tail. An unexpected stall can still delay the next
-        // invocation, in which case begin() forces a full drain at the first opportunity.
+        // Read the clock after the tail inspection so a stall there counts. The suffix waits for
+        // the rest of this frame plus, at most, one forecast interval.
         long cut=clock.getAsLong();
-        if(cut-(skips==0?start:deferredSince)>=MAX_WAIT-forecast) {
+        if(cut-start+forecast>=PLAN) {
             fullDrainsByCap++;
             return false;
         }
-        if(pending==0)deferredSince=cut;
+        deferredSince=cut;
         skips++;
         framesDeferred++;
-        tasksDeferred+=Math.max(0,count-pending); // Repeated cuts must not double count the same entries.
+        tasksDeferred+=count; // Never double counted: a deferred entry is never deferred again.
         pending=count;
         return true;
     }
