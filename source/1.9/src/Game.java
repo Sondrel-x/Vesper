@@ -162,6 +162,15 @@ final class Game {
         if(server!=null&&!validServer(server))throw new IllegalArgumentException("Not a server address: "+server);
         joinServer=server;return this;
     }
+    private Map<String,String> bench=Map.of();
+    /** Benchmark properties for this launch only (the launcher's backend trial). Only vesper.bench.* keys with plain values. */
+    Game bench(Map<String,String> props){
+        for(var e:props.entrySet())if(!validBench(e.getKey(),e.getValue()))throw new IllegalArgumentException("Not a benchmark setting: "+e.getKey());
+        bench=Map.copyOf(props);return this;
+    }
+    static boolean validBench(String key,String value){
+        return key!=null&&value!=null&&key.matches("vesper\\.bench\\.[a-zA-Z.]{1,40}")&&value.matches("[A-Za-z0-9._-]{1,64}");
+    }
     static boolean validServer(String s){return s!=null&&s.matches("[A-Za-z0-9.:\\[\\]-]{1,255}")&&!s.startsWith("-");}
     Process launch(Engine.Profile profile,Accounts.Session user,int memory,Consumer<String> status)throws Exception{
         Path executable=runtime(status);Files.createDirectories(root);Path libs=root.resolve("libraries"),assets=root.resolve("assets");
@@ -198,6 +207,7 @@ final class Game {
         String tuning=Tuning.mode(Engine.personalSettings(profile));cmd.addAll(Tuning.jvm(memory,javaFeature,tuning));cmd.add("-Dvesper.tuning="+tuning);cmd.add("-Dvesper.accent="+String.format("%06x",Look.accent.getRGB()&0xffffff));cmd.add("-Dvesper.base="+String.format("%06x",Look.base.getRGB()&0xffffff));
         try{String preset=Engine.read(ProfileUpgrade.settings(profile.dir(),"vesper.properties")).getProperty("preset","custom");
             cmd.add("-Dvesper.preset="+preset.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]+","-").replaceAll("^-|-$",""));}catch(IOException ignored){}
+        new TreeMap<>(bench).forEach((k,v)->cmd.add("-D"+k+"="+v));
         try{cmd.addAll(DistantTerrain.prepare(profile));}catch(Exception ex){status.accept("Distant terrain tuning skipped: "+Vesper.message(ex));}
         try{cmd.addAll(GpuRenderer.launchArgs(profile,status));}catch(Exception ex){status.accept("Vesper Render skipped: "+Vesper.message(ex));}
         // From here until a process is returned, a failure means Minecraft never ran: drop this attempt's

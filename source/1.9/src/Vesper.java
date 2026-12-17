@@ -686,22 +686,32 @@ public final class Vesper extends JFrame {
     }
     void runGame(Engine.Profile p,boolean demo)throws Exception{runGame(p,demo,null);}
     /** server: a multiplayer address to join on start (party "Join"), or null; it applies to this launch only. */
-    void runGame(Engine.Profile p,boolean demo,String server)throws Exception{
-        if(p==null||busy)return;
+    void runGame(Engine.Profile p,boolean demo,String server)throws Exception{runGame(p,demo,server,null);}
+    /** A launch the launcher watches itself (the backend trial): benchmark properties for this run, a callback when the game
+     *  exits (on the UI thread) and one when it never started. The normal crash dialogs are skipped; the caller reports. */
+    record Watch(Map<String,String> bench,java.util.function.Consumer<Process> exited,java.util.function.Consumer<String> failed){}
+    void runGame(Engine.Profile p,boolean demo,String server,Watch watch)throws Exception{
+        if(p==null||busy){if(watch!=null)watch.failed().accept("The launcher is busy.");return;}
         if(server!=null&&!Game.validServer(server))throw new IllegalArgumentException("That server address can't be joined from here.");
-        if(running.containsKey(p.dir())&&running.get(p.dir()).isAlive()){status.setText("Minecraft is already running for this profile.");return;}
-        if(!demo&&!Files.exists(accounts.vault())&&accounts.client().isBlank()){accountSetup();if(accounts.client().isBlank())return;}
+        if(running.containsKey(p.dir())&&running.get(p.dir()).isAlive()){status.setText("Minecraft is already running for this profile.");if(watch!=null)watch.failed().accept("Minecraft is already running for this profile.");return;}
+        if(!demo&&!Files.exists(accounts.vault())&&accounts.client().isBlank()){accountSetup();if(accounts.client().isBlank()){if(watch!=null)watch.failed().accept("Sign in first.");return;}}
         int ram=Integer.parseInt(personal(p).getProperty("ram",Tuning.defaultMemory()));
         long started=System.currentTimeMillis();
         work(demo?"Preparing demo…":"Connecting your Minecraft account…",updates->{
-            var user=demo?Accounts.Session.trial():Files.exists(accounts.vault())?accounts.forPlay():accounts.connect(accounts.client());
-            updates.accept("Preparing "+p.name()+"…");if(!demo)accountSetting("player",user.name());e.prepare(p,updates);Compatibility.check(e,p,updates);var proc=new Game(e.base,p).join(demo?null:server).launch(p,user,ram,updates);
+            Process proc;
+            try{
+                var user=demo?Accounts.Session.trial():Files.exists(accounts.vault())?accounts.forPlay():accounts.connect(accounts.client());
+                updates.accept("Preparing "+p.name()+"…");if(!demo)accountSetting("player",user.name());
+                e.prepare(p,updates);Compatibility.check(e,p,updates);
+                proc=new Game(e.base,p).join(demo?null:server).bench(watch==null?Map.of():watch.bench()).launch(p,user,ram,updates);
+            }catch(Exception x){if(watch!=null)SwingUtilities.invokeLater(()->watch.failed().accept(message(x)));throw x;}
             try { GamePresence.register(e.base,proc); } catch(Exception ex){updates.accept("Discord activity: "+message(ex));}
             SwingUtilities.invokeLater(()->{
                 running.put(p.dir(),proc);
                 status.setText("Minecraft process started · "+p.name()+" · PID "+proc.pid());
                 proc.onExit().thenRun(()->SwingUtilities.invokeLater(()->{
                     if(!running.remove(p.dir(),proc)||!isDisplayable())return;
+                    if(watch!=null){watch.exited().accept(proc);return;}
                     int code=proc.exitValue();
                     String result=p.name()+" closed"+(code==0?".":" with exit code "+code+".");
                     if(!busy&&p.equals(profile()))status.setText(result);
@@ -731,7 +741,7 @@ public final class Vesper extends JFrame {
                     }
                 }));
             });
-            if(!demo)PlayHistory.started(p);
+            if(!demo&&watch==null)PlayHistory.started(p);
             return null;
         },demo?null:p);
     }

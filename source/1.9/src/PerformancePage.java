@@ -212,7 +212,9 @@ final class PerformancePage {
 
     // ---- Benchmarks ----------------------------------------------------------------
     static JComponent benchmarks(Vesper app,Engine.Profile p){
-        var card=HomePage.card("Benchmark results",null,null,app);card.setAlignmentX(0);
+        // Measures OpenGL and VulkanMod on this computer and recommends one (BackendTrial); only where the backend can switch.
+        boolean trial=BackendTrial.available(app,p);
+        var card=HomePage.card("Benchmark results",trial?"Find the fastest setup":null,trial?()->BackendTrial.start(app,p):null,app);card.setAlignmentX(0);
         List<String[]> runs=new ArrayList<>();
         try{
             var lines=Files.readAllLines(p.game().resolve("vesper-benchmarks.csv"));

@@ -15,6 +15,8 @@ import net.minecraft.class_7924;
 
 final class BenchWorld {
     private BenchWorld() {}
+    /** Must match BackendTrial.WORLD in the launcher. */
+    static final String TRIAL_WORLD = "vesper-backend-trial";
 
     /** Return false only when BenchJoin should continue with QuickPlay. */
     static boolean createIfMissing(class_310 mc, String name) {
@@ -24,11 +26,15 @@ final class BenchWorld {
 
             // Match tools/local-game/run_local.py, including its cache override.
             String cache = System.getenv("VESPER_DEV_CACHE");
-            Path root = (cache == null ? Path.of(System.getProperty("user.home"), ".cache", "vesper-dev")
-                                       : Path.of(cache)).resolve("local-game").toRealPath();
             Path game = mc.field_1697.toPath().toRealPath();
-            if (!root.equals(game.getParent()))
-                throw new IllegalArgumentException("outside local-game/<setup>");
+            // The launcher's "Find the fastest setup" trial may create exactly one world, inside the profile it launched.
+            boolean trial = Boolean.getBoolean("vesper.bench.trial") && TRIAL_WORLD.equals(name);
+            if (!trial) {
+                Path root = (cache == null ? Path.of(System.getProperty("user.home"), ".cache", "vesper-dev")
+                                           : Path.of(cache)).resolve("local-game").toRealPath();
+                if (!root.equals(game.getParent()))
+                    throw new IllegalArgumentException("outside local-game/<setup>");
+            }
             if (!name.matches("[^/\\\\:]+") || name.endsWith(".") || !name.equals(name.strip()))
                 throw new IllegalArgumentException("expected a single world folder name");
 
