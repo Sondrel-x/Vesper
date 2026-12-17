@@ -49,6 +49,39 @@ def memory(h):
         return None, None
     return m.WorkingSetSize / 1048576, m.PrivateUsage / 1048576
 
+class Apps:
+    """CPU used by other applications: the sum over every other process (re-listed every 5 s), excluding the game, this
+    sampler, the kernel (System/Idle) and the desktop compositor. Unlike "total busy minus game", this does not count the
+    driver and kernel work that the game itself causes at high frame rates, so it measures only genuine background apps."""
+    SKIP = {"system", "idle", "registry", "memory compression", "secure system", "dwm.exe"}
+    def __init__(self, game):
+        self.exclude = {0, 4, game, os.getpid()}; self.handles = {}; self.last = {}; self.next_scan = 0
+    def _name(self, h):
+        buf = ctypes.create_unicode_buffer(260); n = wt.DWORD(260)
+        return os.path.basename(buf.value).lower() if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)) else ""
+    def _scan(self):
+        arr = (wt.DWORD * 4096)(); got = wt.DWORD()
+        if not ctypes.WinDLL("psapi").EnumProcesses(arr, ctypes.sizeof(arr), ctypes.byref(got)): return
+        pids = set(arr[:got.value // ctypes.sizeof(wt.DWORD)]) - self.exclude
+        for pid in list(self.handles):
+            if pid not in pids: k32.CloseHandle(self.handles.pop(pid)); self.last.pop(pid, None)
+        for pid in pids - set(self.handles) - set(self.last):
+            h = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+            if not h: self.last[pid] = None; continue  # protected process: can't be measured, remember not to retry
+            if self._name(h) in self.SKIP: k32.CloseHandle(h); self.last[pid] = None; continue
+            self.handles[pid] = h; self.last[pid] = cpu_times(h)  # counted from its next sample on
+    def seconds(self):
+        """CPU seconds used by other apps since the previous call."""
+        if time.time() >= self.next_scan: self._scan(); self.next_scan = time.time() + 5
+        total = 0.0
+        for pid, h in self.handles.items():
+            t = cpu_times(h)
+            if t is not None and self.last.get(pid) is not None: total += max(0.0, t - self.last[pid])
+            self.last[pid] = t
+        return total
+    def close(self):
+        for h in self.handles.values(): k32.CloseHandle(h)
+
 class LASTINPUT(ctypes.Structure):
     _fields_ = [("cbSize", wt.UINT), ("dwTime", wt.DWORD)]
 u32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -68,8 +101,11 @@ def last_input():
     li = LASTINPUT(); li.cbSize = ctypes.sizeof(LASTINPUT)
     return li.dwTime if u32.GetLastInputInfo(ctypes.byref(li)) else None
 
-# Thresholds for "disturbed" (percent of all logical cores; one busy core on a 12-thread CPU is ~8%).
-OTHER_AVG, OTHER_P95, BUSY_FRAC = 10.0, 25.0, 0.20
+# Thresholds for "disturbed" (percent of all logical cores; one busy core on a 12-thread CPU is ~8%), applied to the CPU
+# used by other applications (Apps). Runs recorded before that column existed are judged on "busy minus game" instead.
+# Measured idle baseline with the game running (RTX 5060 PC, 2026-12-16): ~8.5% (Medal 3.4, Discord 2.1, Sonar 1.7);
+# playing another game during a run measured 45-55%.
+OTHER_AVG, OTHER_P95, BUSY_FRAC = 15.0, 30.0, 0.20
 
 def disturbance(rows):
     """rows: [other_cpu_pct, game_focused(0/1), user_input(0/1)] per sample -> summary dict with disturbed + reasons."""
@@ -120,6 +156,7 @@ def main():
         h = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, False, pid)
         t0 = time.time(); last_t, last_cpu = t0, cpu_times(h)
         last_sys, last_in = system_times(), last_input()
+        apps = Apps(pid); apps.seconds(); apps_t = time.time()
         while alive(h) and time.time() - t0 < a.max:
             time.sleep(1)
             now, c = time.time(), cpu_times(h)
@@ -135,17 +172,21 @@ def main():
             focused = 1 if foreground_pid() == pid else 0
             typed = 1 if inp is not None and last_in is not None and inp != last_in else 0
             last_sys, last_in = sys_t, inp
-            rows.append([round(now - t0, 1), round(cpu, 1), ws and round(ws), priv and round(priv), *gpu(), other, focused, typed])
+            app_now = time.time(); app_pct = round(100 * apps.seconds() / max(1e-6, app_now - apps_t) / os.cpu_count(), 1); apps_t = app_now
+            rows.append([round(now - t0, 1), round(cpu, 1), ws and round(ws), priv and round(priv), *gpu(), other, focused, typed, app_pct])
+        apps.close()
         k32.CloseHandle(h)
     head = ["t", "cpu_pct", "ram_ws_mib", "ram_private_mib", "gpu_pct", "vram_mib", "gpu_clock_mhz", "power_w", "gpu_temp_c",
-            "other_cpu_pct", "game_focused", "user_input"]
+            "other_cpu_pct", "game_focused", "user_input", "apps_cpu_pct"]
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     with open(a.out + ".csv", "w", newline="") as f:
         w = csv.writer(f); w.writerow(head); w.writerows(rows)
     use = [r for r in rows if r[0] >= a.skip] or rows
     for i, k in enumerate(head[1:9], 1):
         summary[k] = stats([r[i] for r in use])
-    summary["background"] = disturbance([r[9:12] for r in use])
+    summary["background"] = disturbance([[r[12], r[10], r[11]] for r in use])
+    summary["background"]["measure"] = "other applications"
+    summary["system_other_cpu_pct"] = stats([r[9] for r in use])  # busy minus game: includes the game's own driver/kernel work
     vmax = summary["vram_mib"]["max"]
     summary["vram_game_mib"] = round(vmax - idle, 0) if vmax is not None and idle is not None else None
     summary["samples"] = len(use)
