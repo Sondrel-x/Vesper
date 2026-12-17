@@ -15,7 +15,8 @@
     "vesper.engine.lightbudget": "off",
     "vesper.engine.farbudget": "off",
     "vesper.engine.entityvis": "off",
-    "vesper.engine": "off"
+    "vesper.engine": "off",
+    "vesper.engine.renderstack": "off"
    },
    "note": "standalone Vesper Engine jar loaded in every config; one module toggled per config"
   },
@@ -33,7 +34,8 @@
     "vesper.engine.taskbudget": "on",
     "vesper.engine.lightbudget": "off",
     "vesper.engine.farbudget": "off",
-    "vesper.engine.entityvis": "off"
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off"
    },
    "note": "standalone Vesper Engine jar loaded in every config; one module toggled per config"
   },
@@ -51,7 +53,8 @@
     "vesper.engine.taskbudget": "off",
     "vesper.engine.lightbudget": "on",
     "vesper.engine.farbudget": "off",
-    "vesper.engine.entityvis": "off"
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off"
    },
    "note": "standalone Vesper Engine jar loaded in every config; one module toggled per config"
   },
@@ -69,7 +72,27 @@
     "vesper.engine.taskbudget": "off",
     "vesper.engine.lightbudget": "off",
     "vesper.engine.farbudget": "off",
-    "vesper.engine.entityvis": "on"
+    "vesper.engine.entityvis": "on",
+    "vesper.engine.renderstack": "off"
+   },
+   "note": "standalone Vesper Engine jar loaded in every config; one module toggled per config"
+  },
+  {
+   "name": "renderstack",
+   "setup": "fps-boost",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "on"
    },
    "note": "standalone Vesper Engine jar loaded in every config; one module toggled per config"
   }
