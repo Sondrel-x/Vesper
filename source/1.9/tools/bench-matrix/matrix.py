@@ -49,7 +49,11 @@ def command(cfg, world, hud, seconds, label, flags):
         if "--setup-file" not in flags: return None
         cmd += ["--setup-file", str((HERE / cfg["setup_file"]).resolve())]
     if cfg.get("no_hud"): cmd.append("--no-hud")
-    elif cfg.get("hud") or hud: cmd += ["--hud", str(cfg.get("hud") or hud)]  # per-config HUD for jar A/B tests
+    elif cfg.get("hud"):  # per-config HUD for jar A/B tests; relative paths are relative to this folder (like mod_jars)
+        h = Path(cfg["hud"]); cmd += ["--hud", str(h if h.is_absolute() else (HERE / h).resolve())]
+    elif hud: cmd += ["--hud", str(hud)]  # per-config HUD for jar A/B tests
+    for jar in cfg.get("mod_jars", []):  # e.g. the standalone Vesper Engine jar
+        cmd += ["--mod-jar", str(Path(jar) if Path(jar).is_absolute() else (HERE / jar).resolve())]
     for slug in ["dynamic-fps"] + list(cfg.get("exclude", [])):
         cmd += ["--exclude", slug]
     props = dict(COMMON); props.update(cfg.get("props", {}))
