@@ -7,29 +7,35 @@ import java.util.function.LongSupplier;
 /**
  * Single consumer. The scheduler observes vanilla's loop, never owns or removes its entries.
  *
- * Cap rule (20 ms per packet): a cut is only a promise that the next apply() runs the suffix, so
- * the wait of a deferred packet is the gap until that next invocation. Three rules keep it under
- * the cap:
+ * Cap rule (20 ms per packet). A cut is only a promise that the next apply() runs the suffix: the
+ * deferred entries sit at the head of the FIFO, so the wait of the k-th one is the gap until the
+ * next invocation plus the apply time of the k-1 deferred entries ahead of it. Nothing on the
+ * client thread can run them earlier, so no forecast can rule out a hitch between the cut and the
+ * next frame. The rules are therefore:
  *  - each packet is deferred at most once: while any entry of an earlier suffix is still queued,
  *    the frame drains in full instead of cutting again;
- *  - the gap is forecast from the worst recent interval, not the median, and must fit a plan
- *    with headroom below the cap (a median hides exactly the hitches that broke the cap);
- *  - an observed overrun (a hitch nobody could forecast) suspends deferral for a cooldown.
+ *  - a cut must fit a plan with a quarter of headroom below the cap: elapsed drain time, plus the
+ *    worst recent frame interval, plus the suffix's own apply time at the worst per-entry cost seen
+ *    in this drain;
+ *  - every deferred packet's real wait is measured when vanilla polls it, not at the frame start;
+ *  - the first measured overrun ends deferral for the session (fail-safe latch). The cap can then
+ *    be broken by at most one suffix per session, and each of its late packets counts in
+ *    capOverruns (reported with deferralTripped).
  */
 final class TaskBudget {
     static final long MS=1_000_000L, MAX_WAIT=20*MS;
     /** Planned worst wait. The remaining quarter of the cap absorbs jitter around the forecast. */
     static final long PLAN=MAX_WAIT*3/4;
-    static final long COOLDOWN=1_000*MS;
     private static final int MAX_SKIPS=2, WINDOW=9;
     private final long[] intervals=new long[WINDOW], sorted=new long[WINDOW];
     final long ceiling;
-    private long start, budget, forecast, deferredSince, quietUntil;
+    private long start, last, budget, forecast, worstEntry, deferredSince;
     private int cursor, samples, skips, pending;
-    private boolean sampling, limited, cooling;
+    private boolean sampling, limited;
 
     // Published to the shutdown reporter without locking the packet path.
     volatile String failure;
+    volatile boolean tripped;
     volatile long framesBudgeted, framesDeferred, tasksDeferred, maxDeferralNs, fullDrainsByCap, fullDrainsByVeto,
             capOverruns;
 
@@ -42,18 +48,9 @@ final class TaskBudget {
     }
 
     private void begin(long now,boolean empty,boolean playing) {
-        if(skips>0) {
-            // Deferred entries sit at the head of the FIFO: they run right after this test.
-            long age=now-deferredSince;
-            if(age>maxDeferralNs)maxDeferralNs=age;
-            if(age>MAX_WAIT) {
-                capOverruns++;
-                quietUntil=now+COOLDOWN;
-                cooling=true;
-            }
-        }
         long dt=now-start;
         start=now;
+        worstEntry=0;
         limited=false;
         if(!playing||!sampling||dt<=0) {
             samples=cursor=0;
@@ -69,8 +66,8 @@ final class TaskBudget {
         Arrays.sort(sorted);
         long median=sorted[WINDOW/2];
         forecast=Math.max(dt,sorted[WINDOW-1]);
-        if(cooling&&now-quietUntil>=0)cooling=false;
-        if(skips>=MAX_SKIPS||forecast>=PLAN||cooling) {
+        if(tripped)return;
+        if(skips>=MAX_SKIPS||forecast>=PLAN) {
             if(skips>0)fullDrainsByCap++;
             return;
         }
@@ -80,6 +77,17 @@ final class TaskBudget {
         limited=true;
     }
 
+    /** The entry polled right after this test was deferred at deferredSince: its wait ends now. */
+    private void waited(long now) {
+        long wait=now-deferredSince;
+        if(wait>maxDeferralNs)maxDeferralNs=wait;
+        if(wait>MAX_WAIT) {
+            capOverruns++;
+            tripped=true;
+            limited=false;
+        }
+    }
+
     /**
      * Called at every isEmpty test, including the first test on idle frames.
      * safeTail counts only a wholly deferrable suffix, or returns zero to run to completion.
@@ -87,18 +95,26 @@ final class TaskBudget {
     boolean stop(boolean first,boolean empty,boolean playing,LongSupplier clock,IntSupplier safeTail) {
         long now=clock.getAsLong();
         if(first)begin(now,empty,playing);
+        else worstEntry=Math.max(worstEntry,now-last);
+        last=now;
         if(!playing)limited=sampling=false;
         if(empty) {
             pending=skips=0;
             return true;
         }
+        // Deferred entries are not yet polled while pending>0, and they are next in the FIFO.
+        int ahead=pending;
+        if(ahead>0) {
+            pending--;
+            waited(now);
+        }
         if(first||!limited)return false; // At least one poll before considering the time limit.
-        if(pending>0)pending--;
         if(now-start<budget)return false;
 
         limited=false; // At most one tail inspection, even if vetoed by a critical packet.
-        if(pending>0) {
-            // Part of an earlier suffix is still queued: it was already deferred once.
+        if(ahead>0) {
+            // Part of an earlier suffix is still queued (the next poll is one of them): it was
+            // already deferred once.
             fullDrainsByCap++;
             return false;
         }
@@ -107,10 +123,12 @@ final class TaskBudget {
             fullDrainsByVeto++;
             return false;
         }
-        // Read the clock after the tail inspection so a stall there counts. The suffix waits for
-        // the rest of this frame plus, at most, one forecast interval.
+        // Read the clock after the tail inspection so a stall there counts. The last suffix entry
+        // waits for the rest of this frame and the next frame's interval (bounded by forecast, with
+        // the elapsed drain added as margin for a later interval that stretches), then for the
+        // count-1 suffix entries ahead of it.
         long cut=clock.getAsLong();
-        if(cut-start+forecast>=PLAN) {
+        if(cut-start+forecast+(count-1)*worstEntry>=PLAN) {
             fullDrainsByCap++;
             return false;
         }

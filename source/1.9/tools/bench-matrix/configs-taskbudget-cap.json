@@ -34,7 +34,7 @@
     "vesper.engine.entityvis": "off",
     "vesper.engine.renderstack": "off"
    },
-   "note": "FPS Boost on Sodium, standalone engine jar on both sides, only taskbudget differs (20 ms per-packet cap fix)",
+   "note": "FPS Boost on Sodium, standalone engine jar on both sides, only taskbudget differs (20 ms per-packet cap fix; read capOverruns, deferralTripped and maxDeferralMs from vesper-engine.json)",
    "hud": "../../build/vesper-hud-noengine.jar",
    "mod_jars": [
     "../../build/vesper-engine.jar"

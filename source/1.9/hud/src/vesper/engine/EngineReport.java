@@ -32,6 +32,9 @@ public final class EngineReport implements ClientModInitializer{
                 entry.addProperty("maxDeferralMs",budget.maxDeferralNs/1e6);
                 entry.addProperty("fullDrainsByCap",budget.fullDrainsByCap);
                 entry.addProperty("fullDrainsByVeto",budget.fullDrainsByVeto);
+                // Per-packet waits over the 20 ms cap. The first one ends deferral for the session.
+                entry.addProperty("capOverruns",budget.capOverruns);
+                entry.addProperty("deferralTripped",budget.tripped);
             }
             if(id.equals("lightbudget")&&light!=null){
                 if(light.failure!=null)state=new Modules.State(false,light.failure);
