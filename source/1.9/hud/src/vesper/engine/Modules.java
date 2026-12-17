@@ -9,7 +9,8 @@ public final class Modules{
         new Module("taskbudget","Terrain packet budget",Set.of(),false,Optional.empty()),
         new Module("lightbudget","ScalableLux client light budget",Set.of(),false,Optional.empty()),
         new Module("farbudget","Voxy LOD request budget",Set.of("vulkanmod"),false,Optional.empty()),
-        new Module("entityvis","Entity renderer cache",Set.of(),false,Optional.empty())
+        new Module("entityvis","Entity renderer cache",Set.of(),false,Optional.empty()),
+        new Module("renderstack","Sodium model MemoryStack fast path",Set.of(),false,Optional.empty())
     );
     public record State(boolean on,String reason){
         String label(){return on?"on":"off";}
@@ -28,6 +29,11 @@ public final class Modules{
                     .map(mod->mod.getMetadata().getVersion().getFriendlyString()).orElse("");
             if(!version.equals("0.2.16-beta"))return new State(false,"unsupported Voxy "+version);
         }
+        if(result.on()&&m.id().equals("renderstack")){
+            String v=FabricLoader.getInstance().getModContainer("sodium")
+                    .map(mod->mod.getMetadata().getVersion().getFriendlyString()).orElse("");
+            if(!v.startsWith("0.8."))return new State(false,"unsupported Sodium "+v);
+        }
         return result;
     }
     static State state(Module m,Predicate<String> loaded){
@@ -40,6 +46,7 @@ public final class Modules{
             if(Integer.getInteger("vesper.adaptiveTerrain",0)<=0)return new State(false,"requires distant terrain tuning");
             if(!loaded.test("voxy")||!loaded.test("sodium"))return new State(false,"requires Voxy and Sodium");
         }
+        if(force&&m.id().equals("renderstack")&&!loaded.test("sodium"))return new State(false,"requires Sodium");
         if(force&&m.id().equals("lightbudget")&&!loaded.test("scalablelux"))
             return new State(false,"requires ScalableLux");
         for(String id:m.providedBy())if(loaded.test(id))

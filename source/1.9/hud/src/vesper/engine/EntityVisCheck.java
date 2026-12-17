@@ -23,6 +23,16 @@ final class EntityVisCheck {
         EntityVis.store(f, b, null);
         check("rendererB".equals(EntityVis.lookup(f, b)), "null renderer never cached");
         check(EntityVis.lookup(new Object(), a) == null, "non-slot objects fall through");
-        System.out.println("Vesper entity renderer cache verified.");
+        // renderstack: the remembered stack is always the calling thread's own stack.
+        var main = RenderStack.push(); var again = RenderStack.push();
+        check(main == again, "same thread, same stack");
+        again.pop(); main.pop();
+        Object[] other = new Object[1];
+        Thread t = new Thread(() -> { var s = RenderStack.push(); other[0] = s; s.pop(); });
+        t.start();
+        try { t.join(); } catch (InterruptedException e) { throw new AssertionError(e); }
+        check(other[0] != main && other[0] == org.lwjgl.system.MemoryStack.stackGet() == false, "other thread gets its own stack");
+        var back = RenderStack.push(); check(back == org.lwjgl.system.MemoryStack.stackGet(), "switching back returns this thread's stack"); back.pop();
+        System.out.println("Vesper entity renderer cache + render stack verified.");
     }
 }
