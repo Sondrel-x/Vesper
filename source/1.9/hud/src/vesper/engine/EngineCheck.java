@@ -15,6 +15,7 @@ public final class EngineCheck{
             // Resolve the optional mod against a fake loader in LightBudgetCheck, even if
             // the launching shell has enabled the experiment via JAVA_TOOL_OPTIONS.
             System.clearProperty(master+".lightbudget");
+            System.clearProperty(master+".farbudget");
             check(Modules.state(m,id->false).on());
             System.setProperty(key,"auto");
             var provided=Modules.state(m,"particle_core"::equals);
@@ -52,6 +53,7 @@ public final class EngineCheck{
             }
             TaskBudgetCheck.run();
             LightBudgetCheck.run(plugin);
+            FarBudgetCheck.run(plugin);
         }finally{System.setProperties(original);}
         System.out.println("Vesper engine modules verified.");
     }

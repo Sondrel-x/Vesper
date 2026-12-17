@@ -7,7 +7,8 @@ public final class Modules{
     private Modules(){}
     public static final List<Module> ALL=List.of(
         new Module("taskbudget","Terrain packet budget",Set.of(),false,Optional.empty()),
-        new Module("lightbudget","ScalableLux client light budget",Set.of(),false,Optional.empty())
+        new Module("lightbudget","ScalableLux client light budget",Set.of(),false,Optional.empty()),
+        new Module("farbudget","Voxy LOD request budget",Set.of("vulkanmod"),false,Optional.empty())
     );
     public record State(boolean on,String reason){
         String label(){return on?"on":"off";}
@@ -19,12 +20,25 @@ public final class Modules{
         for(Module m:modules)if(states.put(m.id(),resolve.apply(m))!=null)throw new IllegalArgumentException(m.id());
         return Collections.unmodifiableMap(states);
     }
-    public static State state(Module m){return state(m,id->FabricLoader.getInstance().isModLoaded(id));}
+    public static State state(Module m){
+        State result=state(m,id->FabricLoader.getInstance().isModLoaded(id));
+        if(result.on()&&m.id().equals("farbudget")){
+            String version=FabricLoader.getInstance().getModContainer("voxy")
+                    .map(mod->mod.getMetadata().getVersion().getFriendlyString()).orElse("");
+            if(!version.equals("0.2.16-beta"))return new State(false,"unsupported Voxy "+version);
+        }
+        return result;
+    }
     static State state(Module m,Predicate<String> loaded){
         if("off".equals(System.getProperty("vesper.engine")))return new State(false,"engine disabled");
         String mode=System.getProperty("vesper.engine."+m.id(),"auto");
         if(mode.equals("off"))return new State(false,"explicit off");
         boolean force=mode.equals("on");
+        if(m.id().equals("farbudget")){
+            if(!force)return new State(false,"default");
+            if(Integer.getInteger("vesper.adaptiveTerrain",0)<=0)return new State(false,"requires distant terrain tuning");
+            if(!loaded.test("voxy")||!loaded.test("sodium"))return new State(false,"requires Voxy and Sodium");
+        }
         if(force&&m.id().equals("lightbudget")&&!loaded.test("scalablelux"))
             return new State(false,"requires ScalableLux");
         for(String id:m.providedBy())if(loaded.test(id))

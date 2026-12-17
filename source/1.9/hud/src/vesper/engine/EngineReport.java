@@ -15,6 +15,9 @@ public final class EngineReport implements ClientModInitializer{
         return json(states,budget,null);
     }
     static JsonObject json(Map<String,Modules.State> states,TaskBudget budget,LightBudget light){
+        return json(states,budget,light,FarBudgetHook.counters());
+    }
+    static JsonObject json(Map<String,Modules.State> states,TaskBudget budget,LightBudget light,FarBudget far){
         JsonObject root=new JsonObject(),modules=new JsonObject();
         root.add("modules",modules);
         states.forEach((id,state)->{
@@ -41,6 +44,11 @@ public final class EngineReport implements ClientModInitializer{
                 entry.addProperty("fullDrainsByCap",light.fullDrainsByCap);
                 entry.addProperty("fullDrainsByVeto",light.fullDrainsByVeto);
             }
+            if(id.equals("farbudget")&&far!=null){
+                if(far.failure!=null)state=new Modules.State(false,far.failure);
+                else if(!far.observed())state=new Modules.State(false,"awaiting Voxy traversal and readback");
+                far.report(entry);
+            }
             entry.addProperty("state",state.label());
             entry.addProperty("reason",state.reason());
             modules.add(id,entry);
@@ -66,11 +74,18 @@ public final class EngineReport implements ClientModInitializer{
                 states.put("lightbudget",new Modules.State(false,"light hook unavailable: "+e));
             }
         }
+        if(states.get("farbudget").on()){
+            try{
+                FarBudgetHook.install();
+            }catch(ReflectiveOperationException|RuntimeException|LinkageError e){
+                states.put("farbudget",new Modules.State(false,"Voxy hook unavailable: "+e));
+            }
+        }
         StringJoiner line=new StringJoiner(", ");
         states.forEach((id,s)->line.add(id+"="+s.label()+" ("+s.reason()+")"));
         System.out.println("Vesper engine: "+line.setEmptyValue("no modules"));
         write(path,states,budget,light);
-        if(budget!=null||light!=null){
+        if(budget!=null||light!=null||FarBudgetHook.counters()!=null){
             TaskBudget counters=budget;
             LightBudget lightCounters=light;
             // The local harness archives this file after process exit. No per-frame file I/O.

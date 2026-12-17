@@ -27,6 +27,9 @@ public final class AdaptiveTerrain {
     /** Called once per rendered HUD frame on the render thread. */
     public static void frame(){
         if(off)return;
+        // The optional request controller leaves the configured pool steady. Voxy's
+        // synchronous worker retirement can sleep on this thread during a shrink.
+        if(vesper.engine.FarBudgetHook.controlsTerrain())return;
         long now=System.nanoTime();
         if(lastFrame!=0)worst=Math.max(worst,now-lastFrame);
         lastFrame=now;frames++;
