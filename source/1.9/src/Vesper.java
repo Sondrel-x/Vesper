@@ -692,6 +692,7 @@ public final class Vesper extends JFrame {
     record Watch(Map<String,String> bench,java.util.function.Consumer<Process> exited,java.util.function.Consumer<String> failed){}
     void runGame(Engine.Profile p,boolean demo,String server,Watch watch)throws Exception{
         if(p==null||busy){if(watch!=null)watch.failed().accept("The launcher is busy.");return;}
+        if(watch==null){String undone=BackendTrial.recover(p);if(undone!=null)status.setText(undone);} // a trial the launcher was closed during
         if(server!=null&&!Game.validServer(server))throw new IllegalArgumentException("That server address can't be joined from here.");
         if(running.containsKey(p.dir())&&running.get(p.dir()).isAlive()){status.setText("Minecraft is already running for this profile.");if(watch!=null)watch.failed().accept("Minecraft is already running for this profile.");return;}
         if(!demo&&!Files.exists(accounts.vault())&&accounts.client().isBlank()){accountSetup();if(accounts.client().isBlank()){if(watch!=null)watch.failed().accept("Sign in first.");return;}}
@@ -704,7 +705,12 @@ public final class Vesper extends JFrame {
                 updates.accept("Preparing "+p.name()+"…");if(!demo)accountSetting("player",user.name());
                 e.prepare(p,updates);Compatibility.check(e,p,updates);
                 proc=new Game(e.base,p).join(demo?null:server).bench(watch==null?Map.of():watch.bench()).launch(p,user,ram,updates);
-            }catch(Exception x){if(watch!=null)SwingUtilities.invokeLater(()->watch.failed().accept(message(x)));throw x;}
+            }catch(Exception x){
+                // A watched launch (backend trial) has one terminal error path: report to the trial, no retry dialogs.
+                if(watch==null)throw x;
+                SwingUtilities.invokeLater(()->watch.failed().accept(message(x)));
+                return "Backend test stopped: "+message(x);
+            }
             try { GamePresence.register(e.base,proc); } catch(Exception ex){updates.accept("Discord activity: "+message(ex));}
             SwingUtilities.invokeLater(()->{
                 running.put(p.dir(),proc);

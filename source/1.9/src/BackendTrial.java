@@ -10,16 +10,18 @@ import javax.swing.*;
  * so heat and caching affect both alike. Each run is the HUD's 40-second camera-spin benchmark.
  *
  * A backend is only called faster when every one of its runs beat every run of the other on average FPS or on the
- * 1% low (the exact one-sided permutation p for 3 vs 3 is 0.05), by at least 5% in the median, and the other
- * smoothness measures are not clearly worse. Otherwise the result is "no clear difference" and OpenGL is suggested,
+ * 1% low, by at least 5% in the median, and the other smoothness measures are not clearly worse. (For one fixed
+ * direction and measure, complete separation at 3 vs 3 has chance 1/20; checking both directions and two measures
+ * makes this a strict screening rule rather than an exact p = 0.05 test.) Otherwise the result is "no clear difference" and OpenGL is suggested,
  * because more mods (shaders, distant terrain) work with it. Nothing is estimated; every number comes from the runs.
  *
- * The profile's backend is restored afterwards unless the person picks the suggested one. The benchmark world is
- * removed. options.txt is never changed.
+ * The profile's backend is restored afterwards unless the person picks the suggested one, and its mods are brought back
+ * in line. The trial's own benchmark world is removed. The launcher never edits options.txt; the trial refuses to run
+ * on battery, where laptop mode would change settings between runs.
  */
 final class BackendTrial {
     private BackendTrial(){}
-    static final String WORLD="vesper-backend-trial", SEED="8675309", MARK="backendTrialWorld";
+    static final String SEED="8675309";
     static final int RUN_SECONDS=40;
 
     record Step(RenderBackend backend,boolean warmup){}
@@ -30,7 +32,7 @@ final class BackendTrial {
     static String label(String id,Step s){return "backend-trial-"+id+(s.warmup()?"-warmup":"");}
     static Map<String,String> props(String id,Step s){
         var m=new LinkedHashMap<String,String>();
-        m.put("vesper.bench.trial","true");m.put("vesper.bench.join",WORLD);m.put("vesper.bench.create",SEED);
+        m.put("vesper.bench.trial","true");m.put("vesper.bench.join",worldName(id));m.put("vesper.bench.create",SEED);
         m.put("vesper.bench.auto",s.warmup()?"30":"20");m.put("vesper.bench.length",s.warmup()?"20":String.valueOf(RUN_SECONDS));
         m.put("vesper.bench.path","spin");m.put("vesper.bench.quit","true");m.put("vesper.bench.label",label(id,s));
         return m;
@@ -81,94 +83,186 @@ final class BackendTrial {
     }
 
     // ---- Running it -------------------------------------------------------------------------------------
-    static boolean available(Vesper app,Engine.Profile p){
-        return p!=null&&p.hud()&&!p.kind().equals("Custom")&&app.e.catalog.stream().anyMatch(m->m.slug().equals("vulkanmod"));
-    }
-    static Path world(Engine.Profile p){return p.game().resolve("saves").resolve(WORLD);}
+    // Safety (Codex review of 2fa014f): one trial per profile at a time; a recovery record is written before anything
+    // changes, so a closed launcher is repaired on the next launch; the trial's world has a unique name and is only
+    // deleted when it carries this trial's token (written after the trial's own game created it), never through links.
+    static final String PREFIX="vesper-backend-trial-", TOKEN="vesper-backend-trial.token", REC_ID="backendTrial.id", REC_ORIGINAL="backendTrial.original";
+    static final long RUN_LIMIT_MS=8*60_000;
+    private static final Set<Path> ACTIVE=new HashSet<>();
 
-    static void start(Vesper app,Engine.Profile p){
-        if(!available(app,p)){JOptionPane.showMessageDialog(app,"This profile can't switch rendering backends.","Find the fastest setup",JOptionPane.INFORMATION_MESSAGE);return;}
+    static boolean hudActive(Engine.Profile p){
+        try{return Content.active(Engine.read(Content.stateFile(p)),p.hudName());}catch(IOException e){return false;}
+    }
+    static boolean available(Vesper app,Engine.Profile p){
+        return p!=null&&p.hud()&&!p.kind().equals("Custom")&&hudActive(p)&&app.e.catalog.stream().anyMatch(m->m.slug().equals("vulkanmod"));
+    }
+    static String worldName(String id){return PREFIX+id;}
+    static Path saves(Engine.Profile p){return p.game().resolve("saves");}
+
+    /** The world, only if it is this trial's: a plain folder (no links) directly in a plain saves folder, with our token. */
+    static Path owned(Engine.Profile p,String id){
+        try{
+            if(id==null||!id.matches("[a-z0-9]{4,16}"))return null;
+            Path dir=saves(p),w=dir.resolve(worldName(id));
+            if(!Files.isDirectory(dir,LinkOption.NOFOLLOW_LINKS)||Files.isSymbolicLink(dir)||!dir.toRealPath().equals(dir.toAbsolutePath().normalize()))return null;
+            if(!Files.isDirectory(w,LinkOption.NOFOLLOW_LINKS)||Files.isSymbolicLink(w))return null;
+            Path t=w.resolve(TOKEN);
+            if(!Files.isRegularFile(t,LinkOption.NOFOLLOW_LINKS)||!Files.readString(t).strip().equals(id))return null;
+            return w;
+        }catch(IOException e){return null;}
+    }
+    static void deleteOwned(Engine.Profile p,String id)throws IOException{
+        Path w=owned(p,id);if(w==null)return;
+        try(var walk=Files.walk(w)){ // walk does not follow links; a link inside is deleted as a link
+            for(Path f:walk.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(f);
+        }
+    }
+    /** Undo a trial that did not finish (launcher closed mid-trial). Safe to call any time no trial runs for p. */
+    static String recover(Engine.Profile p){
+        synchronized(ACTIVE){if(ACTIVE.contains(p.dir()))return null;}
         try{
             var settings=ProfileUpgrade.settings(p.dir(),"vesper.properties");
-            boolean ours="created".equals(Engine.read(settings).getProperty(MARK));
-            if(Files.exists(world(p))&&!ours){
-                JOptionPane.showMessageDialog(app,"This profile already has a world called \""+WORLD+"\". Rename it to run the test.","Find the fastest setup",JOptionPane.WARNING_MESSAGE);return;
-            }
+            var props=Engine.read(settings);
+            String id=props.getProperty(REC_ID),original=props.getProperty(REC_ORIGINAL);
+            if(id==null)return null;
+            if(original!=null)RenderBackend.write(p,"vulkan".equals(original)?RenderBackend.VULKAN:RenderBackend.OPENGL);
+            deleteOwned(p,id);
+            props=Engine.read(settings);props.remove(REC_ID);props.remove(REC_ORIGINAL);props.remove("backendTrialWorld");Engine.save(settings,props);
+            return "An unfinished backend test was undone; "+p.name()+" is back on "+name("vulkan".equals(original)?RenderBackend.VULKAN:RenderBackend.OPENGL)+".";
+        }catch(IOException e){return "Could not undo an unfinished backend test: "+Vesper.message(e);}
+    }
+
+    static void start(Vesper app,Engine.Profile p){
+        String title="Find the fastest setup";
+        if(!available(app,p)){JOptionPane.showMessageDialog(app,"This profile can't switch rendering backends (the Vesper HUD must be on).",title,JOptionPane.INFORMATION_MESSAGE);return;}
+        if(Battery.onBattery()){JOptionPane.showMessageDialog(app,"Plug in the charger first: on battery Vesper lowers settings, which would change the result.",title,JOptionPane.INFORMATION_MESSAGE);return;}
+        if(app.busy||app.running.containsKey(p.dir())&&app.running.get(p.dir()).isAlive()){
+            JOptionPane.showMessageDialog(app,"Close Minecraft for this profile first.",title,JOptionPane.INFORMATION_MESSAGE);return;}
+        synchronized(ACTIVE){if(!ACTIVE.add(p.dir())){JOptionPane.showMessageDialog(app,"A test is already running for this profile.",title,JOptionPane.INFORMATION_MESSAGE);return;}}
+        boolean started=false;
+        try{
+            String undone=recover0(p);if(undone!=null)app.status.setText(undone);
+            String id=Long.toString(System.currentTimeMillis(),36);
+            if(Files.exists(saves(p).resolve(worldName(id)),LinkOption.NOFOLLOW_LINKS))throw new IOException("Try again in a moment.");
             var off=new ArrayList<String>();
             var loads=app.e.chosenForOpenGL(p,new HashSet<>(app.e.extras(p))).stream().map(Engine.Mod::slug).collect(java.util.stream.Collectors.toSet());
             RenderBackend.reasons(app.e.catalog).forEach((slug,why)->{if(loads.contains(slug)&&!slug.equals("sodium"))off.add(PerformanceChoices.names.getOrDefault(slug,slug));});
             int minutes=plan().size()*2+1;
             String text="<html><body style='width:420px'>Vesper will start Minecraft "+plan().size()+" times (about "+minutes+" minutes) to measure "
                 +"OpenGL (Sodium) and VulkanMod on this computer with your video settings, then recommend the faster one."
-                +"<br><br>Each run opens a benchmark world (removed afterwards), turns the camera for "+RUN_SECONDS+" seconds and closes."
+                +"<br><br>Each run opens a new benchmark world (removed afterwards), turns the camera for "+RUN_SECONDS+" seconds and closes."
                 +" Please leave the computer alone and close other games until it finishes; they would make the result unreliable."
                 +(off.isEmpty()?"":"<br><br>Turned off during the VulkanMod runs: "+String.join(", ",off)+".")
                 +"<br><br>Your profile is set back to how it is now unless you choose the recommended setup.</body></html>";
-            if(JOptionPane.showOptionDialog(app,text,"Find the fastest setup",JOptionPane.DEFAULT_OPTION,JOptionPane.QUESTION_MESSAGE,null,
-                new String[]{"Start","Cancel"},"Start")!=0)return;
-            var props=Engine.read(settings);props.setProperty(MARK,"created");Engine.save(settings,props);
-            new Run(app,p,RenderBackend.read(p),Long.toString(System.currentTimeMillis(),36)).next();
-        }catch(IOException ex){JOptionPane.showMessageDialog(app,Vesper.message(ex),"Find the fastest setup",JOptionPane.ERROR_MESSAGE);}
+            if(JOptionPane.showOptionDialog(app,text,title,JOptionPane.DEFAULT_OPTION,JOptionPane.QUESTION_MESSAGE,null,new String[]{"Start","Cancel"},"Start")!=0)return;
+            var original=RenderBackend.read(p);
+            var settings=ProfileUpgrade.settings(p.dir(),"vesper.properties");
+            var props=Engine.read(settings);props.setProperty(REC_ID,id);props.setProperty(REC_ORIGINAL,original.name().toLowerCase(Locale.ROOT));Engine.save(settings,props);
+            started=true;
+            new Run(app,p,original,id).next();
+        }catch(IOException ex){JOptionPane.showMessageDialog(app,Vesper.message(ex),title,JOptionPane.ERROR_MESSAGE);}
+        finally{if(!started)synchronized(ACTIVE){ACTIVE.remove(p.dir());}}
+    }
+    // recover() refuses while p is ACTIVE; start() holds the reservation, so it calls the unguarded body.
+    private static String recover0(Engine.Profile p){
+        synchronized(ACTIVE){ACTIVE.remove(p.dir());}
+        try{return recover(p);}finally{synchronized(ACTIVE){ACTIVE.add(p.dir());}}
+    }
+
+    static boolean crashEvidence(Engine.Profile p,long since){
+        if(CrashReport.find(p,since)!=null)return true;
+        try(var files=Files.newDirectoryStream(p.game(),"hs_err_pid*.log")){
+            for(Path f:files)if(Files.getLastModifiedTime(f).toMillis()>=since)return true;
+        }catch(IOException ignored){}
+        return false;
     }
 
     /** One trial, stepped on the UI thread from each game's exit. */
     static final class Run{
         final Vesper app;final Engine.Profile p;final RenderBackend original;final String id;final List<Step> steps=plan();
-        int index;String vulkanProblem;
+        int index;String vulkanProblem;boolean done,timedOut;
         Run(Vesper app,Engine.Profile p,RenderBackend original,String id){this.app=app;this.p=p;this.original=original;this.id=id;}
         Path csv(){return p.game().resolve("vesper-benchmarks.csv");}
         List<BenchmarkAdvisor.Row> rows(String label,RenderBackend backend){
             try{
                 if(Files.notExists(csv()))return List.of();
                 String b=backend==RenderBackend.VULKAN?"vulkan":"opengl";
-                return BenchmarkAdvisor.read(csv()).stream().filter(r->r.setup().label().equals(label)&&r.setup().backend().equals(b)).toList();
+                return BenchmarkAdvisor.read(csv()).stream().filter(r->r.setup().label().equals(label)&&r.setup().backend().equals(b)&&r.setup().path().equals("spin")).toList();
             }catch(IOException e){return List.of();}
         }
+        Map<String,String> props(Step s){
+            var m=new LinkedHashMap<>(BackendTrial.props(id,s));
+            m.put("vesper.bench.join",worldName(id));
+            return m;
+        }
         void next(){
+            if(done)return;
             if(index>=steps.size()){finish(null);return;}
-            Step s=steps.get(index);
-            if(s.backend()==RenderBackend.VULKAN&&vulkanProblem!=null){index++;next();return;}
+            Step s=steps.get(index);final int at=index;
             int before=rows(label(id,s),s.backend()).size();long started=System.currentTimeMillis();
             try{RenderBackend.write(p,s.backend());}catch(IOException e){finish("Could not switch backend: "+Vesper.message(e));return;}
             app.status.setText("Finding the fastest setup: run "+(index+1)+" of "+steps.size()+" ("+(s.backend()==RenderBackend.VULKAN?"VulkanMod":"OpenGL")+(s.warmup()?", warm-up":"")+")…");
+            var limit=new javax.swing.Timer((int)RUN_LIMIT_MS,ev->{
+                Process game=app.running.get(p.dir()); // registered by runGame once the game process exists
+                if(!done&&index==at&&game!=null&&game.isAlive()){timedOut=true;game.destroy();}
+            });
+            limit.setRepeats(false);
             try{
-                app.runGame(p,false,null,new Vesper.Watch(props(id,s),proc->{
+                app.runGame(p,false,null,new Vesper.Watch(props(s),proc->{
+                    limit.stop();
+                    if(done||index!=at)return; // stale callback
                     boolean measured=rows(label(id,s),s.backend()).size()>before;
-                    if(!measured){
-                        int code=proc.exitValue();
-                        boolean crashed=code!=0||CrashReport.find(p,started)!=null;
-                        if(!crashed){finish("Minecraft was closed before run "+(index+1)+" finished.");return;}
-                        if(s.backend()!=RenderBackend.VULKAN){finish("The OpenGL run did not finish (exit code "+code+").");return;}
-                        vulkanProblem="it stopped with exit code "+code;index=steps.size();next();return;
+                    boolean crashed=crashEvidence(p,started);
+                    int code=proc.exitValue();
+                    String vk=s.backend()==RenderBackend.VULKAN?"VulkanMod":"OpenGL";
+                    if(s.warmup()&&!crashed&&code==0)try{
+                        // The trial's own game just created this world (its name is unique to this trial): mark it ours.
+                        Path w=saves(p).resolve(worldName(id));
+                        if(Files.isDirectory(w,LinkOption.NOFOLLOW_LINKS)&&!Files.isSymbolicLink(w))Files.writeString(w.resolve(TOKEN),id);
+                    }catch(IOException e){finish("Could not prepare the test world: "+Vesper.message(e));return;}
+                    if(crashed){
+                        if(s.backend()==RenderBackend.VULKAN){vulkanProblem="it crashed";index=steps.size();next();return;}
+                        finish("The OpenGL run crashed, so the test stopped. Open the Performance page or the crash report for details.");return;
                     }
+                    if(timedOut){finish("Run "+(at+1)+" ("+vk+") took too long and was stopped.");return;}
+                    if(!measured||code!=0){finish("Run "+(at+1)+" ("+vk+") was interrupted before it finished"+(code!=0?" (exit code "+code+")":"")+".");return;}
                     index++;
                     // A short pause so the previous game's files and GPU memory are released before the next start.
                     var t=new javax.swing.Timer(4000,ev->next());t.setRepeats(false);t.start();
-                },problem->finish(problem)));
-            }catch(Exception e){finish(Vesper.message(e));}
+                },problem->{limit.stop();if(!done&&index==at)finish(problem);}));
+                limit.start();
+            }catch(Exception e){limit.stop();finish(Vesper.message(e));}
         }
         void finish(String stopped){
-            try{RenderBackend.write(p,original);}catch(IOException ignored){}
-            cleanup();
+            if(done)return;done=true;
+            String restoreProblem=null;
+            try{RenderBackend.write(p,original);}catch(IOException e){restoreProblem=Vesper.message(e);}
             var gl=rows(label(id,new Step(RenderBackend.OPENGL,false)),RenderBackend.OPENGL);
             var vk=rows(label(id,new Step(RenderBackend.VULKAN,false)),RenderBackend.VULKAN);
+            try{
+                deleteOwned(p,id);
+                if(restoreProblem==null){
+                    var settings=ProfileUpgrade.settings(p.dir(),"vesper.properties");
+                    var props=Engine.read(settings);props.remove(REC_ID);props.remove(REC_ORIGINAL);Engine.save(settings,props);
+                }
+            }catch(IOException e){if(restoreProblem==null)restoreProblem=Vesper.message(e);}
+            synchronized(ACTIVE){ACTIVE.remove(p.dir());}
+            if(restoreProblem!=null)
+                JOptionPane.showMessageDialog(app,"The profile could not be fully set back ("+restoreProblem+"). Vesper will try again before the next launch.","Find the fastest setup",JOptionPane.WARNING_MESSAGE);
             if(stopped!=null){
                 app.status.setText("Finding the fastest setup stopped.");
                 JOptionPane.showMessageDialog(app,stopped+"\nNothing was changed; "+p.name()+" is set back to "+name(original)+".","Find the fastest setup",JOptionPane.INFORMATION_MESSAGE);
-                return;
+            }else{
+                var v=decide(gl,vk,vulkanProblem);
+                app.status.setText(v.headline());
+                show(v);
             }
-            var v=decide(gl,vk,vulkanProblem);
-            app.status.setText(v.headline());
-            show(v);
+            resync();
         }
-        void cleanup(){
-            Path w=world(p);
-            try{
-                if(Files.isDirectory(w,LinkOption.NOFOLLOW_LINKS)&&w.toRealPath().getParent().equals(p.game().resolve("saves").toRealPath()))
-                    try(var walk=Files.walk(w)){for(Path f:walk.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(f);}
-                var settings=ProfileUpgrade.settings(p.dir(),"vesper.properties");
-                var props=Engine.read(settings);props.remove(MARK);Engine.save(settings,props);
-            }catch(IOException ignored){ /* Removed on the next trial (the mark stays). */ }
+        /** Bring installed mods in line with the backend now chosen (the last run may have been VulkanMod). */
+        void resync(){
+            if(app.busy)return; // the next Play prepares the profile anyway
+            app.work("Setting "+p.name()+" back…",updates->{app.e.prepare(p,updates);return p.name()+" is ready.";});
         }
         void show(Verdict v){
             var text=new StringBuilder("<html><body style='width:440px'><b>").append(esc(v.headline())).append("</b><br><br><table cellpadding=3>")
