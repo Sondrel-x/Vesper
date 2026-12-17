@@ -19,13 +19,15 @@ final class HomePage {
     static JComponent build(Vesper app,Studio studio,Engine.Profile p)throws Exception{
         var page=new JPanel(new BorderLayout(0,18));page.setOpaque(false);
         page.add(hero(app,studio,p),BorderLayout.NORTH);
-        var cards=new JPanel(new GridLayout(1,4,16,0));cards.setOpaque(false);
+        var cards=new JPanel(new GridLayout(0,4,16,16));cards.setOpaque(false);
         cards.add(performanceCard(app,studio,p));
         cards.add(worldsCard(app,p));
         cards.add(PartyCard.build(app,p));
         cards.add(screenshotsCard(app,studio,p));
         page.add(cards);
-        return page;
+        var holder=Studio.gridHolder(cards,4,1240);
+        holder.add(page);
+        return Look.scroll(holder);
     }
 
     // ---- Hero ---------------------------------------------------------------------
@@ -171,26 +173,56 @@ final class HomePage {
     static JComponent worldsCard(Vesper app,Engine.Profile p){
         var card=card("Jump back in",null,null,app);
         var list=column();
-        var worlds=recentWorlds(p,3);
-        if(worlds.isEmpty())list.add(muted("Your worlds will show here after you play.",13));
+        card.body.add(list,BorderLayout.NORTH);
+        list.add(muted("Looking for worlds…",13));
+        Thread.startVirtualThread(()->{
+            var worlds=recentWorlds(p,3);
+            var dates=new HashMap<Path,String>();
+            for(var world:worlds){
+                try{
+                    var time=Files.getLastModifiedTime(world).toInstant().atZone(ZoneId.systemDefault());
+                    dates.put(world,time.format(DateTimeFormatter.ofPattern("MMM d")));
+                }catch(java.io.IOException missing){ /* A save may have moved during discovery. */ }
+            }
+            SwingUtilities.invokeLater(()->{
+                list.removeAll();
+                populateWorlds(app,p,list,worlds,dates);
+                list.revalidate();
+                list.repaint();
+            });
+        });
+        return card;
+    }
+    static void populateWorlds(Vesper app,Engine.Profile p,JPanel list,List<Path> worlds,Map<Path,String> dates){
+        if(worlds.isEmpty())list.add(muted("Your worlds will appear here.",13));
         for(var w:worlds){
             var row=new JPanel(new BorderLayout(10,0));row.setOpaque(false);row.setAlignmentX(0);row.setMaximumSize(new Dimension(Integer.MAX_VALUE,44));
             var info=new JPanel(new GridLayout(2,1));info.setOpaque(false);
             info.add(Vesper.label(w.getFileName().toString(),14,true));
-            String when;try{when=Files.getLastModifiedTime(w).toInstant().atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("MMM d"));}catch(Exception ex){when="";}
-            info.add(muted("Singleplayer · "+when,12));row.add(info);
+            String when=dates.get(w);
+            info.add(muted(when==null?"Singleplayer":"Singleplayer · "+when,12));row.add(info);
             var play=Look.button("Play",false);play.setToolTipText("Start Minecraft straight into this world");
             String name=w.getFileName().toString();
+            play.getAccessibleContext().setAccessibleName("Play "+name);
             play.addActionListener(e->app.safe(()->{Game.quickPlayWorld=name;app.runGame(p,false);}));
             row.add(play,BorderLayout.EAST);list.add(row);list.add(gap(8));
         }
-        card.body.add(list,BorderLayout.NORTH);
-        return card;
+
     }
     static JComponent screenshotsCard(Vesper app,Studio studio,Engine.Profile p){
         var card=card("Screenshots","All",()->{studio.page="Screenshots";app.refresh();},app);
-        var shots=Screenshots.list(p);
-        card.body.add(muted(shots.isEmpty()?"Press F2 in game to take one.":shots.size()+(shots.size()==1?" screenshot":" screenshots")+" in this profile.",13),BorderLayout.NORTH);
+        var count=muted("Checking screenshots…",13);
+        card.body.add(count,BorderLayout.NORTH);
+        Thread.startVirtualThread(()->{
+            try(var files=Files.list(Screenshots.folder(p))){
+                long n=files.filter(f->f.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".png")).count();
+                SwingUtilities.invokeLater(()->count.setText(n==0?"Press F2 in game to take one.":n+(n==1?" screenshot":" screenshots")+" in this profile."));
+            }catch(NoSuchFileException missing){
+                SwingUtilities.invokeLater(()->count.setText("Press F2 in game to take one."));
+            }catch(java.io.IOException|java.io.UncheckedIOException error){
+                SwingUtilities.invokeLater(()->count.setText("Could not read screenshots."));
+            }
+        });
         var themes=Look.button("Themes",false);themes.addActionListener(e->app.safe(()->{studio.page="Themes";app.refresh();}));
         var wardrobe=Look.button("Wardrobe",false);wardrobe.addActionListener(e->app.safe(()->{studio.page="Wardrobe";app.refresh();}));
         var row=new JPanel(new GridLayout(1,2,8,0));row.setOpaque(false);row.add(themes);row.add(wardrobe);

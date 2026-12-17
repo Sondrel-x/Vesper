@@ -31,7 +31,7 @@ final class PerformancePage {
     }
 
     /** Follows the window width so nothing scrolls sideways. */
-    static final class Fit extends JPanel implements Scrollable{
+    static class Fit extends JPanel implements Scrollable{
         Fit(){super(new BorderLayout());}
         public Dimension getPreferredScrollableViewportSize(){return getPreferredSize();}
         public int getScrollableUnitIncrement(Rectangle r,int o,int d){return 32;}
@@ -97,7 +97,7 @@ final class PerformancePage {
         return row;
     }
     static String shorten(String s){
-        if(s==null||s.isBlank())return "Unknown";
+        if(s==null||s.isBlank()||s.startsWith("Get-CimInstance")||s.startsWith("+")||s.startsWith("At line:"))return "Unknown";
         s=s.replace("(R)","").replace("(TM)","").replace(" CPU","").replaceAll("\\s+"," ").strip();
         return s.length()>30?s.substring(0,29)+"…":s;
     }
