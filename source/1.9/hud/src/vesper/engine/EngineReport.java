@@ -22,6 +22,7 @@ public final class EngineReport implements ClientModInitializer{
         root.add("modules",modules);
         states.forEach((id,state)->{
             JsonObject entry=new JsonObject();
+            if(id.equals("regionscan")&&state.on())state=RegionScan.report(entry,state);
             if(id.equals("cullreuse")&&state.on())state=CullReuseHook.report(entry,state);
             if(id.equals("taskbudget")&&budget!=null){
                 if(budget.failure!=null)state=new Modules.State(false,budget.failure);
@@ -95,7 +96,7 @@ public final class EngineReport implements ClientModInitializer{
         states.forEach((id,s)->line.add(id+"="+s.label()+" ("+s.reason()+")"));
         System.out.println("Vesper engine: "+line.setEmptyValue("no modules"));
         write(path,states,budget,light);
-        if(budget!=null||light!=null||FarBudgetHook.counters()!=null||states.get("entityvis").on()||states.get("renderstack").on()||states.get("cullreuse").on()){
+        if(budget!=null||light!=null||FarBudgetHook.counters()!=null||states.get("entityvis").on()||states.get("renderstack").on()||states.get("cullreuse").on()||states.get("regionscan").on()){
             TaskBudget counters=budget;
             LightBudget lightCounters=light;
             // The local harness archives this file after process exit. No per-frame file I/O.

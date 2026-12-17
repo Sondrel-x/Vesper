@@ -12,6 +12,7 @@ public final class EngineCheck{
         try{
             System.clearProperty(master);
             System.clearProperty(key);
+            System.clearProperty(master+".regionscan");
             System.clearProperty(master+".cullreuse");
             // Resolve the optional mod against a fake loader in LightBudgetCheck, even if
             // the launching shell has enabled the experiment via JAVA_TOOL_OPTIONS.
@@ -54,6 +55,7 @@ public final class EngineCheck{
             }
             TaskBudgetCheck.run();
             CullReuseCheck.run(plugin);
+            RegionScanCheck.main(args);
             LightBudgetCheck.run(plugin);
             FarBudgetCheck.run(plugin);
             EntityVisCheck.run();

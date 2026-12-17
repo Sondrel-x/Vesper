@@ -6,6 +6,7 @@ import net.fabricmc.loader.api.FabricLoader;
 public final class Modules{
     private Modules(){}
     public static final List<Module> ALL=List.of(
+        new Module("regionscan","Sodium region and section cache checks",Set.of(),false,Optional.empty()),
         new Module("cullreuse","Sodium rotation culling cache",Set.of("iris","nvidium","vulkanmod"),false,Optional.empty()),
         new Module("taskbudget","Terrain packet budget",Set.of(),false,Optional.empty()),
         new Module("lightbudget","ScalableLux client light budget",Set.of(),false,Optional.empty()),
@@ -50,13 +51,13 @@ public final class Modules{
         if(force&&m.id().equals("renderstack")&&!loaded.test("sodium"))return new State(false,"requires Sodium");
         if(force&&m.id().equals("lightbudget")&&!loaded.test("scalablelux"))
             return new State(false,"requires ScalableLux");
-        if(m.id().equals("cullreuse")){
+        if(m.id().equals("cullreuse")||m.id().equals("regionscan")){
             if(!force)return new State(false,"default");
             if(!loaded.test("sodium"))return new State(false,"requires Sodium");
         }
         for(String id:m.providedBy())if(loaded.test(id))
             return new State(false,(force?"conflicts with ":"provided by ")+id);
-        if(m.id().equals("cullreuse"))return CullReuse.version(FabricLoader.getInstance().getModContainer("sodium")
+        if(m.id().equals("cullreuse")||m.id().equals("regionscan"))return CullReuse.version(FabricLoader.getInstance().getModContainer("sodium")
                 .map(mod->mod.getMetadata().getVersion().getFriendlyString()).orElse(""));
         return force?new State(true,"explicit on"):new State(m.defaultOn(),"default");
     }
