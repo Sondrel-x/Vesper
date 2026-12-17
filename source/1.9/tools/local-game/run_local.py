@@ -364,6 +364,11 @@ def repair_plan(findings, run):
 
 
 def main():
+    # A development-only machine (Sondrel 2026-12-17: the desktop develops, the laptop benchmarks) carries this marker;
+    # the runner then refuses to launch the game. Remove the file only with Sondrel's permission for that run.
+    stop = CACHE / "local-game" / "NO-BENCHMARKS"
+    if stop.exists():
+        sys.exit(f"refusing to launch Minecraft: {stop} marks this machine development-only (benchmarks run on the laptop)")
     ap = argparse.ArgumentParser()
     ap.add_argument("--setup", choices=SETUPS, default="sodium", help="named setup (game folder local-game/<setup>)")
     ap.add_argument("--setup-file", help='JSON {"name": "...", "groups": [...], "mods": [...], "fps_defaults": false} (mods: catalog names or Modrinth ids); overrides --setup')
