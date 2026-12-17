@@ -50,6 +50,8 @@ def command(cfg, world, hud, seconds, label, flags):
         cmd += ["--setup-file", str((HERE / cfg["setup_file"]).resolve())]
     if cfg.get("no_hud"): cmd.append("--no-hud")
     elif cfg.get("hud") or hud: cmd += ["--hud", str(cfg.get("hud") or hud)]  # per-config HUD for jar A/B tests
+    for jar in cfg.get("mod_jars", []):  # e.g. the standalone Vesper Engine jar
+        cmd += ["--mod-jar", str(Path(jar) if Path(jar).is_absolute() else (HERE / jar).resolve())]
     for slug in ["dynamic-fps"] + list(cfg.get("exclude", [])):
         cmd += ["--exclude", slug]
     props = dict(COMMON); props.update(cfg.get("props", {}))

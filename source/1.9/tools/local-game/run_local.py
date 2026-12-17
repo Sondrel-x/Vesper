@@ -380,6 +380,7 @@ def main():
     ap.add_argument("--world", help="world folder to copy in (e.g. a profile's saves/New World)")
     ap.add_argument("--hud", default=str(BASE / "build" / "vesper-hud.jar"))
     ap.add_argument("--no-hud", action="store_true")
+    ap.add_argument("--mod-jar", action="append", default=[], help="extra local mod jar to add for this run (repeatable), e.g. build/vesper-engine.jar")
     ap.add_argument("--prop", action="append", default=[], help="system property key=value (repeatable)")
     ap.add_argument("--label", default="")
     ap.add_argument("--seconds", type=int, default=120, help="hard stop after this many seconds")
@@ -444,6 +445,10 @@ def _run_locked(a, spec, exclude):
         shutil.copy2(fixed if m.name == "osmium-1.0.0.jar" and fixed.exists() else m, run / "mods" / m.name)
     if not a.no_hud:
         shutil.copy2(a.hud, run / "mods" / "Vesper-HUD.jar")
+    for extra in a.mod_jar:  # e.g. the standalone Vesper Engine; the folder is emptied before every run, so nothing carries over
+        src = Path(extra)
+        if not src.is_file() or src.suffix != ".jar": raise SystemExit(f"--mod-jar: not a jar: {extra}")
+        shutil.copy2(src, run / "mods" / src.name)
     world = None
     if a.make_world is not None:
         if a.quickplay or a.no_hud: raise SystemExit("--make-world needs the HUD and the title-screen join (no --quickplay/--no-hud).")
