@@ -155,6 +155,7 @@ public final class Benchmark{
         return s.matches("[^,\"\\r\\n]*")?s:"\""+s.replace("\"","\"\"")+"\"";
     }
     private static String flag(String key){return System.getProperty("vesper.render"+key,"default");}
+    private static String stat(String cls)throws ReflectiveOperationException{return String.valueOf(Class.forName(cls).getMethod("stats").invoke(null));}
     private static void finish(){
         for(var bean:collectors){gcCount+=Math.max(0,bean.getCollectionCount());gcMs+=Math.max(0,bean.getCollectionTime());}
         stop();
@@ -181,8 +182,11 @@ public final class Benchmark{
         }catch(Exception ex){System.err.println("Vesper benchmark: "+ex);say("Could not save benchmark.");return;}
         say(String.format(Locale.ROOT,"Benchmark: %.0f FPS average, %.0f FPS 1%% low, %.0f FPS 0.1%% low, frame times vary by %.1f ms.",s.average(),s.low1(),s.low01(),s.spreadMs()));
         // What each Vesper Render optimization actually did during the run (the log only; never changes results).
-        if(vesper.render.VesperRender.ON)System.out.println("Vesper Render stats: "+vesper.render.ParticleCull.stats()+" | "
-            +vesper.render.DebugThrottle.stats()+" | GUI: "+vesper.render.gui.WorldReuse.stats());
+        // Looked up by name: the HUD also ships without Vesper Engine (vesper-hud-noengine.jar), where these classes are absent.
+        try{
+            if((boolean)Class.forName("vesper.render.VesperRender").getField("ON").get(null))
+                System.out.println("Vesper Render stats: "+stat("vesper.render.ParticleCull")+" | "+stat("vesper.render.DebugThrottle")+" | GUI: "+stat("vesper.render.gui.WorldReuse"));
+        }catch(ReflectiveOperationException|LinkageError absent){ /* engine not installed */ }
         if(Boolean.getBoolean("vesper.bench.quit"))Hud.game().method_1592();
     }
     private static void say(String s){var mc=Hud.game();if(mc.field_1705!=null)mc.field_1705.method_1743().method_1812(class_2561.method_43470("[Vesper] "+s));}

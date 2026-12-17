@@ -1,1 +1,1 @@
-{"required":true,"package":"vesper.hud.mixin","compatibilityLevel":"JAVA_21","client":["HudMixin","MouseMixin","KeyboardMixin"],"injectors":{"defaultRequire":1}}
+{"required":true,"package":"vesper.hud.mixin","compatibilityLevel":"JAVA_21","client":["HudMixin","MouseMixin","KeyboardMixin","FrameMixin"],"injectors":{"defaultRequire":1}}
