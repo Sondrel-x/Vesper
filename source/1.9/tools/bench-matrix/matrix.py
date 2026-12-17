@@ -120,6 +120,8 @@ def main():
     ap.add_argument("--rounds", type=int, default=3); ap.add_argument("--only", default="")
     ap.add_argument("--seconds", type=int, default=200); ap.add_argument("--retries", type=int, default=1)
     ap.add_argument("--disturbed-retries", type=int, default=2, help="extra attempts for runs disturbed by other work on the PC")
+    ap.add_argument("--fresh-retries", action="store_true",
+                    help="on resume, give every unfinished slot a new retry budget (earlier attempts stay in the batch)")
     ap.add_argument("--gap", type=float, default=12, help="seconds to wait between runs (lets other sessions take the GPU lock)"); ap.add_argument("--batch", default=""); ap.add_argument("--tag", default="mx")
     args = ap.parse_args()
     configs = json.loads(Path(args.configs).read_text())["configs"]
@@ -136,7 +138,7 @@ def main():
     flags = runner_flags()
     done = {(r["config"], r["round"]) for r in state["runs"] if r["status"] in ("valid",) or r["status"].startswith("skipped")}
     tries, disturbed = {}, {}
-    for r in state["runs"]:
+    for r in state["runs"] if not args.fresh_retries else []:
         tries[(r["config"], r["round"])] = tries.get((r["config"], r["round"]), 0) + 1
         if r["status"] == "disturbed": disturbed[(r["config"], r["round"])] = True
     print(f"Batch {batch}: {len(configs)} configs x {args.rounds} rounds", flush=True)
