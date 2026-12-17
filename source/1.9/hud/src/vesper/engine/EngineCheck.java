@@ -12,6 +12,7 @@ public final class EngineCheck{
         try{
             System.clearProperty(master);
             System.clearProperty(key);
+            System.clearProperty(master+".cullreuse");
             // Resolve the optional mod against a fake loader in LightBudgetCheck, even if
             // the launching shell has enabled the experiment via JAVA_TOOL_OPTIONS.
             System.clearProperty(master+".lightbudget");
@@ -51,6 +52,7 @@ public final class EngineCheck{
                 check(plugin.applies(taskMixin,Map.of(task.id(),state))==mode.equals("on"));
             }
             TaskBudgetCheck.run();
+            CullReuseCheck.run(plugin);
             LightBudgetCheck.run(plugin);
         }finally{System.setProperties(original);}
         System.out.println("Vesper engine modules verified.");
