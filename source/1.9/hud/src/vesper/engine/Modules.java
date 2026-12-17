@@ -5,9 +5,11 @@ import net.fabricmc.loader.api.FabricLoader;
 
 public final class Modules{
     private Modules(){}
+    static { assert LightScanCheck.run(); }
     public static final List<Module> ALL=List.of(
         new Module("cullreuse","Sodium rotation culling cache",Set.of("iris","nvidium","vulkanmod"),false,Optional.empty()),
         new Module("taskbudget","Terrain packet budget",Set.of(),false,Optional.empty()),
+        new Module("lightscan","Sparse light section scan",Set.of(),false,Optional.empty()),
         new Module("lightbudget","ScalableLux client light budget",Set.of(),false,Optional.empty()),
         new Module("farbudget","Voxy LOD request budget",Set.of("vulkanmod"),false,Optional.empty()),
         new Module("entityvis","Entity renderer cache",Set.of(),false,Optional.empty()),

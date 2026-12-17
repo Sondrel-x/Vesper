@@ -1,0 +1,46 @@
+{
+ "configs": [
+  {
+   "name": "lightscan-off",
+   "setup": "fps-boost",
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly",
+    "vesper.engine.cullreuse": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off"
+   },
+   "note": "FPS Boost on Sodium, standalone engine jar on both sides, only lightscan differs",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ]
+  },
+  {
+   "name": "lightscan-on",
+   "setup": "fps-boost",
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly",
+    "vesper.engine.cullreuse": "off",
+    "vesper.engine.lightscan": "on",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off"
+   },
+   "note": "FPS Boost on Sodium, standalone engine jar on both sides, only lightscan differs",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ]
+  }
+ ]
+}
