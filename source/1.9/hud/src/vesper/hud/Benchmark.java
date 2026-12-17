@@ -17,7 +17,12 @@ public final class Benchmark{
     // result can be checked by eye (e.g. a renderer that draws less). Saved as screenshots/vesper-bench-<label>.png.
     private static final boolean SHOT=Boolean.getBoolean("vesper.bench.shot");
     private static boolean shotTaken;
-    private static boolean pending=AUTO>=0,waiting,spin,measuring,menus;
+    private static boolean pending=AUTO>=0,waiting,spin,measuring,menus,fly;
+    /** "fly" path: a straight, level flight at a fixed speed through new terrain, so chunk building and loading are measured
+     *  (where stutter shows). Same start, heading and speed every run. */
+    private static final double FLY_SPEED=Double.parseDouble(System.getProperty("vesper.bench.flySpeed","16")); // blocks per second
+    private static double flyX,flyY,flyZ,flyDist;
+    private static long flyLast,flyHeld;
     private static String scene;
     private static boolean f3,previousF3;
     private static Random particles;
@@ -40,6 +45,8 @@ public final class Benchmark{
         pending=false;owner=new WeakReference<>(p);
         spin="spin".equals(System.getProperty("vesper.bench.path"))&&local(mc);
         menus="menus".equals(System.getProperty("vesper.bench.path"))&&local(mc);
+        fly="fly".equals(System.getProperty("vesper.bench.path"))&&local(mc);
+        if(fly){flyX=p.method_23317();flyY=Math.max(p.method_23318()+24,150);flyZ=p.method_23321();flyDist=0;flyLast=System.nanoTime();flyHeld=0;p.method_31549().field_7479=true;}
         scene=local(mc)?BenchStats.scene(System.getProperty("vesper.bench.scene","")):"";
         f3=scene.contains("f3");
         particles=scene.contains("particles")?new Random(42):null;
@@ -49,7 +56,7 @@ public final class Benchmark{
         collectors=ManagementFactory.getGarbageCollectorMXBeans();
         frames=new long[20000];count=0;heapSum=heapMax=0;measuring=false;shotTaken=false;
         started=System.nanoTime();
-        say("Benchmark started. "+(spin?"Camera spinning":menus?"Cycling inventory":"Play normally")+" for "+LENGTH/SECOND+" seconds.");
+        say("Benchmark started. "+(spin?"Camera spinning":menus?"Cycling inventory":fly?"Flying through new terrain":"Play normally")+" for "+LENGTH/SECOND+" seconds.");
     }
     private static void stop(){
         var mc=Hud.game();var p=owner.get();
@@ -71,9 +78,21 @@ public final class Benchmark{
             if(now-spawn>=AUTO*SECOND)start();
             return;
         }
-        if(p==null||p!=owner.get()||((spin||menus||!scene.isEmpty())&&!local(mc))||(menus&&mc.field_1755!=inventory)){cancel();return;}
+        if(p==null||p!=owner.get()||((spin||menus||fly||!scene.isEmpty())&&!local(mc))||(menus&&mc.field_1755!=inventory)){cancel();return;}
         long elapsed=now-started;
         if(spin){p.method_36456(yaw+(float)(elapsed*18.0/SECOND));p.method_36457(0);}
+        if(fly){
+            // Heading +X (yaw -90), level, at wall-clock speed so slow frames don't shorten the route. It holds while the game
+            // is paused or the terrain two chunks ahead has not reached the client yet (never flies into unloaded void);
+            // the held time is reported as a loading measure.
+            long dt=now-flyLast;flyLast=now;
+            double next=flyDist+FLY_SPEED*dt/(double)SECOND;
+            int ahead=(int)Math.floor((flyX+next)/16.0)+2,cz=(int)Math.floor(flyZ/16.0);
+            if(!mc.method_1493()&&mc.field_1687!=null&&mc.field_1687.method_2935().method_12123(ahead,cz))flyDist=next;
+            else if(measuring)flyHeld+=dt;
+            p.method_31549().field_7479=true;p.method_36456(-90f);p.method_36457(0f);p.method_18800(0,0,0);
+            p.method_5814(flyX+flyDist,flyY,flyZ);
+        }
         if(elapsed<WARMUP)return;
         if(!measuring){
             measuring=true;sampleStart=last=now;gcCount=gcMs=0;
@@ -138,6 +157,7 @@ public final class Benchmark{
         var loader=FabricLoader.getInstance();
         String sodium=loader.getModContainer("sodium").map(m->m.getMetadata().getVersion().getFriendlyString()).orElse("");
         String flags="render="+flag("")+";f3="+flag(".f3")+";particles="+flag(".particles");
+        if(fly)System.out.println(String.format(java.util.Locale.ROOT,"Vesper benchmark fly: %.0f blocks, waited %.1f s for terrain",flyDist,flyHeld/1e9));
         String header="time,average_fps,low_1_percent,low_0_1_percent,frames,tuning,preset,frame_time_spread_ms,"
             +"median_fps,p99_ms,p999_ms,gc_count,gc_ms,heap_avg_mb,heap_max_mb,label,path,render_flags,sodium"
             +",menu_open_ms,menu_open_max_ms,menu_close_ms,menu_close_max_ms,menu_transitions,scene,backend";
@@ -145,7 +165,7 @@ public final class Benchmark{
             java.time.LocalDateTime.now().withNano(0),s.average(),s.low1(),s.low01(),count,
             csv(System.getProperty("vesper.tuning","unknown")),csv(System.getProperty("vesper.preset","custom")),
             s.spreadMs(),s.median(),s.p99Ms(),s.p999Ms(),gcCount,gcMs,heapSum/1048576.0/count,heapMax/1048576.0,
-            csv(System.getProperty("vesper.bench.label","")),spin?"spin":menus?"menus":"free",csv(flags),csv(sodium));
+            csv(System.getProperty("vesper.bench.label","")),spin?"spin":menus?"menus":fly?"fly":"free",csv(flags),csv(sodium));
         line+=menus?","+spikes(opens)+","+spikes(closes)+","+(opens.size()+closes.size()):",,,,,";
         line+=","+csv(scene)+","+(loader.isModLoaded("vulkanmod")?"vulkan":"opengl");
         try{
