@@ -167,7 +167,7 @@ final class Engine {
         for(var m:catalog)if(ids.contains(m.id)){
             String data=state.getProperty("override/"+m.id);result.add(data==null?m:Net.JSON.fromJson(data,Mod.class));
         }
-        return result;
+        return RenderBackend.apply(result,catalog,RenderBackend.read(p));
     }
     static String hash(Path path)throws Exception{
         var d=MessageDigest.getInstance("SHA-512");try(var in=new DigestInputStream(Files.newInputStream(path),d)){in.transferTo(OutputStream.nullOutputStream());}
@@ -276,6 +276,7 @@ final class Engine {
                 controls.setProperty(key,"preset-off");changed=true;
             }
         }
+        changed|=RenderBackend.sync(controls,catalog,RenderBackend.read(p));
         if(changed)save(Content.stateFile(p),controls);
         var selected=chosen(p,groups).stream().filter(m->Content.active(controls,m.file)).toList();
         var activeIds=new HashSet<String>();for(var m:selected)activeIds.add(m.id);

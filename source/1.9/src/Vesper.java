@@ -477,6 +477,25 @@ public final class Vesper extends JFrame {
         var groups=e.extras(p);var pane=new Rows();
         var additions=new LinkedHashMap<Engine.Mod,JCheckBox>();
         var installed=PerformanceChoices.installed(e,p);
+        var original=RenderBackend.read(p);
+        var backend=new JComboBox<>(new String[]{"OpenGL (Sodium)","VulkanMod (beta)"});
+        backend.setSelectedIndex(original.ordinal());
+        var unavailable=RenderBackend.reasons(e.catalog);
+        if(p.hud()){
+            pane.add(Setting.row("Rendering backend","VulkanMod requires a Vulkan 1.2 GPU driver. Support has not been verified.",backend));
+            var details=new JLabel();
+            details.setVisible(false);
+            pane.add(details);
+            details.setMaximumSize(new Dimension(Integer.MAX_VALUE,400));
+            Runnable explain=()->{
+                var text=new StringBuilder("<html>Off with VulkanMod");
+                unavailable.forEach((slug,reason)->text.append("<br>").append(PerformanceChoices.names.getOrDefault(slug,slug)).append(" - ").append(reason));
+                details.setText(text.append("</html>").toString());
+                details.setVisible(backend.getSelectedIndex()==1);
+                pane.revalidate();
+            };
+            backend.addActionListener(ev->explain.run());explain.run();
+        }
         PerformanceChoices.presetRows(e,p,pane,installed,additions);
         pane.add(label("Preset features",15,true));
         var toggles=new LinkedHashMap<String,JCheckBox>();
@@ -540,6 +559,8 @@ public final class Vesper extends JFrame {
         JButton applied=null;for(var b:presets)if(Boolean.TRUE.equals(b.getClientProperty("fpsApplied")))applied=b;
         var preset=applied==null?null:(PerformanceChoices.Preset)applied.getClientProperty("preset");
         var point=RestorePoints.create(p,"Before "+(preset==null?"Preset options":preset.label));
+        var next=RenderBackend.values()[backend.getSelectedIndex()];
+        if(next!=original)RenderBackend.write(p,next);
         if(preset!=null)try{LauncherWardrobe.applyPerformancePreset(p.game(),preset.name());}catch(IOException ex){status.setText("Cosmetic quality not updated: "+message(ex));}
         if(preset==PerformanceChoices.Preset.COMPETITIVE)selected.remove("fps-defaults");
         else if(preset!=null){
@@ -551,6 +572,7 @@ public final class Vesper extends JFrame {
         var picks=new ArrayList<Engine.Mod>();var turnedOff=new ArrayList<String>();
         for(var entry:additions.entrySet()){
             var m=entry.getKey();var item=installed.get(m);
+            if(next==RenderBackend.VULKAN&&unavailable.containsKey(m.slug()))continue;
             if(entry.getValue().isSelected()){
                 if(item==null||!item.on()||!item.available()&&!item.preset())picks.add(m);
             }else if(item!=null&&item.on()){Content.change(p,item,false,false);turnedOff.add(PerformanceChoices.names.getOrDefault(m.slug(),m.slug()));}

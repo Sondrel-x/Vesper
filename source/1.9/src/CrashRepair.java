@@ -75,6 +75,16 @@ final class CrashRepair {
         return parts[1];
     }
 
+    static Plan vulkan(List<String> lines){
+        for(String line:lines){
+            String s=line.toLowerCase(Locale.ROOT);
+            // Crash reports list every loaded mod, so a bare "vulkanmod" says nothing: look for its code or the Vulkan driver.
+            if(s.contains("net.vulkanmod.")||s.contains("vulkan-1.dll")||s.contains("libvulkan")||s.contains("vk_error"))
+                return new Plan("VULKAN","The log mentions VulkanMod or the Vulkan driver. Try OpenGL for this profile.","OPENGL","","Switch back to OpenGL");
+        }
+        return null;
+    }
+
     /** Called from the failed-launch handler. Returns true when it handled the dialog. */
     static boolean offer(Component parent,Engine engine,Engine.Profile p,long started,String result){
         Plan plan;
@@ -90,7 +100,12 @@ final class CrashRepair {
             var props=Engine.personalSettings(p);
             int ram=Integer.parseInt(props.getProperty("ram",Tuning.defaultMemory()));
             int max=(int)Math.max(ram,Math.min(16384,Tuning.systemMemoryGb()*1024*3/4));
-            plan=plan(CrashDoctor.diagnose(lines,files),installed(p),ram,max,!Bisect.running(p)); // never restart a search in progress
+            plan=null;
+            if(RenderBackend.read(p)==RenderBackend.VULKAN){
+                plan=vulkan(lines);
+                for(Path file:files)if(plan==null)plan=vulkan(CrashDoctor.lines(file));
+            }
+            if(plan==null)plan=plan(CrashDoctor.diagnose(lines,files),installed(p),ram,max,!Bisect.running(p)); // never restart a search in progress
         }catch(Exception ex){return false;}
         if(plan==null)return false;
         String[] choices=plan.action()==null?new String[]{"Show crash details","Close"}:new String[]{plan.button(),"Show crash details","Close"};
@@ -111,6 +126,10 @@ final class CrashRepair {
     }
     static String apply(Engine engine,Engine.Profile p,Plan plan)throws Exception{
         switch(plan.action()){
+            case "OPENGL" -> {
+                RenderBackend.write(p,RenderBackend.OPENGL);
+                return "Switched "+p.name()+" back to OpenGL.";
+            }
             case "DISABLE_MOD" -> {
                 // Same path as the Content page's switch: Vesper profiles select enabled files at launch, others park the jar.
                 Content.change(p,new Content.Item("mods",plan.target(),true,true,false),false,false);

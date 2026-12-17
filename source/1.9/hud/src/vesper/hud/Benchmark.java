@@ -140,14 +140,14 @@ public final class Benchmark{
         String flags="render="+flag("")+";f3="+flag(".f3")+";particles="+flag(".particles");
         String header="time,average_fps,low_1_percent,low_0_1_percent,frames,tuning,preset,frame_time_spread_ms,"
             +"median_fps,p99_ms,p999_ms,gc_count,gc_ms,heap_avg_mb,heap_max_mb,label,path,render_flags,sodium"
-            +",menu_open_ms,menu_open_max_ms,menu_close_ms,menu_close_max_ms,menu_transitions,scene";
+            +",menu_open_ms,menu_open_max_ms,menu_close_ms,menu_close_max_ms,menu_transitions,scene,backend";
         String line=String.format(Locale.ROOT,"%s,%.0f,%.0f,%.0f,%d,%s,%s,%.2f,%.2f,%.3f,%.3f,%d,%d,%.2f,%.2f,%s,%s,%s,%s",
             java.time.LocalDateTime.now().withNano(0),s.average(),s.low1(),s.low01(),count,
             csv(System.getProperty("vesper.tuning","unknown")),csv(System.getProperty("vesper.preset","custom")),
             s.spreadMs(),s.median(),s.p99Ms(),s.p999Ms(),gcCount,gcMs,heapSum/1048576.0/count,heapMax/1048576.0,
             csv(System.getProperty("vesper.bench.label","")),spin?"spin":menus?"menus":"free",csv(flags),csv(sodium));
         line+=menus?","+spikes(opens)+","+spikes(closes)+","+(opens.size()+closes.size()):",,,,,";
-        line+=","+csv(scene);
+        line+=","+csv(scene)+","+(loader.isModLoaded("vulkanmod")?"vulkan":"opengl");
         try{
             Path file=loader.getGameDir().resolve("vesper-benchmarks.csv");
             try{Files.writeString(file,header+"\n",StandardOpenOption.CREATE_NEW);}

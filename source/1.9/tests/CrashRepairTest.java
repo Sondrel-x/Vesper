@@ -6,6 +6,11 @@ class CrashRepairTest {
     static CrashDoctor.Finding f(String cause,CrashDoctor.Fix... fixes){return new CrashDoctor.Finding(cause,cause+" summary",List.of(),List.of(fixes));}
     static CrashDoctor.Fix fix(String a,String t,String d,int r){return new CrashDoctor.Fix(a,t,d,r);}
     public static void main(String[] a){
+        for(String line:List.of("at net.vulkanmod.Renderer","vulkan-1.dll","libvulkan.so","VK_ERROR_DEVICE_LOST"))
+            check(CrashRepair.vulkan(List.of(line)).button().equals("Switch back to OpenGL"),line);
+        check(CrashRepair.vulkan(List.of("unrelated"))==null,"unrelated failure");
+        // The mod list in every crash report names VulkanMod; that alone must not hide the real diagnosis.
+        check(CrashRepair.vulkan(List.of("\tVulkanMod (vulkanmod) 0.6.8+1.21.11","java.lang.OutOfMemoryError: Java heap space"))==null,"mod list only");
         var mods=new LinkedHashMap<String,String>();
         mods.put("particleculling","1.0.0\tparticleculling-1.0.0.jar");
         mods.put("sodium","0.8.12+mc1.21.11\tsodium-0.8.12.jar");
