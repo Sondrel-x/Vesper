@@ -49,7 +49,7 @@ final class LauncherWardrobe {
         var rail=new JScrollPane(list);rail.setPreferredSize(new Dimension(170,0));rail.setOpaque(false);rail.getViewport().setOpaque(false);
 
         var grid=new JPanel(new GridLayout(0,3,8,8));grid.setOpaque(false);
-        var wrap=app.studio.sheet();wrap.add(grid,BorderLayout.NORTH);
+        var wrap=Studio.gridHolder(grid,3,700);wrap.add(grid,BorderLayout.NORTH); // 2 columns in narrow windows, no sideways scroll
         var scroll=new JScrollPane(wrap);scroll.getVerticalScrollBar().setUnitIncrement(22);
         var search=new JTextField(18);search.setToolTipText("Search by name, slot or collection");
         var count=Vesper.label("",13,false);

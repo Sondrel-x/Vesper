@@ -1,0 +1,52 @@
+import java.util.*;
+
+class BackendTrialTest {
+    static BenchmarkAdvisor.Row row(String backend,double avg,double low1,double low01,double spread){
+        var s=new BenchmarkAdvisor.Setup("backend-trial-x","spin","fps-boost","balanced","render=default;f3=default;particles=default","","",backend);
+        return new BenchmarkAdvisor.Row(s,avg,low1,low01,spread,Double.NaN);
+    }
+    static List<BenchmarkAdvisor.Row> runs(String b,double[][] v){
+        var out=new ArrayList<BenchmarkAdvisor.Row>();for(var x:v)out.add(row(b,x[0],x[1],x[2],x[3]));return out;
+    }
+    public static void main(String[] args){
+        // Plan: one warm-up, then three runs per backend, interleaved so drift hits both.
+        var plan=BackendTrial.plan();
+        assert plan.size()==7&&plan.get(0).warmup()&&plan.stream().filter(BackendTrial.Step::warmup).count()==1;
+        assert plan.stream().filter(s->!s.warmup()&&s.backend()==RenderBackend.OPENGL).count()==3;
+        assert plan.stream().filter(s->!s.warmup()&&s.backend()==RenderBackend.VULKAN).count()==3;
+        // Launch properties: all pass Game's filter; warm-up rows are kept apart from measured rows.
+        for(var s:plan)BackendTrial.props("abc",s).forEach((k,v)->{assert Game.validBench(k,v):k+"="+v;});
+        assert !BackendTrial.label("abc",plan.get(0)).equals(BackendTrial.label("abc",plan.get(1)));
+        assert BackendTrial.label("abc",plan.get(1)).equals(BackendTrial.label("abc",plan.get(2))); // same label, backend column differs
+        assert !Game.validBench("java.home","x")&&!Game.validBench("vesper.bench.label","a b")&&!Game.validBench("vesper.bench.x","-Dfoo=1;rm");
+
+        var gl=runs("opengl",new double[][]{{540,220,135,1.1},{548,224,138,1.1},{552,219,133,1.2}});
+        // Clearly faster with better lows: VulkanMod.
+        var vk=runs("vulkan",new double[][]{{1550,390,225,0.6},{1570,398,230,0.6},{1560,395,221,0.7}});
+        var v=BackendTrial.decide(gl,vk,null);
+        assert v.best()==RenderBackend.VULKAN&&v.clear():v;
+        // Higher average but a worse 1% low: not recommended (smoothness counts, not just the average).
+        var spiky=runs("vulkan",new double[][]{{900,190,90,2.0},{910,185,95,2.1},{905,200,92,2.2}});
+        v=BackendTrial.decide(gl,spiky,null);
+        assert v.best()==RenderBackend.OPENGL&&!v.clear():v;
+        // Overlapping runs (e.g. both at an FPS cap): no clear difference, OpenGL suggested, nothing offered.
+        var capped=runs("opengl",new double[][]{{143,120,90,0.4},{144,121,92,0.4},{144,119,91,0.4}});
+        var cappedVk=runs("vulkan",new double[][]{{144,121,91,0.4},{143,122,93,0.4},{144,118,90,0.4}});
+        v=BackendTrial.decide(capped,cappedVk,null);
+        assert v.best()==RenderBackend.OPENGL&&!v.clear()&&v.headline().startsWith("No clear"):v;
+        // One big outlier run is not "every run beat every run".
+        var lucky=runs("vulkan",new double[][]{{1500,380,220,0.6},{530,215,130,1.1},{545,221,136,1.1}});
+        v=BackendTrial.decide(gl,lucky,null);
+        assert !v.clear():v;
+        // OpenGL clearly faster: says so.
+        v=BackendTrial.decide(vk.stream().map(r->row("opengl",r.average(),r.low1(),r.low01(),r.spread())).toList(),
+            gl.stream().map(r->row("vulkan",r.average(),r.low1(),r.low01(),r.spread())).toList(),null);
+        assert v.best()==RenderBackend.OPENGL&&v.clear():v;
+        // A VulkanMod failure always means OpenGL, even with no Vulkan rows; too few runs never changes anything.
+        v=BackendTrial.decide(gl,List.of(),"it stopped with exit code -1");
+        assert v.best()==RenderBackend.OPENGL&&v.clear()&&v.headline().contains("did not finish"):v;
+        v=BackendTrial.decide(gl,vk.subList(0,2),null);
+        assert !v.clear():v;
+        System.out.println("BackendTrialTest passed");
+    }
+}

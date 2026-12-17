@@ -38,6 +38,12 @@ class BenchmarkAdvisorTest {
             }
             assert advice(csv,base+b.replace("render=on","render=default").replace("balanced","plain").repeat(3))
                 .contains("Prefer B plain");
+            String gl=run(100,50,"","default").strip()+",world,opengl\n";
+            String vk=run(120,60,"","default").replace(",0.6,",",,").strip()+",world,vulkan\n";
+            assert advice(csv,gl.repeat(3)+vk.repeat(3)).contains("Prefer VulkanMod");
+            assert advice(csv,gl.repeat(3)+vk.replace("120","80").replace(",60,",",40,").repeat(3)).contains("Prefer OpenGL");
+            assert !advice(csv,gl.repeat(3)+vk.repeat(2)).contains("Prefer");
+            assert !advice(csv,gl.repeat(3)+vk.replace("world","other").repeat(3)).contains("Prefer");
             System.out.println("BenchmarkAdvisorTest passed");
         }finally{Files.deleteIfExists(csv);Files.deleteIfExists(dir);}
     }

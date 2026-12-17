@@ -5,12 +5,12 @@ import java.util.function.ToDoubleFunction;
 
 final class BenchmarkAdvisor {
     private BenchmarkAdvisor(){}
-    record Setup(String label,String path,String preset,String tuning,String flags,String sodium){}
+    record Setup(String label,String path,String preset,String tuning,String flags,String sodium,String scene,String backend){}
     record Row(Setup setup,double average,double low1,double low01,double spread,double menuOpen){}
     record Group(Setup setup,int runs,double average,double low1,double low01,double spread,double menuOpen){
         int needed(){return Math.max(0,3-runs);}
         String description(){
-            return (setup.label.isEmpty()?"":setup.label+" ")+setup.tuning+" "+setup.flags+
+            return (setup.backend.equals("vulkan")?"VulkanMod ":setup.backend.equals("opengl")?"OpenGL ":"")+(setup.label.isEmpty()?"":setup.label+" ")+setup.tuning+" "+setup.flags+
                 String.format(Locale.ROOT," (%d runs, %.1f avg FPS, %.1f 1%% low)",runs,average,low1);
         }
     }
@@ -33,8 +33,8 @@ final class BenchmarkAdvisor {
                 try{
                     var c=fields(line);
                     if(c.size()<7 || c.get(0).isEmpty() || Long.parseLong(c.get(4))<=0)continue;
-                    while(c.size()<24)c.add("");
-                    var setup=new Setup(c.get(15),c.get(16),c.get(6),c.get(5),c.get(17),c.get(18));
+                    while(c.size()<26)c.add("");
+                    var setup=new Setup(c.get(15),c.get(16),c.get(6),c.get(5),c.get(17),c.get(18),c.get(24),c.get(25));
                     double avg=number(c.get(1)), low=number(c.get(2)), tail=number(c.get(3));
                     if(!(avg>0 && low>=0 && tail>=0))continue;
                     rows.add(new Row(setup,avg,low,tail,number(c.get(7)),number(c.get(19))));
@@ -94,7 +94,11 @@ final class BenchmarkAdvisor {
             && s.flags.matches("render=(on|off|default);f3=(default|off|100|250|500|1000);particles=(default|on|off)");
     }
     private static boolean pair(Setup a,Setup b){
-        if(!a.path.equals(b.path)||!a.preset.equals(b.preset)||!a.sodium.equals(b.sodium))return false;
+        if(!a.path.equals(b.path)||!a.preset.equals(b.preset)||!a.scene.equals(b.scene))return false;
+        if(!a.backend.equals(b.backend))
+            return Set.of(a.backend,b.backend).equals(Set.of("vulkan","opengl"))
+                && a.tuning.equals(b.tuning)&&a.flags.equals(b.flags);
+        if(!a.sodium.equals(b.sodium))return false;
         String[] x=a.flags.split(";"), y=b.flags.split(";");
         int changes=a.tuning.equals(b.tuning)?0:1;
         for(int i=0;i<x.length;i++)if(!x[i].equals(y[i]))changes++;

@@ -25,19 +25,26 @@ java="$app/runtime/Contents/Home/bin/java"
 "$java" -version
 "$app/runtime25/bin/java" -version
 "$java" -cp "$app/app/*:stage/tests" MacSmoke
+echo "Checking VesperVault"
 printf 'sample' | "$app/MacOS/VesperVault" --protect > test.bin
 test "$("$app/MacOS/VesperVault" --unprotect < test.bin)" = sample
 "$app/MacOS/Vesper" > launcher.log 2>&1 &
 pid=$!
-sleep 10
+echo "Waiting for the launcher to start"
+for i in $(seq 1 30); do test -e "$HOME/Library/Application Support/Vesper/launcher.lock" && break; kill -0 "$pid" 2>/dev/null || break; sleep 1; done
 cat launcher.log
-kill -0 "$pid"
+kill -0 "$pid" || { echo "Launcher exited early"; exit 1; }
 test -e "$HOME/Library/Application Support/Vesper/launcher.lock"
 jcmd "$pid" Thread.print > threads.txt
 grep 'AWT-EventQueue' threads.txt
 kill "$pid"
 ln -s /Applications disk/Applications
 dmg="$GITHUB_WORKSPACE/Vesper-${VERSION:-2.2}${LABEL:-}-macOS-$ARCH.dmg"
-hdiutil create -volname Vesper -srcfolder disk -format UDZO -ov "$dmg"
+# hdiutil sometimes reports "Resource busy" on CI Macs; try again after a pause.
+for attempt in 1 2 3 4; do
+  hdiutil create -volname Vesper -srcfolder disk -format UDZO -ov "$dmg" && break
+  test "$attempt" = 4 && exit 1
+  echo "hdiutil busy, retrying in $((attempt*10)) seconds"; sleep $((attempt*10))
+done
 hdiutil verify "$dmg"
 shasum -a 256 "$dmg"

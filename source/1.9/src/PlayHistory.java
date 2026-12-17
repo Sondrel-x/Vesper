@@ -26,6 +26,10 @@ final class PlayHistory {
             }logs.put(path,new LogTime(modified,size,played));return played;
         }catch(IOException ignored){return 0;}
     }
+    long last(Engine.Profile p){
+        long saved=0;try{saved=Long.parseLong(Engine.read(p.dir().resolve("play-history.properties")).getProperty("started","0"));}catch(IOException|NumberFormatException ignored){}
+        return Math.max(saved,fromLog(p));
+    }
     Entry latest(Iterable<Engine.Profile> profiles)throws IOException{
         Entry latest=null;
         for(var p:profiles){

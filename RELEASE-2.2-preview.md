@@ -37,6 +37,54 @@ install in place: profiles, accounts, worlds and settings stay where they are.
 - Nightfall from Preview 01 is gone: Tide is the default again, and Solstice,
   Ion and fully custom themes with background images are unchanged.
 
+## New in Preview 13
+- **VulkanMod rendering (beta, opt-in per profile).** Profile options now have a Rendering backend choice: OpenGL with
+  Sodium (default) or VulkanMod. On our test PC (RTX 5060, Ryzen 5 5600G) FPS Boost on VulkanMod averaged 1564 FPS
+  against 545 on Sodium, with 78% higher 1% lows and the same settings and picture, at about 1 GB more memory and 1.3 s
+  longer startup (5 runs each). It is one PC, and other graphics cards and drivers may differ, so it stays off unless you
+  choose it, and the benchmark advisor recommends it only from your own runs on both. With VulkanMod, Sodium and mods
+  that need it, shaders, distant terrain and Nvidium are turned off (the options show why). It needs a graphics driver
+  with Vulkan 1.2. If a launch crashes in VulkanMod, the crash dialog offers "Switch back to OpenGL".
+- **FPS Boost no longer turns on Gnetum.** Measured, it cost about 7% average FPS with no gain in the lows (5 runs each).
+  It is still in the advanced drawer for heavy HUDs. Windows Priority Boost stays: removing it lowered FPS and the 1% lows.
+- Benchmarks record which rendering backend they ran on.
+
+## New in Preview 12
+- **Friends and parties.** A new Friends & party card on Home: add friends by Minecraft name, see who is online and
+  where, invite friends to a party, and press **Join** to launch straight into the party leader's server. The leader can
+  hand over leadership or remove members. Your server is shown to friends only if you turn that on (party members always
+  see the leader's server). Sign-in proves your Minecraft account through Mojang, like joining a server; your Microsoft
+  login never goes to Vesper. Your friends list is stored on your computer. Until the Vesper service update goes live,
+  the card says friends and parties aren't available yet.
+- **Faster for everyone, even with Vesper Render off.** Vesper's own game hooks now load only when their feature is on.
+  Measured on the FPS Boost preset in a particle-heavy test: +9% average FPS and +11% on the 1% lows (RTX 5060, same world, 9 runs).
+- Pause and options menus reuse the last world image while the game is paused (pixel-identical, about 60–80% higher FPS
+  in those menus) when Vesper Render is on. An optional "menus" mode does the same behind the inventory.
+- When a launch fails, the launcher explains why and offers one safe fix (with a restore point). Crashes inside Java itself
+  now get Java advice instead of "update your graphics driver".
+- The Performance page lists recommendations based only on benchmarks you ran yourself.
+- Xaero's maps and Iris stay optional in new profiles and show what they cost (the maps cost about 40% of FPS in our tests).
+- The standard preset no longer leaves both language loaders off.
+- Particle culling from Preview 11 is now off: measured, it skipped no particles (Minecraft 1.21.11 already culls them itself).
+
+## New in Preview 11
+- Vesper Render (still off by default) now also refreshes the F3 debug text 4 times a second instead of every frame.
+  (This note originally also said it skips particles you can't see; measurements showed it skipped none, and Preview 12 turns it off.)
+
+## Fixed in Preview 10
+- Emotes work again (wave, cheer, dance, facepalm). In Preview 06 to 09 they did nothing in game.
+
+## New in Preview 09
+- Nvidium (GPU terrain rendering) is picked automatically by Optimal FPS on NVIDIA graphics cards that support it (RTX and GTX 16 series). It stays off in Distant Terrain and Competitive.
+- If a crash points at Nvidium, the crash dialog offers "Turn off Nvidium" for that profile.
+- Vesper Render milestone 1 (off by default): a checkbox under Choose mods. For now it only checks what your GPU supports and changes nothing you see. If a launch with it on fails, Vesper turns it off.
+
+## New in Preview 08
+- Profiles: new profile cards with Play, Mods and More, the selected profile outlined, and when you last played each one.
+- Account page rebuilt: all your saved Microsoft accounts in one list, switch with one click, add an account, and a short profile note instead of the large empty box.
+- Mods page: a cleaner header bar.
+- Intel Mac build is back (its startup check now waits for the launcher instead of a fixed 10 seconds).
+
 ## New in Preview 07: the redesign begins
 - New top navigation: a floating pill with Home, Profiles, Mods, Performance, Wardrobe and Settings. Your account sits at the top right; click it to switch accounts, add an account, or open Account, Screenshots and Themes.
 - The tabs now work while a game is launching (Ctrl+1 to 4 and Ctrl+, too).
