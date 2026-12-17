@@ -102,7 +102,7 @@ final class PerformanceChoices {
         Map.entry("fastserverpings","Alternative multiplayer server list cache."),
         Map.entry("fast-ip-ping","Skip reverse DNS lookups for server IPs"),
         Map.entry("optis","Texture memory use (file name is osmium)"),
-        Map.entry("gnetum","Spread HUD updates over frames. Test separately from Exordium."),
+        Map.entry("gnetum","Spread HUD updates over frames. Cost about 7% FPS in Vesper's tests with a normal HUD; may help with heavy HUDs such as server scoreboards. Test separately from Exordium."),
         Map.entry("scalablelux","Lighting updates"),Map.entry("lomka","CPU and memory optimizations"),
         Map.entry("asynclogger","Background logging"),Map.entry("fastquit","Save singleplayer worlds in the background"),
         Map.entry("asyncparticles","Beta • particle processing. Test with your particle settings."),
@@ -114,9 +114,11 @@ final class PerformanceChoices {
     // Entity Culling, More Culling, Dynamic FPS). Each of these is widely used and does not
     // overlap with another entry. Everything else stays available under Advanced.
     // The tested Optimal FPS set: Vesper's core plus the full client performance list
-    // that OneClient 2.15 ships for 1.21.11 (minus Polyfrost's own closed mods).
+    // that OneClient 2.15 ships for 1.21.11 (minus Polyfrost's own closed mods). Gnetum is left out: measured on the
+    // RTX 5060 PC (FPS Boost, 5 interleaved runs each) it cost 7.4% average FPS [CI 3.8-10.1%] with no gain in the lows;
+    // it stays available in the advanced drawer for heavy HUDs.
     static final Set<String> FPS_MODS=Set.of("sodium-extra","scalablelux","fastquit","modernfix","krypton",
-        "gnetum","asynclogger","obe","fastserverpings","quick-pack","language-reload",
+        "asynclogger","obe","fastserverpings","quick-pack","language-reload",
         "particle_core","zfastnoise","ixeris","debugify","vmp","sspb","log-cleaner","structure-layout-optimizer");
     private static final Set<String> FPS_GROUPS=Set.of("krypton","c2me-fabric","oneclient");
     /** Mods for competitive play: proven performance fixes that change nothing you see or how the game plays. */

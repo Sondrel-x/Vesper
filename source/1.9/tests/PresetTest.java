@@ -23,7 +23,7 @@ class PresetTest {
             // Every listed option that the preset's FPS_MODS names starts ticked, and nothing else (list ported from OneClient 2.15).
             var on=new TreeSet<String>();var want=new TreeSet<String>();
             boxes.forEach((m,b)->{if(b.isSelected())on.add(m.slug());if(PerformanceChoices.FPS_MODS.contains(m.slug()))want.add(m.slug());});
-            assert on.equals(want)&&want.size()>=10:kind+": ticked "+on+", expected "+want;
+            assert on.equals(want)&&want.size()>=9:kind+": ticked "+on+", expected "+want; // 9 listed since Gnetum left the defaults (measured cost)
             for(boolean far:List.of(false,true)){
                 boxes.values().forEach(b->b.setSelected(false));
                 PerformanceChoices.optimalButton(boxes,Map.of(),far).doClick(0);

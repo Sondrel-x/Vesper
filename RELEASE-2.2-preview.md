@@ -37,6 +37,18 @@ install in place: profiles, accounts, worlds and settings stay where they are.
 - Nightfall from Preview 01 is gone: Tide is the default again, and Solstice,
   Ion and fully custom themes with background images are unchanged.
 
+## New in Preview 13
+- **VulkanMod rendering (beta, opt-in per profile).** Profile options now have a Rendering backend choice: OpenGL with
+  Sodium (default) or VulkanMod. On our test PC (RTX 5060, Ryzen 5 5600G) FPS Boost on VulkanMod averaged 1564 FPS
+  against 545 on Sodium, with 78% higher 1% lows and the same settings and picture, at about 1 GB more memory and 1.3 s
+  longer startup (5 runs each). It is one PC, and other graphics cards and drivers may differ, so it stays off unless you
+  choose it, and the benchmark advisor recommends it only from your own runs on both. With VulkanMod, Sodium and mods
+  that need it, shaders, distant terrain and Nvidium are turned off (the options show why). It needs a graphics driver
+  with Vulkan 1.2. If a launch crashes in VulkanMod, the crash dialog offers "Switch back to OpenGL".
+- **FPS Boost no longer turns on Gnetum.** Measured, it cost about 7% average FPS with no gain in the lows (5 runs each).
+  It is still in the advanced drawer for heavy HUDs. Windows Priority Boost stays: removing it lowered FPS and the 1% lows.
+- Benchmarks record which rendering backend they ran on.
+
 ## New in Preview 12
 - **Friends and parties.** A new Friends & party card on Home: add friends by Minecraft name, see who is online and
   where, invite friends to a party, and press **Join** to launch straight into the party leader's server. The leader can
