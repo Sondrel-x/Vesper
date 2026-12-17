@@ -1,0 +1,42 @@
+package vesper.engine;
+
+import java.util.Set;
+
+public final class AutoRulesCheck {
+    private static void check(boolean value) {
+        if (!value) throw new AssertionError();
+    }
+
+    public static void main(String[] args) { run(); }
+
+    static void run() {
+        var gpu = AutoRules.Gpu.classify("Intel", "Intel UHD Graphics 630");
+        var sodium = new AutoRules.Facts(4, gpu, Set.of("sodium", "voxy")::contains);
+        var vulkan = new AutoRules.Facts(12, AutoRules.Gpu.UNKNOWN, id -> true);
+        var sample = new AutoRules.Rule(true, "small integrated", f ->
+                f.processors() <= 4 && f.previousGpu().type().equals("integrated"));
+        check(sample.decide("sample", sodium).on());
+        check(!sample.decide("sample", vulkan).on());
+        check(AutoRules.TABLE.get("farbudget").decide("farbudget", sodium).reason().contains("unverified"));
+        check(AutoRules.TABLE.get("farbudget").decide("farbudget", vulkan).reason().contains("unmatched"));
+        check(AutoRules.TABLE.get("lightbudget").decide("lightbudget", sodium).reason().contains("unmatched"));
+        check(Modules.ALL.size() == AutoRules.TABLE.size());
+        for (Module module : Modules.ALL) {
+            var rule = AutoRules.TABLE.get(module.id());
+            check(!rule.verified());
+            String key = "vesper.engine." + module.id();
+            String original = System.setProperty(key, "auto");
+            try {
+                var resolved = Modules.state(module, sodium.loaded());
+                check(!resolved.on() && resolved.reason().startsWith("auto " + module.id()));
+            } finally {
+                if (original == null) System.clearProperty(key);
+                else System.setProperty(key, original);
+            }
+            for (var facts : Set.of(sodium, vulkan)) {
+                var state = rule.decide(module.id(), facts);
+                check(!state.on() && state.reason().startsWith("auto " + module.id()));
+            }
+        }
+    }
+}

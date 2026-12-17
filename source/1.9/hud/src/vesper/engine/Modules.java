@@ -42,22 +42,25 @@ public final class Modules{
         String mode=System.getProperty("vesper.engine."+m.id(),"auto");
         if(mode.equals("off"))return new State(false,"explicit off");
         boolean force=mode.equals("on");
+        State decision=force?new State(true,"explicit on"):AutoRules.decide(m,loaded);
+        if(!decision.on())return decision;
         if(m.id().equals("farbudget")){
-            if(!force)return new State(false,"default");
             if(Integer.getInteger("vesper.adaptiveTerrain",0)<=0)return new State(false,"requires distant terrain tuning");
             if(!loaded.test("voxy")||!loaded.test("sodium"))return new State(false,"requires Voxy and Sodium");
         }
-        if(force&&m.id().equals("renderstack")&&!loaded.test("sodium"))return new State(false,"requires Sodium");
-        if(force&&m.id().equals("lightbudget")&&!loaded.test("scalablelux"))
+        if(m.id().equals("renderstack")&&!loaded.test("sodium"))return new State(false,"requires Sodium");
+        if(m.id().equals("lightbudget")&&!loaded.test("scalablelux"))
             return new State(false,"requires ScalableLux");
         if(m.id().equals("cullreuse")){
-            if(!force)return new State(false,"default");
             if(!loaded.test("sodium"))return new State(false,"requires Sodium");
         }
         for(String id:m.providedBy())if(loaded.test(id))
             return new State(false,(force?"conflicts with ":"provided by ")+id);
-        if(m.id().equals("cullreuse"))return CullReuse.version(FabricLoader.getInstance().getModContainer("sodium")
+        if(m.id().equals("cullreuse")){
+            State version=CullReuse.version(FabricLoader.getInstance().getModContainer("sodium")
                 .map(mod->mod.getMetadata().getVersion().getFriendlyString()).orElse(""));
-        return force?new State(true,"explicit on"):new State(m.defaultOn(),"default");
+            if(!version.on())return version;
+        }
+        return decision;
     }
 }
