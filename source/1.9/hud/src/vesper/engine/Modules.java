@@ -8,6 +8,7 @@ public final class Modules{
     public static final List<Module> ALL=List.of(
         new Module("taskbudget","Terrain packet budget",Set.of(),false,Optional.empty()),
         new Module("lightbudget","ScalableLux client light budget",Set.of(),false,Optional.empty()),
+        new Module("threadplan","Hardware-aware worker limits",Set.of(),false,Optional.empty()),
         new Module("farbudget","Voxy LOD request budget",Set.of("vulkanmod"),false,Optional.empty())
     );
     public record State(boolean on,String reason){

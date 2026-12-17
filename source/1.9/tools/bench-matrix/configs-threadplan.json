@@ -1,0 +1,26 @@
+{
+ "configs": [
+  {
+   "name": "threadplan-off",
+   "setup": "fps-boost",
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly",
+    "vesper.engine.threadplan": "off"
+   },
+   "note": "FPS Boost on Sodium (OpenGL), automatic worker settings"
+  },
+  {
+   "name": "threadplan-on",
+   "setup": "fps-boost",
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly",
+    "vesper.engine.threadplan": "on"
+   },
+   "note": "FPS Boost on Sodium (OpenGL), automatic worker settings"
+  }
+ ]
+}
