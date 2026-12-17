@@ -1,1 +1,1 @@
-{"required":true,"package":"vesper.engine.mixin","plugin":"vesper.engine.EngineMixinPlugin","compatibilityLevel":"JAVA_21","client":["taskbudget.PacketApplyBatcherMixin"],"injectors":{"defaultRequire":0}}
+{"required":true,"package":"vesper.engine.mixin","plugin":"vesper.engine.EngineMixinPlugin","compatibilityLevel":"JAVA_21","client":["taskbudget.PacketApplyBatcherMixin","lightbudget.LightQueueMixin"],"injectors":{"defaultRequire":0}}

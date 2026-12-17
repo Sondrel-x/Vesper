@@ -6,7 +6,8 @@ import net.fabricmc.loader.api.FabricLoader;
 public final class Modules{
     private Modules(){}
     public static final List<Module> ALL=List.of(
-        new Module("taskbudget","Terrain packet budget",Set.of(),false,Optional.empty())
+        new Module("taskbudget","Terrain packet budget",Set.of(),false,Optional.empty()),
+        new Module("lightbudget","ScalableLux client light budget",Set.of(),false,Optional.empty())
     );
     public record State(boolean on,String reason){
         String label(){return on?"on":"off";}
@@ -24,6 +25,8 @@ public final class Modules{
         String mode=System.getProperty("vesper.engine."+m.id(),"auto");
         if(mode.equals("off"))return new State(false,"explicit off");
         boolean force=mode.equals("on");
+        if(force&&m.id().equals("lightbudget")&&!loaded.test("scalablelux"))
+            return new State(false,"requires ScalableLux");
         for(String id:m.providedBy())if(loaded.test(id))
             return new State(false,(force?"conflicts with ":"provided by ")+id);
         return force?new State(true,"explicit on"):new State(m.defaultOn(),"default");

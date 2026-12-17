@@ -12,6 +12,9 @@ public final class EngineCheck{
         try{
             System.clearProperty(master);
             System.clearProperty(key);
+            // Resolve the optional mod against a fake loader in LightBudgetCheck, even if
+            // the launching shell has enabled the experiment via JAVA_TOOL_OPTIONS.
+            System.clearProperty(master+".lightbudget");
             check(Modules.state(m,id->false).on());
             System.setProperty(key,"auto");
             var provided=Modules.state(m,"particle_core"::equals);
@@ -28,6 +31,7 @@ public final class EngineCheck{
             EngineMixinPlugin plugin=new EngineMixinPlugin();
             plugin.onLoad("vesper.engine.mixin");
             check(!plugin.shouldApplyMixin("Target","vesper.engine.mixin.unknown.Test"));
+            check(!plugin.shouldApplyMixin("Target","vesper.engine.mixin.lightbudget.LightQueueMixin"));
             String mixin="vesper.engine.mixin.particles.sub.Test";
             check(plugin.applies(mixin,Map.of(m.id(),on)));
             check(!plugin.applies(mixin,Map.of(m.id(),provided)));
@@ -47,6 +51,7 @@ public final class EngineCheck{
                 check(plugin.applies(taskMixin,Map.of(task.id(),state))==mode.equals("on"));
             }
             TaskBudgetCheck.run();
+            LightBudgetCheck.run(plugin);
         }finally{System.setProperties(original);}
         System.out.println("Vesper engine modules verified.");
     }
