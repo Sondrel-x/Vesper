@@ -16,6 +16,8 @@ public final class Modules{
     public record State(boolean on,String reason){
         String label(){return on?"on":"off";}
     }
+    // Read config/vesper-engine.properties before the startup decisions below are frozen.
+    static{EngineConfig.loadStartup(ALL);}
     // Freeze decisions once so the report matches the mixins selected at startup.
     static final Map<String,State> STARTUP=snapshot(ALL,Modules::state);
     static Map<String,State> snapshot(List<Module> modules,java.util.function.Function<Module,State> resolve){
@@ -37,10 +39,13 @@ public final class Modules{
         }
         return result;
     }
-    static State state(Module m,Predicate<String> loaded){
-        if("off".equals(System.getProperty("vesper.engine")))return new State(false,"engine disabled");
-        String mode=System.getProperty("vesper.engine."+m.id(),"auto");
-        if(mode.equals("off"))return new State(false,"explicit off");
+    static State state(Module m,Predicate<String> loaded){return state(m,loaded,EngineConfig.current());}
+    static State state(Module m,Predicate<String> loaded,EngineConfig config){
+        var master=config.choice(EngineConfig.MASTER);
+        if(master.value().equals("off"))return new State(false,master.fromFile()?"engine disabled in config":"engine disabled");
+        var choice=config.choice(m.id());
+        String mode=choice.value(),how=choice.fromFile()?"config":"explicit";
+        if(mode.equals("off"))return new State(false,how+" off");
         boolean force=mode.equals("on");
         if(m.id().equals("farbudget")){
             if(!force)return new State(false,"default");
@@ -58,6 +63,6 @@ public final class Modules{
             return new State(false,(force?"conflicts with ":"provided by ")+id);
         if(m.id().equals("cullreuse"))return CullReuse.version(FabricLoader.getInstance().getModContainer("sodium")
                 .map(mod->mod.getMetadata().getVersion().getFriendlyString()).orElse(""));
-        return force?new State(true,"explicit on"):new State(m.defaultOn(),"default");
+        return force?new State(true,how+" on"):new State(m.defaultOn(),"default");
     }
 }

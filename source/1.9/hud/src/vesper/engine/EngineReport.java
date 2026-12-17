@@ -108,7 +108,9 @@ public final class EngineReport implements ClientModInitializer{
     }
     private static void write(Path path,Map<String,Modules.State> states,TaskBudget budget,LightBudget light){
         try{
-            Files.writeString(path,json(states,budget,light).toString());
+            JsonObject root=json(states,budget,light);
+            EngineConfig.current().report(root);
+            Files.writeString(path,root.toString());
         }catch(IOException|SecurityException e){
             System.err.println("Vesper engine: cannot write report: "+e);
         }
