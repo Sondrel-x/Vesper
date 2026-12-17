@@ -151,16 +151,18 @@ PERF_OPTIONS = {  # identical for every run, re-applied before each launch; maxi
     "particles": "0", "entityDistanceScaling": "1.0", "fov": "70", "guiScale": "0", "biomeBlendRadius": "2",
 }
 
-def apply_options(path):
+def apply_options(path, overrides=None):
+    """Write PERF_OPTIONS (plus per-run --option overrides, e.g. renderDistance for distance sweeps) into options.txt."""
+    opts = dict(PERF_OPTIONS, **(overrides or {}))
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
     seen, out = set(), []
     for line in lines:
         k = line.split(":", 1)[0]
-        if k in PERF_OPTIONS:
-            out.append(f"{k}:{PERF_OPTIONS[k]}"); seen.add(k)
+        if k in opts:
+            out.append(f"{k}:{opts[k]}"); seen.add(k)
         else:
             out.append(line)
-    out += [f"{k}:{v}" for k, v in PERF_OPTIONS.items() if k not in seen]
+    out += [f"{k}:{v}" for k, v in opts.items() if k not in seen]
     path.write_text("\n".join(out) + "\n", encoding="utf-8")
 
 CAPS = (20, 30, 60, 75, 90, 100, 120, 144, 165, 180, 200, 240)
@@ -381,6 +383,8 @@ def main():
     ap.add_argument("--hud", default=str(BASE / "build" / "vesper-hud.jar"))
     ap.add_argument("--no-hud", action="store_true")
     ap.add_argument("--prop", action="append", default=[], help="system property key=value (repeatable)")
+    ap.add_argument("--option", action="append", default=[], metavar="KEY=VALUE",
+                    help="override one fixed options.txt value for this run, e.g. renderDistance=16 (repeatable; recorded in options.txt in the results)")
     ap.add_argument("--label", default="")
     ap.add_argument("--seconds", type=int, default=120, help="hard stop after this many seconds")
     ap.add_argument("--xmx", default="4G")
@@ -462,7 +466,7 @@ def _run_locked(a, spec, exclude):
         shutil.copytree(a.world, dest, ignore=shutil.ignore_patterns("session.lock"))
     (run / "assets" / "indexes").mkdir(parents=True, exist_ok=True)
     (run / "assets" / "indexes" / "local.json").write_text('{"objects":{}}')
-    apply_options(run / "options.txt")  # same settings every run; no throttling when unfocused/idle
+    apply_options(run / "options.txt", dict(x.split("=", 1) for x in a.option))  # same settings every run; no throttling when unfocused/idle
     for f in ("vesper-render.json",):
         (run / f).unlink(missing_ok=True)
     cp, main_class = classpath()
