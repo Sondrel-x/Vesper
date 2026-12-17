@@ -32,7 +32,7 @@ enum RenderBackend {
                     // (Cloth Config, needed by MoreCulling and FastQuit), so only Voxy Extra itself is blocked there.
                     ||Set.of("iris","terrain").contains(m.group())||m.slug().equals("voxy-extra")
                     ||breaks(meta,"vulkanmod")||breaks(vk,id)){
-                out.put(m.slug(),"OpenGL only");
+                out.put(m.slug(),id.equals("sodium")?"replaced by VulkanMod":"OpenGL only");
                 blocked.put(m.id(),id.equals("sodium")?"needs Sodium":"needs "+m.slug());
             }
         }

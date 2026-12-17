@@ -159,6 +159,10 @@ final class Engine {
         try{var parts=version.split("\\.");int a=Integer.parseInt(parts[0]),b=parts.length>1?Integer.parseInt(parts[1]):0;return a>major||(a==major&&b>=minor);}catch(RuntimeException e){return false;}
     }
     List<Mod> chosen(Profile p,Set<String> groups)throws IOException{
+        return RenderBackend.apply(chosenForOpenGL(p,groups),catalog,RenderBackend.read(p));
+    }
+    /** The profile's mods before the rendering backend is applied (what OpenGL + Sodium would load). */
+    List<Mod> chosenForOpenGL(Profile p,Set<String> groups)throws IOException{
         if(p.kind.equals("Custom"))return List.of();
         var gs=new HashSet<>(groups);gs.add("core");if(p.kind.equals("FPS + QoL"))gs.add("qol");gs.addAll(osGroups(gs.contains("fps-defaults")));
         Set<String> ids=new HashSet<>();for(var m:catalog)if(gs.contains(m.group)||(gs.contains("fps-defaults")&&PerformanceChoices.FPS_MODS.contains(m.slug))||(p.kind.equals("Competitive PvP")&&m.slug.equals("modernfix")))ids.add(m.id);
@@ -167,7 +171,7 @@ final class Engine {
         for(var m:catalog)if(ids.contains(m.id)){
             String data=state.getProperty("override/"+m.id);result.add(data==null?m:Net.JSON.fromJson(data,Mod.class));
         }
-        return RenderBackend.apply(result,catalog,RenderBackend.read(p));
+        return result;
     }
     static String hash(Path path)throws Exception{
         var d=MessageDigest.getInstance("SHA-512");try(var in=new DigestInputStream(Files.newInputStream(path),d)){in.transferTo(OutputStream.nullOutputStream());}

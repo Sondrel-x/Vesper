@@ -480,15 +480,18 @@ public final class Vesper extends JFrame {
         var original=RenderBackend.read(p);
         var backend=new JComboBox<>(new String[]{"OpenGL (Sodium)","VulkanMod (beta)"});
         backend.setSelectedIndex(original.ordinal());
-        var unavailable=RenderBackend.reasons(e.catalog);
+        // Only what this profile would actually lose, not every OpenGL-only mod in the catalog.
+        var blocked=RenderBackend.reasons(e.catalog);var unavailable=new LinkedHashMap<String,String>();
+        var loads=e.chosenForOpenGL(p,new HashSet<>(groups)).stream().map(Engine.Mod::slug).collect(java.util.stream.Collectors.toSet());
+        blocked.forEach((slug,reason)->{if(loads.contains(slug))unavailable.put(slug,reason);});
         if(p.hud()){
-            pane.add(Setting.row("Rendering backend","VulkanMod requires a Vulkan 1.2 GPU driver. Support has not been verified.",backend));
-            var details=new JLabel();
+            pane.add(Setting.row("Rendering backend","Beta: much faster on some PCs. Needs a Vulkan 1.2 driver.",backend));
+            var details=label("",12,false);details.setBorder(BorderFactory.createEmptyBorder(0,4,8,0));
             details.setVisible(false);
             pane.add(details);
             details.setMaximumSize(new Dimension(Integer.MAX_VALUE,400));
             Runnable explain=()->{
-                var text=new StringBuilder("<html>Off with VulkanMod");
+                var text=new StringBuilder(unavailable.isEmpty()?"<html>Nothing in this profile is turned off.":"<html>Turned off with VulkanMod:");
                 unavailable.forEach((slug,reason)->text.append("<br>").append(PerformanceChoices.names.getOrDefault(slug,slug)).append(" - ").append(reason));
                 details.setText(text.append("</html>").toString());
                 details.setVisible(backend.getSelectedIndex()==1);
@@ -572,7 +575,7 @@ public final class Vesper extends JFrame {
         var picks=new ArrayList<Engine.Mod>();var turnedOff=new ArrayList<String>();
         for(var entry:additions.entrySet()){
             var m=entry.getKey();var item=installed.get(m);
-            if(next==RenderBackend.VULKAN&&unavailable.containsKey(m.slug()))continue;
+            if(next==RenderBackend.VULKAN&&blocked.containsKey(m.slug()))continue; // never install an OpenGL-only pick with VulkanMod
             if(entry.getValue().isSelected()){
                 if(item==null||!item.on()||!item.available()&&!item.preset())picks.add(m);
             }else if(item!=null&&item.on()){Content.change(p,item,false,false);turnedOff.add(PerformanceChoices.names.getOrDefault(m.slug(),m.slug()));}
