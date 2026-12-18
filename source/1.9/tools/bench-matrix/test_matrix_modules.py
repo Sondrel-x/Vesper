@@ -67,7 +67,7 @@ class Validation(unittest.TestCase):
     def test_off_arm_needs_nothing(self):
         self.assertEqual(matrix.validate_config({"name": "o", "props": {f"vesper.engine.{m}": "off" for m in IDS}}), [])
     def test_shipped_configs_are_valid(self):
-        for name in ("configs-compatbench.json", "configs-engine-compat.json", "configs-farbudget.json"):
+        for name in ("configs-compatbench.json", "configs-engine-compat.json", "configs-farbudget.json", "configs-modulesab.json"):
             spec = json.loads((HERE / name).read_text(encoding="utf-8"))
             for cfg in matrix.apply_expectations(spec["configs"], spec.get("expectations", {})):
                 self.assertEqual(matrix.validate_config(cfg), [], f"{name}: {cfg['name']}")
