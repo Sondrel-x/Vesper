@@ -36,5 +36,35 @@ final class LatencyProbeCheck {
         check(PacketDelayProbe.take(new Object())==0);
         check(PacketDelayProbe.take(packet)!=0&&PacketDelayProbe.take(packet)==0);
         PacketDelayProbe.end();
+        try{
+            PacketDelayProbe.dispatch(packet,null,a->{throw new IllegalStateException();});
+            throw new AssertionError();
+        }catch(IllegalStateException expected){}
+        check(PacketDelayProbe.take(packet)==0);
+
+        InputLatencyProbe ring=new InputLatencyProbe();
+        for(int i=0;i<4097;i++)ring.event(1);
+        ring.render();
+        ring.submit(1_000_000_002L);
+        check(ring.dropped==1&&ring.delay.count==4096&&ring.delay.overflow==4096);
+        check(ring.delay.json().get("p99Us").getAsInt()==1_000_000);
+        ring.event(2);
+        ring.render();
+        ring.submit(1_000_000_002L);
+        check(ring.delay.count==4097&&ring.delay.overflow==4096);
+
+        LatencyProbe.render();
+        LatencyProbe.submit();
+        long now=System.nanoTime();
+        Thread worker=new Thread(()->LatencyProbe.apply(now,now));
+        worker.start();
+        try{worker.join();}
+        catch(InterruptedException e){Thread.currentThread().interrupt();throw new AssertionError(e);}
+        LatencyProbe.report(out,on);
+        long before=out.getAsJsonObject("nettyToMain").get("samples").getAsLong();
+        check(before==0);
+        LatencyProbe.apply(now,now);
+        check(LatencyProbe.report(out,on).on());
+        check(out.getAsJsonObject("inputToEligibleSubmit").get("samples").getAsInt()==0);
     }
 }

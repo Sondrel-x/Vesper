@@ -1,17 +1,16 @@
 package vesper.engine.mixin.latencyprobe;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.*;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import vesper.engine.PacketDelayProbe;
 
 @Mixin(targets="net.minecraft.class_2535")
 abstract class ArrivalMixin {
-    @Inject(method="method_10770",at=@At("HEAD"),require=0)
-    private void vesperArrival(@Coerce Object context,net.minecraft.class_2596<?> packet,CallbackInfo ci){
-        PacketDelayProbe.arrive(packet);
+    // Scope the timestamp to decoded dispatch, including exceptional exits.
+    @WrapMethod(method="method_10759(Lnet/minecraft/class_2596;Lnet/minecraft/class_2547;)V",require=0)
+    private static void vesperDispatch(net.minecraft.class_2596<?> packet,net.minecraft.class_2547 listener,
+                                       Operation<Void> original){
+        PacketDelayProbe.dispatch(packet,listener,original);
     }
-
-    @Inject(method="method_10770",at=@At("RETURN"),require=0)
-    private void vesperEnd(CallbackInfo ci){PacketDelayProbe.end();}
 }

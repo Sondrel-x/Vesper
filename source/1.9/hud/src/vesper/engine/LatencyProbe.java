@@ -28,24 +28,30 @@ public final class LatencyProbe {
     }
 
     private static final LatencyProbe LIVE=new LatencyProbe();
-    private static volatile Thread client;
+    private static Thread client;
+    private long keys,mouse;
     private static volatile boolean failed;
     final InputLatencyProbe input=new InputLatencyProbe();
     final Histogram total=new Histogram(),waitTime=new Histogram();
 
-    public static void event(){
-        try{LIVE.input.event(System.nanoTime());}
+    // The shutdown reporter takes the same monitor as all live mutations.
+    public static synchronized void event(boolean keyboard){
+        try{
+            long now=System.nanoTime();
+            if(keyboard)LIVE.keys++; else LIVE.mouse++;
+            LIVE.input.event(now);
+        }
         catch(RuntimeException|LinkageError e){failed=true;}
     }
-    public static void render(){
+    public static synchronized void render(){
         client=Thread.currentThread();
         LIVE.input.render();
     }
-    public static void submit(){
+    public static synchronized void submit(){
         try{LIVE.input.submit(System.nanoTime());}
         catch(RuntimeException|LinkageError e){failed=true;}
     }
-    public static void apply(long arrival,long queued){
+    public static synchronized void apply(long arrival,long queued){
         if(arrival==0||Thread.currentThread()!=client)return;
         try{LIVE.packet(arrival,queued,System.nanoTime());}
         catch(RuntimeException|LinkageError e){failed=true;}
@@ -55,10 +61,15 @@ public final class LatencyProbe {
         total.record(now-arrival);
         waitTime.record(now-queued);
     }
-    static Modules.State report(JsonObject out,Modules.State requested){
+    static synchronized Modules.State report(JsonObject out,Modules.State requested){
         return LIVE.snapshot(out,requested,failed);
     }
     Modules.State snapshot(JsonObject out,Modules.State requested,boolean failure){
+        out.addProperty("keyboardCallbacks",keys);
+        out.addProperty("mouseCallbacks",mouse);
+        out.addProperty("renderStarts",input.renders);
+        out.addProperty("inputStatus",input.delay.count>0?"sampled":
+                keys+mouse==0?"no callbacks observed (hooks unconfirmed)":"awaiting submit");
         out.addProperty("submittedFrames",input.frames);
         out.addProperty("droppedInputs",input.dropped);
         out.addProperty("framesInFlight","unavailable");
@@ -66,8 +77,9 @@ public final class LatencyProbe {
         out.add("nettyToMain",total.json());
         out.add("packetQueueWait",waitTime.json());
         if(failure)return new Modules.State(false,"latency hook failed");
-        if(input.delay.count==0||total.count==0||waitTime.count==0)
-            return new Modules.State(false,"awaiting paired input and packet samples");
+        if(input.frames==0||total.count==0||waitTime.count==0)
+            return new Modules.State(false,"awaiting frame submits and packet samples");
+        if(input.renders==0)return new Modules.State(false,"render hook unobserved");
         return requested;
     }
 }
