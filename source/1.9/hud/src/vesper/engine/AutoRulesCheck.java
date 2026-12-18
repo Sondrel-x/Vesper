@@ -39,9 +39,12 @@ public final class AutoRulesCheck {
                 if (original == null) System.clearProperty(key);
                 else System.setProperty(key, original);
             }
-            for (var facts : Set.of(sodium, vulkan)) {
+            for (var facts : Set.of(sodium, unknown, vulkan)) {
                 var state = rule.decide(module.id(), facts);
-                check(!state.on() && state.reason().startsWith("auto " + module.id()));
+                check(!module.defaultOn() && state.on() == module.defaultOn());
+                check(state.reason().startsWith("auto " + module.id()));
+                if (facts.previousGpu().equals(AutoRules.Gpu.UNKNOWN))
+                    check(state.reason().contains("previous GPU=unknown/unknown"));
             }
         }
     }
