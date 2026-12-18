@@ -41,8 +41,11 @@ public final class LightBudgetHook {
     static LightBudget install() throws ReflectiveOperationException {
         var mod=FabricLoader.getInstance().getModContainer("scalablelux")
                 .orElseThrow(()->new IllegalStateException("requires ScalableLux"));
+        // Modules.state already refused an unsupported version before LightQueueMixin was selected (Environment adapter);
+        // the same adapter is re-checked here so a hook can never install against fields of another build.
         String version=mod.getMetadata().getVersion().getFriendlyString();
-        if(!version.equals("0.1.6+fabric.c25518a"))throw new IllegalStateException("unsupported ScalableLux "+version);
+        var verdict=Environment.adapter("lightbudget").orElseThrow().check(version);
+        if(!verdict.on())throw new IllegalStateException(verdict.reason());
         var loader=LightBudgetHook.class.getClassLoader();
         var engine=Class.forName(ENGINE,false,loader);
         var queue=Class.forName(ENGINE+"$LightQueue",false,loader);

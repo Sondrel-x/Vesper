@@ -19,6 +19,14 @@ public final class EngineConfig{
     static final String FILE="vesper-engine.properties",MASTER="engine";
     private static final int MAX_REPORTED=32;
     private static final Set<String> VALUES=Set.of("on","off","auto");
+    /**
+     * Settings that are not module switches: key -> allowed values. Honoured only while the environment module is on
+     * (see Environment); "auto" means detected. Always known to the parser, so a file using them never reports them as
+     * unknown, whichever module list it was parsed against.
+     */
+    static final Map<String,Set<String>> SETTINGS=Map.of(
+            Environment.PROFILE_KEY,Environment.PROFILE_VALUES,
+            Environment.FPSBOOST_KEY,Environment.FPSBOOST_VALUES);
     private static volatile EngineConfig current=new EngineConfig(null,"defaults",Map.of(),List.of(),null,List.of());
 
     final Path path;
@@ -93,6 +101,7 @@ public final class EngineConfig{
         Map<String,String> values=new LinkedHashMap<>();
         List<String> ignored=new ArrayList<>();
         Set<String> keys=new HashSet<>(known);
+        keys.addAll(SETTINGS.keySet());
         int n=0;
         for(String raw:lines){
             n++;
@@ -104,7 +113,12 @@ public final class EngineConfig{
             String key=line.substring(0,eq).strip().toLowerCase(Locale.ROOT);
             String value=line.substring(eq+1).strip().toLowerCase(Locale.ROOT);
             if(!keys.contains(key)){ignored.add("line "+n+": unknown key "+shorten(key));continue;}
-            if(!VALUES.contains(value)){ignored.add("line "+n+": bad value for "+key+" ("+shorten(value)+"), expected on|off|auto");continue;}
+            Set<String> allowed=SETTINGS.getOrDefault(key,VALUES);
+            if(!allowed.contains(value)){
+                String expected=SETTINGS.containsKey(key)?String.join("|",allowed):"on|off|auto";
+                ignored.add("line "+n+": bad value for "+key+" ("+shorten(value)+"), expected "+expected);
+                continue;
+            }
             if(values.put(key,value)!=null)ignored.add("line "+n+": duplicate "+key+", last value wins");
         }
         return new EngineConfig(file,"file",values,ignored,null,List.copyOf(known));
@@ -122,6 +136,10 @@ public final class EngineConfig{
                .append(" (auto: ").append(m.defaultOn()?"on":"off").append(" by default)\n");
             out.append(m.id()).append("=auto\n");
         }
+        // Commented out: a fresh file changes nothing. They only apply while environment=on, and only add exclusions.
+        out.append("# Environment overrides, used only while environment=on. A profile override can switch hooks off, never on.\n");
+        out.append("# ").append(Environment.PROFILE_KEY).append("=").append(String.join("|",Environment.PROFILE_VALUES)).append("\n");
+        out.append("# ").append(Environment.FPSBOOST_KEY).append("=").append(String.join("|",Environment.FPSBOOST_VALUES.stream().sorted().toList())).append("\n");
         return out.toString();
     }
 
@@ -134,7 +152,9 @@ public final class EngineConfig{
         values.forEach(set::addProperty);
         config.add("values",set);
         JsonObject overrides=new JsonObject();
-        for(String key:keys){
+        List<String> reported=new ArrayList<>(keys);
+        SETTINGS.keySet().stream().sorted().forEach(reported::add);
+        for(String key:reported){
             String property=key.equals(MASTER)?"vesper.engine":"vesper.engine."+key;
             String flag=System.getProperty(property);
             if(flag!=null)overrides.addProperty(key,flag);

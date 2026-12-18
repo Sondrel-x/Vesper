@@ -16,13 +16,16 @@ public final class Modules{
         new Module("entityvis","Entity renderer cache",Set.of(),false,Optional.empty()),
         new Module("renderstack","Sodium model MemoryStack fast path",Set.of(),false,Optional.empty()),
         new Module("frameclock","Shared frame clock (observe only)",Set.of(),false,Optional.empty()),
-        new Module("entityglow","Per-pass entity outline check",Set.of(),false,Optional.empty())
+        new Module("entityglow","Per-pass entity outline check",Set.of(),false,Optional.empty()),
+        new Module(Environment.ID,"Environment profile overrides (startup record)",Set.of(),false,Optional.empty())
     );
     public record State(boolean on,String reason){
         String label(){return on?"on":"off";}
     }
     // Read config/vesper-engine.properties before the startup decisions below are frozen.
     static{EngineConfig.loadStartup(ALL);}
+    // Startup environment record (profile, FPS Boost overlay, adapters); before STARTUP so both agree.
+    static final Environment ENVIRONMENT=Environment.startup(environmentOn(Modules::state));
     // Freeze decisions once so the report matches the mixins selected at startup.
     static final Map<String,State> STARTUP=snapshot(ALL,Modules::state);
     static Map<String,State> snapshot(List<Module> modules,java.util.function.Function<Module,State> resolve){
@@ -30,19 +33,18 @@ public final class Modules{
         for(Module m:modules)if(states.put(m.id(),resolve.apply(m))!=null)throw new IllegalArgumentException(m.id());
         return Collections.unmodifiableMap(states);
     }
+    static Optional<Module> module(String id){return ALL.stream().filter(m->m.id().equals(id)).findFirst();}
+    private static boolean environmentOn(java.util.function.Function<Module,State> resolve){
+        try{
+            return module(Environment.ID).map(resolve).map(State::on).orElse(false);
+        }catch(RuntimeException|LinkageError e){
+            return false;
+        }
+    }
+    /** The game's decision: rules below, then each module's version adapters (before any mixin is selected). */
     public static State state(Module m){
         State result=state(m,id->FabricLoader.getInstance().isModLoaded(id));
-        if(result.on()&&m.id().equals("farbudget")){
-            String version=FabricLoader.getInstance().getModContainer("voxy")
-                    .map(mod->mod.getMetadata().getVersion().getFriendlyString()).orElse("");
-            if(!version.equals("0.2.16-beta"))return new State(false,"unsupported Voxy "+version);
-        }
-        if(result.on()&&m.id().equals("renderstack")){
-            String v=FabricLoader.getInstance().getModContainer("sodium")
-                    .map(mod->mod.getMetadata().getVersion().getFriendlyString()).orElse("");
-            if(!v.startsWith("0.8."))return new State(false,"unsupported Sodium "+v);
-        }
-        return result;
+        return Environment.adapt(m.id(),result,Environment::installedVersion);
     }
     static State state(Module m,Predicate<String> loaded){return state(m,loaded,EngineConfig.current());}
     static State state(Module m,Predicate<String> loaded,EngineConfig config){
@@ -65,11 +67,21 @@ public final class Modules{
         if(sodiumGated&&!loaded.test("sodium"))return new State(false,"requires Sodium");
         for(String id:m.providedBy())if(loaded.test(id))
             return new State(false,(force?"conflicts with ":"provided by ")+id);
+        // Sodium render-path hooks are off when VulkanMod draws (VulkanMod, Both, Bridge profiles), even if forced on.
+        if(Environment.MODULE_EXCLUSIONS.containsKey(m.id())){
+            State excluded=Environment.exclusion(m.id(),profiles(loaded,config));
+            if(excluded!=null)return excluded;
+        }
         if(sodiumGated){
             State version=CullReuse.version(FabricLoader.getInstance().getModContainer("sodium")
                     .map(mod->mod.getMetadata().getVersion().getFriendlyString()).orElse(""));
             if(!version.on())return version;
         }
         return decision;
+    }
+    /** Detected profile, plus the user's environment.profile override only while the environment module is on. */
+    static Environment.Profiles profiles(Predicate<String> loaded,EngineConfig config){
+        // The environment module has no exclusions of its own, so this never recurses.
+        return Environment.profiles(loaded,config,environmentOn(m->state(m,loaded,config)));
     }
 }
