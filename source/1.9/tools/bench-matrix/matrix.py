@@ -11,8 +11,11 @@ Rounds are interleaved (round 1 runs every config, then round 2 ...), and the co
 drift (heat, background load) spreads evenly. State is saved after every run in <batch>/state.json, so an interrupted
 batch resumes where it stopped:
 
-  py matrix.py --configs configs.json --world <world folder> --rounds 3 [--only velocity-off,velocity-on] [--batch <dir>]
-  py analyze.py <batch dir> --baseline velocity-off
+  py matrix.py --configs configs.json --world <world folder> [--rounds N] [--only velocity-off,velocity-on] [--batch <dir>]
+  py analyze.py <batch dir>        (each config against its "baseline" or its -off twin; --baseline X forces one)
+
+--rounds defaults to the configs file's top-level "rounds" (else 3). Every attempt records what the engine ran
+("engine": {"report", "engaged", "refused"} in state.json, from the attempt's own vesper-engine.json).
 
 Config entry: {"name": "velocity-on", "setup": "velocity", "props": {"vesper.render": "on"}, "exclude": [], "no_hud": false,
                "setup_file": null, "runner_args": [], "expect": null, "expect_on": [], "allow_off": {}, "note": "..."}
@@ -108,9 +111,15 @@ def run_one(cfg, rnd, batch, args, flags):
     if saved and saved.exists():
         for f in ("benchmark-rows.csv", "status.txt"):
             if (saved / f).exists(): shutil.copy2(saved / f, out / f)
+        # Fallback: run_local.py archived this attempt's reports too (same mtime rule). Covers a game folder that was
+        # already reused by the next run, or a setup name this script derived differently.
+        for name in EXTRA:
+            src = saved / name
+            if not (out / name).exists() and src.exists() and src.stat().st_mtime >= t0 - 1:
+                shutil.copy2(src, out / name)
     status = {0: "valid", 3: "invalid"}.get(proc.returncode, f"failed (exit {proc.returncode})")
     res = {"status": status, "exit": proc.returncode, "dir": str(saved) if saved else None, "out": str(out),
-           "seconds": round(time.time() - t0)}
+           "seconds": round(time.time() - t0), "engine": engine_summary(out / "vesper-engine.json")}
     if status == "valid":
         problems = check_modules(cfg, out / "vesper-engine.json", t0)
         if problems:  # the engine build cannot produce this config's A/B: retrying would not help
@@ -122,6 +131,33 @@ def run_one(cfg, rnd, batch, args, flags):
 ENGAGED = {"entityvis": ("hits", "misses", "uncacheable"), "renderstack": ("fastPushes", "threadSwitches")}
 # Reasons that mean a hook or the engine broke. Never an acceptable refusal, whatever allow_off says.
 BROKEN = ("unavailable", "failed", "not installed", "engine disabled")
+
+def engine_summary(report_path):
+    """What the engine says it ran in this attempt, from the archived vesper-engine.json:
+    {"report": bool, "engaged": [ids], "refused": {id: reason}}. A module counts as engaged only when it reports "on"
+    and, for ENGAGED modules (whose state does not downgrade itself), at least one of its counters is > 0. Without a
+    report nothing is engaged: an absent report never reads as "modules ran"."""
+    try:
+        modules = json.loads(Path(report_path).read_text(encoding="utf-8")).get("modules") or {}
+        if not isinstance(modules, dict): raise ValueError("modules is not an object")
+    except (OSError, ValueError, AttributeError):
+        return {"report": False, "engaged": [], "refused": {}}
+    engaged, refused = [], {}
+    for m, entry in modules.items():
+        entry = entry if isinstance(entry, dict) else {}
+        if entry.get("state") == "on":
+            if m in ENGAGED and not any((entry.get(c) or 0) > 0 for c in ENGAGED[m]):
+                refused[m] = "reports on but its hook never ran"
+            else:
+                engaged.append(m)
+        elif (reason := str(entry.get("reason") or "")) and not reason.endswith(" off"):  # not "explicit/config off"
+            refused[m] = reason
+    return {"report": True, "engaged": sorted(engaged), "refused": refused}
+
+def engaged_label(summary):
+    """One cell for rows.csv: '+'-joined engaged ids, 'none', or 'no report'."""
+    if not summary or not summary.get("report"): return "no report"
+    return "+".join(summary.get("engaged") or []) or "none"
 
 def toggled_modules(cfg):
     return {k[len("vesper.engine."):]: v for k, v in cfg.get("props", {}).items() if k.startswith("vesper.engine.")}
@@ -209,7 +245,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--configs", default=str(HERE / "configs.json"))
     ap.add_argument("--world", required=True); ap.add_argument("--hud", default=str(BASE / "build" / "vesper-hud.jar"))
-    ap.add_argument("--rounds", type=int, default=3); ap.add_argument("--only", default="")
+    ap.add_argument("--rounds", type=int, default=None,
+                    help="rounds per config (default: the configs file's top-level \"rounds\", else 3)")
+    ap.add_argument("--only", default="")
     ap.add_argument("--seconds", type=int, default=200); ap.add_argument("--retries", type=int, default=1)
     ap.add_argument("--disturbed-retries", type=int, default=2, help="extra attempts for runs disturbed by other work on the PC")
     ap.add_argument("--fresh-retries", action="store_true",
@@ -217,6 +255,7 @@ def main():
     ap.add_argument("--gap", type=float, default=12, help="seconds to wait between runs (lets other sessions take the GPU lock)"); ap.add_argument("--batch", default=""); ap.add_argument("--tag", default="mx")
     args = ap.parse_args()
     spec = json.loads(Path(args.configs).read_text())
+    if args.rounds is None: args.rounds = int(spec.get("rounds", 3))
     configs = apply_expectations(spec["configs"], spec.get("expectations", {}))
     if args.only:
         want = args.only.split(","); configs = [c for c in configs if c["name"] in want]
@@ -247,6 +286,7 @@ def main():
                 res.update(config=cfg["name"], round=rnd, time=time.strftime("%Y-%m-%dT%H:%M:%S"))
                 state["runs"].append(res); save_state(batch, state)
                 print(f"  round {rnd} {cfg['name']}: {res['status']} ({res.get('seconds', 0)} s)"
+                      + (f" engaged={engaged_label(res.get('engine'))}" if "engine" in res else "")
                       + (f" - {'; '.join(res['reasons'])}" if res.get("reasons") else ""), flush=True)
                 if res["status"] == "disturbed": disturbed[key] = True
                 time.sleep(args.gap)  # the GPU lock is not FIFO: give other sessions' waiting runs a chance
@@ -254,7 +294,8 @@ def main():
                     done.add(key)
                 elif res["status"].startswith("failed"):
                     break  # a crash is a result in itself; don't burn GPU time retrying it
-    print(f"Done. Report: py {HERE / 'analyze.py'} {batch}")
+    print(f"Done. Report: py {HERE / 'analyze.py'} {batch}  (pairs each config with its declared or matching -off "
+          f"baseline; writes rows.csv and report.json into the batch)")
 
 if __name__ == "__main__":
     main()

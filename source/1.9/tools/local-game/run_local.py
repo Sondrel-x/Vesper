@@ -179,8 +179,14 @@ def validity(header, row):
     if any(v != v for v in (avg, f("low_1_percent"), low01)):
         return ["required metric missing or not a number"]
     bad = []
-    if med == med and low01 == low01 and low01 <= 31 and med > 90:
-        bad.append(f"inactivity/background throttle signature (0.1% low {low01:.0f} FPS vs median {med:.0f})")
+    low1 = f("low_1_percent")
+    # Throttling (inactivity limit, unfocused/minimized window) runs for seconds at 10-30 FPS, so it reaches the 1% low.
+    # The "fly" path is a chunk-loading measurement: a handful of >32 ms loading hitches (Voxy LOD ingest, chunk builds)
+    # pull only the 0.1% low under 31 FPS, and that is the result, not a throttle. Spin/free keep the strict 0.1% rule.
+    fly = d.get("path", "").strip() == "fly"
+    if med == med and med > 90 and (low1 <= 31 if fly else low01 == low01 and low01 <= 31):
+        which = f"1% low {low1:.0f}" if fly else f"0.1% low {low01:.0f}"
+        bad.append(f"inactivity/background throttle signature ({which} FPS vs median {med:.0f})")
     if avg == avg and med == med and med > 0 and avg < 0.7 * med:
         bad.append(f"average {avg:.0f} far below median {med:.0f}: throttled or stalled part of the run")
     if med == med and spread == spread and spread < 0.3 and any(abs(med - c) <= c * 0.02 for c in CAPS):
@@ -473,7 +479,8 @@ def _run_locked(a, spec, exclude):
     (run / "assets" / "indexes").mkdir(parents=True, exist_ok=True)
     (run / "assets" / "indexes" / "local.json").write_text('{"objects":{}}')
     apply_options(run / "options.txt")  # same settings every run; no throttling when unfocused/idle
-    for f in ("vesper-render.json",):
+    # Per-run reports: delete the last run's copy so a run whose engine never wrote one archives nothing (not a stale file).
+    for f in ("vesper-render.json", "vesper-engine.json"):
         (run / f).unlink(missing_ok=True)
     cp, main_class = classpath()
     props = [f"-D{p}" for p in a.prop] + ([f"-Dvesper.bench.label={a.label}"] if a.label else [])

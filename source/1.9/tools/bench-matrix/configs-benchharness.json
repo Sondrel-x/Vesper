@@ -1,0 +1,22 @@
+{
+ "note": "A/B for a vesper.engine.benchharness module: FPS Boost setup, fly path, standalone vesper-engine.jar + vesper-hud-noengine.jar, every engine module explicit off; only vesper.engine.benchharness differs. NOT RUNNABLE YET: this branch registers no 'benchharness' module (Modules.ALL), so matrix.py fails both arms with 'benchharness: not registered in this engine build' instead of measuring a module that does not exist. Submit only after a build that registers the module; the on arm then must report benchharness on (expect_on).",
+ "configs": [
+  {"name": "benchharness-off", "setup": "fps-boost",
+   "hud": "../../build/vesper-hud-noengine.jar", "mod_jars": ["../../build/vesper-engine.jar"],
+   "props": {"vesper.render": "off", "vesper.render.startup": "on", "vesper.bench.path": "fly",
+             "vesper.engine.regionscan": "off", "vesper.engine.cullreuse": "off", "vesper.engine.taskbudget": "off",
+             "vesper.engine.lightscan": "off", "vesper.engine.lightbudget": "off", "vesper.engine.farbudget": "off",
+             "vesper.engine.entityvis": "off", "vesper.engine.renderstack": "off", "vesper.engine.frameclock": "off",
+             "vesper.engine.entityglow": "off", "vesper.engine.benchharness": "off"},
+   "note": "every engine module off"},
+  {"name": "benchharness-on", "setup": "fps-boost", "baseline": "benchharness-off",
+   "expect_on": ["benchharness"],
+   "hud": "../../build/vesper-hud-noengine.jar", "mod_jars": ["../../build/vesper-engine.jar"],
+   "props": {"vesper.render": "off", "vesper.render.startup": "on", "vesper.bench.path": "fly",
+             "vesper.engine.regionscan": "off", "vesper.engine.cullreuse": "off", "vesper.engine.taskbudget": "off",
+             "vesper.engine.lightscan": "off", "vesper.engine.lightbudget": "off", "vesper.engine.farbudget": "off",
+             "vesper.engine.entityvis": "off", "vesper.engine.renderstack": "off", "vesper.engine.frameclock": "off",
+             "vesper.engine.entityglow": "off", "vesper.engine.benchharness": "on"},
+   "note": "only benchharness on; must report on in vesper-engine.json"}
+ ]
+}

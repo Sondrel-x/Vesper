@@ -1,16 +1,27 @@
 #!/usr/bin/env python3
 """Report a matrix batch: medians per config, change against a baseline config, and warnings.
 
-  py analyze.py <batch dir> [--baseline velocity-off] [--json out.json]
+  py analyze.py <batch dir> [--baseline <config>] [--json out.json] [--rows rows.csv]
 
 Per config (valid runs only): runs, median average FPS, 1% and 0.1% lows, p99 / p99.9 frame time, frame-time spread,
 GC time, process CPU %, RAM, GPU %, VRAM used by the game, startup (JVM start -> title screen) when the engine reported
-it, and the paused-menu FPS when the GUI self-test ran. Use --recommend to compare measured FPS and lows.
+it, the paused-menu FPS when the GUI self-test ran, and which engine modules engaged (from each run's archived
+vesper-engine.json). Use --recommend to compare measured FPS and lows.
+
+Baselines: each config is compared with its own baseline: the config's declared "baseline", else its off twin (the
+last "-on" token in the name replaced by "-off": far-fly-on -> far-fly-off). --baseline X compares every config with X
+instead (only when X has valid runs; otherwise a warning and the per-config pairing). Off configs are baselines.
+
+Also writes <batch>/rows.csv (one line per attempt, every status, with an engaged_modules column) and
+<batch>/report.json unless --rows / --json name other files.
 """
 import re
 import itertools, math, random
 import argparse, csv, json, statistics as st, sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from matrix import engine_summary, engaged_label  # one definition of "engaged" for the matrix and the report
 
 METRICS = [("average_fps", "avg FPS", +1), ("low_1_percent", "1% low", +1), ("low_0_1_percent", "0.1% low", +1),
            ("p99_ms", "p99 ms", -1), ("p999_ms", "p99.9 ms", -1), ("frame_time_spread_ms", "spread ms", -1),
@@ -31,22 +42,38 @@ def spread_pct(vals):
     v = [x for x in vals if x is not None]
     return (max(v) - min(v)) / st.median(v) * 100 if len(v) >= 2 and st.median(v) else None
 
+def run_metrics(d):
+    """Median of each METRICS key over one run's benchmark rows (None when the run wrote no usable row)."""
+    rows = d / "benchmark-rows.csv"
+    if not rows.exists(): return None
+    text = rows.read_text(encoding="utf-8").strip().splitlines()
+    # benchmark-rows.csv holds data rows only; the header lives in the setup's vesper-benchmarks.csv.
+    header = header_for(text)
+    rows = [dict(zip(header, row)) for row in csv.reader(text) if row and row[0] != "time"]
+    # The independent sampling unit is a run, even with multiple benchmark rows.
+    run = {k: med([num(row.get(k)) for row in rows]) for k, _, _ in METRICS}
+    run["median_fps"] = med([num(row.get("median_fps")) for row in rows])
+    return run if run["average_fps"] is not None else None
+
+def read_json(p):
+    try: return json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError): return None
+
+def run_engine(r):
+    """Engine summary of one attempt: its archived vesper-engine.json, else what matrix.py recorded at run time."""
+    if r.get("out") and (Path(r["out"]) / "vesper-engine.json").exists():
+        return engine_summary(Path(r["out"]) / "vesper-engine.json")
+    return r.get("engine") or {"report": False, "engaged": [], "refused": {}}
+
 def collect(batch):
     state = json.loads((batch / "state.json").read_text())
     out = {}
     for r in state["runs"]:
         if r["status"] != "valid" or not r.get("out"): continue
-        d = Path(r["out"]); c = out.setdefault(r["config"], {"rows": [], "res": [], "startup": [], "gui": []})
-        rows = d / "benchmark-rows.csv"
-        if rows.exists():
-            text = rows.read_text(encoding="utf-8").strip().splitlines()
-            # benchmark-rows.csv holds data rows only; the header lives in the setup's vesper-benchmarks.csv.
-            header = header_for(text)
-            rows = [dict(zip(header, row)) for row in csv.reader(text) if row and row[0] != "time"]
-            # The independent sampling unit is a run, even with multiple benchmark rows.
-            run = {k: med([num(row.get(k)) for row in rows]) for k, _, _ in METRICS}
-            if run["average_fps"] is not None:
-                c["rows"].append(run)
+        d = Path(r["out"]); c = out.setdefault(r["config"], {"rows": [], "res": [], "startup": [], "gui": [], "engine": []})
+        run = run_metrics(d)
+        if run is not None:
+            c["rows"].append({k: run[k] for k, _, _ in METRICS})
         if (d / "resources.json").exists(): c["res"].append(json.loads((d / "resources.json").read_text()))
         if (d / "vesper-startup.json").exists():
             try: c["startup"].append(json.loads((d / "vesper-startup.json").read_text()))
@@ -54,7 +81,71 @@ def collect(batch):
         if (d / "vesper-render-gui.json").exists():
             try: c["gui"].append(json.loads((d / "vesper-render-gui.json").read_text()))
             except ValueError: pass
+        c["engine"].append(run_engine(r))
     return state, out
+
+ROW_COLS = ["config", "round", "attempt", "status", "baseline", "average_fps", "low_1_percent", "low_0_1_percent",
+            "median_fps", "p99_ms", "frame_time_spread_ms", "startup_s", "ram_ws_mib", "engine_report", "engaged_modules",
+            "refused_modules", "reasons"]
+
+def attempt_rows(state, baselines):
+    """One row per attempt (every status), so invalid and failed attempts stay visible next to the valid ones."""
+    rows = []
+    for r in state.get("runs", []):
+        d = Path(r["out"]) if r.get("out") else None
+        m = (run_metrics(d) if d else None) or {}
+        eng = run_engine(r)
+        startup = startup_ms(read_json(d / "vesper-startup.json") or {}) if d else None
+        res = (read_json(d / "resources.json") or {}) if d else {}
+        def cell(v): return "" if v is None else (f"{v:.2f}" if isinstance(v, float) else str(v))
+        rows.append({"config": r.get("config", ""), "round": r.get("round", ""),
+                     "attempt": d.name if d else "", "status": r.get("status", ""),
+                     "baseline": baselines.get(r.get("config")) or "",
+                     **{k: cell(m.get(k)) for k in ("average_fps", "low_1_percent", "low_0_1_percent", "median_fps",
+                                                     "p99_ms", "frame_time_spread_ms")},
+                     "startup_s": cell(startup / 1000 if startup is not None else None),
+                     "ram_ws_mib": cell(num((res.get("ram_ws_mib") or {}).get("avg")) if isinstance(res.get("ram_ws_mib"), dict) else None),
+                     "engine_report": "yes" if eng.get("report") else "no",
+                     "engaged_modules": engaged_label(eng),
+                     "refused_modules": "; ".join(f"{k}: {v}" for k, v in sorted((eng.get("refused") or {}).items())),
+                     "reasons": "; ".join(r.get("reasons") or [])})
+    return rows
+
+def off_twin(name):
+    """far-fly-on -> far-fly-off (last "on" token). None when the name has no "on" token."""
+    toks = name.split("-")
+    if "on" not in toks: return None
+    i = len(toks) - 1 - toks[::-1].index("on"); toks[i] = "off"
+    return "-".join(toks)
+
+def baselines_for(names, cfgs, available, forced=""):
+    """{config: baseline name or None}. forced (when it has valid runs) wins; else the config's declared "baseline";
+    else its off twin. A config is never its own baseline. Off configs (no "on" token, nothing declared) get None."""
+    out = {}
+    for name in names:
+        cfg = cfgs.get(name) or {}
+        if forced and forced in available:
+            pick = forced
+        else:
+            pick = cfg.get("baseline") or off_twin(name)
+        out[name] = pick if pick and pick != name else None
+    return out
+
+def engine_cell(engines):
+    """Engaged modules common to every valid run with a report, plus how many runs had a report."""
+    have = [e for e in engines if e.get("report")]
+    if not engines: return "-"
+    if not have: return f"0/{len(engines)} reports"
+    common = set(have[0].get("engaged") or [])
+    for e in have[1:]: common &= set(e.get("engaged") or [])
+    return f"{len(have)}/{len(engines)}: " + ("+".join(sorted(common)) or "none")
+
+def engine_summary_of(engines):
+    counts = {}
+    for e in engines:
+        for m in e.get("engaged") or []: counts[m] = counts.get(m, 0) + 1
+    return {"runs": len(engines), "reports": sum(1 for e in engines if e.get("report")),
+            "engaged_runs": dict(sorted(counts.items()))}
 
 HEADER = ("time,average_fps,low_1_percent,low_0_1_percent,frames,tuning,preset,frame_time_spread_ms,median_fps,p99_ms,"
           "p999_ms,gc_count,gc_ms,heap_avg_mb,heap_max_mb,label,path,render_flags,sodium").split(",")
@@ -66,6 +157,13 @@ def header_for(lines):
 def startup_ms(doc):
     """JVM start -> first screen after loading (title screen), from StartupTimer's vesper-startup.json."""
     return num(((doc.get("latest") or {}).get("milestonesMs") or {}).get("firstScreen"))
+
+def per_run_startup(c):
+    return {"rows": [{"startup_ms": v} for v in (startup_ms(d) for d in c["startup"]) if v is not None]}
+
+def per_run_ram(c):
+    return {"rows": [{"ram_ws_mib": v} for v in (num((r.get("ram_ws_mib") or {}).get("avg")) for r in c["res"]
+                                                    if isinstance(r.get("ram_ws_mib"), dict)) if v is not None]}
 
 def reload_ms(doc):
     r = (doc.get("latest") or {}).get("reloadsMs") or []
@@ -183,40 +281,63 @@ def recommend(configs, baseline):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("batch"); ap.add_argument("--baseline", default="velocity-off"); ap.add_argument("--json", default="")
+    ap.add_argument("batch")
+    ap.add_argument("--baseline", default="", help="compare every config with this one (default: per-config pairing)")
+    ap.add_argument("--json", default="", help="report file (default <batch>/report.json)")
+    ap.add_argument("--rows", default="", help="per-attempt CSV (default <batch>/rows.csv)")
     ap.add_argument("--recommend", action="store_true")
     a = ap.parse_args()
-    state, data = collect(Path(a.batch))
+    batch = Path(a.batch)
+    state, data = collect(batch)
     summ = {k: summarize(v) for k, v in data.items()}
-    base = summ.get(a.baseline)
     names = [c["name"] for c in state.get("configs", [])] or sorted(summ)
-    cols = ["config", "runs"] + [n for _, n, _ in METRICS] + [n for _, n in RES] + ["VRAM MiB", "startup s", "reload s", "menu FPS"]
+    cfgs = {c["name"]: c for c in state.get("configs", [])}
+    if a.baseline and a.baseline not in summ:
+        print(f"Baseline '{a.baseline}' has no valid runs in this batch: comparing each config with its own baseline.")
+    baselines = baselines_for(names, cfgs, summ, a.baseline)
+    cols = (["config", "runs", "baseline"] + [n for _, n, _ in METRICS] + [n for _, n in RES]
+            + ["VRAM MiB", "startup s", "reload s", "menu FPS", "engaged (reports/runs: common modules)"])
     print("| " + " | ".join(cols) + " |"); print("|" + "---|" * len(cols))
-    report = {"baseline": a.baseline, "configs": {}}
+    forced = a.baseline if a.baseline in summ else ""
+    report = {"baseline": forced or "per-config", "configs": {}}
     for name in names:
         s = summ.get(name)
         if not s:
             fails = [r["status"] for r in state["runs"] if r["config"] == name]
             print(f"| {name} | 0 | " + " | ".join(["-"] * (len(cols) - 2)) + f" |  <- {', '.join(sorted(set(fails))) or 'not run'}")
             continue
-        cells, flags = [name, str(s["runs"]) + ("" if s["runs"] >= 2 else " (too few)")], []
+        bname = baselines.get(name)
+        base = summ.get(bname) if bname else None
+        bcell = "-" if not bname else bname if base else f"{bname} (no valid runs)"
+        cells, flags = [name, str(s["runs"]) + ("" if s["runs"] >= 2 else " (too few)"), bcell], []
         s["comparisons"] = {}
+        s["baseline"] = bname if base else None
+        if bname and not base: flags.append(f"baseline {bname} missing")
+        s["engine"] = engine_summary_of(data[name]["engine"])
         for key, label, sign in METRICS:
             v = s[key]; cell = "-" if v is None else f"{v:.1f}" if v < 100 else f"{v:.0f}"
-            if base and name != a.baseline:
-                result = compare(data[a.baseline], data[name], key)
+            if base:
+                result = compare(data[bname], data[name], key)
                 s["comparisons"][key] = result
                 if result:
                     cell += " (" + format_change(result, base[key]) + ")"
                     s[key + "_change"] = 100 * result["difference"] / base[key] if base[key] else None
             cells.append(cell)
+        if base:  # startup and RAM per run (the Vulkan question), same CI / permutation test as the frame metrics
+            for key, values in (("startup_ms", per_run_startup), ("ram_ws_mib", per_run_ram)):
+                result = compare(values(data[bname]), values(data[name]), key)
+                s["comparisons"][key] = result
+                if result and base.get(key): s[key + "_change"] = 100 * result["difference"] / base[key]
         for key, _ in RES:
             cells.append("-" if s[key] is None else f"{s[key]:.0f}")
         cells += ["-" if s["vram_game_mib"] is None else f"{s['vram_game_mib']:.0f}",
-                  "-" if s["startup_ms"] is None else f"{s['startup_ms'] / 1000:.1f}",
+                  "-" if s["startup_ms"] is None else f"{s['startup_ms'] / 1000:.1f}"
+                  + (f" ({format_change(s['comparisons'].get('startup_ms'), base['startup_ms'])})"
+                     if base and s["comparisons"].get("startup_ms") else ""),
                   "-" if s["reload_ms"] is None else f"{s['reload_ms'] / 1000:.1f}",
-                  "-" if s["menu_fps"] is None else f"{s['menu_fps']:.0f}"]
-        if base and name != a.baseline:
+                  "-" if s["menu_fps"] is None else f"{s['menu_fps']:.0f}",
+                  engine_cell(data[name]["engine"])]
+        if base:
             avg, *lows = fps_effects(s)
             if avg > 0 and -1 in lows:
                 flags.append("lows!")
@@ -233,8 +354,12 @@ def main():
     else:
         print("World:", world.replace("\\", "/").split("/")[-1], "(normal fixed-seed terrain).")
     if a.recommend:
-        recommend(report["configs"], a.baseline)
-    if a.json: Path(a.json).write_text(json.dumps(report, indent=1))
+        recommend(report["configs"], forced)
+    rows = attempt_rows(state, {n: (report["configs"].get(n) or {}).get("baseline") or baselines.get(n) for n in
+                                set(names) | {r.get("config") for r in state.get("runs", [])}})
+    with open(a.rows or batch / "rows.csv", "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=ROW_COLS); w.writeheader(); w.writerows(rows)
+    Path(a.json or batch / "report.json").write_text(json.dumps(report, indent=1))
 
 if __name__ == "__main__":
     main()
