@@ -52,6 +52,7 @@ public final class EngineReport implements ClientModInitializer{
             }
             if(id.equals("entityvis")&&state.on())EntityVis.report(entry);
             if(id.equals("renderstack")&&state.on())RenderStack.report(entry);
+            if(id.equals("frameclock")&&state.on())state=FrameClock.report(entry,state);
             entry.addProperty("state",state.label());
             entry.addProperty("reason",state.reason());
             modules.add(id,entry);
@@ -91,11 +92,12 @@ public final class EngineReport implements ClientModInitializer{
                 states.put("farbudget",new Modules.State(false,"Voxy hook unavailable: "+e));
             }
         }
+        if(states.get("frameclock").on())FrameClock.install(); // Observe only: counters, no decisions.
         StringJoiner line=new StringJoiner(", ");
         states.forEach((id,s)->line.add(id+"="+s.label()+" ("+s.reason()+")"));
         System.out.println("Vesper engine: "+line.setEmptyValue("no modules"));
         write(path,states,budget,light);
-        if(budget!=null||light!=null||FarBudgetHook.counters()!=null||states.get("entityvis").on()||states.get("renderstack").on()||states.get("cullreuse").on()){
+        if(budget!=null||light!=null||FarBudgetHook.counters()!=null||states.get("entityvis").on()||states.get("renderstack").on()||states.get("cullreuse").on()||states.get("frameclock").on()){
             TaskBudget counters=budget;
             LightBudget lightCounters=light;
             // The local harness archives this file after process exit. No per-frame file I/O.

@@ -11,7 +11,8 @@ public final class Modules{
         new Module("lightbudget","ScalableLux client light budget",Set.of(),false,Optional.empty()),
         new Module("farbudget","Voxy LOD request budget",Set.of("vulkanmod"),false,Optional.empty()),
         new Module("entityvis","Entity renderer cache",Set.of(),false,Optional.empty()),
-        new Module("renderstack","Sodium model MemoryStack fast path",Set.of(),false,Optional.empty())
+        new Module("renderstack","Sodium model MemoryStack fast path",Set.of(),false,Optional.empty()),
+        new Module("frameclock","Shared frame clock (observe only)",Set.of(),false,Optional.empty())
     );
     public record State(boolean on,String reason){
         String label(){return on?"on":"off";}
