@@ -10,6 +10,8 @@ import vesper.engine.FrameClock;
 /**
  * Sodium's render-thread chunk mesh upload, void uploadChunks(). Not verified against the shipped Sodium 0.8 jar
  * on the desktop: the exact descriptor means a renamed or retyped method is a clean miss (require=0 skips it) and consumers.upload.calls stays 0 in vesper-engine.json instead of failing the config.
+ * The report's frameclock.uploadHookSeen is false until this hook fires at least once; until a real run shows it true,
+ * upload spend (and therefore budgetedSumMs) must be read as "not measured", not as zero cost.
  */
 @Pseudo
 @Mixin(targets="net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager",remap=false)

@@ -17,6 +17,7 @@ public final class EngineCheck{
             // the launching shell has enabled the experiment via JAVA_TOOL_OPTIONS.
             System.clearProperty(master+".lightbudget");
             System.clearProperty(master+".farbudget");
+            System.clearProperty(master+".frameclock");
             check(Modules.state(m,id->false).on());
             System.setProperty(key,"auto");
             var provided=Modules.state(m,"particle_core"::equals);
@@ -57,6 +58,7 @@ public final class EngineCheck{
             LightBudgetCheck.run(plugin);
             FarBudgetCheck.run(plugin);
             EntityVisCheck.run();
+            FrameClockCheck.run(plugin);
         }finally{System.setProperties(original);}
         System.out.println("Vesper engine modules verified.");
     }

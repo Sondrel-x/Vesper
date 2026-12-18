@@ -41,34 +41,35 @@ public final class FrameClock {
     static FrameClock counters() { return active; }
     static void activate(FrameClock clock) { active=clock; } // FrameClockCheck only.
 
-    // ---- Mixin entry points. Each is a no-op unless installed; any fault disables the clock. ----
+    // ---- Mixin entry points. Each is a no-op unless installed and healthy. A fault freezes the clock: it stays
+    // installed so the report still carries the fault reason and everything measured before it, but records nothing more.
 
     public static void frameStart() {
         var c=active;
-        if(c!=null)try { c.frameStart(System.nanoTime(),Thread.currentThread()); } catch(RuntimeException e) { c.fail(e); }
+        if(c!=null&&c.failure==null)try { c.frameStart(System.nanoTime(),Thread.currentThread()); } catch(RuntimeException e) { c.fail(e); }
     }
     public static void workEnd() {
         var c=active;
-        if(c!=null)try { c.workEnd(System.nanoTime(),Thread.currentThread()); } catch(RuntimeException e) { c.fail(e); }
+        if(c!=null&&c.failure==null)try { c.workEnd(System.nanoTime(),Thread.currentThread()); } catch(RuntimeException e) { c.fail(e); }
     }
     public static void begin(int consumer) {
         var c=active;
-        if(c!=null)try { c.begin(consumer,System.nanoTime(),Thread.currentThread()); } catch(RuntimeException e) { c.fail(e); }
+        if(c!=null&&c.failure==null)try { c.begin(consumer,System.nanoTime(),Thread.currentThread()); } catch(RuntimeException e) { c.fail(e); }
     }
     public static void end(int consumer) {
         var c=active;
-        if(c!=null)try { c.end(consumer,System.nanoTime(),Thread.currentThread()); } catch(RuntimeException e) { c.fail(e); }
+        if(c!=null&&c.failure==null)try { c.end(consumer,System.nanoTime(),Thread.currentThread()); } catch(RuntimeException e) { c.fail(e); }
     }
     /** A queue drained by repeated polls: the first poll opens the span, the poll that yields nothing closes it. */
     public static void poll(int consumer,boolean drained) {
         var c=active;
-        if(c!=null)try { c.poll(consumer,drained,System.nanoTime(),Thread.currentThread()); } catch(RuntimeException e) { c.fail(e); }
+        if(c!=null&&c.failure==null)try { c.poll(consumer,drained,System.nanoTime(),Thread.currentThread()); } catch(RuntimeException e) { c.fail(e); }
     }
 
-    private void fail(RuntimeException e) {
-        active=null;
+    private synchronized void fail(RuntimeException e) {
+        if(failure!=null)return; // Keep the first fault; a racing off-thread call must not overwrite it.
         failure="frame clock fault: "+e;
-        System.err.println("Vesper engine: frameclock off, "+failure);
+        System.err.println("Vesper engine: frameclock frozen, "+failure);
     }
 
     // ---- Core, driven with an explicit clock so FrameClockCheck can prove it. ----
@@ -144,6 +145,9 @@ public final class FrameClock {
             per.add(NAMES[i],o);
         }
         entry.add("consumers",per);
+        // The Sodium upload hook (UploadMixin) is an unverified optional target: it is a clean miss if Sodium renamed it.
+        // Zero calls means "not measured", never "uploads cost nothing"; consumers of this report must check this first.
+        entry.addProperty("uploadHookSeen",calls[UPLOAD]>0);
         entry.addProperty("offThreadCalls",offThreadCalls.sum());
         if(failure!=null)entry.addProperty("failure",failure);
     }
