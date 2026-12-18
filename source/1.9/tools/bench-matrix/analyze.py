@@ -251,16 +251,18 @@ def fps_effects(s):
     return [direction(s["comparisons"].get(k)) for k, _, _ in METRICS[:3]]
 
 def recommend(configs, baseline):
-    eligible, tradeoffs, unclear, likely = [], [], [], []
+    """Ranks only configs that share a baseline: per-config pairing mixes workloads (far-fly vs a stationary scene),
+    so absolute FPS across different baselines says nothing about which alternative is faster."""
+    eligible, tradeoffs, unclear, likely = {}, [], [], []
     for name, s in configs.items():
-        if name == baseline or s["runs"] < 2:
+        if name == baseline or s["runs"] < 2 or not s.get("baseline"):
             continue
         results = s["comparisons"]
         if any(not results.get(k) or min(results[k]["n"]) < 2 for k, _, _ in METRICS[:3]):
             continue
         avg, *lows = fps_effects(s)
         if -1 not in lows:
-            eligible.append((s["average_fps"], name))
+            eligible.setdefault(s["baseline"], []).append((s["average_fps"], name))
         elif avg > 0:
             tradeoffs.append(name)
         if not any(map(direction, results.values())):
@@ -270,11 +272,13 @@ def recommend(configs, baseline):
                 likely.append(f"{name} ({(a['ratio'] - 1) * 100:+.0f}% avg, n={min(a['n'])})")
             else:
                 unclear.append(name)
-    fastest = "none"
-    if eligible:
-        best = max(v for v, _ in eligible)
-        fastest = ", ".join(name for v, name in eligible if v == best) + f" ({best:g} FPS)"
-    print("Fastest alternative without a significant drop in lows:", fastest)
+    if not eligible:
+        print("Fastest alternative without a significant drop in lows: none")
+    for bname in sorted(eligible):
+        group = eligible[bname]
+        best = max(v for v, _ in group)
+        fastest = ", ".join(name for v, name in group if v == best) + f" ({best:g} FPS)"
+        print(f"Fastest alternative to {bname} without a significant drop in lows:", fastest)
     print("Raises average, hurts consistency:", ", ".join(tradeoffs) or "none")
     print("Clear direction in the average, too few runs to confirm (rerun with >=5 per side):", ", ".join(likely) or "none")
     print("Indistinguishable from baseline on measured metrics:", ", ".join(unclear) or "none")
