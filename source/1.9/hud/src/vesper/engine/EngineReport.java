@@ -57,6 +57,7 @@ public final class EngineReport implements ClientModInitializer{
             if(id.equals("lightscan")&&state.on())state=LightScan.report(entry,state);
             if(id.equals("entityvis")&&state.on())EntityVis.report(entry);
             if(id.equals("renderstack")&&state.on())RenderStack.report(entry);
+            if(id.equals("uploadbudget"))state=UploadBudget.report(entry,state);
             if(id.equals("frameclock")&&state.on())state=FrameClock.report(entry,state);
             if(id.equals("entityglow")&&state.on())state=EntityGlow.report(entry,state);
             entry.addProperty("state",state.label());
@@ -98,13 +99,13 @@ public final class EngineReport implements ClientModInitializer{
                 states.put("farbudget",new Modules.State(false,"Voxy hook unavailable: "+e));
             }
         }
-        if(states.get("frameclock").on())FrameClock.install(); // Observe only: counters, no decisions.
+        if(states.get("frameclock").on()||states.get("uploadbudget").on())FrameClock.install(); // Observe only: counters, no decisions.
         StringJoiner line=new StringJoiner(", ");
         states.forEach((id,s)->line.add(id+"="+s.label()+" ("+s.reason()+")"));
         System.out.println("Vesper engine: "+line.setEmptyValue("no modules"));
         write(path,states,budget,light);
         boolean counting=budget!=null||light!=null||FarBudgetHook.counters()!=null;
-        for(String id:List.of("regionscan","cullreuse","lightscan","entityvis","renderstack","frameclock","entityglow"))
+        for(String id:List.of("regionscan","cullreuse","lightscan","entityvis","renderstack","frameclock","uploadbudget","entityglow"))
             counting|=states.get(id).on();
         if(counting){
             TaskBudget counters=budget;

@@ -67,10 +67,11 @@ public final class EngineCheck{
             EntityVisCheck.run();
             EntityGlowCheck.run(plugin);
             FrameClockCheck.run(plugin);
+            UploadBudgetCheck.run(plugin);
             EngineConfigCheck.run();
             check(Modules.ALL.stream().map(Module::id).toList().equals(List.of(
                     "regionscan","cullreuse","taskbudget","lightscan","lightbudget","farbudget",
-                    "entityvis","renderstack","frameclock","entityglow")));
+                    "entityvis","renderstack","frameclock","uploadbudget","entityglow")));
         }finally{System.setProperties(original);}
         System.out.println("Vesper engine modules verified.");
     }

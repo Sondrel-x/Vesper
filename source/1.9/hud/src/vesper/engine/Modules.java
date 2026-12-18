@@ -16,6 +16,7 @@ public final class Modules{
         new Module("entityvis","Entity renderer cache",Set.of(),false,Optional.empty()),
         new Module("renderstack","Sodium model MemoryStack fast path",Set.of(),false,Optional.empty()),
         new Module("frameclock","Shared frame clock (observe only)",Set.of(),false,Optional.empty()),
+        new Module("uploadbudget","Sodium completed upload budget",Set.of("vulkanmod","nvidium"),false,Optional.empty()),
         new Module("entityglow","Per-pass entity outline check",Set.of(),false,Optional.empty())
     );
     public record State(boolean on,String reason){
@@ -32,6 +33,11 @@ public final class Modules{
     }
     public static State state(Module m){
         State result=state(m,id->FabricLoader.getInstance().isModLoaded(id));
+        if(result.on()&&m.id().equals("uploadbudget")){
+            String v=FabricLoader.getInstance().getModContainer("sodium")
+                    .map(mod->mod.getMetadata().getVersion().getFriendlyString()).orElse("");
+            if(!v.equals("0.8.12")&&!v.startsWith("0.8.12+"))return new State(false,"unsupported Sodium "+v);
+        }
         if(result.on()&&m.id().equals("farbudget")){
             String version=FabricLoader.getInstance().getModContainer("voxy")
                     .map(mod->mod.getMetadata().getVersion().getFriendlyString()).orElse("");
@@ -61,6 +67,7 @@ public final class Modules{
         if(m.id().equals("renderstack")&&!loaded.test("sodium"))return new State(false,"requires Sodium");
         if(m.id().equals("lightbudget")&&!loaded.test("scalablelux"))
             return new State(false,"requires ScalableLux");
+        if(m.id().equals("uploadbudget")&&!loaded.test("sodium"))return new State(false,"requires Sodium");
         boolean sodiumGated=m.id().equals("cullreuse")||m.id().equals("regionscan");
         if(sodiumGated&&!loaded.test("sodium"))return new State(false,"requires Sodium");
         for(String id:m.providedBy())if(loaded.test(id))

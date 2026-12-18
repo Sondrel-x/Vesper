@@ -38,6 +38,11 @@ public final class FrameClock {
         active=new FrameClock(Thread.currentThread());
     }
 
+    static long uploadFrame() {
+        var c=active;
+        return c!=null&&c.failure==null&&c.owner==Thread.currentThread()?c.frameStart:0;
+    }
+
     static FrameClock counters() { return active; }
     static void activate(FrameClock clock) { active=clock; } // FrameClockCheck only.
 

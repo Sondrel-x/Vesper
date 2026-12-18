@@ -15,6 +15,8 @@ public final class EngineMixinPlugin implements IMixinConfigPlugin{
     boolean applies(String name,Map<String,Modules.State> decisions){
         int end=name.indexOf('.',PREFIX.length());
         if(name.startsWith(PREFIX)&&end>PREFIX.length()&&end<name.length()-1){
+            if(name.equals(PREFIX+"frameclock.FrameMixin")&&decisions.containsKey("uploadbudget")
+                    &&decisions.get("uploadbudget").on())return true;
             Modules.State state=decisions.get(name.substring(PREFIX.length(),end));
             if(state!=null)return state.on();
         }
