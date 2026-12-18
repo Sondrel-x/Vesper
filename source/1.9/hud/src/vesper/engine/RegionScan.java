@@ -4,31 +4,21 @@ import com.google.gson.JsonObject;
 import java.util.Collection;
 import java.util.function.Predicate;
 
-/** Sodium 0.8.12 render-thread state. No references to regions or worlds survive here. */
+/** Skip unexpired cloned-section scans. Sodium handles all region deletion. */
 public final class RegionScan {
     private RegionScan() {}
-    private static long epoch, regionsSkipped, regionsUpdated, cleanupsSkipped, cleanupsRun;
-    private static String failure;
+    private static volatile long cleanupsSkipped, cleanupsRun;
+    private static volatile String failure;
 
-    // updateUsed is the only writer of arena usage. Only a decrease can turn a
-    // retained resource into a deletion candidate. Zero means no hook observed.
-    public static void usageChanged(long delta) {
-        if(epoch==0 || delta<0)epoch++;
+    static void resetForCheck() {
+        cleanupsSkipped=cleanupsRun=0;
+        failure=null;
     }
 
-    public static long epoch() { return epoch; }
-
-    public static boolean reuse(long retainedAt) {
-        if(failure==null && epoch!=0 && retainedAt==epoch) {
-            regionsSkipped++;
-            return true;
-        }
-        regionsUpdated++;
-        return false;
-    }
-
-    // acquire moves hits and inserts to the tail with the current monotonic
-    // cache time. Invalidation and capacity eviction preserve that ordering.
+    // Sodium 0.8.12 ClonedChunkSectionCache.acquire calls getAndMoveToLast
+    // or putAndMoveToLast, then setLastUsedTimestamp(time). cleanup advances
+    // time via System.nanoTime before removeIf. removeFirst and invalidate's
+    // remove preserve oldest-first order, so a live head implies a live tail.
     // Use Sodium's own strict expiry predicate after cleanup advances its clock.
     public static boolean skipCleanup(Collection<?> entries, Predicate<Object> expired) {
         if(failure==null) {
@@ -46,13 +36,12 @@ public final class RegionScan {
     }
 
     static Modules.State report(JsonObject entry,Modules.State state) {
-        entry.addProperty("regionsSkipped",regionsSkipped);
-        entry.addProperty("regionsUpdated",regionsUpdated);
+        entry.addProperty("description","Skip cloned-section cache scans when no entry has expired");
         entry.addProperty("cleanupsSkipped",cleanupsSkipped);
         entry.addProperty("cleanupsRun",cleanupsRun);
         if(failure!=null)return new Modules.State(false,failure);
-        if(epoch==0 || regionsUpdated==0 || cleanupsSkipped+cleanupsRun==0)
-            return new Modules.State(false,"awaiting Sodium arena, region and cleanup hooks");
+        if(cleanupsSkipped+cleanupsRun==0)
+            return new Modules.State(false,"awaiting Sodium section cache cleanup hook");
         return state;
     }
 }

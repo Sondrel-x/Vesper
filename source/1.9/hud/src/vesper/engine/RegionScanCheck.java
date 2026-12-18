@@ -2,6 +2,7 @@ package vesper.engine;
 
 import com.google.gson.JsonObject;
 import it.unimi.dsi.fastutil.longs.Long2ReferenceLinkedOpenHashMap;
+import java.util.Map;
 import java.util.function.Predicate;
 
 final class RegionScanCheck {
@@ -10,15 +11,34 @@ final class RegionScanCheck {
     }
 
     public static void main(String[] args) {
-        var on=new Modules.State(true,"explicit on");
-        check(!RegionScan.reuse(0)); // missing usage injection
-        RegionScan.usageChanged(10);
-        check(!RegionScan.reuse(0)); // new resources
-        long retained=RegionScan.epoch();
-        RegionScan.usageChanged(5);
-        check(RegionScan.reuse(retained));
-        RegionScan.usageChanged(-5);
-        check(!RegionScan.reuse(retained));
+        String master="vesper.engine",key=master+".regionscan";
+        String previous=System.getProperty(key),engine=System.getProperty(master);
+        try {
+            RegionScan.resetForCheck();
+            System.clearProperty(master);
+            System.clearProperty(key);
+            var module=Modules.ALL.stream().filter(m->m.id().equals("regionscan")).findFirst().orElseThrow();
+            var plugin=new EngineMixinPlugin();
+            String mixin="vesper.engine.mixin.regionscan.SectionCacheMixin";
+            check(!Modules.state(module,id->true).on());
+            System.setProperty(key,"off");
+            check(!Modules.state(module,id->true).on());
+            System.setProperty(key,"on");
+            check(!Modules.state(module,id->false).on());
+            var on=CullReuse.version("0.8.12+mc1.21.11");
+            check(plugin.applies(mixin,Map.of(module.id(),on)));
+            check(!plugin.applies(mixin,Map.of(module.id(),CullReuse.version("0.8.13+mc1.21.11"))));
+            System.setProperty(master,"off");
+            check(!Modules.state(module,id->true).on());
+            testCache(on);
+        } finally {
+            RegionScan.resetForCheck();
+            if(previous==null)System.clearProperty(key); else System.setProperty(key,previous);
+            if(engine==null)System.clearProperty(master); else System.setProperty(master,engine);
+        }
+    }
+
+    private static void testCache(Modules.State on) {
         check(!RegionScan.report(new JsonObject(),on).on()); // missing cleanup injection
 
         var cache=new Long2ReferenceLinkedOpenHashMap<Long>();
@@ -40,7 +60,7 @@ final class RegionScanCheck {
         check(RegionScan.report(new JsonObject(),on).on());
 
         check(!RegionScan.skipCleanup(entries,t->{throw new IllegalStateException();}));
-        check(!RegionScan.reuse(RegionScan.epoch()));
+        check(!RegionScan.skipCleanup(entries,t->false));
         check(!RegionScan.report(new JsonObject(),on).on());
     }
 }

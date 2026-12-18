@@ -16,7 +16,7 @@
     "vesper.engine.entityvis": "off",
     "vesper.engine.renderstack": "off"
    },
-   "note": "FPS Boost on Sodium, standalone engine jar on both sides, only regionscan differs",
+   "note": "Only regionscan differs. It skips cloned-section cache scans when no entry has expired.",
    "hud": "../../build/vesper-hud-noengine.jar",
    "mod_jars": [
     "../../build/vesper-engine.jar"
@@ -38,7 +38,7 @@
     "vesper.engine.entityvis": "off",
     "vesper.engine.renderstack": "off"
    },
-   "note": "FPS Boost on Sodium, standalone engine jar on both sides, only regionscan differs",
+   "note": "Only regionscan differs. It skips cloned-section cache scans when no entry has expired.",
    "hud": "../../build/vesper-hud-noengine.jar",
    "mod_jars": [
     "../../build/vesper-engine.jar"

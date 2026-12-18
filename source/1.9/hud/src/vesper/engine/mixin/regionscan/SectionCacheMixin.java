@@ -16,6 +16,7 @@ abstract class SectionCacheMixin {
             target="Lit/unimi/dsi/fastutil/objects/ReferenceCollection;removeIf(Ljava/util/function/Predicate;)Z"),
             require=0,expect=0)
     private boolean vesper$expire(ReferenceCollection<?> entries,Predicate<Object> expired,Operation<Boolean> original) {
+        assert com.mojang.blaze3d.systems.RenderSystem.isOnRenderThread();
         return !RegionScan.skipCleanup(entries,expired) && original.call(entries,expired);
     }
 }
