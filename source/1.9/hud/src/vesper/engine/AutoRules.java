@@ -71,6 +71,7 @@ final class AutoRules {
         Map.entry("entityvis", new Rule(false, "all GPUs", f -> true)),
         Map.entry("renderstack", new Rule(false, "Sodium", f -> f.renderer().equals("Sodium"))),
         Map.entry("frameclock", new Rule(false, "all (observe only)", f -> true)),
+        Map.entry("latencyprobe", new Rule(false, "all (observe only)", f -> true)),
         Map.entry("entityglow", new Rule(false, "all GPUs", f -> true))
     );
 

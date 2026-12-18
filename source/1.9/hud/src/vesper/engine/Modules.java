@@ -16,6 +16,7 @@ public final class Modules{
         new Module("entityvis","Entity renderer cache",Set.of(),false,Optional.empty()),
         new Module("renderstack","Sodium model MemoryStack fast path",Set.of(),false,Optional.empty()),
         new Module("frameclock","Shared frame clock (observe only)",Set.of(),false,Optional.empty()),
+        new Module("latencyprobe","Input and packet latency (observe only)",Set.of(),false,Optional.empty()),
         new Module("entityglow","Per-pass entity outline check",Set.of(),false,Optional.empty())
     );
     public record State(boolean on,String reason){

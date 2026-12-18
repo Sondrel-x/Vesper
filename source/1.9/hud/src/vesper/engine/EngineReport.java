@@ -58,6 +58,7 @@ public final class EngineReport implements ClientModInitializer{
             if(id.equals("entityvis")&&state.on())EntityVis.report(entry);
             if(id.equals("renderstack")&&state.on())RenderStack.report(entry);
             if(id.equals("frameclock")&&state.on())state=FrameClock.report(entry,state);
+            if(id.equals("latencyprobe")&&state.on())state=LatencyProbe.report(entry,state);
             if(id.equals("entityglow")&&state.on())state=EntityGlow.report(entry,state);
             entry.addProperty("state",state.label());
             entry.addProperty("reason",state.reason());
@@ -106,6 +107,7 @@ public final class EngineReport implements ClientModInitializer{
         boolean counting=budget!=null||light!=null||FarBudgetHook.counters()!=null;
         for(String id:List.of("regionscan","cullreuse","lightscan","entityvis","renderstack","frameclock","entityglow"))
             counting|=states.get(id).on();
+        counting|=states.get("latencyprobe").on();
         if(counting){
             TaskBudget counters=budget;
             LightBudget lightCounters=light;
