@@ -21,7 +21,9 @@ public final class AutoRulesCheck {
                 f.processors() <= 4 && f.previousGpu().type().equals("integrated"));
         check(sample.decide("sample", sodium).on());
         var unknown = new AutoRules.Facts(4, AutoRules.Gpu.UNKNOWN, sodium.loaded());
-        check(!sample.decide("sample", unknown).on());
+        var unknownDecision = sample.decide("sample", unknown);
+        check(!unknownDecision.on());
+        check(unknownDecision.reason().contains("previous GPU=unknown/unknown"));
         check(!sample.decide("sample", vulkan).on());
         check(AutoRules.TABLE.get("farbudget").decide("farbudget", sodium).reason().contains("unverified"));
         check(AutoRules.TABLE.get("farbudget").decide("farbudget", vulkan).reason().contains("unmatched"));
@@ -41,7 +43,7 @@ public final class AutoRulesCheck {
             }
             for (var facts : Set.of(sodium, unknown, vulkan)) {
                 var state = rule.decide(module.id(), facts);
-                check(!module.defaultOn() && state.on() == module.defaultOn());
+                check(!state.on());
                 check(state.reason().startsWith("auto " + module.id()));
                 if (facts.previousGpu().equals(AutoRules.Gpu.UNKNOWN))
                     check(state.reason().contains("previous GPU=unknown/unknown"));
