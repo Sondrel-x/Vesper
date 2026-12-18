@@ -16,7 +16,7 @@
     "vesper.engine.entityvis": "off",
     "vesper.engine.renderstack": "off"
    },
-   "note": "FPS Boost on Sodium, standalone engine jar on both sides, only compatbench differs",
+   "note": "FPS Boost on Sodium, standalone engine jar on both sides, only compatbench differs. Needs an engine build whose Modules.ALL registers every module named here (matrix.py rejects the run otherwise)",
    "hud": "../../build/vesper-hud-noengine.jar",
    "mod_jars": [
     "../../build/vesper-engine.jar"
@@ -38,7 +38,8 @@
     "vesper.engine.entityvis": "off",
     "vesper.engine.renderstack": "off"
    },
-   "note": "FPS Boost on Sodium, standalone engine jar on both sides, only compatbench differs",
+   "expect_on": ["compatbench"],
+   "note": "FPS Boost on Sodium, standalone engine jar on both sides, only compatbench differs. Needs an engine build whose Modules.ALL registers every module named here (matrix.py rejects the run otherwise)",
    "hud": "../../build/vesper-hud-noengine.jar",
    "mod_jars": [
     "../../build/vesper-engine.jar"

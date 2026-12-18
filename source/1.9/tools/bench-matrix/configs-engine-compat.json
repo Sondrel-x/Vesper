@@ -101,6 +101,7 @@
    "props": {"vesper.render": "off", "vesper.render.startup": "on", "vesper.bench.path": "fly",
              "vesper.engine.cullreuse": "on", "vesper.engine.taskbudget": "on", "vesper.engine.lightbudget": "on",
              "vesper.engine.farbudget": "on", "vesper.engine.entityvis": "on", "vesper.engine.renderstack": "on"},
+   "expect_on": ["lightbudget"],
    "note": "Fabric API + Sodium + ScalableLux; every engine module forced on (lightbudget should engage here)"},
   {"name": "lux-spin-off", "setup_file": "lineups/sodium-scalablelux.json",
    "hud": "../../build/vesper-hud-noengine.jar", "mod_jars": ["../../build/vesper-engine.jar"],
@@ -113,6 +114,7 @@
    "props": {"vesper.render": "off", "vesper.render.startup": "on", "vesper.bench.path": "spin",
              "vesper.engine.cullreuse": "on", "vesper.engine.taskbudget": "on", "vesper.engine.lightbudget": "on",
              "vesper.engine.farbudget": "on", "vesper.engine.entityvis": "on", "vesper.engine.renderstack": "on"},
+   "expect_on": ["lightbudget"],
    "note": "Fabric API + Sodium + ScalableLux; every engine module forced on"}
  ]
 }
