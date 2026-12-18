@@ -30,6 +30,7 @@
     "vesper.engine.lightbudget": "off",
     "vesper.engine.farbudget": "on"
    },
+   "expect_on": ["farbudget"],
    "note": "Paced Voxy requests"
   },
   {
@@ -62,6 +63,7 @@
     "vesper.engine.lightbudget": "off",
     "vesper.engine.farbudget": "on"
    },
+   "expect_on": ["farbudget"],
    "note": "Paced Voxy requests"
   }
  ]

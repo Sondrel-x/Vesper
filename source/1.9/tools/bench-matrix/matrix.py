@@ -15,12 +15,19 @@ batch resumes where it stopped:
   py analyze.py <batch dir> --baseline velocity-off
 
 Config entry: {"name": "velocity-on", "setup": "velocity", "props": {"vesper.render": "on"}, "exclude": [], "no_hud": false,
-               "setup_file": null, "runner_args": [], "expect_on": [], "note": "..."}
+               "setup_file": null, "runner_args": [], "expect": null, "expect_on": [], "allow_off": {}, "note": "..."}
 
 Engine module check: when a config sets vesper.engine.<id> props (or "expect_on"), a valid run is only kept if the
-engine's vesper-engine.json report lists every toggled module, "off" modules report off and "expect_on" modules report
-on. Otherwise the run is marked "failed (engine modules)" with the reasons, so a build whose registry lacks the modules
-cannot produce a fake engine A/B.
+engine's vesper-engine.json report (written by this attempt, never an older copy) lists every toggled module, "off"
+modules report off, modules the config does not toggle report off, and every "on" module is accounted for:
+  "expect_on": ids that must report on (entityvis / renderstack must also show non-zero counters);
+  "allow_off": {id: reason substring} ids that may refuse, but only with a reason containing the substring ("" = any
+               reason). A reason saying the hook was unavailable or failed, or that the engine is disabled, is always
+               rejected.
+A config that forces a module on without listing it in expect_on or allow_off, or forces modules on with an empty
+expect_on, is rejected before any run starts, so an "on" arm can never pass with the engine silently disabled.
+"expect": "<key>" copies expect_on / allow_off from the configs file's top-level "expectations" (one entry per lineup).
+Otherwise the run is marked "failed (engine modules)" with the reasons.
 """
 import argparse, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
@@ -74,8 +81,11 @@ def run_one(cfg, rnd, batch, args, flags):
     cmd = command(cfg, args.world, args.hud, args.seconds, label, flags)
     if cmd is None:
         return {"status": "skipped: runner lacks --setup-file", "exit": None, "dir": None}
-    out = batch / "runs" / f"{cfg['name']}-r{rnd}"
-    out.mkdir(parents=True, exist_ok=True)
+    # One fresh folder per attempt: a retry must never see (or be validated by) files an earlier attempt copied.
+    n = 1
+    while (batch / "runs" / f"{cfg['name']}-r{rnd}-a{n}").exists(): n += 1
+    out = batch / "runs" / f"{cfg['name']}-r{rnd}-a{n}"
+    out.mkdir(parents=True)
     sampler = subprocess.Popen([sys.executable, str(HERE / "sampler.py"), "--out", str(out / "resources"),
                                 "--wait", "600", "--max", str(args.seconds + 60), "--skip", "25"],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -93,7 +103,7 @@ def run_one(cfg, rnd, batch, args, flags):
     run_dir = CACHE / "local-game" / setup
     for name in EXTRA:
         src = run_dir / name
-        if src.exists() and src.stat().st_mtime >= t0:
+        if src.exists() and src.stat().st_mtime >= t0:  # only reports written during this attempt
             shutil.copy2(src, out / name)
     if saved and saved.exists():
         for f in ("benchmark-rows.csv", "status.txt"):
@@ -102,30 +112,78 @@ def run_one(cfg, rnd, batch, args, flags):
     res = {"status": status, "exit": proc.returncode, "dir": str(saved) if saved else None, "out": str(out),
            "seconds": round(time.time() - t0)}
     if status == "valid":
-        problems = check_modules(cfg, out / "vesper-engine.json")
+        problems = check_modules(cfg, out / "vesper-engine.json", t0)
         if problems:  # the engine build cannot produce this config's A/B: retrying would not help
             res.update(status="failed (engine modules)", reasons=problems)
             return res
     return mark_disturbed(res)
 
-def check_modules(cfg, report_path):
+# Modules whose report state does not downgrade itself when the hook never fires: "on" also needs one of these > 0.
+ENGAGED = {"entityvis": ("hits", "misses", "uncacheable"), "renderstack": ("fastPushes", "threadSwitches")}
+# Reasons that mean a hook or the engine broke. Never an acceptable refusal, whatever allow_off says.
+BROKEN = ("unavailable", "failed", "not installed", "engine disabled")
+
+def toggled_modules(cfg):
+    return {k[len("vesper.engine."):]: v for k, v in cfg.get("props", {}).items() if k.startswith("vesper.engine.")}
+
+def apply_expectations(configs, expectations):
+    """Copy expect_on / allow_off from the configs file's top-level "expectations" into configs that name one."""
+    for cfg in configs:
+        key = cfg.get("expect")
+        if key is None: continue
+        if key not in expectations: raise SystemExit(f"config {cfg['name']}: unknown expectation set '{key}'")
+        cfg.setdefault("expect_on", list(expectations[key].get("expect_on", [])))
+        cfg.setdefault("allow_off", dict(expectations[key].get("allow_off", {})))
+    return configs
+
+def validate_config(cfg):
+    """Problems with the config itself (checked before any run): every forced-on module must be declared as required on
+    or as an allowed refusal, and an on-arm must require at least one module, so a disabled engine cannot pass."""
+    if cfg.get("no_hud"): return []
+    toggled = toggled_modules(cfg)
+    expect_on, allow_off = set(cfg.get("expect_on", [])), cfg.get("allow_off", {})
+    on = {m for m, v in toggled.items() if v == "on"}
+    problems = [f"{m}: forced on but neither in expect_on nor allow_off" for m in sorted(on - expect_on - set(allow_off))]
+    problems += [f"{m}: in both expect_on and allow_off" for m in sorted(expect_on & set(allow_off))]
+    problems += [f"{m}: expected on but the config sets it {toggled[m]}" for m in sorted(expect_on) if toggled.get(m, "on") != "on"]
+    if on and not expect_on: problems.append("forces modules on but expects none on: a disabled engine would pass")
+    return problems
+
+def check_modules(cfg, report_path, since=None):
     """Verify the engine build actually ran the modules this config toggles, using the vesper-engine.json report written
-    by EngineReport. Every vesper.engine.<id> prop must name a registered module; "off" must report off; ids listed in
-    "expect_on" must report on. "on" without expect_on may legitimately refuse (conflict / missing dependency): its
-    reason is kept in the report. Returns a list of problems (empty = OK, or the config toggles no modules)."""
+    by EngineReport during this attempt (mtime >= since). Every vesper.engine.<id> prop must name a registered module;
+    "off" must report off; modules the config does not toggle must report off (no auto rule may join the A/B);
+    "expect_on" modules must report on (with counters for ENGAGED modules); other "on" modules must be in "allow_off"
+    and refuse with the expected reason. Returns a list of problems (empty = OK, or the config toggles no modules)."""
     if cfg.get("no_hud"): return []  # vesper.* props are not passed to no-HUD runs
-    toggled = {k[len("vesper.engine."):]: v for k, v in cfg.get("props", {}).items() if k.startswith("vesper.engine.")}
-    expect_on = list(cfg.get("expect_on", []))
+    toggled = toggled_modules(cfg)
+    expect_on, allow_off = list(cfg.get("expect_on", [])), cfg.get("allow_off", {})
     if not toggled and not expect_on: return []
-    try: modules = json.loads(report_path.read_text(encoding="utf-8")).get("modules") or {}
+    try:
+        # 1 s slack for timestamp rounding in copy2; an earlier attempt's report is older by the gap plus a whole run.
+        if since is not None and report_path.stat().st_mtime < since - 1:
+            return [f"engine report ({report_path.name}) predates this run"]
+        modules = json.loads(report_path.read_text(encoding="utf-8")).get("modules") or {}
     except (OSError, ValueError, AttributeError): return [f"no engine report ({report_path.name}) from this run"]
-    problems = [f"{m}: not registered in this engine build" for m in sorted(set(toggled) | set(expect_on)) if m not in modules]
-    for m, want in toggled.items():
-        if m in modules and want == "off" and modules[m].get("state") != "off":
-            problems.append(f"{m}: requested off but reports {modules[m].get('state')} ({modules[m].get('reason')})")
-    for m in expect_on:
-        if m in modules and modules[m].get("state") != "on":
-            problems.append(f"{m}: expected on but reports {modules[m].get('state')} ({modules[m].get('reason')})")
+    problems = validate_config(cfg)
+    problems += [f"{m}: not registered in this engine build" for m in sorted(set(toggled) | set(expect_on)) if m not in modules]
+    def desc(m): return f"{modules[m].get('state')} ({modules[m].get('reason')})"
+    for m, entry in modules.items():
+        state, reason = entry.get("state"), str(entry.get("reason") or "")
+        want = toggled.get(m)
+        if want is None and m not in expect_on:
+            if state != "off": problems.append(f"{m}: not toggled by this config but reports {desc(m)}")
+        elif want == "off":
+            if state != "off": problems.append(f"{m}: requested off but reports {desc(m)}")
+        elif m in expect_on:
+            if state != "on": problems.append(f"{m}: expected on but reports {desc(m)}")
+            elif m in ENGAGED and not any((entry.get(c) or 0) > 0 for c in ENGAGED[m]):
+                problems.append(f"{m}: reports on but its hook never ran ({', '.join(c + '=0' for c in ENGAGED[m])})")
+        elif state != "on":
+            if any(b in reason.lower() for b in BROKEN):
+                problems.append(f"{m}: hook broken: {reason}")
+            elif m in allow_off and allow_off[m] not in reason:
+                problems.append(f"{m}: expected to refuse with '{allow_off[m]}' but reports {desc(m)}")
     return problems
 
 def mark_disturbed(res):
@@ -158,9 +216,12 @@ def main():
                     help="on resume, give every unfinished slot a new retry budget (earlier attempts stay in the batch)")
     ap.add_argument("--gap", type=float, default=12, help="seconds to wait between runs (lets other sessions take the GPU lock)"); ap.add_argument("--batch", default=""); ap.add_argument("--tag", default="mx")
     args = ap.parse_args()
-    configs = json.loads(Path(args.configs).read_text())["configs"]
+    spec = json.loads(Path(args.configs).read_text())
+    configs = apply_expectations(spec["configs"], spec.get("expectations", {}))
     if args.only:
         want = args.only.split(","); configs = [c for c in configs if c["name"] in want]
+    bad = [f"{c['name']}: {p}" for c in configs for p in validate_config(c)]
+    if bad: sys.exit("Config errors (no runs started):\n  " + "\n  ".join(bad))
     batch = Path(args.batch) if args.batch else CACHE / "local-game" / "matrix" / time.strftime("%Y%m%d-%H%M%S")
     batch.mkdir(parents=True, exist_ok=True)
     # Snapshot the HUD jar so a rebuild during the batch cannot change what is measured.
