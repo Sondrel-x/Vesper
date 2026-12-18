@@ -2,6 +2,7 @@
 and every shipped engine config must declare what each forced-on module is expected to do."""
 import json, os, tempfile, time, unittest
 from pathlib import Path
+from unittest.mock import patch
 import matrix
 
 HERE = Path(__file__).resolve().parent
@@ -66,9 +67,23 @@ class Validation(unittest.TestCase):
         self.assertTrue(any("a disabled engine would pass" in x for x in matrix.validate_config(cfg)))
     def test_off_arm_needs_nothing(self):
         self.assertEqual(matrix.validate_config({"name": "o", "props": {f"vesper.engine.{m}": "off" for m in IDS}}), [])
+    def test_empty_plan_fails(self):
+        for option in (["--only", "missing"], ["--rounds", "0"], ["--retries", "-1"]):
+            with patch("sys.argv", ["matrix", "--world", "test", "--dry-run", "--configs",
+                                    str(HERE / "configs-uploadbudget.json"), *option]):
+                with self.assertRaisesRegex(SystemExit, "0 runs"):
+                    matrix.main()
+
+    def test_uploadbudget_needs_admissions(self):
+        cfg = {"expect_on": ["uploadbudget"]}
+        states = {"uploadbudget": ("on", "explicit on")}
+        for count in (0, 1):
+            path = report(states, uploadbudget={"sectionsAdmitted": count})
+            self.assertEqual(matrix.check_modules(cfg, path, time.time() - 60) == [], count > 0)
+
     def test_shipped_configs_are_valid(self):
         for name in ("configs-compatbench.json", "configs-engine-compat.json", "configs-farbudget.json",
-                     "configs-compatbench-vulkan-fpsboost.json", "configs-benchharness.json"):
+                     "configs-compatbench-vulkan-fpsboost.json", "configs-benchharness.json", "configs-uploadbudget.json"):
             spec = json.loads((HERE / name).read_text(encoding="utf-8"))
             for cfg in matrix.apply_expectations(spec["configs"], spec.get("expectations", {})):
                 self.assertEqual(matrix.validate_config(cfg), [], f"{name}: {cfg['name']}")
