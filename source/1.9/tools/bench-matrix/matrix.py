@@ -15,7 +15,12 @@ batch resumes where it stopped:
   py analyze.py <batch dir> --baseline velocity-off
 
 Config entry: {"name": "velocity-on", "setup": "velocity", "props": {"vesper.render": "on"}, "exclude": [], "no_hud": false,
-               "setup_file": null, "runner_args": [], "note": "..."}
+               "setup_file": null, "runner_args": [], "expect_on": [], "note": "..."}
+
+Engine module check: when a config sets vesper.engine.<id> props (or "expect_on"), a valid run is only kept if the
+engine's vesper-engine.json report lists every toggled module, "off" modules report off and "expect_on" modules report
+on. Otherwise the run is marked "failed (engine modules)" with the reasons, so a build whose registry lacks the modules
+cannot produce a fake engine A/B.
 """
 import argparse, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
@@ -26,7 +31,7 @@ RUNNER = BASE / "tools" / "local-game" / "run_local.py"
 CACHE = Path(os.environ.get("VESPER_DEV_CACHE", Path.home() / ".cache" / "vesper-dev"))
 COMMON = {"vesper.bench.auto": "25", "vesper.bench.length": "45", "vesper.bench.path": "spin", "vesper.bench.quit": "true",
           "vesper.render.startup": "on"}
-EXTRA = ("vesper-startup.json", "vesper-render-gui.json", "vesper-render.json")
+EXTRA = ("vesper-startup.json", "vesper-render-gui.json", "vesper-render.json", "vesper-engine.json")
 
 def runner_flags():
     try:
@@ -49,7 +54,11 @@ def command(cfg, world, hud, seconds, label, flags):
         if "--setup-file" not in flags: return None
         cmd += ["--setup-file", str((HERE / cfg["setup_file"]).resolve())]
     if cfg.get("no_hud"): cmd.append("--no-hud")
-    elif cfg.get("hud") or hud: cmd += ["--hud", str(cfg.get("hud") or hud)]  # per-config HUD for jar A/B tests
+    elif cfg.get("hud"):  # per-config HUD for jar A/B tests; relative paths are relative to this folder (like mod_jars)
+        h = Path(cfg["hud"]); cmd += ["--hud", str(h if h.is_absolute() else (HERE / h).resolve())]
+    elif hud: cmd += ["--hud", str(hud)]  # per-config HUD for jar A/B tests
+    for jar in cfg.get("mod_jars", []):  # e.g. the standalone Vesper Engine jar
+        cmd += ["--mod-jar", str(Path(jar) if Path(jar).is_absolute() else (HERE / jar).resolve())]
     for slug in ["dynamic-fps"] + list(cfg.get("exclude", [])):
         cmd += ["--exclude", slug]
     props = dict(COMMON); props.update(cfg.get("props", {}))
@@ -92,7 +101,32 @@ def run_one(cfg, rnd, batch, args, flags):
     status = {0: "valid", 3: "invalid"}.get(proc.returncode, f"failed (exit {proc.returncode})")
     res = {"status": status, "exit": proc.returncode, "dir": str(saved) if saved else None, "out": str(out),
            "seconds": round(time.time() - t0)}
+    if status == "valid":
+        problems = check_modules(cfg, out / "vesper-engine.json")
+        if problems:  # the engine build cannot produce this config's A/B: retrying would not help
+            res.update(status="failed (engine modules)", reasons=problems)
+            return res
     return mark_disturbed(res)
+
+def check_modules(cfg, report_path):
+    """Verify the engine build actually ran the modules this config toggles, using the vesper-engine.json report written
+    by EngineReport. Every vesper.engine.<id> prop must name a registered module; "off" must report off; ids listed in
+    "expect_on" must report on. "on" without expect_on may legitimately refuse (conflict / missing dependency): its
+    reason is kept in the report. Returns a list of problems (empty = OK, or the config toggles no modules)."""
+    if cfg.get("no_hud"): return []  # vesper.* props are not passed to no-HUD runs
+    toggled = {k[len("vesper.engine."):]: v for k, v in cfg.get("props", {}).items() if k.startswith("vesper.engine.")}
+    expect_on = list(cfg.get("expect_on", []))
+    if not toggled and not expect_on: return []
+    try: modules = json.loads(report_path.read_text(encoding="utf-8")).get("modules") or {}
+    except (OSError, ValueError, AttributeError): return [f"no engine report ({report_path.name}) from this run"]
+    problems = [f"{m}: not registered in this engine build" for m in sorted(set(toggled) | set(expect_on)) if m not in modules]
+    for m, want in toggled.items():
+        if m in modules and want == "off" and modules[m].get("state") != "off":
+            problems.append(f"{m}: requested off but reports {modules[m].get('state')} ({modules[m].get('reason')})")
+    for m in expect_on:
+        if m in modules and modules[m].get("state") != "on":
+            problems.append(f"{m}: expected on but reports {modules[m].get('state')} ({modules[m].get('reason')})")
+    return problems
 
 def mark_disturbed(res):
     """A valid run during which other work used the PC (see sampler.py) is not comparable: mark it to be rerun."""

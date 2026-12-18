@@ -22,6 +22,7 @@ public final class EngineReport implements ClientModInitializer{
         root.add("modules",modules);
         states.forEach((id,state)->{
             JsonObject entry=new JsonObject();
+            if(id.equals("regionscan")&&state.on())state=RegionScan.report(entry,state);
             if(id.equals("cullreuse")&&state.on())state=CullReuseHook.report(entry,state);
             if(id.equals("taskbudget")&&budget!=null){
                 if(budget.failure!=null)state=new Modules.State(false,budget.failure);
@@ -32,6 +33,9 @@ public final class EngineReport implements ClientModInitializer{
                 entry.addProperty("maxDeferralMs",budget.maxDeferralNs/1e6);
                 entry.addProperty("fullDrainsByCap",budget.fullDrainsByCap);
                 entry.addProperty("fullDrainsByVeto",budget.fullDrainsByVeto);
+                // Per-packet waits over the 20 ms cap. The first one ends deferral for the session.
+                entry.addProperty("capOverruns",budget.capOverruns);
+                entry.addProperty("deferralTripped",budget.tripped);
             }
             if(id.equals("lightbudget")&&light!=null){
                 if(light.failure!=null)state=new Modules.State(false,light.failure);
@@ -50,8 +54,11 @@ public final class EngineReport implements ClientModInitializer{
                 else if(!far.observed())state=new Modules.State(false,"awaiting Voxy traversal and readback");
                 far.report(entry);
             }
+            if(id.equals("lightscan")&&state.on())state=LightScan.report(entry,state);
             if(id.equals("entityvis")&&state.on())EntityVis.report(entry);
             if(id.equals("renderstack")&&state.on())RenderStack.report(entry);
+            if(id.equals("frameclock")&&state.on())state=FrameClock.report(entry,state);
+            if(id.equals("entityglow")&&state.on())state=EntityGlow.report(entry,state);
             entry.addProperty("state",state.label());
             entry.addProperty("reason",state.reason());
             modules.add(id,entry);
@@ -91,11 +98,15 @@ public final class EngineReport implements ClientModInitializer{
                 states.put("farbudget",new Modules.State(false,"Voxy hook unavailable: "+e));
             }
         }
+        if(states.get("frameclock").on())FrameClock.install(); // Observe only: counters, no decisions.
         StringJoiner line=new StringJoiner(", ");
         states.forEach((id,s)->line.add(id+"="+s.label()+" ("+s.reason()+")"));
         System.out.println("Vesper engine: "+line.setEmptyValue("no modules"));
         write(path,states,budget,light);
-        if(budget!=null||light!=null||FarBudgetHook.counters()!=null||states.get("entityvis").on()||states.get("renderstack").on()||states.get("cullreuse").on()){
+        boolean counting=budget!=null||light!=null||FarBudgetHook.counters()!=null;
+        for(String id:List.of("regionscan","cullreuse","lightscan","entityvis","renderstack","frameclock","entityglow"))
+            counting|=states.get(id).on();
+        if(counting){
             TaskBudget counters=budget;
             LightBudget lightCounters=light;
             // The local harness archives this file after process exit. No per-frame file I/O.
@@ -108,7 +119,9 @@ public final class EngineReport implements ClientModInitializer{
     }
     private static void write(Path path,Map<String,Modules.State> states,TaskBudget budget,LightBudget light){
         try{
-            Files.writeString(path,json(states,budget,light).toString());
+            JsonObject root=json(states,budget,light);
+            EngineConfig.current().report(root);
+            Files.writeString(path,root.toString());
         }catch(IOException|SecurityException e){
             System.err.println("Vesper engine: cannot write report: "+e);
         }

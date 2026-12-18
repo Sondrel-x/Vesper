@@ -12,11 +12,9 @@ public final class EngineCheck{
         try{
             System.clearProperty(master);
             System.clearProperty(key);
-            System.clearProperty(master+".cullreuse");
-            // Resolve the optional mod against a fake loader in LightBudgetCheck, even if
-            // the launching shell has enabled the experiment via JAVA_TOOL_OPTIONS.
-            System.clearProperty(master+".lightbudget");
-            System.clearProperty(master+".farbudget");
+            // Resolve every registered module against fake loaders in its own check, even if the
+            // launching shell has enabled an experiment via JAVA_TOOL_OPTIONS.
+            for(Module module:Modules.ALL)System.clearProperty(master+"."+module.id());
             check(Modules.state(m,id->false).on());
             System.setProperty(key,"auto");
             var provided=Modules.state(m,"particle_core"::equals);
@@ -43,20 +41,36 @@ public final class EngineCheck{
             check(EngineReport.json(Map.of()).equals(JsonParser.parseString("{\"modules\":{}}")));
 
             System.clearProperty(master);
+            // Integration build: every registered module is off by default, under "auto" and with no property set.
+            for(Module module:Modules.ALL){
+                check(!module.defaultOn());
+                check(!Modules.state(module,id->true).on()&&!Modules.state(module,id->false).on());
+            }
             Module task=Modules.ALL.stream().filter(module->module.id().equals("taskbudget")).findFirst().orElseThrow();
             String taskMixin="vesper.engine.mixin.taskbudget.PacketApplyBatcherMixin";
-            check(plugin.shouldApplyMixin("net.minecraft.class_11980",taskMixin)
-                    =="on".equals(System.getProperty(master+".taskbudget")));
+            // The plugin follows the decisions frozen at class load (before the properties above were cleared).
+            check(plugin.shouldApplyMixin("net.minecraft.class_11980",taskMixin)==Modules.STARTUP.get("taskbudget").on());
             for(String mode:List.of("auto","off","on")){
                 System.setProperty(master+".taskbudget",mode);
                 var state=Modules.state(task,id->false);
                 check(plugin.applies(taskMixin,Map.of(task.id(),state))==mode.equals("on"));
             }
+            System.clearProperty(master+".taskbudget");
+            // One check per module; every registered module must have one here.
+            AutoRulesCheck.run();
             TaskBudgetCheck.run();
             CullReuseCheck.run(plugin);
+            RegionScanCheck.main(args);
             LightBudgetCheck.run(plugin);
+            LightScanCheck.run();
             FarBudgetCheck.run(plugin);
             EntityVisCheck.run();
+            EntityGlowCheck.run(plugin);
+            FrameClockCheck.run(plugin);
+            EngineConfigCheck.run();
+            check(Modules.ALL.stream().map(Module::id).toList().equals(List.of(
+                    "regionscan","cullreuse","taskbudget","lightscan","lightbudget","farbudget",
+                    "entityvis","renderstack","frameclock","entityglow")));
         }finally{System.setProperties(original);}
         System.out.println("Vesper engine modules verified.");
     }
