@@ -15,7 +15,7 @@
     "vesper.engine.farbudget": "off",
     "vesper.engine.entityvis": "off",
     "vesper.engine.renderstack": "off",
-    "vesper.engine.frameclock": "off",
+    "vesper.engine.frameclock": "on",
     "vesper.engine.entityglow": "off",
     "vesper.engine.uploadbudget": "off"
    },
@@ -39,7 +39,7 @@
     "vesper.engine.farbudget": "off",
     "vesper.engine.entityvis": "off",
     "vesper.engine.renderstack": "off",
-    "vesper.engine.frameclock": "off",
+    "vesper.engine.frameclock": "on",
     "vesper.engine.entityglow": "off",
     "vesper.engine.uploadbudget": "on"
    },

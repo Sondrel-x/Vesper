@@ -7,12 +7,17 @@ import java.util.function.LongSupplier;
 /** Shared render-thread allowance. Sodium owns every result, including deferred ones. */
 public final class UploadBudget {
     static final long LIMIT_NS=2_000_000;
-    static final int BATCH=8;
+    static final int BATCH=8, MAX_PENDING=64;
     static final UploadBudget LIVE=new UploadBudget(System::nanoTime);
     private final LongSupplier time;
     private long frame, spent;
-    long uploadsDeferred, maxFrameUploadNs, sectionsAdmittedLate, admitted;
-    boolean failed;
+    volatile long uploadsDeferred, maxFrameUploadNs, sectionsAdmittedLate, admitted;
+    volatile int pending, peakPending;
+    volatile long pressureDrains, urgentDrains;
+    volatile boolean failed, seen;
+    private boolean repeat;
+
+    static boolean repeatedPass() { return LIVE.repeat; }
     private Drain current;
 
     UploadBudget(LongSupplier time) { this.time=time; }
@@ -21,10 +26,20 @@ public final class UploadBudget {
     public static final class Drain {
         private int remaining, late;
         private boolean more;
-        private long countedFrame;
+        private boolean urgent, classified;
+
+        public void blocking(int count) {
+            classified=true;
+            urgent|=count>0;
+        }
+
+        public void directResult() { urgent=true; }
         private ConcurrentLinkedDeque<?> queue;
 
         public void upload(Runnable original) {
+            LIVE.seen=true;
+            if(!classified)LIVE.failed=true;
+            classified=false;
             LIVE.run(this,FrameClock.uploadFrame(),original);
         }
 
@@ -64,10 +79,15 @@ public final class UploadBudget {
         current=d;
         long start=time.getAsLong();
         try {
-            do {
-                d.remaining=spent<LIMIT_NS?BATCH:0;
+            boolean flush=d.urgent;
+            d.urgent=false;
+            if(flush)urgentDrains++;
+            while(true) {
+                d.queue=null;
+                d.remaining=flush?Integer.MAX_VALUE:spent<LIMIT_NS?BATCH:0;
                 d.more=false;
                 original.run();
+                repeat=true;
                 long now=time.getAsLong();
                 spent+=now-start;
                 start=now;
@@ -76,17 +96,30 @@ public final class UploadBudget {
                     failed=true; // Missing poll hook: original already drained normally.
                     return;
                 }
-            } while(d.more&&spent<LIMIT_NS);
-            if(d.more&&d.countedFrame!=stamp) {
-                // Snapshot once per blocked frame. New arrivals append behind this FIFO prefix.
-                d.late=d.queue.size();
-                uploadsDeferred+=d.late;
-                d.countedFrame=stamp;
+                if(!d.more) {
+                    pending=0;
+                    break;
+                }
+                if(spent<LIMIT_NS)continue;
+                // Only the render thread removes items. Workers append behind
+                // the surviving deferred prefix represented by d.late.
+                int depth=d.queue.size();
+                peakPending=Math.max(peakPending,depth);
+                if(depth>MAX_PENDING) {
+                    pressureDrains++;
+                    flush=true;
+                    continue;
+                }
+                pending=depth;
+                uploadsDeferred+=Math.max(0,depth-d.late);
+                d.late=depth;
+                break;
             }
         } catch(RuntimeException|Error error) {
             failed=true;
             throw error; // Never retry a partially completed Sodium upload.
         } finally {
+            repeat=false;
             current=null;
             d.queue=null;
         }
@@ -97,9 +130,14 @@ public final class UploadBudget {
         entry.addProperty("maxFrameUploadNs",LIVE.maxFrameUploadNs);
         entry.addProperty("sectionsAdmittedLate",LIVE.sectionsAdmittedLate);
         entry.addProperty("sectionsAdmitted",LIVE.admitted);
+        entry.addProperty("pendingUploads",LIVE.pending);
+        entry.addProperty("peakPendingUploads",LIVE.peakPending);
+        entry.addProperty("pressureDrains",LIVE.pressureDrains);
+        entry.addProperty("urgentDrains",LIVE.urgentDrains);
         if(!state.on())return state;
         var clock=FrameClock.counters();
         if(LIVE.failed||clock==null||clock.failure!=null)return new Modules.State(false,"upload or frame hook unavailable");
+        if(clock.observed()&&!LIVE.seen)return new Modules.State(false,"upload hook unavailable");
         if(LIVE.admitted==0||!clock.observed())return new Modules.State(false,"awaiting frames and completed uploads");
         return state;
     }

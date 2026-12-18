@@ -102,7 +102,7 @@ public final class FrameClock {
 
     void begin(int consumer,long now,Thread thread) {
         if(thread!=owner) { offThreadCalls.increment(); return; }
-        calls[consumer]++;
+        if(consumer!=UPLOAD||!UploadBudget.repeatedPass())calls[consumer]++;
         open[consumer]=true;
         since[consumer]=now;
     }
