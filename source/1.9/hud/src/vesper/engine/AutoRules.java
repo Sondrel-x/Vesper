@@ -79,7 +79,6 @@ final class AutoRules {
         Map.entry("uploadbudget", new Rule(false, "Sodium", f -> f.renderer().equals("Sodium"))),
         Map.entry("latencyprobe", new Rule(false, "all (observe only)", f -> true)),
         Map.entry("entityglow", new Rule(false, "all GPUs", f -> true)),
-        Map.entry("vulkanfix", new Rule(false, "VulkanMod startup audit", f -> f.renderer().equals("VulkanMod"))),
         Map.entry("environment", new Rule(false, "all (startup record)", f -> true))
     );
 

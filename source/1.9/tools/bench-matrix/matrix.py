@@ -79,6 +79,12 @@ def command(cfg, world, hud, seconds, label, flags):
     cmd += [str(x) for x in cfg.get("runner_args", [])]  # e.g. ["--collector", "low-latency"]
     return cmd
 
+def archive_failure(saved, out):
+    for pattern in ("diagnosis.json", "local-run.log", "latest.log", "crash-*.txt", "hs_err_pid*.log"):
+        for src in saved.glob(pattern):
+            if src.is_file():
+                shutil.copy2(src, out / src.name)
+
 def run_one(cfg, rnd, batch, args, flags):
     label = f"{args.tag}-{cfg['name']}"
     cmd = command(cfg, args.world, args.hud, args.seconds, label, flags)
@@ -111,6 +117,9 @@ def run_one(cfg, rnd, batch, args, flags):
     if saved and saved.exists():
         for f in ("benchmark-rows.csv", "status.txt"):
             if (saved / f).exists(): shutil.copy2(saved / f, out / f)
+        # Keep failure evidence with the attempt even when the runner archive stays on another machine.
+        if proc.returncode == 1:
+            archive_failure(saved, out)
         # Fallback: run_local.py archived this attempt's reports too (same mtime rule). Covers a game folder that was
         # already reused by the next run, or a setup name this script derived differently.
         for name in EXTRA:

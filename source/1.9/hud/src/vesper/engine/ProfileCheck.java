@@ -38,7 +38,6 @@ final class ProfileCheck {
             profiles();
             exclusions();
             mixins(plugin);
-            vulkanHooks(plugin);
             record();
             settings();
         } finally {
@@ -49,27 +48,6 @@ final class ProfileCheck {
         System.out.println("Vesper engine environment profiles verified.");
     }
 
-    private static void vulkanHooks(EngineMixinPlugin plugin) {
-        var vulkan=Environment.profiles(mods("vulkanmod"),config(),false);
-        var sodium=Environment.profiles(mods("sodium"),config(),false);
-        var forced=Modules.snapshot(Modules.ALL,m->new Modules.State(true,"forced"));
-        var audit=new VulkanFix();
-        check(!audit.report(new JsonObject(),vulkan).on(),"no plugin callbacks");
-        for(String id:List.of("regionscan","renderstack","cullreuse","uploadbudget"))
-            check(!Modules.state(module(id),mods("vulkanmod"),config(id+"=on")).on(),id+" requires Sodium");
-        for(String hook:List.of("regionscan.ArenaMixin","regionscan.ResourcesMixin","regionscan.SectionCacheMixin",
-                "renderstack.CuboidStackMixin","cullreuse.OcclusionCullerMixin","cullreuse.RenderSectionMixin",
-                "frameclock.UploadMixin","uploadbudget.UploadMixin")) {
-            String name="vesper.engine.mixin."+hook;
-            String target="net.caffeinemc.mods.sodium.client.Test";
-            check(!plugin.select(target,name,forced,vulkan,audit),"VulkanMod rejected "+name);
-            check(plugin.select(target,name,forced,sodium,audit),"Sodium allowed "+name);
-        }
-        JsonObject entry=new JsonObject();
-        check(audit.report(entry,vulkan).on()&&entry.get("sodiumMixinsSkipped").getAsInt()==8,"guard audit");
-        check(plugin.select("net.minecraft.class_310","vesper.engine.mixin.latencyprobe.FrameMixin",
-                forced,vulkan,audit),"vanilla latency hook");
-    }
     private static void profiles() {
         check(Environment.classify(mods())==Environment.Profile.STANDALONE,"standalone");
         check(Environment.classify(mods("sodium"))==Environment.Profile.SODIUM,"sodium");

@@ -85,9 +85,29 @@ class Validation(unittest.TestCase):
             self.assertCountEqual([(call.args[0]["name"], call.args[1]) for call in run.call_args_list],
                                   [(name, r) for name in names for r in range(1, rounds + 1)])
 
+    def test_vulkan_startup_controls(self):
+        control, off, on = json.loads((HERE / "configs-vulkanfix.json").read_text())["configs"]
+        original = json.loads((HERE / "configs-vulkanram.json").read_text())["configs"]
+        self.assertEqual([off, on], original[:2])
+        self.assertEqual(control["mod_jars"], [])
+        self.assertEqual(control["hud"], off["hud"])
+        self.assertEqual(control["setup_file"], off["setup_file"])
+        self.assertEqual(control["props"], {k: v for k, v in off["props"].items() if not k.startswith("vesper.engine.")})
+
+    def test_failure_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            saved = Path(tmp)
+            out = saved / "attempt"
+            out.mkdir()
+            evidence = {"diagnosis.json", "latest.log", "local-run.log", "crash-test.txt", "hs_err_pid12.log"}
+            for name in evidence | {"options.txt", "runner.txt"}:
+                (saved / name).write_text(name)
+            matrix.archive_failure(saved, out)
+            self.assertEqual({p.name for p in out.iterdir()}, evidence)
+
     def test_integration_configs_dry_run(self):
         # Every config file merged into the integration build plans > 0 runs and starts nothing.
-        for name in ("configs-vulkanram.json", "configs-uploadbudget-heavy.json", "configs-latencyprobe-4arm.json",
+        for name in ("configs-vulkanfix.json", "configs-vulkanram.json", "configs-uploadbudget-heavy.json", "configs-latencyprobe-4arm.json",
                      "configs-fpsboost-tail.json", "configs-nextcampaign.json", "configs-uploadbudget.json",
                      "configs-latencyprobe.json", "configs-environment.json"):
             printed = []
@@ -136,7 +156,7 @@ class Validation(unittest.TestCase):
     def test_off_arm_needs_nothing(self):
         self.assertEqual(matrix.validate_config({"name": "o", "props": {f"vesper.engine.{m}": "off" for m in IDS}}), [])
     def test_shipped_configs_are_valid(self):
-        for name in ("configs-compatbench.json", "configs-engine-compat.json", "configs-farbudget.json",
+        for name in ("configs-vulkanfix.json", "configs-compatbench.json", "configs-engine-compat.json", "configs-farbudget.json",
                      "configs-compatbench-vulkan-fpsboost.json", "configs-benchharness.json", "configs-uploadbudget.json",
                      "configs-latencyprobe.json", "configs-environment.json", "configs-vulkanram.json",
                      "configs-uploadbudget-heavy.json", "configs-latencyprobe-4arm.json", "configs-fpsboost-tail.json",
