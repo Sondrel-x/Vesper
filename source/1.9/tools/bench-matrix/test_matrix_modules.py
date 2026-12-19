@@ -3,6 +3,7 @@ and every shipped engine config must declare what each forced-on module is expec
 import json, os, tempfile, time, unittest
 from pathlib import Path
 import matrix
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 IDS = ["regionscan", "cullreuse", "taskbudget", "lightscan", "lightbudget", "farbudget", "entityvis", "renderstack",
@@ -58,6 +59,32 @@ class Checks(unittest.TestCase):
         self.assertIn("no engine report", matrix.check_modules(on_cfg(), Path(tempfile.mkdtemp()) / "vesper-engine.json")[0])
 
 class Validation(unittest.TestCase):
+    def test_laptop_campaign_plans(self):
+        # Exercise the actual round rotation without launching the runner.
+        for campaign, count in (("vulkanram", 6), ("uploadbudget-heavy", 4),
+                                ("latencyprobe-4arm", 4), ("fpsboost-tail", 4), ("nextcampaign", 2)):
+            path = HERE / f"configs-{campaign}.json"
+            spec = json.loads(path.read_text())
+            rounds = spec["rounds"]
+            self.assertTrue(1 <= rounds <= 10)
+            names = {c["name"] for c in spec["configs"]}
+            self.assertEqual(len(names), count)
+            for cfg in spec["configs"]:
+                if "baseline" in cfg:
+                    self.assertIn(cfg["baseline"], names)
+                if campaign != "nextcampaign":
+                    self.assertTrue((HERE / cfg["setup_file"]).is_file())
+                self.assertIn("--mod-jar", matrix.command(cfg, "world", None, 200, "plan", "--setup-file"))
+            with tempfile.TemporaryDirectory() as batch, patch("sys.argv", [
+                    "matrix.py", "--configs", str(path), "--world", "world", "--batch", batch,
+                    "--hud", "", "--gap", "0"]), patch.object(matrix, "keep_awake"), \
+                    patch.object(matrix, "runner_flags", return_value="--setup-file"), \
+                    patch.object(matrix, "run_one", side_effect=lambda *args: {"status": "skipped: plan"}) as run, \
+                    patch("builtins.print"):
+                matrix.main()
+            self.assertCountEqual([(call.args[0]["name"], call.args[1]) for call in run.call_args_list],
+                                  [(name, r) for name in names for r in range(1, rounds + 1)])
+
     def test_undeclared_on_module(self):
         cfg = on_cfg(); del cfg["allow_off"]["cullreuse"]
         self.assertTrue(any("cullreuse: forced on" in x for x in matrix.validate_config(cfg)))

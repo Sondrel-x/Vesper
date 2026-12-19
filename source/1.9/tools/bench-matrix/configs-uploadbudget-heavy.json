@@ -1,0 +1,118 @@
+{
+ "rounds": 8,
+ "note": "Use the same non-flat world for all arms. Fly at 32 blocks/s (twice default).",
+ "configs": [
+  {
+   "name": "sodium-only-uploadbudget-off",
+   "setup_file": "lineups/sodium-only.json",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly",
+    "vesper.bench.flySpeed": "32",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.frameclock": "off",
+    "vesper.engine.entityglow": "off",
+    "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off"
+   }
+  },
+  {
+   "name": "sodium-only-uploadbudget-on",
+   "setup_file": "lineups/sodium-only.json",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly",
+    "vesper.bench.flySpeed": "32",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.frameclock": "off",
+    "vesper.engine.entityglow": "off",
+    "vesper.engine.uploadbudget": "on",
+    "vesper.engine.latencyprobe": "off"
+   },
+   "baseline": "sodium-only-uploadbudget-off",
+   "expect_on": [
+    "uploadbudget"
+   ]
+  },
+  {
+   "name": "fps-boost-preset-uploadbudget-off",
+   "setup_file": "lineups/fps-boost-preset.json",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly",
+    "vesper.bench.flySpeed": "32",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.frameclock": "off",
+    "vesper.engine.entityglow": "off",
+    "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off"
+   }
+  },
+  {
+   "name": "fps-boost-preset-uploadbudget-on",
+   "setup_file": "lineups/fps-boost-preset.json",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly",
+    "vesper.bench.flySpeed": "32",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.frameclock": "off",
+    "vesper.engine.entityglow": "off",
+    "vesper.engine.uploadbudget": "on",
+    "vesper.engine.latencyprobe": "off"
+   },
+   "baseline": "fps-boost-preset-uploadbudget-off",
+   "expect_on": [
+    "uploadbudget"
+   ]
+  }
+ ]
+}
