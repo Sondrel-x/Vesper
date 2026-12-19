@@ -40,7 +40,9 @@ public final class UploadBudgetCheck {
         var q=new ConcurrentLinkedDeque<Integer>();
         int[] next={0};
         for(int i=0;i<64;i++)q.add(i);
+        int[] calls={0};
         Runnable upload=()->{
+            calls[0]++;
             Object item;
             while((item=b.poll(d,q))!=null)check(item.equals(next[0]++));
             now[0]+=UploadBudget.LIMIT_NS/2;
@@ -48,6 +50,7 @@ public final class UploadBudgetCheck {
         for(int frame=1;frame<=4;frame++) {
             b.run(d,frame,upload);
             check(next[0]==frame*16);
+            check(calls[0]==frame*2-1);
             long deferred=b.uploadsDeferred;
             b.run(d,frame,upload);
             check(next[0]==frame*16&&deferred==b.uploadsDeferred);
@@ -55,7 +58,8 @@ public final class UploadBudgetCheck {
         }
         // All original sections progress even with continuous arrivals.
         check(b.sectionsAdmittedLate==48&&b.uploadsDeferred==96&&b.pending==48);
-        check(b.maxFrameUploadNs==UploadBudget.LIMIT_NS*3/2);
+        check(b.maxFrameUploadNs==UploadBudget.LIMIT_NS);
+        check(b.maxFrameSections==16&&b.worstFrameSections==16);
         check(b.poll(d,q).equals(64)); // Unscoped cleanup is unrestricted.
         next[0]++;
         b.run(d,0,upload);
@@ -69,13 +73,21 @@ public final class UploadBudgetCheck {
         for(int i=160;i<225;i++)q.add(i);
         b.run(d,5,upload);
         check(q.isEmpty()&&b.pressureDrains==1&&b.peakPending==65);
+        check(b.maxFrameSections==97&&b.worstFrameSections==97);
         q.add(225);
         d.directResult();
         b.run(d,5,upload);
         check(q.isEmpty()&&b.urgentDrains==2);
-        b.run(d,5,()->{});
+        // Time can close admission before the count limit on a second call.
+        b.run(d,6,()->{ upload.run(); now[0]+=UploadBudget.LIMIT_NS; });
+        q.add(226);
+        b.run(d,6,upload);
+        check(q.size()==1&&b.pending==1);
+        b.run(d,7,upload);
+        check(q.isEmpty()&&b.pending==0);
+        b.run(d,7,()->{});
         check(b.failed);
-        for(int i=226;i<240;i++)q.add(i);
+        for(int i=227;i<240;i++)q.add(i);
         b.run(d,6,upload);
         check(q.isEmpty());
     }
