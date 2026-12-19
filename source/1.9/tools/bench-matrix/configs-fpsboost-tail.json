@@ -1,7 +1,31 @@
 {
  "rounds": 10,
- "note": "Compare p99.9 frame time against frameclock and taskbudget alone on each path.",
+ "note": "Compare pair against all-off and full set against pair on each path, without latency instrumentation.",
+ "check_registry": true,
  "configs": [
+  {
+   "name": "fpsboost-fly-off",
+   "setup_file": "lineups/fps-boost-preset.json",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.frameclock": "off",
+    "vesper.engine.entityglow": "off"
+   }
+  },
   {
    "name": "fpsboost-fly-pair",
    "setup_file": "lineups/fps-boost-preset.json",
@@ -22,14 +46,13 @@
     "vesper.engine.entityvis": "off",
     "vesper.engine.renderstack": "off",
     "vesper.engine.frameclock": "on",
-    "vesper.engine.entityglow": "off",
-    "vesper.engine.uploadbudget": "off",
-    "vesper.engine.latencyprobe": "off"
+    "vesper.engine.entityglow": "off"
    },
    "expect_on": [
     "frameclock",
     "taskbudget"
-   ]
+   ],
+   "baseline": "fpsboost-fly-off"
   },
   {
    "name": "fpsboost-fly-all",
@@ -51,9 +74,7 @@
     "vesper.engine.entityvis": "on",
     "vesper.engine.renderstack": "on",
     "vesper.engine.frameclock": "on",
-    "vesper.engine.entityglow": "on",
-    "vesper.engine.uploadbudget": "on",
-    "vesper.engine.latencyprobe": "on"
+    "vesper.engine.entityglow": "on"
    },
    "baseline": "fpsboost-fly-pair",
    "expect_on": [
@@ -63,14 +84,35 @@
     "lightbudget",
     "renderstack",
     "frameclock",
-    "entityglow",
-    "uploadbudget",
-    "latencyprobe"
+    "entityglow"
    ],
    "allow_off": {
     "farbudget": "requires distant terrain tuning",
     "lightscan": "",
     "entityvis": ""
+   }
+  },
+  {
+   "name": "fpsboost-spin-off",
+   "setup_file": "lineups/fps-boost-preset.json",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "spin",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.frameclock": "off",
+    "vesper.engine.entityglow": "off"
    }
   },
   {
@@ -93,14 +135,13 @@
     "vesper.engine.entityvis": "off",
     "vesper.engine.renderstack": "off",
     "vesper.engine.frameclock": "on",
-    "vesper.engine.entityglow": "off",
-    "vesper.engine.uploadbudget": "off",
-    "vesper.engine.latencyprobe": "off"
+    "vesper.engine.entityglow": "off"
    },
    "expect_on": [
     "frameclock",
     "taskbudget"
-   ]
+   ],
+   "baseline": "fpsboost-spin-off"
   },
   {
    "name": "fpsboost-spin-all",
@@ -122,9 +163,7 @@
     "vesper.engine.entityvis": "on",
     "vesper.engine.renderstack": "on",
     "vesper.engine.frameclock": "on",
-    "vesper.engine.entityglow": "on",
-    "vesper.engine.uploadbudget": "on",
-    "vesper.engine.latencyprobe": "on"
+    "vesper.engine.entityglow": "on"
    },
    "baseline": "fpsboost-spin-pair",
    "expect_on": [
@@ -134,9 +173,7 @@
     "lightbudget",
     "renderstack",
     "frameclock",
-    "entityglow",
-    "uploadbudget",
-    "latencyprobe"
+    "entityglow"
    ],
    "allow_off": {
     "farbudget": "requires distant terrain tuning",

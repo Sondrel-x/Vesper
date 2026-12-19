@@ -1,6 +1,7 @@
 {
  "rounds": 10,
  "note": "Repeat the original compatbench module set. Compare RAM against the same-path off arm for both on and duplicate off.",
+ "check_registry": true,
  "configs": [
   {
    "name": "vulkan-fly-off",
@@ -22,10 +23,13 @@
     "vesper.engine.entityvis": "off",
     "vesper.engine.renderstack": "off",
     "vesper.engine.frameclock": "off",
-    "vesper.engine.entityglow": "off",
-    "vesper.engine.uploadbudget": "off",
-    "vesper.engine.latencyprobe": "off"
-   }
+    "vesper.engine.entityglow": "off"
+   },
+   "exclude": [
+    "AANobbMI",
+    "EIa1eiMm",
+    "PtjYWJkn"
+   ]
   },
   {
    "name": "vulkan-fly-on",
@@ -47,9 +51,7 @@
     "vesper.engine.entityvis": "on",
     "vesper.engine.renderstack": "on",
     "vesper.engine.frameclock": "on",
-    "vesper.engine.entityglow": "on",
-    "vesper.engine.uploadbudget": "off",
-    "vesper.engine.latencyprobe": "off"
+    "vesper.engine.entityglow": "on"
    },
    "baseline": "vulkan-fly-off",
    "expect_on": [
@@ -65,7 +67,12 @@
     "lightscan": "",
     "entityvis": "",
     "entityglow": ""
-   }
+   },
+   "exclude": [
+    "AANobbMI",
+    "EIa1eiMm",
+    "PtjYWJkn"
+   ]
   },
   {
    "name": "vulkan-fly-off-repeat",
@@ -87,11 +94,14 @@
     "vesper.engine.entityvis": "off",
     "vesper.engine.renderstack": "off",
     "vesper.engine.frameclock": "off",
-    "vesper.engine.entityglow": "off",
-    "vesper.engine.uploadbudget": "off",
-    "vesper.engine.latencyprobe": "off"
+    "vesper.engine.entityglow": "off"
    },
-   "baseline": "vulkan-fly-off"
+   "baseline": "vulkan-fly-off",
+   "exclude": [
+    "AANobbMI",
+    "EIa1eiMm",
+    "PtjYWJkn"
+   ]
   },
   {
    "name": "vulkan-spin-off",
@@ -113,10 +123,13 @@
     "vesper.engine.entityvis": "off",
     "vesper.engine.renderstack": "off",
     "vesper.engine.frameclock": "off",
-    "vesper.engine.entityglow": "off",
-    "vesper.engine.uploadbudget": "off",
-    "vesper.engine.latencyprobe": "off"
-   }
+    "vesper.engine.entityglow": "off"
+   },
+   "exclude": [
+    "AANobbMI",
+    "EIa1eiMm",
+    "PtjYWJkn"
+   ]
   },
   {
    "name": "vulkan-spin-on",
@@ -138,9 +151,7 @@
     "vesper.engine.entityvis": "on",
     "vesper.engine.renderstack": "on",
     "vesper.engine.frameclock": "on",
-    "vesper.engine.entityglow": "on",
-    "vesper.engine.uploadbudget": "off",
-    "vesper.engine.latencyprobe": "off"
+    "vesper.engine.entityglow": "on"
    },
    "baseline": "vulkan-spin-off",
    "expect_on": [
@@ -156,7 +167,12 @@
     "lightscan": "",
     "entityvis": "",
     "entityglow": ""
-   }
+   },
+   "exclude": [
+    "AANobbMI",
+    "EIa1eiMm",
+    "PtjYWJkn"
+   ]
   },
   {
    "name": "vulkan-spin-off-repeat",
@@ -178,11 +194,14 @@
     "vesper.engine.entityvis": "off",
     "vesper.engine.renderstack": "off",
     "vesper.engine.frameclock": "off",
-    "vesper.engine.entityglow": "off",
-    "vesper.engine.uploadbudget": "off",
-    "vesper.engine.latencyprobe": "off"
+    "vesper.engine.entityglow": "off"
    },
-   "baseline": "vulkan-spin-off"
+   "baseline": "vulkan-spin-off",
+   "exclude": [
+    "AANobbMI",
+    "EIa1eiMm",
+    "PtjYWJkn"
+   ]
   }
  ]
 }

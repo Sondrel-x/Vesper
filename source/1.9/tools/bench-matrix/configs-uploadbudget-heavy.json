@@ -1,6 +1,8 @@
 {
  "rounds": 8,
- "note": "Use the same non-flat world for all arms. Fly at 32 blocks/s (twice default).",
+ "note": "Requires a build with uploadbudget registered. Use the same non-flat world for all arms. Fly at 32 blocks/s (twice default).",
+ "check_registry": true,
+ "require_nonflat": true,
  "configs": [
   {
    "name": "sodium-only-uploadbudget-off",
@@ -24,8 +26,7 @@
     "vesper.engine.renderstack": "off",
     "vesper.engine.frameclock": "off",
     "vesper.engine.entityglow": "off",
-    "vesper.engine.uploadbudget": "off",
-    "vesper.engine.latencyprobe": "off"
+    "vesper.engine.uploadbudget": "off"
    }
   },
   {
@@ -50,8 +51,7 @@
     "vesper.engine.renderstack": "off",
     "vesper.engine.frameclock": "off",
     "vesper.engine.entityglow": "off",
-    "vesper.engine.uploadbudget": "on",
-    "vesper.engine.latencyprobe": "off"
+    "vesper.engine.uploadbudget": "on"
    },
    "baseline": "sodium-only-uploadbudget-off",
    "expect_on": [
@@ -80,8 +80,7 @@
     "vesper.engine.renderstack": "off",
     "vesper.engine.frameclock": "off",
     "vesper.engine.entityglow": "off",
-    "vesper.engine.uploadbudget": "off",
-    "vesper.engine.latencyprobe": "off"
+    "vesper.engine.uploadbudget": "off"
    }
   },
   {
@@ -106,8 +105,7 @@
     "vesper.engine.renderstack": "off",
     "vesper.engine.frameclock": "off",
     "vesper.engine.entityglow": "off",
-    "vesper.engine.uploadbudget": "on",
-    "vesper.engine.latencyprobe": "off"
+    "vesper.engine.uploadbudget": "on"
    },
    "baseline": "fps-boost-preset-uploadbudget-off",
    "expect_on": [

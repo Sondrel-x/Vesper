@@ -32,7 +32,7 @@ expect_on, is rejected before any run starts, so an "on" arm can never pass with
 "expect": "<key>" copies expect_on / allow_off from the configs file's top-level "expectations" (one entry per lineup).
 Otherwise the run is marked "failed (engine modules)" with the reasons.
 """
-import argparse, json, os, re, shutil, subprocess, sys, time
+import argparse, gzip, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -240,6 +240,31 @@ def keep_awake():
         except Exception:
             pass
 
+def registered_modules():
+    source = BASE / "hud/src/vesper/engine/Modules.java"
+    registry = re.search(r"\bALL\s*=\s*List\.of\s*\((.*?)\)\s*;",
+                         source.read_text(encoding="utf-8"), re.DOTALL)
+    if not registry:
+        sys.exit(f"Cannot locate Modules.ALL in {source}")
+    return set(re.findall(r'^\s*new\s+Module\s*\(\s*"([^"]+)"', registry.group(1), re.MULTILINE))
+
+def check_campaign(spec, world):
+    if spec.get("check_registry"):
+        requested = {m for cfg in spec["configs"] for m in toggled_modules(cfg)}
+        missing = requested - registered_modules()
+        if missing:
+            sys.exit("Campaign unavailable, not registered in Modules.ALL: " + ", ".join(sorted(missing)))
+    if spec.get("require_nonflat"):
+        try:
+            with gzip.open(Path(world) / "level.dat", "rb") as f:
+                data = f.read()
+        except (OSError, EOFError) as exc:
+            sys.exit(f"Cannot verify non-flat world: {exc}")
+        # Named NBT string tags. Reject any flat dimension, even alongside noise dimensions.
+        if (b"\x08\x00\x04type\x00\x0eminecraft:flat" in data or
+                b"\x08\x00\x04type\x00\x0fminecraft:noise" not in data):
+            sys.exit("Heavy streaming requires a non-flat world from --make-world")
+
 def main():
     keep_awake()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -255,6 +280,7 @@ def main():
     ap.add_argument("--gap", type=float, default=12, help="seconds to wait between runs (lets other sessions take the GPU lock)"); ap.add_argument("--batch", default=""); ap.add_argument("--tag", default="mx")
     args = ap.parse_args()
     spec = json.loads(Path(args.configs).read_text())
+    check_campaign(spec, args.world)
     if args.rounds is None: args.rounds = int(spec.get("rounds", 3))
     configs = apply_expectations(spec["configs"], spec.get("expectations", {}))
     if args.only:

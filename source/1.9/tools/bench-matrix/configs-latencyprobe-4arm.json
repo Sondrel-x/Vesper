@@ -1,6 +1,7 @@
 {
  "rounds": 8,
- "note": "Compare probe cost within each taskbudget setting and taskbudget alone against both off.",
+ "note": "Requires a build with latencyprobe registered. Compare probe cost within each taskbudget setting and taskbudget alone against both off.",
+ "check_registry": true,
  "configs": [
   {
    "name": "latencyprobe-off",
@@ -23,7 +24,6 @@
     "vesper.engine.renderstack": "off",
     "vesper.engine.frameclock": "off",
     "vesper.engine.entityglow": "off",
-    "vesper.engine.uploadbudget": "off",
     "vesper.engine.latencyprobe": "off"
    }
   },
@@ -48,7 +48,6 @@
     "vesper.engine.renderstack": "off",
     "vesper.engine.frameclock": "off",
     "vesper.engine.entityglow": "off",
-    "vesper.engine.uploadbudget": "off",
     "vesper.engine.latencyprobe": "on"
    },
    "baseline": "latencyprobe-off",
@@ -77,7 +76,6 @@
     "vesper.engine.renderstack": "off",
     "vesper.engine.frameclock": "off",
     "vesper.engine.entityglow": "off",
-    "vesper.engine.uploadbudget": "off",
     "vesper.engine.latencyprobe": "on"
    },
    "baseline": "taskbudget-only",
@@ -107,7 +105,6 @@
     "vesper.engine.renderstack": "off",
     "vesper.engine.frameclock": "off",
     "vesper.engine.entityglow": "off",
-    "vesper.engine.uploadbudget": "off",
     "vesper.engine.latencyprobe": "off"
    },
    "baseline": "latencyprobe-off",

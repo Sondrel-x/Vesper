@@ -1,6 +1,6 @@
 """Engine module checks in matrix.py: an "on" arm must not pass with the engine disabled, a broken hook, or a stale report,
 and every shipped engine config must declare what each forced-on module is expected to do."""
-import json, os, tempfile, time, unittest
+import gzip, json, os, tempfile, time, unittest
 from pathlib import Path
 import matrix
 from unittest.mock import patch
@@ -62,7 +62,7 @@ class Validation(unittest.TestCase):
     def test_laptop_campaign_plans(self):
         # Exercise the actual round rotation without launching the runner.
         for campaign, count in (("vulkanram", 6), ("uploadbudget-heavy", 4),
-                                ("latencyprobe-4arm", 4), ("fpsboost-tail", 4), ("nextcampaign", 2)):
+                                ("latencyprobe-4arm", 4), ("fpsboost-tail", 6),):
             path = HERE / f"configs-{campaign}.json"
             spec = json.loads(path.read_text())
             rounds = spec["rounds"]
@@ -72,18 +72,54 @@ class Validation(unittest.TestCase):
             for cfg in spec["configs"]:
                 if "baseline" in cfg:
                     self.assertIn(cfg["baseline"], names)
-                if campaign != "nextcampaign":
-                    self.assertTrue((HERE / cfg["setup_file"]).is_file())
+                self.assertTrue((HERE / cfg["setup_file"]).is_file())
                 self.assertIn("--mod-jar", matrix.command(cfg, "world", None, 200, "plan", "--setup-file"))
+            registered = matrix.registered_modules()
+            requested = {m for c in spec["configs"] for m in matrix.toggled_modules(c)}
+            dependency = {"uploadbudget-heavy": "uploadbudget", "latencyprobe-4arm": "latencyprobe"}.get(campaign)
+            self.assertEqual(requested - registered, {dependency} - registered if dependency else set())
+            if dependency and dependency not in registered:
+                with self.assertRaisesRegex(SystemExit, "not registered.*" + dependency):
+                    matrix.check_campaign(spec, "world")
             with tempfile.TemporaryDirectory() as batch, patch("sys.argv", [
-                    "matrix.py", "--configs", str(path), "--world", "world", "--batch", batch,
+                    "matrix.py", "--configs", str(path), "--world", batch, "--batch", batch,
                     "--hud", "", "--gap", "0"]), patch.object(matrix, "keep_awake"), \
                     patch.object(matrix, "runner_flags", return_value="--setup-file"), \
                     patch.object(matrix, "run_one", side_effect=lambda *args: {"status": "skipped: plan"}) as run, \
                     patch("builtins.print"):
-                matrix.main()
+                with gzip.open(Path(batch) / "level.dat", "wb") as f:
+                    f.write(b"\x08\x00\x04type\x00\x0fminecraft:noise")
+                # Simulate the prerequisite landing only for the scheduling check.
+                with patch.object(matrix, "registered_modules", return_value=registered | requested):
+                    matrix.main()
             self.assertCountEqual([(call.args[0]["name"], call.args[1]) for call in run.call_args_list],
                                   [(name, r) for name in names for r in range(1, rounds + 1)])
+
+    def test_vulkan_lineup(self):
+        compat = {c["name"]: c for c in json.loads((HERE / "configs-compatbench.json").read_text())["configs"]}
+        for cfg in json.loads((HERE / "configs-vulkanram.json").read_text())["configs"]:
+            original = compat[cfg["name"].removesuffix("-repeat")]
+            for key in ("setup_file", "exclude", "hud", "mod_jars", "props"):
+                self.assertEqual(cfg[key], original[key], cfg["name"])
+
+    def test_tail_controls(self):
+        arms = {c["name"]: c for c in json.loads((HERE / "configs-fpsboost-tail.json").read_text())["configs"]}
+        for path in ("fly", "spin"):
+            prefix = f"fpsboost-{path}-"
+            self.assertEqual(set(matrix.toggled_modules(arms[prefix + "off"]).values()), {"off"})
+            self.assertEqual(arms[prefix + "pair"]["baseline"], prefix + "off")
+            self.assertEqual(arms[prefix + "all"]["baseline"], prefix + "pair")
+        for arm in arms.values():
+            self.assertEqual(matrix.toggled_modules(arm).get("latencyprobe", "off"), "off")
+
+    def test_heavy_rejects_flat_world(self):
+        spec = json.loads((HERE / "configs-uploadbudget-heavy.json").read_text())
+        with tempfile.TemporaryDirectory() as world, patch.object(matrix, "registered_modules",
+                return_value=set(IDS) | {"uploadbudget"}):
+            with gzip.open(Path(world) / "level.dat", "wb") as f:
+                f.write(b"\x08\x00\x04type\x00\x0fminecraft:noise\x08\x00\x04type\x00\x0eminecraft:flat")
+            with self.assertRaisesRegex(SystemExit, "non-flat"):
+                matrix.check_campaign(spec, world)
 
     def test_undeclared_on_module(self):
         cfg = on_cfg(); del cfg["allow_off"]["cullreuse"]
