@@ -19,6 +19,7 @@ public final class Modules{
         new Module("uploadbudget","Sodium completed upload budget",Set.of("vulkanmod","nvidium"),false,Optional.empty()),
         new Module("latencyprobe","Input and packet latency (observe only)",Set.of(),false,Optional.empty()),
         new Module("entityglow","Per-pass entity outline check",Set.of(),false,Optional.empty()),
+        new Module("vulkanfix","Audit VulkanMod Sodium hook exclusions",Set.of(),false,Optional.empty()),
         new Module(Environment.ID,"Environment profile overrides (startup record)",Set.of(),false,Optional.empty())
     );
     public record State(boolean on,String reason){

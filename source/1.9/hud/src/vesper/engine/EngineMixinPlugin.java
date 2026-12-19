@@ -14,7 +14,22 @@ public final class EngineMixinPlugin implements IMixinConfigPlugin{
     }
     // Skip injection entirely to avoid CallbackInfo allocation in disabled hot paths.
     @Override public boolean shouldApplyMixin(String target,String name){
-        return applies(name,states,profiles);
+        return select(target,name,states,profiles,VulkanFix.STARTUP);
+    }
+    static boolean sodiumTarget(String target,Environment.Profiles profiles){
+        return target.startsWith("net.caffeinemc.mods.sodium.") &&
+                (profiles==null || profiles.failure()!=null || profiles.detected()!=Environment.Profile.SODIUM
+                        || profiles.any(Environment.NOT_SODIUM_RENDER));
+    }
+    boolean select(String target,String name,Map<String,Modules.State> decisions,
+                   Environment.Profiles environment,VulkanFix audit){
+        // Gate by actual target before package rules, including future optional Sodium hooks.
+        if(sodiumTarget(target,environment)){
+            var state=decisions.get("vulkanfix");
+            if(state!=null&&state.on())audit.skipped(name);
+            return false;
+        }
+        return applies(name,decisions,environment);
     }
     /** Module decision only (no per-mixin environment exclusions). */
     boolean applies(String name,Map<String,Modules.State> decisions){

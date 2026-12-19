@@ -66,6 +66,7 @@ public final class EngineReport implements ClientModInitializer{
             if(id.equals("latencyprobe")&&state.on())state=LatencyProbe.report(entry,state);
             if(id.equals("entityglow")&&state.on())state=EntityGlow.report(entry,state);
             // Engaged only when the startup record was built without a failure and with the overrides honoured.
+            if(id.equals("vulkanfix")&&state.on())state=VulkanFix.STARTUP.report(entry,Modules.ENVIRONMENT.profiles);
             if(id.equals(Environment.ID)&&state.on())state=Modules.ENVIRONMENT.report(entry,state);
             entry.addProperty("state",state.label());
             entry.addProperty("reason",state.reason());
