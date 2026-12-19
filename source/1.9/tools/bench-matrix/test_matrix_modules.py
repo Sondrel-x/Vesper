@@ -89,7 +89,8 @@ class Validation(unittest.TestCase):
         # Every config file merged into the integration build plans > 0 runs and starts nothing.
         for name in ("configs-vulkanram.json", "configs-uploadbudget-heavy.json", "configs-latencyprobe-4arm.json",
                      "configs-fpsboost-tail.json", "configs-nextcampaign.json", "configs-uploadbudget.json",
-                     "configs-latencyprobe.json", "configs-environment.json"):
+                     "configs-latencyprobe.json", "configs-environment.json", "configs-jfr-paired.json",
+                     "configs-jfrcapture.json"):
             printed = []
             with patch("sys.argv", ["matrix", "--world", "test", "--dry-run", "--configs", str(HERE / name)]), \
                     patch.object(matrix, "keep_awake") as awake, patch.object(matrix, "run_one") as run, \
@@ -140,12 +141,36 @@ class Validation(unittest.TestCase):
                      "configs-compatbench-vulkan-fpsboost.json", "configs-benchharness.json", "configs-uploadbudget.json",
                      "configs-latencyprobe.json", "configs-environment.json", "configs-vulkanram.json",
                      "configs-uploadbudget-heavy.json", "configs-latencyprobe-4arm.json", "configs-fpsboost-tail.json",
-                     "configs-nextcampaign.json"):
+                     "configs-nextcampaign.json", "configs-jfr-paired.json", "configs-jfrcapture.json"):
             spec = json.loads((HERE / name).read_text(encoding="utf-8"))
             for cfg in matrix.apply_expectations(spec["configs"], spec.get("expectations", {})):
                 self.assertEqual(matrix.validate_config(cfg), [], f"{name}: {cfg['name']}")
                 if any(v == "on" for k, v in cfg.get("props", {}).items() if k.startswith("vesper.engine.")):
                     self.assertTrue(cfg.get("expect_on"), f"{name}: {cfg['name']} has no expect_on")
+    def test_jfr_pairs(self):
+        modules = set(IDS) | {"uploadbudget", "latencyprobe", "environment"}
+        for campaign, lineups in (("jfr-paired", ["sodium-only", "fps-boost-preset", "vulkan-preset"]),
+                                  ("jfrcapture", [None])):
+            spec = json.loads((HERE / f"configs-{campaign}.json").read_text(encoding="utf-8"))
+            self.assertTrue(1 <= spec["rounds"] <= 10)
+            self.assertEqual(len(spec["configs"]), 2 * len(lineups))
+            for i, lineup in enumerate(lineups):
+                for state, cfg in zip(("off", "on"), spec["configs"][2*i:2*i+2]):
+                    self.assertEqual(cfg["hud"], "../../build/vesper-hud-noengine.jar")
+                    self.assertEqual(cfg["mod_jars"], ["../../build/vesper-engine.jar"])
+                    props = {"vesper.render": "off", "vesper.render.startup": "on", "vesper.bench.path": "fly"}
+                    props.update({"vesper.engine."+m: state if lineup else "off" for m in modules})
+                    if lineup:
+                        self.assertEqual(cfg["setup_file"], f"lineups/{lineup}.json")
+                        self.assertTrue((HERE / cfg["setup_file"]).is_file())
+                        self.assertEqual(cfg["runner_args"], ["--jfr"])
+                    else:
+                        self.assertEqual(cfg["setup"], "fps-boost")
+                        self.assertEqual(cfg["name"], "jfrcapture-"+state)
+                        self.assertFalse(cfg.get("runner_args"))
+                        props["vesper.engine.jfrcapture"] = state
+                    self.assertEqual(cfg["props"], props)
+
     def test_compatbench_toggles_all_ten(self):
         spec = json.loads((HERE / "configs-compatbench.json").read_text(encoding="utf-8"))
         for cfg in spec["configs"]:
