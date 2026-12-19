@@ -38,6 +38,11 @@ public final class FrameClock {
         active=new FrameClock(Thread.currentThread());
     }
 
+    static long uploadFrame() {
+        var c=active;
+        return c!=null&&c.failure==null&&c.owner==Thread.currentThread()?c.frameStart:0;
+    }
+
     static FrameClock counters() { return active; }
     static void activate(FrameClock clock) { active=clock; } // FrameClockCheck only.
 
@@ -97,7 +102,7 @@ public final class FrameClock {
 
     void begin(int consumer,long now,Thread thread) {
         if(thread!=owner) { offThreadCalls.increment(); return; }
-        calls[consumer]++;
+        if(consumer!=UPLOAD||!UploadBudget.repeatedPass())calls[consumer]++;
         open[consumer]=true;
         since[consumer]=now;
     }

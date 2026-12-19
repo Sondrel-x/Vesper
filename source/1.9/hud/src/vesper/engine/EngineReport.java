@@ -57,8 +57,16 @@ public final class EngineReport implements ClientModInitializer{
             if(id.equals("lightscan")&&state.on())state=LightScan.report(entry,state);
             if(id.equals("entityvis")&&state.on())EntityVis.report(entry);
             if(id.equals("renderstack")&&state.on())RenderStack.report(entry);
-            if(id.equals("frameclock")&&state.on())state=FrameClock.report(entry,state);
+            if(id.equals("uploadbudget"))state=UploadBudget.report(entry,state);
+            if(id.equals("frameclock")&&state.on()){
+                state=FrameClock.report(entry,state);
+                // Skipped under VulkanMod/Both/Bridge: upload calls=0 there means "not hooked", not "uploads are free".
+                entry.addProperty("uploadHookExcluded",Modules.ENVIRONMENT.excludesMixin(Environment.UPLOAD_MIXIN));
+            }
+            if(id.equals("latencyprobe")&&state.on())state=LatencyProbe.report(entry,state);
             if(id.equals("entityglow")&&state.on())state=EntityGlow.report(entry,state);
+            // Engaged only when the startup record was built without a failure and with the overrides honoured.
+            if(id.equals(Environment.ID)&&state.on())state=Modules.ENVIRONMENT.report(entry,state);
             entry.addProperty("state",state.label());
             entry.addProperty("reason",state.reason());
             modules.add(id,entry);
@@ -98,13 +106,18 @@ public final class EngineReport implements ClientModInitializer{
                 states.put("farbudget",new Modules.State(false,"Voxy hook unavailable: "+e));
             }
         }
-        if(states.get("frameclock").on())FrameClock.install(); // Observe only: counters, no decisions.
+        // Observe only: counters, no decisions. uploadbudget reads its frame stamp.
+        if(states.get("frameclock").on()||states.get("uploadbudget").on())FrameClock.install();
         StringJoiner line=new StringJoiner(", ");
         states.forEach((id,s)->line.add(id+"="+s.label()+" ("+s.reason()+")"));
         System.out.println("Vesper engine: "+line.setEmptyValue("no modules"));
+        var env=Modules.ENVIRONMENT;
+        System.out.println("Vesper engine environment: profile="+env.profiles.detected().id+", fpsBoost="+env.fpsBoost
+                +(env.failure!=null?", detection failed ("+env.failure+")":""));
         write(path,states,budget,light);
         boolean counting=budget!=null||light!=null||FarBudgetHook.counters()!=null;
-        for(String id:List.of("regionscan","cullreuse","lightscan","entityvis","renderstack","frameclock","entityglow"))
+        for(String id:List.of("regionscan","cullreuse","lightscan","entityvis","renderstack","frameclock","uploadbudget",
+                "latencyprobe","entityglow"))
             counting|=states.get(id).on();
         if(counting){
             TaskBudget counters=budget;
@@ -117,9 +130,20 @@ public final class EngineReport implements ClientModInitializer{
             }
         }
     }
+    /** Root "environment" section (profile, FPS Boost overlay, adapters, exclusions). Never stops the report. */
+    static void environment(JsonObject root,Environment environment){
+        try{
+            root.add("environment",(environment!=null?environment:Environment.failed("no startup record")).json());
+        }catch(RuntimeException e){
+            JsonObject failed=new JsonObject();
+            failed.addProperty("failure","environment report failed: "+e);
+            root.add("environment",failed);
+        }
+    }
     private static void write(Path path,Map<String,Modules.State> states,TaskBudget budget,LightBudget light){
         try{
             JsonObject root=json(states,budget,light);
+            environment(root,Modules.ENVIRONMENT);
             EngineConfig.current().report(root);
             Files.writeString(path,root.toString());
         }catch(IOException|SecurityException e){

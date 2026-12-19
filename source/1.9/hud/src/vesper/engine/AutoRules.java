@@ -44,6 +44,11 @@ final class AutoRules {
         String renderer() {
             return loaded.test("vulkanmod") ? "VulkanMod" : loaded.test("sodium") ? "Sodium" : "other";
         }
+
+        /** Environment profile (standalone/sodium/vulkanmod/both/bridge); diagnostic in the reason, never an override. */
+        String profile() {
+            return Environment.classify(loaded).id;
+        }
     }
 
     record Rule(boolean verified, String requirement, Predicate<Facts> matches) {
@@ -51,7 +56,7 @@ final class AutoRules {
             boolean match = matches.test(facts);
             String reason = "auto " + id + " (" + requirement + "): "
                     + (!match ? "unmatched" : verified ? "verified" : "unverified")
-                    + ", renderer=" + facts.renderer() + ", logical CPUs=" + facts.processors()
+                    + ", renderer=" + facts.renderer() + ", profile=" + facts.profile() + ", logical CPUs=" + facts.processors()
                     + ", previous GPU=" + facts.previousGpu().vendor() + "/" + facts.previousGpu().type();
             return new Modules.State(match && verified, reason);
         }
@@ -71,7 +76,10 @@ final class AutoRules {
         Map.entry("entityvis", new Rule(false, "all GPUs", f -> true)),
         Map.entry("renderstack", new Rule(false, "Sodium", f -> f.renderer().equals("Sodium"))),
         Map.entry("frameclock", new Rule(false, "all (observe only)", f -> true)),
-        Map.entry("entityglow", new Rule(false, "all GPUs", f -> true))
+        Map.entry("uploadbudget", new Rule(false, "Sodium", f -> f.renderer().equals("Sodium"))),
+        Map.entry("latencyprobe", new Rule(false, "all (observe only)", f -> true)),
+        Map.entry("entityglow", new Rule(false, "all GPUs", f -> true)),
+        Map.entry("environment", new Rule(false, "all (startup record)", f -> true))
     );
 
     private static class Startup {

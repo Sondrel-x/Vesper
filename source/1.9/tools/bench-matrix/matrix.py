@@ -128,7 +128,8 @@ def run_one(cfg, rnd, batch, args, flags):
     return mark_disturbed(res)
 
 # Modules whose report state does not downgrade itself when the hook never fires: "on" also needs one of these > 0.
-ENGAGED = {"entityvis": ("hits", "misses", "uncacheable"), "renderstack": ("fastPushes", "threadSwitches")}
+ENGAGED = {"entityvis": ("hits", "misses", "uncacheable"), "renderstack": ("fastPushes", "threadSwitches"),
+           "uploadbudget": ("sectionsAdmitted",)}
 # Reasons that mean a hook or the engine broke. Never an acceptable refusal, whatever allow_off says.
 BROKEN = ("unavailable", "failed", "not installed", "engine disabled")
 
@@ -241,7 +242,6 @@ def keep_awake():
             pass
 
 def main():
-    keep_awake()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--configs", default=str(HERE / "configs.json"))
     ap.add_argument("--world", required=True); ap.add_argument("--hud", default=str(BASE / "build" / "vesper-hud.jar"))
@@ -253,14 +253,23 @@ def main():
     ap.add_argument("--fresh-retries", action="store_true",
                     help="on resume, give every unfinished slot a new retry budget (earlier attempts stay in the batch)")
     ap.add_argument("--gap", type=float, default=12, help="seconds to wait between runs (lets other sessions take the GPU lock)"); ap.add_argument("--batch", default=""); ap.add_argument("--tag", default="mx")
+    ap.add_argument("--dry-run", action="store_true", help="validate and print the run plan without starting a batch")
     args = ap.parse_args()
     spec = json.loads(Path(args.configs).read_text())
     if args.rounds is None: args.rounds = int(spec.get("rounds", 3))
     configs = apply_expectations(spec["configs"], spec.get("expectations", {}))
     if args.only:
         want = args.only.split(","); configs = [c for c in configs if c["name"] in want]
+    if not configs or args.rounds <= 0 or args.retries < 0:
+        sys.exit("Batch plans 0 runs. Check --configs, --only, --rounds and --retries.")
     bad = [f"{c['name']}: {p}" for c in configs for p in validate_config(c)]
     if bad: sys.exit("Config errors (no runs started):\n  " + "\n  ".join(bad))
+    if args.dry_run:
+        print(f"{len(configs) * args.rounds} planned runs ({args.rounds} rounds)")
+        for cfg in configs:
+            print(cfg["name"], cfg.get("setup_file") or cfg.get("setup", ""))
+        return
+    keep_awake()
     batch = Path(args.batch) if args.batch else CACHE / "local-game" / "matrix" / time.strftime("%Y%m%d-%H%M%S")
     batch.mkdir(parents=True, exist_ok=True)
     # Snapshot the HUD jar so a rebuild during the batch cannot change what is measured.

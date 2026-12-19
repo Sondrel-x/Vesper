@@ -2,6 +2,7 @@
 and every shipped engine config must declare what each forced-on module is expected to do."""
 import json, os, tempfile, time, unittest
 from pathlib import Path
+from unittest.mock import patch
 import matrix
 
 HERE = Path(__file__).resolve().parent
@@ -58,6 +59,74 @@ class Checks(unittest.TestCase):
         self.assertIn("no engine report", matrix.check_modules(on_cfg(), Path(tempfile.mkdtemp()) / "vesper-engine.json")[0])
 
 class Validation(unittest.TestCase):
+    def test_laptop_campaign_plans(self):
+        # Exercise the actual round rotation without launching the runner.
+        for campaign, count in (("vulkanram", 6), ("uploadbudget-heavy", 4),
+                                ("latencyprobe-4arm", 4), ("fpsboost-tail", 4), ("nextcampaign", 2)):
+            path = HERE / f"configs-{campaign}.json"
+            spec = json.loads(path.read_text())
+            rounds = spec["rounds"]
+            self.assertTrue(1 <= rounds <= 10)
+            names = {c["name"] for c in spec["configs"]}
+            self.assertEqual(len(names), count)
+            for cfg in spec["configs"]:
+                if "baseline" in cfg:
+                    self.assertIn(cfg["baseline"], names)
+                if campaign != "nextcampaign":
+                    self.assertTrue((HERE / cfg["setup_file"]).is_file())
+                self.assertIn("--mod-jar", matrix.command(cfg, "world", None, 200, "plan", "--setup-file"))
+            with tempfile.TemporaryDirectory() as batch, patch("sys.argv", [
+                    "matrix.py", "--configs", str(path), "--world", "world", "--batch", batch,
+                    "--hud", "", "--gap", "0"]), patch.object(matrix, "keep_awake"), \
+                    patch.object(matrix, "runner_flags", return_value="--setup-file"), \
+                    patch.object(matrix, "run_one", side_effect=lambda *args: {"status": "skipped: plan"}) as run, \
+                    patch("builtins.print"):
+                matrix.main()
+            self.assertCountEqual([(call.args[0]["name"], call.args[1]) for call in run.call_args_list],
+                                  [(name, r) for name in names for r in range(1, rounds + 1)])
+
+    def test_integration_configs_dry_run(self):
+        # Every config file merged into the integration build plans > 0 runs and starts nothing.
+        for name in ("configs-vulkanram.json", "configs-uploadbudget-heavy.json", "configs-latencyprobe-4arm.json",
+                     "configs-fpsboost-tail.json", "configs-nextcampaign.json", "configs-uploadbudget.json",
+                     "configs-latencyprobe.json", "configs-environment.json"):
+            printed = []
+            with patch("sys.argv", ["matrix", "--world", "test", "--dry-run", "--configs", str(HERE / name)]), \
+                    patch.object(matrix, "keep_awake") as awake, patch.object(matrix, "run_one") as run, \
+                    patch("builtins.print", side_effect=lambda *a, **k: printed.append(" ".join(map(str, a)))):
+                matrix.main()
+            planned = int(printed[0].split()[0])
+            self.assertGreater(planned, 0, name)
+            run.assert_not_called(); awake.assert_not_called()
+
+    def test_integration_module_switches(self):
+        # The integration build registers uploadbudget, latencyprobe and environment; the vulkanram on/off arms differ
+        # only in their module switches and keep the new modules off.
+        spec = json.loads((HERE / "configs-vulkanram.json").read_text(encoding="utf-8"))
+        for cfg in spec["configs"]:
+            self.assertEqual(cfg["props"]["vesper.engine.uploadbudget"], "off", cfg["name"])
+            self.assertEqual(cfg["props"]["vesper.engine.latencyprobe"], "off", cfg["name"])
+            self.assertNotIn("vesper.engine.environment", cfg["props"], cfg["name"])
+        # An untoggled environment module must still report off (it is off by default).
+        cfg = next(c for c in spec["configs"] if c["name"] == "vulkan-fly-off")
+        states = {m: ("off", "explicit off") for m in IDS + ["uploadbudget", "latencyprobe"]}
+        states["environment"] = ("off", "auto environment (all (startup record)): unverified")
+        self.assertEqual(matrix.check_modules(cfg, report(states), time.time() - 60), [])
+
+    def test_empty_plan_fails(self):
+        for option in (["--only", "missing"], ["--rounds", "0"], ["--retries", "-1"]):
+            with patch("sys.argv", ["matrix", "--world", "test", "--dry-run", "--configs",
+                                    str(HERE / "configs-uploadbudget.json"), *option]):
+                with self.assertRaisesRegex(SystemExit, "0 runs"):
+                    matrix.main()
+
+    def test_uploadbudget_needs_admissions(self):
+        cfg = {"expect_on": ["uploadbudget"]}
+        states = {"uploadbudget": ("on", "explicit on")}
+        for count in (0, 1):
+            path = report(states, uploadbudget={"sectionsAdmitted": count})
+            self.assertEqual(matrix.check_modules(cfg, path, time.time() - 60) == [], count > 0)
+
     def test_undeclared_on_module(self):
         cfg = on_cfg(); del cfg["allow_off"]["cullreuse"]
         self.assertTrue(any("cullreuse: forced on" in x for x in matrix.validate_config(cfg)))
@@ -68,7 +137,10 @@ class Validation(unittest.TestCase):
         self.assertEqual(matrix.validate_config({"name": "o", "props": {f"vesper.engine.{m}": "off" for m in IDS}}), [])
     def test_shipped_configs_are_valid(self):
         for name in ("configs-compatbench.json", "configs-engine-compat.json", "configs-farbudget.json",
-                     "configs-compatbench-vulkan-fpsboost.json", "configs-benchharness.json"):
+                     "configs-compatbench-vulkan-fpsboost.json", "configs-benchharness.json", "configs-uploadbudget.json",
+                     "configs-latencyprobe.json", "configs-environment.json", "configs-vulkanram.json",
+                     "configs-uploadbudget-heavy.json", "configs-latencyprobe-4arm.json", "configs-fpsboost-tail.json",
+                     "configs-nextcampaign.json"):
             spec = json.loads((HERE / name).read_text(encoding="utf-8"))
             for cfg in matrix.apply_expectations(spec["configs"], spec.get("expectations", {})):
                 self.assertEqual(matrix.validate_config(cfg), [], f"{name}: {cfg['name']}")
