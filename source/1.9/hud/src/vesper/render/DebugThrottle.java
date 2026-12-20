@@ -2,6 +2,7 @@ package vesper.render;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.*;
 import java.util.*;
+import java.lang.ref.WeakReference;
 
 /**
  * Vesper Render: the F3 screen stops recomputing slow entries every frame.
@@ -22,7 +23,10 @@ public final class DebugThrottle{
     private static final ThrottlePolicy<class_11632> policy=new ThrottlePolicy<>(Math.max(1,PERIOD_MS)*1_000_000L,
         Math.max(0,ThrottlePolicy.millis(System.getProperty("vesper.render.f3.live"),40))*1_000L);
     private static final Map<class_11632,List<Object[]>> cache=new IdentityHashMap<>();
-    private static Object lastWorld;private static long lastFrame;
+    private static final boolean DIRECT="on".equals(System.getProperty("vesper.render.f3.direct"));
+    private static long directCalls,replays;
+    private static WeakReference<Object> lastWorld=new WeakReference<>(null);
+    private static long lastFrame;
 
     /** Start of DebugHud.render: decide whether this frame refreshes the slow entries. */
     public static void beginFrame(){
@@ -31,15 +35,28 @@ public final class DebugThrottle{
         var mc=class_310.method_1551();
         Object world=mc==null?null:mc.field_1687;
         // F3 was closed for a while, or the world changed: nothing cached is trustworthy.
-        if(world!=lastWorld||now-lastFrame>1_000_000_000L){cache.clear();policy.invalidate();lastWorld=world;}
+        if(world==null||!lastWorld.refersTo(world)||now-lastFrame>1_000_000_000L){
+            cache.clear();
+            policy.invalidate();
+            lastWorld=new WeakReference<>(world);
+        }
         lastFrame=now;
         policy.beginFrame(now);
     }
     /** Replaces one entry's render call inside DebugHud.render. */
     public static void render(class_11632 entry,class_11630 lines,class_1937 world,class_2818 clientChunk,class_2818 chunk,Operation<Void> original){
         if(!ON){original.call(entry,lines,world,clientChunk,chunk);return;}
+        if(DIRECT&&!policy.needsRecording(entry)){
+            // A cost spike must force fresh capture before the next replay.
+            cache.remove(entry);
+            long start=System.nanoTime();
+            original.call(entry,lines,world,clientChunk,chunk);
+            policy.timed(entry,System.nanoTime()-start);
+            directCalls++;
+            return;
+        }
         var ops=cache.get(entry);
-        if(!policy.live(entry,ops!=null)){replay(ops,lines);return;}
+        if(!policy.live(entry,ops!=null)){replay(ops,lines);replays++;return;}
         var rec=new Recorder(lines);
         long t=System.nanoTime();
         original.call(entry,rec,world,clientChunk,chunk);
@@ -47,7 +64,10 @@ public final class DebugThrottle{
         cache.put(entry,rec.ops);
     }
     /** For benchmarks and the launcher panel. */
-    public static String stats(){return ON?"F3: "+policy.throttled()+" of "+policy.known()+" entries refreshed every "+PERIOD_MS+" ms, the rest live":"F3 throttle off";}
+    public static String stats(){
+        return ON?"F3: direct="+(DIRECT?"on":"off")+" directCalls="+directCalls+" replays="+replays
+            +", "+policy.throttled()+" of "+policy.known()+" entries refreshed every "+PERIOD_MS+" ms, the rest live":"F3 throttle off";
+    }
     @SuppressWarnings("unchecked")
     static void replay(List<Object[]> ops,class_11630 to){
         for(var op:ops)switch((Integer)op[0]){

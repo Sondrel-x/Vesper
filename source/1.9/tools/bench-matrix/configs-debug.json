@@ -1,0 +1,66 @@
+{
+  "note": "Dynamic FPS excluded by matrix. Before analysis run DirectCaptureTest <off|on> <attempt/runner.txt> for each attempt. Reject missing summaries, zero replay or zero treatment direct calls.",
+  "configs": [
+    {
+      "name": "debug-off",
+      "setup": "fps-boost",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "mod_jars": [
+        "../../build/vesper-engine.jar"
+      ],
+      "props": {
+        "vesper.render": "on",
+        "vesper.render.startup": "on",
+        "vesper.bench.path": "spin",
+        "vesper.bench.scene": "f3",
+        "vesper.render.f3": "250",
+        "vesper.render.f3.direct": "off",
+        "vesper.render.particles": "off",
+        "vesper.engine.regionscan": "off",
+        "vesper.engine.cullreuse": "off",
+        "vesper.engine.taskbudget": "off",
+        "vesper.engine.lightscan": "off",
+        "vesper.engine.lightbudget": "off",
+        "vesper.engine.farbudget": "off",
+        "vesper.engine.entityvis": "off",
+        "vesper.engine.renderstack": "off",
+        "vesper.engine.frameclock": "off",
+        "vesper.engine.uploadbudget": "off",
+        "vesper.engine.latencyprobe": "off",
+        "vesper.engine.entityglow": "off",
+        "vesper.engine.environment": "off"
+      }
+    },
+    {
+      "name": "debug-on",
+      "setup": "fps-boost",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "mod_jars": [
+        "../../build/vesper-engine.jar"
+      ],
+      "baseline": "debug-off",
+      "props": {
+        "vesper.render": "on",
+        "vesper.render.startup": "on",
+        "vesper.bench.path": "spin",
+        "vesper.bench.scene": "f3",
+        "vesper.render.f3": "250",
+        "vesper.render.f3.direct": "on",
+        "vesper.render.particles": "off",
+        "vesper.engine.regionscan": "off",
+        "vesper.engine.cullreuse": "off",
+        "vesper.engine.taskbudget": "off",
+        "vesper.engine.lightscan": "off",
+        "vesper.engine.lightbudget": "off",
+        "vesper.engine.farbudget": "off",
+        "vesper.engine.entityvis": "off",
+        "vesper.engine.renderstack": "off",
+        "vesper.engine.frameclock": "off",
+        "vesper.engine.uploadbudget": "off",
+        "vesper.engine.latencyprobe": "off",
+        "vesper.engine.entityglow": "off",
+        "vesper.engine.environment": "off"
+      }
+    }
+  ]
+}
