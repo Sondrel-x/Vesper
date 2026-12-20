@@ -17,7 +17,7 @@ public final class CullReuseHook {
     private static MethodHandle lastVisible; // (Object)int
     private static int lastFrame=Integer.MIN_VALUE;
     private static boolean adaptive;
-    private static long traversalStart,lastHead;
+    private static long traversalStart;
 
     private final Class<?> collector,simple;
     private final VarHandle outside,transform,frustum,x,y,z,sx,sy,sz;
@@ -58,23 +58,22 @@ public final class CullReuseHook {
     }
 
     /**
-     * findVisible HEAD. Starts the traversal clock, feeds the frame interval to the adaptive
-     * window and returns the occlusion flag to use. A frustum-only request from Sodium (user
-     * setting, spectator in a block) is always kept and pauses the adaptive window.
+     * findVisible HEAD. Starts the traversal clock and returns the occlusion flag to use. A
+     * frustum-only request from Sodium (user setting, spectator in a block) is always kept and
+     * pauses the adaptive window. Frame times come from {@link #renderedFrame}, not from here.
      */
     public static boolean occlusion(boolean requested) {
         if(active==null)return requested;
-        long now=System.nanoTime();
-        traversalStart=now;
+        traversalStart=System.nanoTime();
         stats.occlusionCalls++;
-        if(!adaptive||!requested) {
-            if(lastHead!=0)stats.adaptive.interrupt();
-            lastHead=0;
-            return requested;
-        }
-        if(lastHead!=0)stats.adaptive.frame(now-lastHead);
-        lastHead=now;
-        return !stats.adaptive.frustumOnly();
+        if(!adaptive)return requested;
+        return stats.adaptive.traversal(requested);
+    }
+
+    /** MinecraftClient.render HEAD: one call per rendered frame feeds the adaptive window. */
+    public static void renderedFrame() {
+        if(active==null||!adaptive)return;
+        stats.adaptive.renderedFrame(System.nanoTime());
     }
 
     static Modules.State report(JsonObject entry,Modules.State state) { return stats.report(entry,state); }

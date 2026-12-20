@@ -159,12 +159,31 @@ class Validation(unittest.TestCase):
                      "configs-compatbench-vulkan-fpsboost.json", "configs-benchharness.json", "configs-uploadbudget.json",
                      "configs-latencyprobe.json", "configs-environment.json", "configs-vulkanram.json",
                      "configs-uploadbudget-heavy.json", "configs-latencyprobe-4arm.json", "configs-fpsboost-tail.json",
-                     "configs-nextcampaign.json"):
+                     "configs-nextcampaign.json", "configs-cullreuse.json"):
             spec = json.loads((HERE / name).read_text(encoding="utf-8"))
             for cfg in matrix.apply_expectations(spec["configs"], spec.get("expectations", {})):
                 self.assertEqual(matrix.validate_config(cfg), [], f"{name}: {cfg['name']}")
                 if any(v == "on" for k, v in cfg.get("props", {}).items() if k.startswith("vesper.engine.")):
                     self.assertTrue(cfg.get("expect_on"), f"{name}: {cfg['name']} has no expect_on")
+    def test_module_sub_option_is_not_a_module(self):
+        cfg = {"props": {"vesper.engine.cullreuse": "on", "vesper.engine.cullreuse.adaptive": "off"}}
+        self.assertEqual(matrix.toggled_modules(cfg), {"cullreuse": "on"})
+    def test_cullreuse_arms_differ_only_in_cullreuse(self):
+        # Each arm differs from its baseline only in the cullreuse switch and its adaptive sub-option; the no-adaptive
+        # control exists on every path, and a stationary (free) path is covered.
+        configs = {c["name"]: c for c in json.loads((HERE / "configs-cullreuse.json").read_text(encoding="utf-8"))["configs"]}
+        paths = set()
+        for cfg in configs.values():
+            paths.add(cfg["props"]["vesper.bench.path"])
+            if "baseline" not in cfg: continue
+            base = configs[cfg["baseline"]]
+            diff = {k for k in set(base["props"]) | set(cfg["props"]) if base["props"].get(k) != cfg["props"].get(k)}
+            self.assertLessEqual(diff, {"vesper.engine.cullreuse", "vesper.engine.cullreuse.adaptive"}, cfg["name"])
+            self.assertIn("vesper.engine.cullreuse", diff, cfg["name"])
+            self.assertEqual(base.get("setup", base.get("setup_file")), cfg.get("setup", cfg.get("setup_file")), cfg["name"])
+        self.assertEqual(paths, {"fly", "spin", "free"})
+        for name in ("cullreuse-noadaptive", "cullreuse-spin-noadaptive", "cullreuse-still-noadaptive"):
+            self.assertEqual(configs[name]["props"]["vesper.engine.cullreuse.adaptive"], "off", name)
     def test_compatbench_toggles_all_ten(self):
         spec = json.loads((HERE / "configs-compatbench.json").read_text(encoding="utf-8"))
         for cfg in spec["configs"]:

@@ -95,7 +95,8 @@ final class CullReuseCheck {
         check(json.get("reuseHits").getAsLong()==2);
         for(String key:List.of("rebuildsSpread","windowsCullOff","traversalMsP50","traversalMsP99","traversalSamples"))
             check(json.has(key));
-        check(json.getAsJsonObject("adaptive").has("windows"));
+        for(String key:List.of("windows","renderedFrames","framesAwaitingTraversal"))
+            check(json.getAsJsonObject("adaptive").has(key));
         check(json.getAsJsonObject("invalidations").get("frustum").getAsLong()==1);
         stats.failure="missing hooks";
         check(!stats.report(json,on).on());
@@ -137,7 +138,73 @@ final class CullReuseCheck {
         check(begin("near")==FULL&&stats.section==1&&cache.stamped.isEmpty());
     }
 
+    // Move inside the section, then only turn: the range test must keep running against the
+    // moved camera until the next capture, both for the far ring and for the candidates.
+    private void testMoveThenRotate() {
+        for(int i=0;i<4;i++)check(begin()==FULL);
+        check(begin()==CAPTURE);
+        capture(); // "far" was out of range at the capture position
+        x=-0.5; // "far" is now in range (no "farOut") but outside the view; wasVisible left the range
+        check(begin("near","wasVisibleOut")==FILTER);
+        check(cache.visible.equals(List.of("near"))&&stats.rebuildsSpread==1);
+        planes[5]=1; // turn in place: wasVisible is in view but still out of range
+        check(begin("near","wasVisible","wasVisibleOut")==FILTER);
+        check(cache.visible.equals(List.of("near"))&&stats.frustum==0);
+        check(begin("near","wasVisible","wasVisibleOut")==REUSE);
+        planes[5]=2; // turn in place until the newly in-range "far" enters the view: new paths
+        check(begin("near","far","wasVisibleOut")==FULL);
+        check(stats.frustum==1&&stats.rebuildsSpread==1&&cache.stamped.isEmpty());
+        for(int i=0;i<3;i++)check(begin()==FULL);
+        check(begin()==CAPTURE);
+        capture(); // recapture at x=-0.5: ranges classified here again, turns skip the range test
+        planes[5]=3;
+        check(begin("near","wasVisible")==FILTER);
+        check(cache.visible.equals(List.of("near","wasVisible")));
+        x=-0.75; // moving again re-enables it
+        check(begin("near","wasVisible","wasVisibleOut")==FILTER);
+        check(cache.visible.equals(List.of("near"))&&stats.rebuildsSpread==2);
+    }
+
     private static void feed(CullReuse.Adaptive a,int frames,long ns) { for(int i=0;i<frames;i++)a.frame(ns); }
+
+    private static long clock=1_000_000_000L;
+
+    // One rendered frame of ns with the given number of traversals (0 = Sodium skipped it).
+    private static void frames(CullReuse.Adaptive a,int frames,long ns,int traversals) {
+        for(int i=0;i<frames;i++) {
+            for(int t=0;t<traversals;t++)a.traversal(true);
+            clock+=ns;
+            a.renderedFrame(clock);
+        }
+    }
+
+    // Windows count rendered frames, whatever the traversal cadence, and only frames whose
+    // render list came from a traversal in the current phase's mode.
+    private static void testRenderedFrames() {
+        int w=CullReuse.Adaptive.SETTLE+CullReuse.Adaptive.WINDOW;
+        var a=new CullReuse.Adaptive();
+        a.renderedFrame(clock); // first frame: no interval yet
+        frames(a,50,10_000_000,0);
+        check(a.windows==0&&a.awaitingTraversal==50); // no traversal yet: nothing measured
+        check(a.traversal(true)); // base window: occlusion on
+        frames(a,w,10_000_000,0); // later traversals skipped: rendered frames still count
+        check(a.windows==1&&a.probes==1&&a.frustumOnly());
+        frames(a,40,10_000_000,0); // probe chosen but no traversal yet: still the occlusion list
+        check(a.windows==1&&a.awaitingTraversal==90);
+        frames(a,w/3,9_000_000,3); // three traversals per frame: still one sample per frame
+        check(a.windows==1);
+        frames(a,w-w/3,9_000_000,3);
+        check(a.windows==2&&a.off&&a.offDecisions==1&&a.windowsCullOff==1&&a.frustumOnly());
+        check(!a.traversal(true)); // hold frustum-only
+        frames(a,20,9_000_000,1);
+        check(!a.traversal(false)&&a.interrupted==1); // Sodium's own frustum-only request
+        long waiting=a.awaitingTraversal;
+        frames(a,30,9_000_000,0);
+        check(a.awaitingTraversal==waiting+30&&a.windows==2);
+        frames(a,1,9_000_000,1); // requested again: frames count again
+        check(a.awaitingTraversal==waiting+30);
+        check(a.renderedFrames==1+50+w+40+w+20+30+1);
+    }
 
     private static void testAdaptive() {
         int w=CullReuse.Adaptive.SETTLE+CullReuse.Adaptive.WINDOW;
@@ -195,7 +262,7 @@ final class CullReuseCheck {
             check(!Modules.state(module,Set.of("sodium",conflict)::contains).on());
         for(String version:List.of("0.8.12+mc1.21.11","0.8.12","0.8.12+mc1.21.10","0.8.13+mc1.21.11")) {
             var state=CullReuse.version(version);
-            for(String name:List.of("OcclusionCullerMixin","RenderSectionMixin"))
+            for(String name:List.of("OcclusionCullerMixin","RenderSectionMixin","FrameMixin"))
                 check(plugin.applies("vesper.engine.mixin.cullreuse."+name,Map.of(module.id(),state))
                         ==version.equals("0.8.12+mc1.21.11"));
         }
@@ -205,7 +272,9 @@ final class CullReuseCheck {
         System.clearProperty(key);
         new CullReuseCheck().test();
         new CullReuseCheck().testMove();
+        new CullReuseCheck().testMoveThenRotate();
         testAdaptive();
+        testRenderedFrames();
         testHistogramAndTouched();
         System.out.println("Vesper cull reuse verified.");
     }

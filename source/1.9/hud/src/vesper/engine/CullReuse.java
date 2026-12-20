@@ -48,20 +48,53 @@ public final class CullReuse {
      * winner. Frustum-only wins only by a clear median frame-time margin, else occlusion stays.
      * Frustum-only renders a superset of the occluded result, so a wrong pick costs time, never
      * correctness. Samples right after a switch (cache rebuild) and stalls are not counted.
+     *
+     * Samples are rendered-frame intervals ({@link #renderedFrame}), not intervals between
+     * traversals: Sodium may skip the traversal on some frames or run more than one. A frame
+     * only counts once a traversal has run in the current phase's mode, so a window never
+     * measures a render list that came from the other mode.
      */
     static final class Adaptive {
         enum Phase { BASE, PROBE, HOLD }
         static final int SETTLE=10,WINDOW=120,HOLD=10;
         static final long STALL_NS=100_000_000L;
         static final double GAIN=0.97;
+        private static final int UNKNOWN=-1,OCCLUSION=0,FRUSTUM=1;
         private final long[] samples=new long[WINDOW];
-        private int skip=SETTLE,n,held;
-        private long base;
+        private int skip=SETTLE,n,held,applied=UNKNOWN;
+        private long base,lastFrameNs;
         Phase phase=Phase.BASE;
         boolean off;
-        long windows,windowsCullOff,probes,offDecisions,interrupted;
+        long windows,windowsCullOff,probes,offDecisions,interrupted,renderedFrames,awaitingTraversal;
 
         boolean frustumOnly() { return phase==Phase.PROBE||(phase==Phase.HOLD&&off); }
+
+        private int mode() { return frustumOnly()?FRUSTUM:OCCLUSION; }
+
+        /**
+         * A traversal starts. requested=false (Sodium's own frustum-only request) is outside
+         * the controller: the open window is dropped and frames wait for a requested traversal.
+         * Returns whether this traversal should use occlusion culling.
+         */
+        boolean traversal(boolean requested) {
+            if(!requested) {
+                interrupt();
+                applied=UNKNOWN;
+                return false;
+            }
+            applied=mode();
+            return applied==OCCLUSION;
+        }
+
+        /** Start of a rendered frame; the interval since the previous start is one frame time. */
+        void renderedFrame(long nowNs) {
+            long last=lastFrameNs;
+            lastFrameNs=nowNs;
+            renderedFrames++;
+            if(last==0)return;
+            if(applied!=mode()) { awaitingTraversal++; return; }
+            frame(nowNs-last);
+        }
 
         /** Drop the open window; a cut probe is repeated from a fresh base window. */
         void interrupt() {
@@ -123,6 +156,8 @@ public final class CullReuse {
             JsonObject a=new JsonObject();
             a.addProperty("enabled",adaptiveEnabled);
             a.addProperty("hookCalls",occlusionCalls);
+            a.addProperty("renderedFrames",adaptive.renderedFrames);
+            a.addProperty("framesAwaitingTraversal",adaptive.awaitingTraversal);
             a.addProperty("windows",adaptive.windows);
             a.addProperty("windowsCullOff",adaptive.windowsCullOff);
             a.addProperty("probes",adaptive.probes);
@@ -158,6 +193,8 @@ public final class CullReuse {
     private double x,y,z;
     private float distance;
     private boolean occlusion,ready;
+    // Camera is no longer at the position of the current capture (moved inside its section).
+    private boolean displaced;
     private final float[] lastPlanes=new float[24];
     int frame,layer;
     final ArrayList<Object> stamped=new ArrayList<>(),visible=new ArrayList<>();
@@ -169,8 +206,9 @@ public final class CullReuse {
     /**
      * A camera move inside one section keeps Sodium's traversal origin and its outward
      * directions; only the per-section range and frustum tests see the new position. Both are
-     * re-run on every recorded section by {@link #filter}, so the move is handled like a turn.
-     * Crossing a section boundary moves the origin and always rebuilds.
+     * re-run on every recorded section by {@link #filter}, so the move is handled like a turn;
+     * the range test keeps running on later turns until the next capture. Crossing a section
+     * boundary moves the origin and always rebuilds.
      */
     Action begin(Stats stats,int next,long links,long builds,double cx,double cy,double cz,
                  float radius,boolean cull,float[] planes,Object view,BiPredicate<Object,Object> inside,
@@ -200,11 +238,18 @@ public final class CullReuse {
             stable++;
             return Action.FULL;
         }
+        // REUSE: the last result was filtered (or captured) at this exact position and view.
         if(ready&&!moved&&Arrays.equals(planes,lastPlanes))return Action.REUSE;
         System.arraycopy(planes,0,lastPlanes,0,planes.length);
         if(ready) {
-            if(filter(view,inside,loose,moved?range:null)) {
-                if(moved)stats.rebuildsSpread++;
+            // Once the camera has left the capture position, every later filter (a turn too)
+            // re-runs the range test until the next capture: the far ring and the candidates
+            // were classified against the capture position, not the current one.
+            if(filter(view,inside,loose,moved||displaced?range:null)) {
+                if(moved) {
+                    displaced=true;
+                    stats.rebuildsSpread++;
+                }
                 return Action.FILTER;
             }
             if(moved)stats.position++;
@@ -277,6 +322,7 @@ public final class CullReuse {
 
     private void clearLists() {
         ready=false;
+        displaced=false;
         nearCount=0;
         stamped.clear();
         candidates.clear();

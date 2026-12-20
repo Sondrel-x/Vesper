@@ -209,7 +209,10 @@ def engaged_label(summary):
     return "+".join(summary.get("engaged") or []) or "none"
 
 def toggled_modules(cfg):
-    return {k[len("vesper.engine."):]: v for k, v in cfg.get("props", {}).items() if k.startswith("vesper.engine.")}
+    """vesper.engine.<id> module switches. Module sub-options (vesper.engine.<id>.<option>) are passed through as plain
+    properties and are not module switches."""
+    p = "vesper.engine."
+    return {k[len(p):]: v for k, v in cfg.get("props", {}).items() if k.startswith(p) and "." not in k[len(p):]}
 
 def apply_expectations(configs, expectations):
     """Copy expect_on / allow_off from the configs file's top-level "expectations" into configs that name one."""
