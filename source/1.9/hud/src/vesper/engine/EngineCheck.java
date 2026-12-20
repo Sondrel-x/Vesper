@@ -73,10 +73,20 @@ public final class EngineCheck{
             ProfileCheck.run(plugin);
             AdapterCheck.run();
             VkVisibilityCheck.run(plugin);
+            Module terrain=Modules.module("terrainbatch").orElseThrow();
+            System.setProperty(master+".terrainbatch","on");
+            check(Modules.state(terrain,id->false).on());
+            for(String mod:List.of("sodium","vulkanmod","iris","nvidium"))
+                check(!Modules.state(terrain,mod::equals).on());
+            System.setProperty(master,"off");
+            check(!Modules.state(terrain,id->false).on());
+            System.clearProperty(master);
+            System.clearProperty(master+".terrainbatch");
+            TerrainBatchCheck.run();
             check(Modules.ALL.stream().map(Module::id).toList().equals(List.of(
                     "regionscan","cullreuse","taskbudget","lightscan","lightbudget","farbudget",
                     "entityvis","renderstack","frameclock","uploadbudget","latencyprobe","entityglow","vkvisibilityprobe",
-                    "environment")));
+                    "terrainbatch","environment")));
         }finally{System.setProperties(original);}
         System.out.println("Vesper engine modules verified.");
     }

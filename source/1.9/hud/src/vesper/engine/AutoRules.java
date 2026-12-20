@@ -81,6 +81,7 @@ final class AutoRules {
         Map.entry("entityglow", new Rule(false, "all GPUs", f -> true)),
         Map.entry("vkvisibilityprobe", new Rule(false, "VulkanMod without Sodium (observe only)",
                 f -> f.renderer().equals("VulkanMod") && !f.loaded().test("sodium"))),
+        Map.entry("terrainbatch", new Rule(false, "standalone (observe only)", f -> f.profile().equals("standalone"))),
         Map.entry("environment", new Rule(false, "all (startup record)", f -> true))
     );
 
