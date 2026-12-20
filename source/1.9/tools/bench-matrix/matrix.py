@@ -57,6 +57,29 @@ def save_state(batch, state):
     tmp = batch / "state.json.tmp"
     tmp.write_text(json.dumps(state, indent=1)); tmp.replace(batch / "state.json")
 
+VULKAN_EXCLUDE = {"AANobbMI", "EIa1eiMm", "PtjYWJkn"}
+
+def lineup(cfg):
+    if not cfg.get("setup_file"):
+        return {}
+    return json.loads((HERE / cfg["setup_file"]).read_text(encoding="utf-8"))
+
+def exclusions(cfg, spec):
+    return dict.fromkeys(["dynamic-fps", *spec.get("exclude", []), *cfg.get("exclude", [])])
+
+def renderer_errors(cfg):
+    spec = lineup(cfg)
+    names = set(spec.get("mods", [])) | set(spec.get("slugs", []))
+    jars = [Path(j).name.lower() for j in cfg.get("mod_jars", [])]
+    if not (names & {"vulkanmod", "JYQhtZtO"} or "vulkan" in spec.get("groups", [])
+            or any(j.startswith("vulkanmod") for j in jars)):
+        return []
+    missing = VULKAN_EXCLUDE.difference(exclusions(cfg, spec))
+    errors = ["VulkanMod requires Sodium exclusions: " + ", ".join(sorted(missing))] if missing else []
+    if any(j.startswith(("sodium", "sspb")) for j in jars):
+        errors.append("VulkanMod conflicts with explicit Sodium jars")
+    return errors
+
 def command(cfg, world, hud, seconds, label, flags):
     cmd = [sys.executable, str(RUNNER), "--setup", cfg.get("setup", "vanilla"), "--label", label, "--seconds", str(seconds)]
     if world: cmd += ["--world", str(world)]
@@ -69,7 +92,7 @@ def command(cfg, world, hud, seconds, label, flags):
     elif hud: cmd += ["--hud", str(hud)]  # per-config HUD for jar A/B tests
     for jar in cfg.get("mod_jars", []):  # e.g. the standalone Vesper Engine jar
         cmd += ["--mod-jar", str(Path(jar) if Path(jar).is_absolute() else (HERE / jar).resolve())]
-    for slug in ["dynamic-fps"] + list(cfg.get("exclude", [])):
+    for slug in exclusions(cfg, lineup(cfg)):
         cmd += ["--exclude", slug]
     props = dict(COMMON); props.update(cfg.get("props", {}))
     if cfg.get("no_hud"):
@@ -78,6 +101,61 @@ def command(cfg, world, hud, seconds, label, flags):
         cmd += ["--prop", f"{k}={v}"]
     cmd += [str(x) for x in cfg.get("runner_args", [])]  # e.g. ["--collector", "low-latency"]
     return cmd
+
+def run_watched(cmd):
+    """Stop only the isolated Java child. Let run_local archive logs and release the GPU lock."""
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          text=True, encoding="utf-8", errors="replace") as runner:
+        watch = None
+        if os.name == "nt":
+            try:
+                watch = subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                                          STARTUP_WATCH.replace("RUNNER_PID", str(runner.pid))],
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError:
+                pass  # run_local still enforces its hard timeout
+        try:
+            stdout, stderr = runner.communicate()
+        finally:
+            if watch:
+                try:
+                    watch.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    watch.kill()
+                    watch.wait()
+        stalled = watch is not None and watch.returncode == 42
+        return subprocess.CompletedProcess(cmd, runner.returncode, stdout, stderr), stalled
+
+# Pin the process handle before checking identity so PID reuse cannot redirect Kill().
+# Observe only the first minute. Require 20 continuous seconds below 1% of one core.
+STARTUP_WATCH = r"""
+$ErrorActionPreference = 'Stop'
+$parent = Get-Process -Id RUNNER_PID
+while (!$parent.HasExited) {
+    Start-Sleep -Seconds 2
+    $children = Get-CimInstance Win32_Process -Filter "ParentProcessId=RUNNER_PID AND (Name='java.exe' OR Name='javaw.exe')"
+    foreach ($child in $children) {
+        $game = Get-Process -Id $child.ProcessId
+        $null = $game.Handle
+        $info = Get-CimInstance Win32_Process -Filter "ProcessId=$($game.Id) AND ParentProcessId=RUNNER_PID"
+        if ($parent.HasExited -or $game.HasExited -or
+            $info.CommandLine -notmatch '--username\s+"?VesperLocalTest"?(\s|$)') { continue }
+        $idle = 0
+        $cpu = $game.TotalProcessorTime.TotalMilliseconds
+        while (($game.StartTime.AddSeconds(60) -gt (Get-Date)) -and !$game.WaitForExit(2000)) {
+            $game.Refresh()
+            $next = $game.TotalProcessorTime.TotalMilliseconds
+            if ($next - $cpu -lt 20) { $idle += 2 } else { $idle = 0 }
+            $cpu = $next
+            if ($idle -ge 20 -and !$parent.HasExited) {
+                $game.Kill()
+                exit 42
+            }
+        }
+        exit 0
+    }
+}
+"""
 
 def run_one(cfg, rnd, batch, args, flags):
     label = f"{args.tag}-{cfg['name']}"
@@ -93,7 +171,7 @@ def run_one(cfg, rnd, batch, args, flags):
                                 "--wait", "600", "--max", str(args.seconds + 60), "--skip", "25"],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     t0 = time.time()
-    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    proc, stalled = run_watched(cmd)
     try: sampler.wait(120)
     except subprocess.TimeoutExpired: sampler.kill()
     (out / "runner.txt").write_text(proc.stdout + proc.stderr, encoding="utf-8")
@@ -101,7 +179,7 @@ def run_one(cfg, rnd, batch, args, flags):
     saved = Path(m.group(1).strip()) if m else None
     setup = cfg.get("setup", "vanilla")
     if cfg.get("setup_file"):
-        spec = json.loads((HERE / cfg["setup_file"]).read_text(encoding="utf-8"))
+        spec = lineup(cfg)
         setup = re.sub(r"[^a-z0-9-]+", "-", spec.get("name", "custom").lower()).strip("-") or "custom"
     run_dir = CACHE / "local-game" / setup
     for name in EXTRA:
@@ -120,6 +198,16 @@ def run_one(cfg, rnd, batch, args, flags):
     status = {0: "valid", 3: "invalid"}.get(proc.returncode, f"failed (exit {proc.returncode})")
     res = {"status": status, "exit": proc.returncode, "dir": str(saved) if saved else None, "out": str(out),
            "seconds": round(time.time() - t0), "engine": engine_summary(out / "vesper-engine.json")}
+    if stalled:
+        for rel in ("local-run.log", "logs/latest.log"):
+            for folder in (saved, run_dir):
+                if folder is None: continue
+                src = folder / rel
+                if src.exists() and src.stat().st_mtime >= t0 - 1:
+                    shutil.copy2(src, out / src.name)
+                    break
+        res.update(status="failed (startup idle)", reasons=["Java idle for 20s during startup"])
+        return res
     if status == "valid":
         problems = check_modules(cfg, out / "vesper-engine.json", t0)
         if problems:  # the engine build cannot produce this config's A/B: retrying would not help
@@ -176,7 +264,8 @@ def apply_expectations(configs, expectations):
 def validate_config(cfg):
     """Problems with the config itself (checked before any run): every forced-on module must be declared as required on
     or as an allowed refusal, and an on-arm must require at least one module, so a disabled engine cannot pass."""
-    if cfg.get("no_hud"): return []
+    errors = renderer_errors(cfg)
+    if errors or cfg.get("no_hud"): return errors
     toggled = toggled_modules(cfg)
     expect_on, allow_off = set(cfg.get("expect_on", [])), cfg.get("allow_off", {})
     on = {m for m, v in toggled.items() if v == "on"}
