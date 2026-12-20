@@ -72,10 +72,11 @@ public final class EngineCheck{
             EngineConfigCheck.run();
             ProfileCheck.run(plugin);
             AdapterCheck.run();
+            ParticleWriteCheck.main(args);
             VkVisibilityCheck.run(plugin);
             check(Modules.ALL.stream().map(Module::id).toList().equals(List.of(
                     "regionscan","cullreuse","taskbudget","lightscan","lightbudget","farbudget",
-                    "entityvis","renderstack","frameclock","uploadbudget","latencyprobe","entityglow","vkvisibilityprobe",
+                    "entityvis","renderstack","frameclock","uploadbudget","latencyprobe","entityglow","particlewrite","vkvisibilityprobe",
                     "environment")));
         }finally{System.setProperties(original);}
         System.out.println("Vesper engine modules verified.");
