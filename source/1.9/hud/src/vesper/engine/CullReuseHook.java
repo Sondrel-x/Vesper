@@ -12,23 +12,70 @@ public final class CullReuseHook {
     private static volatile CullReuseHook active;
     private static CullReuseHook capturing; // render-thread only, normally null in both per-node hooks
     private static long links,builds;
+    // Render thread. Set only after install() proved the getter reads back the stamp; until
+    // then (or if Sodium lacks it) every graph change invalidates, as before.
+    private static MethodHandle lastVisible; // (Object)int
+    private static int lastFrame=Integer.MIN_VALUE;
+    private static boolean adaptive;
+    private static long traversalStart,lastHead;
 
     private final Class<?> collector,simple;
     private final VarHandle outside,transform,frustum,x,y,z,sx,sy,sz;
     private final VarHandle[] planes=new VarHandle[24];
     private final float[] snapshot=new float[24];
-    private final MethodHandle withinRange,box;
-    private final BiPredicate<Object,Object> inside,loose;
+    private final MethodHandle withinRange,box,rangeExact;
+    private final BiPredicate<Object,Object> inside,loose,range;
     private final BiConsumer<Object,Object> visit;
     private final ObjIntConsumer<Object> stamp;
+    private float rangeDistance;
 
     // Live only between the first and final queue flips of a capture.
     private CullReuse recording;
     private Object view,visitor,camera,expected;
     private boolean submit;
 
-    public static void linksChanged() { links++; }
-    public static void infoChanged() { builds++; }
+    private static boolean relevant(Object section) {
+        var getter=lastVisible;
+        if(getter==null||section==null)return true;
+        try {
+            return CullReuse.touched((int)getter.invokeExact(section),lastFrame);
+        } catch(Throwable e) {
+            if(e instanceof Error error&&!(e instanceof LinkageError))throw error;
+            lastVisible=null;
+            stats.precise=false;
+            return true;
+        }
+    }
+
+    /** Sodium links both sides, so the touched side of any new or removed link reports here. */
+    public static void linksChanged(Object section) {
+        if(relevant(section))links++;
+        else stats.linksIgnored++;
+    }
+    public static void infoChanged(Object section) {
+        if(relevant(section))builds++;
+        else stats.infoIgnored++;
+    }
+
+    /**
+     * findVisible HEAD. Starts the traversal clock, feeds the frame interval to the adaptive
+     * window and returns the occlusion flag to use. A frustum-only request from Sodium (user
+     * setting, spectator in a block) is always kept and pauses the adaptive window.
+     */
+    public static boolean occlusion(boolean requested) {
+        if(active==null)return requested;
+        long now=System.nanoTime();
+        traversalStart=now;
+        stats.occlusionCalls++;
+        if(!adaptive||!requested) {
+            if(lastHead!=0)stats.adaptive.interrupt();
+            lastHead=0;
+            return requested;
+        }
+        if(lastHead!=0)stats.adaptive.frame(now-lastHead);
+        lastHead=now;
+        return !stats.adaptive.frustumOnly();
+    }
 
     static Modules.State report(JsonObject entry,Modules.State state) { return stats.report(entry,state); }
 
@@ -88,6 +135,17 @@ public final class CullReuseHook {
                 MethodType.methodType(void.class,int.class)));
         withinRange=MethodHandles.privateLookupIn(culler,lookup).findStatic(culler,"isWithinRenderDistance",
                 MethodType.methodType(boolean.class,transformType,section,float.class));
+        rangeExact=withinRange.asType(MethodType.methodType(boolean.class,Object.class,Object.class,float.class));
+        // Same predicate the capture used, re-run with the moved camera of the filtered frame.
+        range=(view,node)->{
+            try {
+                return (boolean)rangeExact.invokeExact((Object)transform.get(view),node,rangeDistance);
+            } catch(RuntimeException|Error e) {
+                throw e;
+            } catch(Throwable e) {
+                throw new IllegalStateException("range test failed",e);
+            }
+        };
         box=lookup.findVirtual(viewport,"isBoxVisibleDirect",
                 MethodType.methodType(boolean.class,float.class,float.class,float.class,float.class));
     }
@@ -113,6 +171,21 @@ public final class CullReuseHook {
         before=links;
         section.getMethod("delete").invoke(empty);
         if(links==before)throw new IllegalStateException("missing delete hook");
+        // Optional: touched-only invalidation. Any doubt leaves the global counters in charge.
+        try {
+            var getter=MethodHandles.lookup().findVirtual(section,"getLastVisibleFrame",MethodType.methodType(int.class))
+                    .asType(MethodType.methodType(int.class,Object.class));
+            hook.stamp.accept(empty,123456789);
+            if((int)getter.invokeExact((Object)empty)==123456789) {
+                lastVisible=getter;
+                stats.precise=true;
+            }
+        } catch(Throwable e) {
+            if(e instanceof Error error&&!(e instanceof LinkageError))throw error;
+            System.err.println("Vesper engine: cullreuse touched-only invalidation unavailable: "+e);
+        }
+        adaptive=!"off".equalsIgnoreCase(System.getProperty("vesper.engine.cullreuse.adaptive","on"));
+        stats.adaptiveEnabled=adaptive;
         active=hook;
     }
 
@@ -131,6 +204,17 @@ public final class CullReuseHook {
 
     public static boolean layer(CullReuse cache,Object owner,boolean more,Object visitor,Object viewport,
                                 float distance,boolean occlusion,int frame) {
+        boolean result=layer0(cache,owner,more,visitor,viewport,distance,occlusion,frame);
+        // Final flip of this traversal (or replay): init plus BFS, without addNearbySections.
+        if(!result&&traversalStart!=0) {
+            stats.traversal.add(System.nanoTime()-traversalStart);
+            traversalStart=0;
+        }
+        return result;
+    }
+
+    private static boolean layer0(CullReuse cache,Object owner,boolean more,Object visitor,Object viewport,
+                                  float distance,boolean occlusion,int frame) {
         var hook=active;
         if(hook==null)return more;
         CullReuse.Action action;
@@ -149,6 +233,9 @@ public final class CullReuseHook {
                 return more;
             }
             if(hook.recording!=null)throw new IllegalStateException("overlapping cullers");
+            // Sodium stamps this frame onto every section the traversal touches, and a
+            // replay re-stamps all recorded ones; see CullReuse.touched.
+            lastFrame=frame;
             if(cache.layer!=0)cache.reset();
             cache.layer=more?1:0;
             action=hook.prepare(cache,owner,more,visitor,viewport,distance,occlusion,frame);
@@ -190,7 +277,8 @@ public final class CullReuseHook {
             cache.reset();
             return CullReuse.Action.FULL;
         }
-        var action=cache.begin(stats,frame,links,builds,cx,cy,cz,distance,occlusion,snapshot,viewport,inside,loose);
+        rangeDistance=distance;
+        var action=cache.begin(stats,frame,links,builds,cx,cy,cz,distance,occlusion,snapshot,viewport,inside,loose,range);
         if(action==CullReuse.Action.CAPTURE) {
             recording=cache;
             view=viewport;

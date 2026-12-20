@@ -1,0 +1,134 @@
+{
+ "rounds": 5,
+ "note": "Adaptive cullreuse (M5): only vesper.engine.cullreuse differs inside each off/on pair; every other engine module is explicit off. FPS Boost (setup fps-boost) and Sodium-only (lineups/sodium-only.json), creative fly and spin. Engagement in modules.cullreuse of vesper-engine.json: state=on, fullTraversals>0, captures>0, and framesFiltered+framesReused>0 (replays happened); rebuildsSpread>0 on fly (moves inside a section served without a full traversal); adaptive.hookCalls>0 and adaptive.windows>0 (occlusion window controller ran); traversalSamples>0 (traversal ms p50/p99 measured); windowsCullOff/adaptive.cullOffDecisions say how often frustum-only won. preciseInvalidation=true means touched-only invalidation was active.",
+ "configs": [
+  {
+   "name": "cullreuse-off",
+   "setup": "fps-boost",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": ["../../build/vesper-engine.jar"],
+   "props": {
+    "vesper.render": "off", "vesper.render.startup": "on", "vesper.bench.path": "fly",
+    "vesper.engine.regionscan": "off", "vesper.engine.cullreuse": "off", "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off", "vesper.engine.lightbudget": "off", "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off", "vesper.engine.renderstack": "off", "vesper.engine.frameclock": "off",
+    "vesper.engine.uploadbudget": "off", "vesper.engine.latencyprobe": "off", "vesper.engine.entityglow": "off",
+    "vesper.engine.vkvisibilityprobe": "off", "vesper.engine.environment": "off"
+   },
+   "note": "FPS Boost, creative fly, every module off"
+  },
+  {
+   "name": "cullreuse-on",
+   "setup": "fps-boost",
+   "baseline": "cullreuse-off",
+   "expect_on": ["cullreuse"],
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": ["../../build/vesper-engine.jar"],
+   "props": {
+    "vesper.render": "off", "vesper.render.startup": "on", "vesper.bench.path": "fly",
+    "vesper.engine.regionscan": "off", "vesper.engine.cullreuse": "on", "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off", "vesper.engine.lightbudget": "off", "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off", "vesper.engine.renderstack": "off", "vesper.engine.frameclock": "off",
+    "vesper.engine.uploadbudget": "off", "vesper.engine.latencyprobe": "off", "vesper.engine.entityglow": "off",
+    "vesper.engine.vkvisibilityprobe": "off", "vesper.engine.environment": "off"
+   },
+   "note": "FPS Boost, creative fly, cullreuse on (adaptive occlusion window on by default)"
+  },
+  {
+   "name": "cullreuse-spin-off",
+   "setup": "fps-boost",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": ["../../build/vesper-engine.jar"],
+   "props": {
+    "vesper.render": "off", "vesper.render.startup": "on", "vesper.bench.path": "spin",
+    "vesper.engine.regionscan": "off", "vesper.engine.cullreuse": "off", "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off", "vesper.engine.lightbudget": "off", "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off", "vesper.engine.renderstack": "off", "vesper.engine.frameclock": "off",
+    "vesper.engine.uploadbudget": "off", "vesper.engine.latencyprobe": "off", "vesper.engine.entityglow": "off",
+    "vesper.engine.vkvisibilityprobe": "off", "vesper.engine.environment": "off"
+   },
+   "note": "FPS Boost, spin, every module off"
+  },
+  {
+   "name": "cullreuse-spin-on",
+   "setup": "fps-boost",
+   "baseline": "cullreuse-spin-off",
+   "expect_on": ["cullreuse"],
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": ["../../build/vesper-engine.jar"],
+   "props": {
+    "vesper.render": "off", "vesper.render.startup": "on", "vesper.bench.path": "spin",
+    "vesper.engine.regionscan": "off", "vesper.engine.cullreuse": "on", "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off", "vesper.engine.lightbudget": "off", "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off", "vesper.engine.renderstack": "off", "vesper.engine.frameclock": "off",
+    "vesper.engine.uploadbudget": "off", "vesper.engine.latencyprobe": "off", "vesper.engine.entityglow": "off",
+    "vesper.engine.vkvisibilityprobe": "off", "vesper.engine.environment": "off"
+   },
+   "note": "FPS Boost, spin, cullreuse on"
+  },
+  {
+   "name": "cullreuse-sodium-off",
+   "setup_file": "lineups/sodium-only.json",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": ["../../build/vesper-engine.jar"],
+   "props": {
+    "vesper.render": "off", "vesper.render.startup": "on", "vesper.bench.path": "fly",
+    "vesper.engine.regionscan": "off", "vesper.engine.cullreuse": "off", "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off", "vesper.engine.lightbudget": "off", "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off", "vesper.engine.renderstack": "off", "vesper.engine.frameclock": "off",
+    "vesper.engine.uploadbudget": "off", "vesper.engine.latencyprobe": "off", "vesper.engine.entityglow": "off",
+    "vesper.engine.vkvisibilityprobe": "off", "vesper.engine.environment": "off"
+   },
+   "note": "Fabric API + Sodium, creative fly, every module off"
+  },
+  {
+   "name": "cullreuse-sodium-on",
+   "setup_file": "lineups/sodium-only.json",
+   "baseline": "cullreuse-sodium-off",
+   "expect_on": ["cullreuse"],
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": ["../../build/vesper-engine.jar"],
+   "props": {
+    "vesper.render": "off", "vesper.render.startup": "on", "vesper.bench.path": "fly",
+    "vesper.engine.regionscan": "off", "vesper.engine.cullreuse": "on", "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off", "vesper.engine.lightbudget": "off", "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off", "vesper.engine.renderstack": "off", "vesper.engine.frameclock": "off",
+    "vesper.engine.uploadbudget": "off", "vesper.engine.latencyprobe": "off", "vesper.engine.entityglow": "off",
+    "vesper.engine.vkvisibilityprobe": "off", "vesper.engine.environment": "off"
+   },
+   "note": "Fabric API + Sodium, creative fly, cullreuse on"
+  },
+  {
+   "name": "cullreuse-sodium-spin-off",
+   "setup_file": "lineups/sodium-only.json",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": ["../../build/vesper-engine.jar"],
+   "props": {
+    "vesper.render": "off", "vesper.render.startup": "on", "vesper.bench.path": "spin",
+    "vesper.engine.regionscan": "off", "vesper.engine.cullreuse": "off", "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off", "vesper.engine.lightbudget": "off", "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off", "vesper.engine.renderstack": "off", "vesper.engine.frameclock": "off",
+    "vesper.engine.uploadbudget": "off", "vesper.engine.latencyprobe": "off", "vesper.engine.entityglow": "off",
+    "vesper.engine.vkvisibilityprobe": "off", "vesper.engine.environment": "off"
+   },
+   "note": "Fabric API + Sodium, spin, every module off"
+  },
+  {
+   "name": "cullreuse-sodium-spin-on",
+   "setup_file": "lineups/sodium-only.json",
+   "baseline": "cullreuse-sodium-spin-off",
+   "expect_on": ["cullreuse"],
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": ["../../build/vesper-engine.jar"],
+   "props": {
+    "vesper.render": "off", "vesper.render.startup": "on", "vesper.bench.path": "spin",
+    "vesper.engine.regionscan": "off", "vesper.engine.cullreuse": "on", "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off", "vesper.engine.lightbudget": "off", "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off", "vesper.engine.renderstack": "off", "vesper.engine.frameclock": "off",
+    "vesper.engine.uploadbudget": "off", "vesper.engine.latencyprobe": "off", "vesper.engine.entityglow": "off",
+    "vesper.engine.vkvisibilityprobe": "off", "vesper.engine.environment": "off"
+   },
+   "note": "Fabric API + Sodium, spin, cullreuse on"
+  }
+ ]
+}

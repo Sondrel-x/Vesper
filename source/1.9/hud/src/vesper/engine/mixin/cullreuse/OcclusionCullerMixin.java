@@ -8,6 +8,7 @@ import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Coerce;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import vesper.engine.CullReuse;
 import vesper.engine.CullReuseHook;
 
@@ -15,6 +16,14 @@ import vesper.engine.CullReuseHook;
 @Mixin(targets="net.caffeinemc.mods.sodium.client.render.chunk.occlusion.OcclusionCuller",remap=false)
 abstract class OcclusionCullerMixin {
     @Unique private final CullReuse vesper$cullCache=new CullReuse();
+
+    // findVisible(visitor, viewport, float searchDistance, boolean useOcclusionCulling, int frame):
+    // the only boolean argument. Starts the traversal clock and applies the adaptive window's
+    // frustum-only choice (Sodium's own option). Runs before init, so the whole call sees it.
+    @ModifyVariable(method="findVisible",at=@At("HEAD"),argsOnly=true,ordinal=0,require=0,expect=0)
+    private boolean vesper$occlusion(boolean occlusion) {
+        return CullReuseHook.occlusion(occlusion);
+    }
 
     // Leave init, the camera section, and the final addNearbySections to Sodium.
     @ModifyExpressionValue(method="findVisible",at=@At(value="INVOKE",
