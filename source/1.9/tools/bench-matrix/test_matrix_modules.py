@@ -140,7 +140,7 @@ class Validation(unittest.TestCase):
                      "configs-compatbench-vulkan-fpsboost.json", "configs-benchharness.json", "configs-uploadbudget.json",
                      "configs-latencyprobe.json", "configs-environment.json", "configs-vulkanram.json",
                      "configs-uploadbudget-heavy.json", "configs-latencyprobe-4arm.json", "configs-fpsboost-tail.json",
-                     "configs-nextcampaign.json", "configs-benchcreative.json"):
+                     "configs-nextcampaign.json"):
             spec = json.loads((HERE / name).read_text(encoding="utf-8"))
             for cfg in matrix.apply_expectations(spec["configs"], spec.get("expectations", {})):
                 self.assertEqual(matrix.validate_config(cfg), [], f"{name}: {cfg['name']}")

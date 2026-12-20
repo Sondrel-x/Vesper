@@ -410,6 +410,8 @@ def main():
         else:
             argv.append(sys.argv[i + 1]); i += 1
     a = ap.parse_args(argv)
+    if not a.world and a.make_world is None and any(x.startswith("vesper.bench.auto=") for x in a.prop):
+        ap.error("vesper.bench.auto requires --world or --make-world for isolated creative setup")
 
     spec = SETUPS[a.setup]
     if a.setup_file:

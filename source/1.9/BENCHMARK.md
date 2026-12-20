@@ -138,11 +138,18 @@ copies. Source saves, default world rules, cheats and ordinary profiles stay unc
 
 For a wet spawn the tester starts flying at Y = max(150, spawn Y + 24).
 The last CSV fields are `gamemode,startInWater,died`. A rescued start records
-`creative,true,false`. Death, losing creative or entering water aborts the attempt
+`creative,true,false`. Death, losing creative or entering water during sampling aborts the attempt
 without a timing sample. See status.txt and the runner log for the rejection.
 New HUD matrix attempts require creative and no death. Analysis rechecks archived
 rows and retains legacy short rows whose player status was never recorded.
 
-Use normal matrix configs for verification. configs-benchcreative.json is a reserved
-pair following configs-benchharness.json. No benchcreative engine module is registered,
-so module validation will reject that pair. Neither arm disables tester safety.
+Automated runs require --world or --make-world. The runner rejects an auto
+timer without a managed save before launching. If a dry spawn falls into water
+before sampling, the tester gets one rescue and restarts settling and warm-up.
+
+--make-world saves the creative tester, potentially hovering after rescue.
+A copy can therefore start airborne even when startInWater is false (no new
+rescue). Keep these templates for benchmarks only. Rebaseline both arms on
+the same template and verify matching starting positions and rescue status.
+The creative HUD and inventory change the workload, and a Y=150 rescue
+changes the view. Do not pool these results with older survival baselines.

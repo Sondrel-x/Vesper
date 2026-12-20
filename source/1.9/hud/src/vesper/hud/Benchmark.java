@@ -27,7 +27,7 @@ public final class Benchmark{
     private static boolean f3,previousF3;
     private static Random particles;
     private static double x,feet,eye,z;
-    private static class_490 inventory;
+    private static class_437 inventory;
     private static long transition,peak;
     private static final List<Long> opens=new ArrayList<>(),closes=new ArrayList<>();
     private static long spawn,started,sampleStart,last,heapSum,heapMax,gcCount,gcMs;
@@ -137,6 +137,14 @@ public final class Benchmark{
             if(failed||p!=tester||!local(mc)||!p.method_5805()){
                 reject(mc,"setup failed, disconnected or died");return;
             }
+            // A dry first tick can precede a fall into the ocean. Restart settling
+            // and warm-up once, never move the player during a measured sample.
+            if(prepared&&!wet&&!measuring&&creative(mc)&&water(p)){
+                if(running())cancel();
+                waiting=false;pending=true;prepared=false;spawn=now;
+                prepare(mc,p);
+                return;
+            }
             if(!prepared||!creative(mc)||water(p)||(wet&&p.method_23318()<149)){
                 if(running()||waiting||now-spawn>15*SECOND)reject(mc,"creative or dry start lost");
                 return;
@@ -148,6 +156,9 @@ public final class Benchmark{
             if(now-spawn>=AUTO*SECOND)start();
             return;
         }
+        if(menus&&inventory instanceof class_490&&mc.field_1755 instanceof class_481)
+            inventory=mc.field_1755; // deferred switch on the next tick
+        if(TEST_SAVE!=null&&menus&&mc.field_1755!=inventory){reject(mc,"unexpected menu screen");return;}
         if(p==null||p!=owner.get()||((spin||menus||fly||!scene.isEmpty())&&!local(mc))||(menus&&mc.field_1755!=inventory)){cancel();return;}
         long elapsed=now-started;
         if(spin){p.method_36456(yaw+(float)(elapsed*18.0/SECOND));p.method_36457(0);}
@@ -215,6 +226,8 @@ public final class Benchmark{
         transition=now;peak=0;
         inventory=inventory==null?new class_490(mc.field_1724):null;
         mc.method_1507(inventory);
+        // InventoryScreen can switch to CreativeInventoryScreen during init.
+        if(inventory!=null&&mc.field_1755 instanceof class_481)inventory=mc.field_1755;
     }
     private static String spikes(List<Long> samples){
         if(samples.isEmpty())return ",";
