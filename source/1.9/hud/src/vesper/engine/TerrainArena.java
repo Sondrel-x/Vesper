@@ -18,6 +18,7 @@ final class TerrainArena {
     record Handle(long generation, Range vertices, Range indices) {}
     private record Pending(long serial, Handle handle) {}
 
+    private final Thread owner = Thread.currentThread();
     private final Pool vertices, indices;
     // Identity also rejects foreign arenas and reconstructed handles.
     private final Set<Handle> live = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -30,7 +31,13 @@ final class TerrainArena {
         indices = new Pool(indexCapacity, indexAlignment);
     }
 
+    private void checkOwner() {
+        if (Thread.currentThread() != owner)
+            throw new IllegalStateException("TerrainArena accessed outside its creating thread");
+    }
+
     Optional<Handle> allocate(long vertexBytes, long indexBytes) {
+        checkOwner();
         if (generation == Long.MAX_VALUE) return Optional.empty();
         Range v = vertices.find(vertexBytes);
         if (v == null) return Optional.empty();
@@ -44,23 +51,28 @@ final class TerrainArena {
     }
 
     boolean isLive(Handle h) {
+        checkOwner();
         return live.contains(h);
     }
 
     boolean retire(Handle h, long lastUse) {
+        checkOwner();
         if (lastUse < 0 || !live.remove(h)) return false;
         defer(h, lastUse);
         return true;
     }
 
     boolean reset(long lastUse) {
+        checkOwner();
         if (lastUse < 0) return false;
         for (Handle h : live) defer(h, lastUse);
         live.clear();
         return true;
     }
 
+    /** All submissions through serial must be finished, even if fences signal out of order. */
     void complete(long serial) {
+        checkOwner();
         if (serial <= completed) return;
         completed = serial;
         while (!pending.isEmpty() && pending.peek().serial <= completed)

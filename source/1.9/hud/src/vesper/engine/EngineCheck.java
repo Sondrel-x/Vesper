@@ -68,6 +68,7 @@ public final class EngineCheck{
             EntityGlowCheck.run(plugin);
             FrameClockCheck.run(plugin);
             UploadBudgetCheck.run(plugin);
+            TerrainArenaCheck.run();
             LatencyProbeCheck.run();
             EngineConfigCheck.run();
             ProfileCheck.run(plugin);

@@ -10,6 +10,12 @@ final class TerrainArenaCheck {
     }
 
     public static void main(String[] args) {
+        run();
+        System.out.println("TerrainArenaCheck OK");
+    }
+
+    static void run() {
+        checkOwner();
         long max = Long.MAX_VALUE;
         TerrainArena huge = new TerrainArena(max, 8, max, 3);
         check(huge.allocate(-1, 1).isEmpty() && huge.allocate(1, 0).isEmpty());
@@ -37,7 +43,28 @@ final class TerrainArenaCheck {
         a.allocate(12, 12).orElseThrow();
 
         for (int seed = 0; seed < 16; seed++) simulate(seed);
-        System.out.println("TerrainArenaCheck OK");
+    }
+
+    private static void checkOwner() {
+        TerrainArena arena = new TerrainArena(1, 1, 1, 1);
+        Handle h = arena.allocate(1, 1).orElseThrow();
+        var probe = new java.util.concurrent.FutureTask<Boolean>(() -> {
+            try {
+                arena.retire(h, 0);
+                return false;
+            } catch (IllegalStateException expected) {
+                return true;
+            }
+        });
+        new Thread(probe).start();
+        try {
+            check(probe.get() && arena.isLive(h));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(e);
+        } catch (java.util.concurrent.ExecutionException e) {
+            throw new AssertionError(e);
+        }
     }
 
     // Each payload byte stores its final submission, or MAX while mapped.
