@@ -40,7 +40,9 @@ public final class UploadBudgetCheck {
         var q=new ConcurrentLinkedDeque<Integer>();
         int[] next={0};
         for(int i=0;i<64;i++)q.add(i);
+        int[] calls={0};
         Runnable upload=()->{
+            calls[0]++;
             Object item;
             while((item=b.poll(d,q))!=null)check(item.equals(next[0]++));
             now[0]+=UploadBudget.LIMIT_NS/2;
@@ -48,6 +50,7 @@ public final class UploadBudgetCheck {
         for(int frame=1;frame<=4;frame++) {
             b.run(d,frame,upload);
             check(next[0]==frame*16);
+            check(calls[0]==frame*2-1);
             long deferred=b.uploadsDeferred;
             b.run(d,frame,upload);
             check(next[0]==frame*16&&deferred==b.uploadsDeferred);
@@ -55,7 +58,8 @@ public final class UploadBudgetCheck {
         }
         // All original sections progress even with continuous arrivals.
         check(b.sectionsAdmittedLate==48&&b.uploadsDeferred==96&&b.pending==48);
-        check(b.maxFrameUploadNs==UploadBudget.LIMIT_NS*3/2);
+        check(b.maxFrameUploadNs==UploadBudget.LIMIT_NS);
+        check(b.maxFrameSections==16&&b.worstFrameSections==16);
         check(b.poll(d,q).equals(64)); // Unscoped cleanup is unrestricted.
         next[0]++;
         b.run(d,0,upload);
@@ -68,15 +72,36 @@ public final class UploadBudgetCheck {
         check(q.isEmpty()&&b.urgentDrains==1&&b.pending==0);
         for(int i=160;i<225;i++)q.add(i);
         b.run(d,5,upload);
-        check(q.isEmpty()&&b.pressureDrains==1&&b.peakPending==65);
+        check(q.size()==65&&b.pressureDrains==0&&b.peakPending==65);
+        check(b.maxFrameSections==32&&b.worstFrameSections==32);
         q.add(225);
         d.directResult();
         b.run(d,5,upload);
         check(q.isEmpty()&&b.urgentDrains==2);
-        b.run(d,5,()->{});
-        check(b.failed);
-        for(int i=226;i<240;i++)q.add(i);
+        // Time can close admission before the count limit on a second call.
+        b.run(d,6,()->{ upload.run(); now[0]+=UploadBudget.LIMIT_NS; });
+        q.add(226);
         b.run(d,6,upload);
+        check(q.size()==1&&b.pending==1);
+        b.run(d,7,upload);
+        check(q.isEmpty()&&b.pending==0);
+        // A fresh 97-result burst gets nine extra slots, once per frame.
+        for(int i=227;i<324;i++)q.add(i);
+        b.run(d,8,upload);
+        check(q.size()==72&&b.pending==72&&b.pressureDrains==1);
+        long deferred=b.uploadsDeferred;
+        b.run(d,8,upload);
+        check(q.size()==72&&b.uploadsDeferred==deferred&&b.peakPending==81);
+        for(int f=9;f<=13;f++)b.run(d,f,upload);
+        check(q.isEmpty()&&next[0]==324);
+        for(int i=324;i<484;i++)q.add(i);
+        b.run(d,14,upload);
+        check(q.size()==128&&b.pressureDrains==2);
+        b.run(d,15,()->{ now[0]+=UploadBudget.LIMIT_NS; upload.run(); });
+        check(q.size()==112&&b.pressureDrains==2);
+        b.run(d,16,()->{});
+        check(b.failed);
+        b.run(d,17,upload);
         check(q.isEmpty());
     }
 }

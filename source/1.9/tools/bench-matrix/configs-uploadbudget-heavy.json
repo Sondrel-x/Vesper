@@ -25,7 +25,8 @@
     "vesper.engine.frameclock": "off",
     "vesper.engine.entityglow": "off",
     "vesper.engine.uploadbudget": "off",
-    "vesper.engine.latencyprobe": "off"
+    "vesper.engine.latencyprobe": "off",
+    "vesper.engine.environment": "off"
    }
   },
   {
@@ -51,12 +52,11 @@
     "vesper.engine.frameclock": "off",
     "vesper.engine.entityglow": "off",
     "vesper.engine.uploadbudget": "on",
-    "vesper.engine.latencyprobe": "off"
+    "vesper.engine.latencyprobe": "off",
+    "vesper.engine.environment": "off"
    },
    "baseline": "sodium-only-uploadbudget-off",
-   "expect_on": [
-    "uploadbudget"
-   ]
+   "expect": "uploadbudget"
   },
   {
    "name": "fps-boost-preset-uploadbudget-off",
@@ -81,7 +81,8 @@
     "vesper.engine.frameclock": "off",
     "vesper.engine.entityglow": "off",
     "vesper.engine.uploadbudget": "off",
-    "vesper.engine.latencyprobe": "off"
+    "vesper.engine.latencyprobe": "off",
+    "vesper.engine.environment": "off"
    }
   },
   {
@@ -107,12 +108,25 @@
     "vesper.engine.frameclock": "off",
     "vesper.engine.entityglow": "off",
     "vesper.engine.uploadbudget": "on",
-    "vesper.engine.latencyprobe": "off"
+    "vesper.engine.latencyprobe": "off",
+    "vesper.engine.environment": "off"
    },
    "baseline": "fps-boost-preset-uploadbudget-off",
+   "expect": "uploadbudget"
+  }
+ ],
+ "expectations": {
+  "uploadbudget": {
    "expect_on": [
     "uploadbudget"
+   ],
+   "counters": [
+    "uploadsDeferred",
+    "pressureDrains",
+    "peakPendingUploads",
+    "maxFrameSections",
+    "worstFrameSections"
    ]
   }
- ]
+ }
 }
