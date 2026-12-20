@@ -25,6 +25,8 @@ public final class UploadBudget {
     // Keep backlog counts local to the manager, without retaining old worlds.
     public static final class Drain {
         private int remaining, late;
+        private final long[] deferredAt=new long[MAX_PENDING];
+        private int oldest;
         private boolean more;
         private boolean urgent, classified;
 
@@ -60,6 +62,9 @@ public final class UploadBudget {
             d.remaining--;
             admitted++;
             if(d.late>0) {
+                if(pool!=null&&d.deferredAt[d.oldest]!=0)
+                    pool.maxWaitFrames=Math.max(pool.maxWaitFrames,pool.sequence-d.deferredAt[d.oldest]);
+                d.oldest=(d.oldest+1)%MAX_PENDING;
                 d.late--;
                 sectionsAdmittedLate++;
             }
@@ -67,7 +72,14 @@ public final class UploadBudget {
         return result;
     }
 
+    private FramePool pool;
+    private long admittedAtStart;
+
     void run(Drain d,long stamp,Runnable original) {
+        run(d,stamp,original,FrameClock.shared());
+    }
+
+    void run(Drain d,long stamp,Runnable original,FramePool shared) {
         if(stamp==0||failed||current!=null) {
             original.run();
             return;
@@ -75,7 +87,9 @@ public final class UploadBudget {
         if(frame!=stamp) {
             frame=stamp;
             spent=0;
+            admittedAtStart=admitted;
         }
+        pool=shared;
         current=d;
         long start=time.getAsLong();
         try {
@@ -84,7 +98,9 @@ public final class UploadBudget {
             if(flush)urgentDrains++;
             while(true) {
                 d.queue=null;
-                d.remaining=flush?Integer.MAX_VALUE:spent<LIMIT_NS?BATCH:0;
+                // Always grant the first local batch, even if node sync ran first.
+                boolean blocked=pool!=null&&admitted>admittedAtStart&&pool.remaining(start)==0;
+                d.remaining=flush?Integer.MAX_VALUE:spent<LIMIT_NS&&!blocked?BATCH:0;
                 d.more=false;
                 original.run();
                 repeat=true;
@@ -100,7 +116,8 @@ public final class UploadBudget {
                     pending=0;
                     break;
                 }
-                if(spent<LIMIT_NS)continue;
+                boolean localRoom=spent<LIMIT_NS;
+                if(localRoom&&(pool==null||admitted==admittedAtStart||pool.remaining(now)>0))continue;
                 // Only the render thread removes items. Workers append behind
                 // the surviving deferred prefix represented by d.late.
                 int depth=d.queue.size();
@@ -110,6 +127,9 @@ public final class UploadBudget {
                     flush=true;
                     continue;
                 }
+                if(localRoom&&depth>0)pool.uploadStops++;
+                for(int i=d.late;i<depth;i++)
+                    d.deferredAt[(d.oldest+i)%MAX_PENDING]=pool==null?0:pool.sequence;
                 pending=depth;
                 uploadsDeferred+=Math.max(0,depth-d.late);
                 d.late=depth;
@@ -121,6 +141,7 @@ public final class UploadBudget {
         } finally {
             repeat=false;
             current=null;
+            pool=null;
             d.queue=null;
         }
     }

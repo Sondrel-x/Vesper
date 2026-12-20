@@ -19,6 +19,8 @@ public final class Modules{
         new Module("uploadbudget","Sodium completed upload budget",Set.of("vulkanmod","nvidium"),false,Optional.empty()),
         new Module("latencyprobe","Input and packet latency (observe only)",Set.of(),false,Optional.empty()),
         new Module("entityglow","Per-pass entity outline check",Set.of(),false,Optional.empty()),
+        new Module("framepool","Shared terrain work budget",Set.of("vulkanmod","nvidium"),false,Optional.empty()),
+        new Module("particlewrite","Vanilla billboard vertex writes",Set.of("immediatelyfast","particle_core","particlecore","iris","sodium","vulkanmod","nvidium","optifabric","canvas"),false,Optional.empty()),
         new Module(VkVisibilityProbe.ID,"VulkanMod section visibility (observe only)",Set.of(),false,Optional.empty()),
         new Module(Environment.ID,"Environment profile overrides (startup record)",Set.of(),false,Optional.empty())
     );
@@ -47,6 +49,8 @@ public final class Modules{
     /** The game's decision: rules below, then each module's version adapters (before any mixin is selected). */
     public static State state(Module m){
         State result=state(m,id->FabricLoader.getInstance().isModLoaded(id));
+        if(result.on()&&m.id().equals("particlewrite")&&!Environment.installedVersion("minecraft").orElse("").equals("1.21.11"))
+            return new State(false,"requires Minecraft 1.21.11");
         if(result.on()&&m.id().equals("uploadbudget")){
             // Hooks target Sodium 0.8.12's RenderSectionManager; any other build stays off.
             String v=Environment.installedVersion("sodium").orElse("");

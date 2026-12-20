@@ -51,7 +51,7 @@ final class FarBudget {
             return stock;
         }
         // Verify both optional injections on this traverser before changing any allowance.
-        int limit=choose(stock,now,playing&&paired);
+        int limit=choose(stock,now,playing&&paired,FrameClock.shared());
         sync=0;
         traversals++;
         if(bench)benchTraversals++;
@@ -65,7 +65,7 @@ final class FarBudget {
         return limit;
     }
 
-    private int choose(int stock,long now,boolean playing) {
+    int choose(int stock,long now,boolean playing,FramePool pool) {
         long dt=now-previous;
         previous=now;
         if(!playing||!sampling||dt<=0||dt>=250*MS) {
@@ -91,6 +91,7 @@ final class FarBudget {
             return stock;
         }
         int limit=pressure==0?stock:Math.min(stock,pressure==3?8:24);
+        if(pool!=null)limit=pool.distant(limit,now);
         if(limit<stock) {
             if(streak++==0)firstCut=now;
             maxStreak=Math.max(maxStreak,streak);

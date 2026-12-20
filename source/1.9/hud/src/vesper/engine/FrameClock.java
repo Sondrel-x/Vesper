@@ -4,9 +4,8 @@ import com.google.gson.JsonObject;
 import java.util.concurrent.atomic.LongAdder;
 
 /**
- * Observe-only shared frame clock. Measures, per rendered frame, how much render-thread time the
- * work that the budgets govern actually costs, so a later shared pool can be sized from real p99s.
- * It never changes a budget, a queue or a return value. Only the thread that installed it (the
+ * Observes by default. -Dvesper.engine.framepool=on additionally coordinates the two
+ * installed terrain budgets using separate union accounting. Only the installing thread (the
  * render thread) is measured; other threads (the integrated server's batcher and light queue) are
  * counted as offThreadCalls and ignored.
  *
@@ -35,7 +34,28 @@ public final class FrameClock {
     }
 
     static void install() {
-        active=new FrameClock(Thread.currentThread());
+        var c=new FrameClock(Thread.currentThread());
+        if(Modules.STARTUP.get("framepool").on())
+            c.pool=new FramePool(Integer.getInteger("vesper.targetFps",60));
+        active=c;
+    }
+
+    private FramePool pool;
+
+    static Modules.State poolReport(JsonObject out,Modules.State state) {
+        var c=active;
+        if(c==null||c.failure!=null||c.pool==null||UploadBudget.LIVE.failed||!FarBudgetHook.controlsTerrain())
+            return new Modules.State(false,"terrain hooks unavailable");
+        c.pool.report(out);
+        return c.pool.uploadStops>0||c.pool.farCuts>0 ? state :
+                new Modules.State(false,"no shared budget decisions");
+    }
+
+    static FramePool shared() {
+        var c=active;
+        if(c==null||c.pool==null||c.failure!=null||c.owner!=Thread.currentThread()
+                ||!UploadBudget.LIVE.seen||UploadBudget.LIVE.failed||!FarBudgetHook.controlsTerrain())return null;
+        return c.pool;
     }
 
     static long uploadFrame() {
@@ -93,6 +113,7 @@ public final class FrameClock {
         // A span still open at a frame boundary lost its closing call (an exception unwound it). Drop it.
         java.util.Arrays.fill(spend,0);
         java.util.Arrays.fill(open,false);
+        if(pool!=null)pool.rollover(frameStart,now);
         frameStart=now;
     }
 
@@ -103,12 +124,15 @@ public final class FrameClock {
     void begin(int consumer,long now,Thread thread) {
         if(thread!=owner) { offThreadCalls.increment(); return; }
         if(consumer!=UPLOAD||!UploadBudget.repeatedPass())calls[consumer]++;
+        if(pool!=null)pool.span(consumer,now,true);
         open[consumer]=true;
         since[consumer]=now;
     }
 
     void end(int consumer,long now,Thread thread) {
-        if(thread!=owner||!open[consumer])return;
+        if(thread!=owner)return;
+        if(pool!=null)pool.span(consumer,now,false);
+        if(!open[consumer])return;
         open[consumer]=false;
         if(now>since[consumer])spend[consumer]+=now-since[consumer];
     }

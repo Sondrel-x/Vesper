@@ -47,7 +47,7 @@ public final class EngineMixinPlugin implements IMixinConfigPlugin{
     }
     @Override public String getRefMapperConfig(){return null;}
     @Override public void acceptTargets(Set<String> mine,Set<String> others){}
-    @Override public List<String> getMixins(){return null;}
+    @Override public List<String> getMixins(){return states.get("particlewrite").on()?List.of("particlewrite.BillboardMixin"):List.of();}
     @Override public void preApply(String t,ClassNode c,String n,IMixinInfo i){}
     @Override public void postApply(String t,ClassNode c,String n,IMixinInfo i){}
 }
