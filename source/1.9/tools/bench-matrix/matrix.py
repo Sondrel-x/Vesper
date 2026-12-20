@@ -32,7 +32,7 @@ expect_on, is rejected before any run starts, so an "on" arm can never pass with
 "expect": "<key>" copies expect_on / allow_off from the configs file's top-level "expectations" (one entry per lineup).
 Otherwise the run is marked "failed (engine modules)" with the reasons.
 """
-import argparse, json, os, re, shutil, subprocess, sys, time
+import argparse, csv, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -114,6 +114,16 @@ def command(cfg, world, hud, seconds, label, flags):
     cmd += [str(x) for x in cfg.get("runner_args", [])]  # e.g. ["--collector", "low-latency"]
     return cmd
 
+def unsafe_player(out, require=False):
+    """New attempts need positive evidence. Keep historical pre-guard rows readable."""
+    path = Path(out) / "benchmark-rows.csv"
+    if not path.exists(): return require
+    with path.open(encoding="utf-8") as stream:
+        rows = [row for row in csv.reader(stream) if row and row[0] != "time"]
+    return (require and not rows) or any(
+        row[-3:] not in (["creative", "true", "false"], ["creative", "false", "false"])
+        for row in rows if require or len(row) >= 29)
+
 def run_one(cfg, rnd, batch, args, flags):
     label = f"{args.tag}-{cfg['name']}"
     cmd = command(cfg, args.world, args.hud, args.seconds, label, flags)
@@ -156,6 +166,9 @@ def run_one(cfg, rnd, batch, args, flags):
     res = {"status": status, "exit": proc.returncode, "dir": str(saved) if saved else None, "out": str(out),
            "seconds": round(time.time() - t0), "engine": engine_summary(out / "vesper-engine.json")}
     if status == "valid":
+        if not cfg.get("no_hud") and unsafe_player(out, require=True):
+            res.update(status="invalid", reasons=["missing creative confirmation or player died"])
+            return res
         problems = check_modules(cfg, out / "vesper-engine.json", t0)
         if problems:  # the engine build cannot produce this config's A/B: retrying would not help
             res.update(status="failed (engine modules)", reasons=problems)

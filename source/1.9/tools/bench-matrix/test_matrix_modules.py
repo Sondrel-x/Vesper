@@ -73,7 +73,7 @@ class Checks(unittest.TestCase):
 class Validation(unittest.TestCase):
     def test_laptop_campaign_plans(self):
         # Exercise the actual round rotation without launching the runner.
-        for campaign, count in (("vulkanram", 6), ("uploadbudget-heavy", 4),
+        for campaign, count in (("vulkanram", 7), ("vkvisibilityprobe", 2), ("uploadbudget-heavy", 4),
                                 ("latencyprobe-4arm", 4), ("fpsboost-tail", 4), ("nextcampaign", 2)):
             path = HERE / f"configs-{campaign}.json"
             spec = json.loads(path.read_text())
@@ -86,7 +86,11 @@ class Validation(unittest.TestCase):
                     self.assertIn(cfg["baseline"], names)
                 if campaign != "nextcampaign":
                     self.assertTrue((HERE / cfg["setup_file"]).is_file())
-                self.assertIn("--mod-jar", matrix.command(cfg, "world", None, 200, "plan", "--setup-file"))
+                cmd = matrix.command(cfg, "world", None, 200, "plan", "--setup-file")
+                if cfg["name"] == "vulkan-fly-noengine":
+                    self.assertEqual(matrix.check_modules(cfg, Path("absent-report.json")), [])
+                    self.assertTrue(cfg["hud"].endswith("vesper-hud-noengine.jar"))
+                self.assertEqual("--mod-jar" in cmd, cfg["name"] != "vulkan-fly-noengine")
             with tempfile.TemporaryDirectory() as batch, patch("sys.argv", [
                     "matrix.py", "--configs", str(path), "--world", "world", "--batch", batch,
                     "--hud", "", "--gap", "0"]), patch.object(matrix, "keep_awake"), \
@@ -116,6 +120,9 @@ class Validation(unittest.TestCase):
         # only in their module switches and keep the new modules off.
         spec = json.loads((HERE / "configs-vulkanram.json").read_text(encoding="utf-8"))
         for cfg in spec["configs"]:
+            if cfg["name"] == "vulkan-fly-noengine":
+                self.assertFalse(matrix.toggled_modules(cfg))
+                continue
             self.assertEqual(cfg["props"]["vesper.engine.uploadbudget"], "off", cfg["name"])
             self.assertEqual(cfg["props"]["vesper.engine.latencyprobe"], "off", cfg["name"])
             self.assertNotIn("vesper.engine.environment", cfg["props"], cfg["name"])
@@ -227,7 +234,7 @@ class Archive(unittest.TestCase):
             if write_saved:
                 (saved / "vesper-engine.json").write_text(doc)
                 if stale: old = time.time() - 3600; os.utime(saved / "vesper-engine.json", (old, old))
-            (saved / "benchmark-rows.csv").write_text("x\n")
+            (saved / "benchmark-rows.csv").write_text("x,creative,false,false\n")
             return types.SimpleNamespace(stdout=f"Saved results to {saved}\n", stderr="", returncode=0)
         class Dummy:
             def __init__(self, *a, **k): pass
@@ -265,6 +272,27 @@ class Validity(unittest.TestCase):
         cls.rl = importlib.util.module_from_spec(spec); spec.loader.exec_module(cls.rl)
     def row(self, path, avg, low1, low01, med):
         return f"2026-12-18T10:00:00,{avg},{low1},{low01},9000,balanced,custom,4.00,{med},20.000,60.000,3,40,900,1200,lbl,{path},render=off,0.8.12"
+    def test_player_guard(self):
+        import analyze
+        with tempfile.TemporaryDirectory() as tmp:
+            batch = Path(tmp)
+            (batch / "state.json").write_text(json.dumps({"runs": [
+                {"config": "test", "status": "valid", "out": tmp}]}))
+            rows = batch / "benchmark-rows.csv"
+            prefix = self.row("fly", 140, 70, 18, 150) + ",,,,,,,opengl,"
+            for values, invalid in (("creative,true,false", False), ("creative,false,false", False),
+                                    ("survival,false,false", True), ("creative,false,true", True)):
+                rows.write_text(prefix + values)
+                header = self.HEADER + ",open,max_open,close,max_close,count,scene,backend,gamemode,startInWater,died"
+                self.assertEqual(bool(self.rl.validity(header, prefix + values)), invalid)
+                self.assertEqual(matrix.unsafe_player(batch, require=True), invalid)
+                state, data = analyze.collect(batch)
+                self.assertEqual(state["runs"][0]["status"] == "invalid", invalid)
+                self.assertEqual("test" in data, not invalid)
+            rows.write_text("legacy")
+            self.assertTrue(matrix.unsafe_player(batch, require=True))
+            self.assertFalse(matrix.unsafe_player(batch))
+
     def test_fly_hitches_valid(self):
         self.assertEqual(self.rl.validity(self.HEADER, self.row("fly", 140, 70, 18, 150)), [])
     def test_spin_keeps_strict_rule(self):

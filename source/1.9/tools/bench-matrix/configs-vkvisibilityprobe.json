@@ -1,0 +1,66 @@
+{
+ "rounds": 10,
+ "note": "FPS Boost defaults with the VulkanMod lineup and Sodium exclusions. Check state=on, targetReady=true, updates>0 and frames>0 in modules.vkvisibilityprobe.",
+ "configs": [
+  {
+   "name": "vkvisibilityprobe-off",
+   "setup_file": "lineups/vulkan-preset.json",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.frameclock": "off",
+    "vesper.engine.entityglow": "off",
+    "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off",
+    "vesper.engine.environment": "off",
+    "vesper.engine.vkvisibilityprobe": "off"
+   },
+   "setup": "fps-boost"
+  },
+  {
+   "name": "vkvisibilityprobe-on",
+   "setup_file": "lineups/vulkan-preset.json",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "baseline": "vkvisibilityprobe-off",
+   "expect_on": [
+    "vkvisibilityprobe"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.frameclock": "off",
+    "vesper.engine.entityglow": "off",
+    "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off",
+    "vesper.engine.environment": "off",
+    "vesper.engine.vkvisibilityprobe": "on"
+   },
+   "setup": "fps-boost"
+  }
+ ]
+}

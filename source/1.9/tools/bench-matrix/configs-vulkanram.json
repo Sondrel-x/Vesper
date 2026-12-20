@@ -183,6 +183,17 @@
     "vesper.engine.latencyprobe": "off"
    },
    "baseline": "vulkan-spin-off"
+  },
+  {
+   "name": "vulkan-fly-noengine",
+   "setup_file": "lineups/vulkan-preset.json",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly"
+   }
   }
  ]
 }

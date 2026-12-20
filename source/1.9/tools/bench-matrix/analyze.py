@@ -21,7 +21,7 @@ import argparse, csv, json, statistics as st, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from matrix import engine_summary, engaged_label  # one definition of "engaged" for the matrix and the report
+from matrix import engine_summary, engaged_label, unsafe_player  # one definition of "engaged" for the matrix and the report
 
 METRICS = [("average_fps", "avg FPS", +1), ("low_1_percent", "1% low", +1), ("low_0_1_percent", "0.1% low", +1),
            ("p99_ms", "p99 ms", -1), ("p999_ms", "p99.9 ms", -1), ("frame_time_spread_ms", "spread ms", -1),
@@ -70,6 +70,9 @@ def collect(batch):
     out = {}
     for r in state["runs"]:
         if r["status"] != "valid" or not r.get("out"): continue
+        if unsafe_player(r["out"]):
+            r["status"] = "invalid"
+            continue
         d = Path(r["out"]); c = out.setdefault(r["config"], {"rows": [], "res": [], "startup": [], "gui": [], "engine": []})
         run = run_metrics(d)
         if run is not None:
