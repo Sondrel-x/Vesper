@@ -13,7 +13,7 @@ Setups (mods from resources/catalog.tsv, sha512-verified Modrinth downloads, cac
 The world folder is COPIED in (the original is never opened by the game).
 Prints the end of latest.log, Vesper lines, vesper-render.json and new benchmark rows.
 """
-import argparse, hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request
+import argparse, csv, hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -300,21 +300,23 @@ def repair_csv(bench):
     """A benchmark CSV whose first line is not the header (left by an older runner's restore bug) would make every new
     row unreadable: put the game's own header back (taken from Benchmark.java) and keep the data rows."""
     if not bench.exists(): return
-    lines = bench.read_text(encoding="utf-8").splitlines()
-    if lines and lines[0].endswith(",spawnInWater,gamemode,startInWater,died"): return
+    with bench.open(encoding="utf-8", newline="") as stream:
+        lines = list(csv.reader(stream))
+    if lines and lines[0][-4:] == ["spawnInWater", "gamemode", "startInWater", "died"]: return
     src = (BASE / "hud" / "src" / "vesper" / "hud" / "Benchmark.java").read_text(encoding="utf-8")
     m = re.search(r'String header="(time,[^"]*)"\s*\+"([^"]*)"\s*\+"([^"]*)"', src)
     if not m: return
     header = "".join(m.groups())
-    rows = [l for l in lines if l.strip() and not l.startswith("time,")]
-    # Old guarded rows recorded spawn water under startInWater. Leave the actual start unknown.
-    if lines and lines[0].endswith(",backend,gamemode,startInWater,died"):
-        for i, row in enumerate(rows):
-            parts = row.rsplit(",", 3)
-            if len(parts) == 4 and parts[1] in ("creative", "other"):
-                prefix, mode, spawn, died = parts
-                rows[i] = f"{prefix},{spawn},{mode},,{died}"
-    bench.write_text("\n".join([header] + rows) + "\n", encoding="utf-8")
+    with bench.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream, lineterminator="\n")
+        writer.writerow(header.split(","))
+        for row in lines:
+            if not row or row[0] == "time": continue
+            # Mixed files can contain current rows under an old or missing header.
+            if len(row) == 29 and row[-3] in ("creative", "other"):
+                mode, spawn, died = row[-3:]
+                row[-3:] = [spawn, mode, "", died]
+            writer.writerow(row)
     print("Repaired benchmark CSV header in", bench)
 
 def crash_doctor(run, start, dest):

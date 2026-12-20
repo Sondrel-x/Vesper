@@ -42,6 +42,7 @@ public final class Benchmark{
     }
     private static final String TEST_SAVE=AUTO>=0?System.getProperty("vesper.bench.testSave"):null;
     private static boolean startedWet;
+    private static BenchmarkSetup setup;
     private static class_746 tester;
     private static volatile boolean prepared,spawnInWater,failed;
     private static boolean creative(class_310 mc){
@@ -132,29 +133,24 @@ public final class Benchmark{
         if(TEST_SAVE!=null){
             if(tester==null){
                 if(p==null)return;
-                spawn=now;
+                setup=new BenchmarkSetup(now);
                 prepare(mc,p);
             }
             if(failed||p!=tester||!local(mc)||!p.method_5805()){
                 reject(mc,"setup failed, disconnected or died");return;
             }
-            // A dry first tick can precede a fall into the ocean. Restart settling
-            // and warm-up once, never move the player during a measured sample.
-            if(prepared&&!spawnInWater&&!measuring&&creative(mc)&&water(p)){
-                if(running())cancel();
-                waiting=false;pending=true;prepared=false;spawn=now;
-                prepare(mc,p);
-                return;
+            var action=setup.check(now,prepared&&creative(mc),water(p),spawnInWater,measuring,running()||waiting);
+            if(action==BenchmarkSetup.Action.REJECT){
+                reject(mc,"creative setup incomplete or player in water");return;
             }
-            // A lift is a setup action. Once dry, altitude is not a water test.
-            if(prepared&&spawnInWater&&!measuring&&creative(mc)&&water(p)&&now-spawn<15*SECOND){
-                // A client water flag can lag the server lift. Restart settling before sampling.
-                if(running())cancel();
+            if(action!=BenchmarkSetup.Action.READY){
+                // Cancel only the warm-up. Keep the original tester and setup deadline.
+                if(running()){cancel();tester=p;}
                 waiting=false;pending=true;
-                return;
-            }
-            if(!prepared||!creative(mc)||(measuring?p.method_5869():water(p))){
-                if(running()||waiting||now-spawn>15*SECOND)reject(mc,"creative setup incomplete or player in water");
+                if(action==BenchmarkSetup.Action.LIFT){
+                    prepared=false;
+                    prepare(mc,p);
+                }
                 return;
             }
         }
@@ -266,7 +262,7 @@ public final class Benchmark{
         line+=menus?","+spikes(opens)+","+spikes(closes)+","+(opens.size()+closes.size()):",,,,,";
         line+=","+csv(scene)+","+(loader.isModLoaded("vulkanmod")?"vulkan":"opengl");
         var client=Hud.game();
-        line+=","+(TEST_SAVE!=null?spawnInWater:startedWet)+","+(creative(client)?"creative":"other")+","+startedWet+","+!client.field_1724.method_5805();
+        line+=","+(TEST_SAVE!=null?Boolean.toString(spawnInWater):"")+","+(creative(client)?"creative":"other")+","+startedWet+","+!client.field_1724.method_5805();
         try{
             Path file=loader.getGameDir().resolve("vesper-benchmarks.csv");
             try{Files.writeString(file,header+"\n",StandardOpenOption.CREATE_NEW);}

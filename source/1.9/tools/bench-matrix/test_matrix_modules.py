@@ -293,6 +293,27 @@ class Validity(unittest.TestCase):
             self.assertTrue(matrix.unsafe_player(batch, require=True))
             self.assertFalse(matrix.unsafe_player(batch))
 
+    def test_mixed_guard_rows(self):
+        import csv
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "benchmark-rows.csv"
+            prefix = self.row("fly", 140, 70, 18, 150).replace("lbl", '"a,b"') + ",,,,,,,opengl,"
+            legacy = prefix + "creative,true,false"
+            path.write_text(legacy)
+            self.assertFalse(matrix.unsafe_player(tmp))
+            self.assertTrue(matrix.unsafe_player(tmp, require=True))
+            path.write_text(prefix + "creative,true,true")
+            self.assertTrue(matrix.unsafe_player(tmp))
+            current = prefix + "true,creative,false,false"
+            for header in ("", self.HEADER + ",open,max_open,close,max_close,count,scene,backend,gamemode,startInWater,died\n"):
+                path.write_text(header + legacy + "\n" + current + "\n")
+                self.rl.repair_csv(path)
+                with path.open(newline="") as stream:
+                    columns, old, new = csv.reader(stream)
+                self.assertEqual([len(columns), len(old), len(new)], [30, 30, 30])
+                self.assertEqual(old[-4:], ["true", "creative", "", "false"])
+                self.assertEqual(new, next(csv.reader([current])))
+
     def test_fly_hitches_valid(self):
         self.assertEqual(self.rl.validity(self.HEADER, self.row("fly", 140, 70, 18, 150)), [])
     def test_spin_keeps_strict_rule(self):
