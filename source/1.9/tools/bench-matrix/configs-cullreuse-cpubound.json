@@ -1,0 +1,203 @@
+{
+ "rounds": 8,
+ "configs": [
+  {
+   "name": "cullreuse-sodium-off",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.frameclock": "off",
+    "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off",
+    "vesper.engine.entityglow": "off",
+    "vesper.engine.vkvisibilityprobe": "off",
+    "vesper.engine.environment": "off"
+   },
+   "runner_args": [
+    "--cpu-scene"
+   ],
+   "setup_file": "lineups/sodium-only.json"
+  },
+  {
+   "name": "cullreuse-sodium-on",
+   "baseline": "cullreuse-sodium-off",
+   "expect_on": [
+    "cullreuse"
+   ],
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "on",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.frameclock": "off",
+    "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off",
+    "vesper.engine.entityglow": "off",
+    "vesper.engine.vkvisibilityprobe": "off",
+    "vesper.engine.environment": "off"
+   },
+   "runner_args": [
+    "--cpu-scene"
+   ],
+   "setup_file": "lineups/sodium-only.json"
+  },
+  {
+   "name": "cullreuse-sodium-noadaptive",
+   "baseline": "cullreuse-sodium-off",
+   "expect_on": [
+    "cullreuse"
+   ],
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "on",
+    "vesper.engine.cullreuse.adaptive": "off",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.frameclock": "off",
+    "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off",
+    "vesper.engine.entityglow": "off",
+    "vesper.engine.vkvisibilityprobe": "off",
+    "vesper.engine.environment": "off"
+   },
+   "runner_args": [
+    "--cpu-scene"
+   ],
+   "setup_file": "lineups/sodium-only.json"
+  },
+  {
+   "name": "cullreuse-sodium-spin-off",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "spin",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.frameclock": "off",
+    "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off",
+    "vesper.engine.entityglow": "off",
+    "vesper.engine.vkvisibilityprobe": "off",
+    "vesper.engine.environment": "off"
+   },
+   "runner_args": [
+    "--cpu-scene"
+   ],
+   "setup_file": "lineups/sodium-only.json"
+  },
+  {
+   "name": "cullreuse-sodium-spin-on",
+   "baseline": "cullreuse-sodium-spin-off",
+   "expect_on": [
+    "cullreuse"
+   ],
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "spin",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "on",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.frameclock": "off",
+    "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off",
+    "vesper.engine.entityglow": "off",
+    "vesper.engine.vkvisibilityprobe": "off",
+    "vesper.engine.environment": "off"
+   },
+   "runner_args": [
+    "--cpu-scene"
+   ],
+   "setup_file": "lineups/sodium-only.json"
+  },
+  {
+   "name": "cullreuse-sodium-spin-noadaptive",
+   "baseline": "cullreuse-sodium-spin-off",
+   "expect_on": [
+    "cullreuse"
+   ],
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "spin",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "on",
+    "vesper.engine.cullreuse.adaptive": "off",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.frameclock": "off",
+    "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off",
+    "vesper.engine.entityglow": "off",
+    "vesper.engine.vkvisibilityprobe": "off",
+    "vesper.engine.environment": "off"
+   },
+   "runner_args": [
+    "--cpu-scene"
+   ],
+   "setup_file": "lineups/sodium-only.json"
+  }
+ ]
+}

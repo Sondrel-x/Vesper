@@ -151,16 +151,17 @@ PERF_OPTIONS = {  # identical for every run, re-applied before each launch; maxi
     "particles": "0", "entityDistanceScaling": "1.0", "fov": "70", "guiScale": "0", "biomeBlendRadius": "2",
 }
 
-def apply_options(path):
+def apply_options(path, distance=12):
+    options = dict(PERF_OPTIONS, renderDistance=str(distance))
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
     seen, out = set(), []
     for line in lines:
         k = line.split(":", 1)[0]
-        if k in PERF_OPTIONS:
-            out.append(f"{k}:{PERF_OPTIONS[k]}"); seen.add(k)
+        if k in options:
+            out.append(f"{k}:{options[k]}"); seen.add(k)
         else:
             out.append(line)
-    out += [f"{k}:{v}" for k, v in PERF_OPTIONS.items() if k not in seen]
+    out += [f"{k}:{v}" for k, v in options.items() if k not in seen]
     path.write_text("\n".join(out) + "\n", encoding="utf-8")
 
 CAPS = (20, 30, 60, 75, 90, 100, 120, 144, 165, 180, 200, 240)
@@ -200,7 +201,7 @@ def archive(run, label, setup, start, rows, status):
     dest = RESULTS / f"{stamp}-{setup}-{label or 'run'}"
     dest.mkdir(parents=True, exist_ok=True)
     for f in ("local-run.log", "runner.txt", "logs/latest.log", "vesper-render.json", "vesper-render-gui.json", "vesper-startup.json",
-              "vesper-engine.json", "options.txt", "profile.jfr"):
+              "benchmark-scene.json", "vesper-engine.json", "options.txt", "profile.jfr"):
         src = run / f
         if src.exists() and (src.stat().st_mtime >= start - 1 or f in ("options.txt",)):  # only what this run wrote
             shutil.copy2(src, dest / src.name)
@@ -390,6 +391,7 @@ def main():
     ap.add_argument("--repair", type=int, default=0, help="after a diagnosed crash, turn off the named mod in the TEST folder and retry, up to N times")
     ap.add_argument("--quickplay", action="store_true", help="join with --quickPlaySingleplayer instead of from the title screen")
     ap.add_argument("--list-mods", action="store_true", help="print the setup's mod files and exit (no game)")
+    ap.add_argument("--cpu-scene", action="store_true", help="RD32, generated normal world and passive Sodium timer")
     ap.add_argument("--world", help="world folder to copy in (e.g. a profile's saves/New World)")
     ap.add_argument("--hud", default=str(BASE / "build" / "vesper-hud.jar"))
     ap.add_argument("--no-hud", action="store_true")
@@ -410,6 +412,9 @@ def main():
         else:
             argv.append(sys.argv[i + 1]); i += 1
     a = ap.parse_args(argv)
+    if a.cpu_scene and (a.no_hud or not a.world or a.make_world is not None or
+                        not (Path(a.world) / "vesper-normal-world").is_file()):
+        ap.error("--cpu-scene requires HUD and a fresh --make-world template")
     if not a.world and a.make_world is None and any(x.startswith("vesper.bench.auto=") for x in a.prop):
         ap.error("vesper.bench.auto requires --world or --make-world for isolated creative setup")
 
@@ -448,6 +453,23 @@ def run_once(a, spec, exclude):
     finally:
         release_lock()
 
+def install_timer(run, cp):
+    """Test-only Fabric mixin. Both arms time exactly the same Sodium call."""
+    import tempfile, zipfile
+    source = Path(__file__).with_name("TraversalTimer.java")
+    with tempfile.TemporaryDirectory(dir=run) as tmp:
+        jars = [str(j) for j in cp if "mixin" in Path(j).name] + [str(run / "mods/Vesper-HUD.jar")]
+        subprocess.run(["javac", "-proc:none", "--release", "21", "-cp", os.pathsep.join(jars),
+                        "-d", tmp, str(source)], check=True)
+        with zipfile.ZipFile(run / "mods/vesper-bench-timer.jar", "w") as jar:
+            jar.writestr("fabric.mod.json", json.dumps(dict(schemaVersion=1, id="vesper_bench_timer",
+                         version="1.0.0", environment="client", mixins=["timer.mixins.json"])))
+            jar.writestr("timer.mixins.json", json.dumps(dict(package="vesper.benchtimer",
+                         compatibilityLevel="JAVA_21", client=["TraversalTimer"])))
+            for path in Path(tmp).rglob("*.class"):
+                jar.write(path, path.relative_to(tmp))
+
+
 def _run_locked(a, spec, exclude):
     run = CACHE / "local-game" / a.setup
     (run / "mods").mkdir(parents=True, exist_ok=True)
@@ -482,11 +504,16 @@ def _run_locked(a, spec, exclude):
         shutil.copytree(a.world, dest, ignore=shutil.ignore_patterns("session.lock"))
     (run / "assets" / "indexes").mkdir(parents=True, exist_ok=True)
     (run / "assets" / "indexes" / "local.json").write_text('{"objects":{}}')
-    apply_options(run / "options.txt")  # same settings every run; no throttling when unfocused/idle
+    apply_options(run / "options.txt", 32 if a.cpu_scene else 12)  # same settings every run; no throttling when unfocused/idle
     # Per-run reports: delete the last run's copy so a run whose engine never wrote one archives nothing (not a stale file).
-    for f in ("vesper-render.json", "vesper-engine.json"):
+    for f in ("benchmark-scene.json", "vesper-render.json", "vesper-engine.json"):
         (run / f).unlink(missing_ok=True)
     cp, main_class = classpath()
+    if a.cpu_scene:
+        install_timer(run, cp)
+        a.prop = [*a.prop, "vesper.bench.timer=true"]
+    if a.setup in ("fps-boost", "fps-boost-preset") and not any(p.startswith("vesper.preset=") for p in a.prop):
+        a.prop = [*a.prop, "vesper.preset=fps-boost"]
     props = [f"-D{p}" for p in a.prop] + ([f"-Dvesper.bench.label={a.label}"] if a.label else [])
     (run / "profile.jfr").unlink(missing_ok=True)
     if world and any(p.startswith("vesper.bench.auto=") for p in a.prop):
@@ -569,6 +596,7 @@ def _run_locked(a, spec, exclude):
             stage = tpl.with_name(tpl.name + ".new")
             if stage.exists(): shutil.rmtree(stage)
             shutil.copytree(run / "saves" / world, stage, ignore=shutil.ignore_patterns("session.lock"))
+            (stage / "vesper-normal-world").write_text(str(a.make_world))
             if tpl.exists(): shutil.rmtree(tpl)
             stage.rename(tpl); made = True
             print("Saved benchmark world template", tpl, f"({sum(f.stat().st_size for f in tpl.rglob('*') if f.is_file()) // 1048576} MB)")

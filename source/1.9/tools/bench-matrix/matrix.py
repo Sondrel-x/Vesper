@@ -41,7 +41,7 @@ RUNNER = BASE / "tools" / "local-game" / "run_local.py"
 CACHE = Path(os.environ.get("VESPER_DEV_CACHE", Path.home() / ".cache" / "vesper-dev"))
 COMMON = {"vesper.bench.auto": "25", "vesper.bench.length": "45", "vesper.bench.path": "spin", "vesper.bench.quit": "true",
           "vesper.render.startup": "on"}
-EXTRA = ("vesper-startup.json", "vesper-render-gui.json", "vesper-render.json", "vesper-engine.json")
+EXTRA = ("options.txt", "benchmark-scene.json", "vesper-startup.json", "vesper-render-gui.json", "vesper-render.json", "vesper-engine.json")
 
 def runner_flags():
     try:
@@ -92,6 +92,59 @@ def renderer_errors(cfg):
         errors.append("VulkanMod conflicts with explicit Sodium jars")
     return errors
 
+def boost_setup(cfg):
+    return (Path(cfg["setup_file"]).stem == "fps-boost-preset" if cfg.get("setup_file")
+            else cfg.get("setup") == "fps-boost")
+
+
+def profile_errors(cfg, out):
+    """Check archived evidence too, so old mislabeled pairs cannot enter a new summary."""
+    if cfg.get("no_hud"): return []
+    props = cfg.get("props", {})
+    boost = boost_setup(cfg)
+    lineup_name = Path(cfg.get("setup_file") or "").stem
+    sodium = lineup_name == "sodium-only"
+    lux = lineup_name == "sodium-scalablelux"
+    vulkan = lineup_name == "vulkan-preset"
+    expected = dict(cfg.get("expect_environment", {}))
+    if vulkan:
+        expected["profile"] = "vulkanmod"
+    if boost or sodium or lux:
+        expected.update(profile="sodium", fpsBoost=boost)
+    if boost:
+        expected["preset"] = "fps-boost"
+    mode = props.get("vesper.engine.environment")
+    if mode in ("on", "off"):
+        expected["overridesHonoured"] = mode == "on"
+    errors = []
+    try:
+        if expected:
+            env = json.loads((out / "vesper-engine.json").read_text(encoding="utf8"))["environment"]
+            for key, value in expected.items():
+                if env.get(key) != value or type(env.get(key)) != type(value):
+                    errors.append(f"environment.{key}: expected {value}, got {env.get(key)}")
+            versions = env["versions"]
+            if vulkan and ("vulkanmod" not in versions or "sodium" in versions):
+                errors.append("VulkanMod lineup mismatch")
+            if lux and "scalablelux" not in versions:
+                errors.append("missing ScalableLux")
+            if boost or sodium or lux:
+                if "sodium" not in versions or "vulkanmod" in versions or ("krypton" in versions) != boost:
+                    errors.append("renderer or Krypton lineup mismatch")
+                if sodium and any(env["overlay"].values()):
+                    errors.append("unexpected overlay in Sodium-only lineup")
+        if "--cpu-scene" in cfg.get("runner_args", []):
+            scene = json.loads((out / "benchmark-scene.json").read_text())
+            if (scene["path"] != props["vesper.bench.path"] or
+                    any(type(scene[k]) is not int or scene[k] <= 0 for k in ("samples", "totalNs", "frames"))):
+                errors.append("wrong path or traversal timer inactive")
+            if "renderDistance:32" not in (out / "options.txt").read_text(encoding="utf8").splitlines():
+                errors.append("render distance mismatch")
+    except (OSError, ValueError, TypeError, AttributeError, KeyError) as exc:
+        errors.append(f"missing or malformed profile evidence: {exc}")
+    return errors
+
+
 def command(cfg, world, hud, seconds, label, flags):
     cmd = [sys.executable, str(RUNNER), "--setup", cfg.get("setup", "vanilla"), "--label", label, "--seconds", str(seconds)]
     if world: cmd += ["--world", str(world)]
@@ -107,6 +160,8 @@ def command(cfg, world, hud, seconds, label, flags):
     for slug in exclusions(cfg, lineup(cfg)):
         cmd += ["--exclude", slug]
     props = dict(COMMON); props.update(cfg.get("props", {}))
+    if boost_setup(cfg):
+        props.setdefault("vesper.preset", "fps-boost")
     if cfg.get("no_hud"):
         props = {k: v for k, v in props.items() if not k.startswith("vesper.")}
     for k, v in props.items():
@@ -169,7 +224,7 @@ def run_one(cfg, rnd, batch, args, flags):
         if not cfg.get("no_hud") and unsafe_player(out, require=True):
             res.update(status="invalid", reasons=["missing creative confirmation or player died"])
             return res
-        problems = check_modules(cfg, out / "vesper-engine.json", t0)
+        problems = check_modules(cfg, out / "vesper-engine.json", t0) + profile_errors(cfg, out)
         if problems:  # the engine build cannot produce this config's A/B: retrying would not help
             res.update(status="failed (engine modules)", reasons=problems)
             return res

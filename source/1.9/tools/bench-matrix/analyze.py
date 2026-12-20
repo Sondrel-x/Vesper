@@ -21,7 +21,7 @@ import argparse, csv, json, statistics as st, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from matrix import engine_summary, engaged_label, unsafe_player  # one definition of "engaged" for the matrix and the report
+from matrix import profile_errors, engine_summary, engaged_label, unsafe_player  # one definition of "engaged" for the matrix and the report
 
 METRICS = [("average_fps", "avg FPS", +1), ("low_1_percent", "1% low", +1), ("low_0_1_percent", "0.1% low", +1),
            ("p99_ms", "p99 ms", -1), ("p999_ms", "p99.9 ms", -1), ("frame_time_spread_ms", "spread ms", -1),
@@ -68,8 +68,13 @@ def run_engine(r):
 def collect(batch):
     state = json.loads((batch / "state.json").read_text())
     out = {}
+    configs = {c["name"]: c for c in state.get("configs", [])}
     for r in state["runs"]:
         if r["status"] != "valid" or not r.get("out"): continue
+        problems = profile_errors(configs.get(r["config"], {}), Path(r["out"]))
+        if problems:
+            r.update(status="invalid", reasons=problems)
+            continue
         if unsafe_player(r["out"]):
             r["status"] = "invalid"
             continue
@@ -89,7 +94,7 @@ def collect(batch):
 
 ROW_COLS = ["config", "round", "attempt", "status", "baseline", "average_fps", "low_1_percent", "low_0_1_percent",
             "median_fps", "p99_ms", "frame_time_spread_ms", "startup_s", "ram_ws_mib", "engine_report", "engaged_modules",
-            "refused_modules", "reasons"]
+            "refused_modules", "reasons", "traversal_samples", "traversal_ms_per_frame"]
 
 def attempt_rows(state, baselines):
     """One row per attempt (every status), so invalid and failed attempts stay visible next to the valid ones."""
@@ -100,6 +105,7 @@ def attempt_rows(state, baselines):
         eng = run_engine(r)
         startup = startup_ms(read_json(d / "vesper-startup.json") or {}) if d else None
         res = (read_json(d / "resources.json") or {}) if d else {}
+        scene = read_json(d / "benchmark-scene.json") if d and r.get("status") == "valid" else None
         def cell(v): return "" if v is None else (f"{v:.2f}" if isinstance(v, float) else str(v))
         rows.append({"config": r.get("config", ""), "round": r.get("round", ""),
                      "attempt": d.name if d else "", "status": r.get("status", ""),
@@ -111,6 +117,8 @@ def attempt_rows(state, baselines):
                      "engine_report": "yes" if eng.get("report") else "no",
                      "engaged_modules": engaged_label(eng),
                      "refused_modules": "; ".join(f"{k}: {v}" for k, v in sorted((eng.get("refused") or {}).items())),
+                     "traversal_samples": scene["samples"] if scene else "",
+                     "traversal_ms_per_frame": scene["totalNs"] / scene["frames"] / 1e6 if scene else "",
                      "reasons": "; ".join(r.get("reasons") or [])})
     return rows
 

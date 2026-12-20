@@ -9,6 +9,12 @@ import java.util.*;
 /** Samples actual HUD frame intervals, excluding warm-up. */
 public final class Benchmark{
     private Benchmark(){}
+    private static long traversalNs, traversalSamples;
+
+    // Called on the render thread only by the isolated runner's optional timer mixin.
+    public static void traversal(long ns){
+        if(measuring && ns>0){traversalNs+=ns;traversalSamples++;}
+    }
     private static final long SECOND=1_000_000_000L,WARMUP=3*SECOND;
     private static final int SECONDS=Integer.getInteger("vesper.bench.length",60);
     static final long LENGTH=(SECONDS>0?SECONDS:60)*SECOND;
@@ -181,6 +187,7 @@ public final class Benchmark{
         }
         if(elapsed<WARMUP)return;
         if(!measuring){
+            traversalNs=traversalSamples=0;
             measuring=true;sampleStart=last=now;gcCount=gcMs=0;
             for(var bean:collectors){gcCount-=Math.max(0,bean.getCollectionCount());gcMs-=Math.max(0,bean.getCollectionTime());}
             if(f3)previousF3=mc.field_61504.method_72776();
@@ -242,6 +249,13 @@ public final class Benchmark{
     private static void finish(){
         for(var bean:collectors){gcCount+=Math.max(0,bean.getCollectionCount());gcMs+=Math.max(0,bean.getCollectionTime());}
         stop();
+        if(Boolean.getBoolean("vesper.bench.timer")){
+            try{
+                Files.writeString(Path.of("benchmark-scene.json"),
+                    "{\"path\":\""+(fly?"fly":spin?"spin":"other")+"\",\"samples\":"+traversalSamples+
+                    ",\"totalNs\":"+traversalNs+",\"frames\":"+count+"}");
+            }catch(java.io.IOException e){System.err.println("Benchmark timer: "+e);}
+        }
         var s=BenchStats.of(frames,count);frames=null;
         var loader=FabricLoader.getInstance();
         String sodium=loader.getModContainer("sodium").map(m->m.getMetadata().getVersion().getFriendlyString()).orElse("");
