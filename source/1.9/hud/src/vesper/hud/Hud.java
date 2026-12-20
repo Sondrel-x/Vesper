@@ -4,6 +4,22 @@ import java.util.*;
 import static vesper.hud.Layout.Widget;
 
 public final class Hud {
+    private static final Comparator<class_9011> SCORE_ORDER=Comparator.comparingInt(class_9011::comp_2128)
+        .reversed().thenComparing(class_9011::comp_2127,String.CASE_INSENSITIVE_ORDER);
+    // Benchmark only. Require an explicit master override so a file-level off cannot be bypassed.
+    private static final String SCENE=System.getProperty("vesper.bench.hud","");
+    private static final boolean BOARD="board".equals(SCENE);
+    private static final boolean TRIAL=(BOARD||"speed".equals(SCENE)) && Integer.getInteger("vesper.bench.auto",-1)>=0;
+    private static final boolean FAST=HudWork.enabled(System.getProperty("vesper.engine"),System.getProperty("vesper.hud.work"));
+    private static final HudWork work=new HudWork();
+    static {
+        if(TRIAL)try{
+            Runtime.getRuntime().addShutdownHook(new Thread(()->System.out.println(
+                "Vesper HUD scene="+SCENE+" fast="+FAST+" "+work.summary()),"HUD counters"));
+        }catch(SecurityException|IllegalStateException ignored){}
+    }
+    private static boolean trial(){return TRIAL && Benchmark.running();}
+
     static final int TEXT=0xfff6effb, SOFT=Paint.mix(Paint.ACCENT,0xffffffff,.25f), MUTED=0xffc0b0ca, PANEL=0xd9000000|(Paint.mix(Paint.BASE,0xffffffff,.08f)&0xffffff);
     static final Deque<Long> left=new ArrayDeque<>(), right=new ArrayDeque<>();
     public static class_310 game(){return class_310.method_1551();}
@@ -30,7 +46,8 @@ public final class Hud {
     static List<String> lines(Widget w,boolean preview){
         var mc=game();var player=mc.field_1724;if(player==null)return List.of();
         switch(w){
-            case SPEED:{var v=player.method_18798();return List.of(String.format(Locale.ROOT,"%.1f blocks/s",20*Math.hypot(v.field_1352,v.field_1350)));}
+            case SPEED:{var v=player.method_18798();double speed=20*Math.hypot(v.field_1352,v.field_1350);
+                return List.of(!preview&&trial()?work.speed(speed,FAST&&!BOARD):HudWork.format(speed));}
             case PLAYERS:{var net=mc.method_1562();return List.of("Players  "+(net==null?1:net.method_2880().size()));}
             case ADDRESS:{var server=mc.method_1558();return List.of(server==null?"Local world":server.field_3761);}
             case HEARTS:return List.of("Hearts  "+Math.ceil(player.method_6032())/2);
@@ -71,7 +88,7 @@ public final class Hud {
                 result.add(new Row(class_2561.method_43470(title),null,null,effect,TEXT));
             }
         }else if(w==Widget.SCOREBOARD){
-            if(!preview&&!cfg.customBoard())return List.of();
+            if(!preview&&!(trial()&&BOARD)&&!cfg.customBoard())return List.of();
             var board=game().field_1687.method_8428();
             var team=board.method_1164(player.method_5820());
             var slot=team==null?null:class_8646.method_52622(team.method_1202());
@@ -80,9 +97,11 @@ public final class Hud {
             if(objective!=null){
                 result.add(new Row(objective.method_1114(),null,null,null,TEXT));
                 var format=objective.method_55380(class_9025.field_47567);
-                board.method_1184(objective).stream().filter(entry->!entry.method_55385())
-                    .sorted(Comparator.comparingInt(class_9011::comp_2128).reversed().thenComparing(class_9011::comp_2127,String.CASE_INSENSITIVE_ORDER))
-                    .limit(15).forEach(entry->result.add(new Row(class_268.method_1142(board.method_1164(entry.comp_2127()),entry.method_55387()),entry.method_55386(format),null,null,TEXT)));
+                var scores=board.method_1184(objective);
+                var top=!preview&&trial()&&BOARD
+                    ?work.select(scores,entry->!entry.method_55385(),SCORE_ORDER,FAST)
+                    :scores.stream().filter(entry->!entry.method_55385()).sorted(SCORE_ORDER).limit(15);
+                top.forEach(entry->result.add(new Row(class_268.method_1142(board.method_1164(entry.comp_2127()),entry.method_55387()),entry.method_55386(format),null,null,TEXT)));
             }else if(preview){result.add(Row.text("Server scoreboard"));result.add(Row.text("Score preview"));}
         }else for(var line:lines(w,preview))result.add(Row.text(line));
         if(preview&&result.isEmpty())result.add(Row.text(label(w)));
@@ -92,11 +111,13 @@ public final class Hud {
     private static final List<Widget> DRAW_ORDER=java.util.stream.Stream.concat(
         Arrays.stream(Widget.values()).filter(w->w!=Widget.EFFECTS),java.util.stream.Stream.of(Widget.EFFECTS)).toList();
     static void text(class_332 g,String s,int x,int y,int color){g.method_25303(game().field_1772,s,x,y,color);}
-    public static boolean replaceBoard(){return !cfg.flag("SCOREBOARD")||cfg.customBoard()||game().field_1755 instanceof Menu menu&&menu.page==Menu.Page.MOVE;}
+    public static boolean replaceBoard(){return trial()&&BOARD||!cfg.flag("SCOREBOARD")||cfg.customBoard()||game().field_1755 instanceof Menu menu&&menu.page==Menu.Page.MOVE;}
     public static EnumMap<Widget,Box> draw(class_332 g,boolean preview){
         var boxes=new EnumMap<Widget,Box>(Widget.class);int width=g.method_51421(),height=g.method_51443();
         for(Widget w:DRAW_ORDER){
-            if(!cfg.flag(w.name()))continue;var rows=rows(w,preview);if(rows.isEmpty())continue;
+            boolean forced=!preview&&trial()&&(w==Widget.SPEED||BOARD&&w==Widget.SCOREBOARD);
+            if(!forced&&!cfg.flag(w.name()))continue;
+            var rows=rows(w,preview);if(rows.isEmpty())continue;
             int bw=12,bh=6;
             for(int i=0;i<rows.size();i++){
                 var row=rows.get(i);

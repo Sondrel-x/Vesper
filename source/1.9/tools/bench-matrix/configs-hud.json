@@ -1,0 +1,127 @@
+{
+  "note": "Run pairs separately with --only. Fly resets velocity. Board requires a copied world with a populated sidebar. Check local-run.log for HUD counts in both arms and positive reused or selected on the fast arm. Dynamic FPS excluded by matrix.py.",
+  "configs": [
+    {
+      "name": "hud-speed-off",
+      "setup": "fps-boost",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "mod_jars": [
+        "../../build/vesper-engine.jar"
+      ],
+      "props": {
+        "vesper.render": "off",
+        "vesper.render.startup": "on",
+        "vesper.bench.path": "fly",
+        "vesper.engine.regionscan": "off",
+        "vesper.engine.cullreuse": "off",
+        "vesper.engine.taskbudget": "off",
+        "vesper.engine.lightscan": "off",
+        "vesper.engine.lightbudget": "off",
+        "vesper.engine.farbudget": "off",
+        "vesper.engine.entityvis": "off",
+        "vesper.engine.renderstack": "off",
+        "vesper.engine.frameclock": "off",
+        "vesper.engine.entityglow": "off",
+        "vesper.engine": "on",
+        "vesper.engine.uploadbudget": "off",
+        "vesper.engine.latencyprobe": "off",
+        "vesper.engine.environment": "off",
+        "vesper.bench.hud": "speed",
+        "vesper.hud.work": "off"
+      },
+      "note": "every engine module off"
+    },
+    {
+      "name": "hud-speed-on",
+      "setup": "fps-boost",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "mod_jars": [
+        "../../build/vesper-engine.jar"
+      ],
+      "props": {
+        "vesper.render": "off",
+        "vesper.render.startup": "on",
+        "vesper.bench.path": "fly",
+        "vesper.engine.regionscan": "off",
+        "vesper.engine.cullreuse": "off",
+        "vesper.engine.taskbudget": "off",
+        "vesper.engine.lightscan": "off",
+        "vesper.engine.lightbudget": "off",
+        "vesper.engine.farbudget": "off",
+        "vesper.engine.entityvis": "off",
+        "vesper.engine.renderstack": "off",
+        "vesper.engine.frameclock": "off",
+        "vesper.engine.entityglow": "off",
+        "vesper.engine": "on",
+        "vesper.engine.uploadbudget": "off",
+        "vesper.engine.latencyprobe": "off",
+        "vesper.engine.environment": "off",
+        "vesper.bench.hud": "speed",
+        "vesper.hud.work": "on"
+      },
+      "note": "every engine module off",
+      "baseline": "hud-speed-off"
+    },
+    {
+      "name": "hud-board-off",
+      "setup": "fps-boost",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "mod_jars": [
+        "../../build/vesper-engine.jar"
+      ],
+      "props": {
+        "vesper.render": "off",
+        "vesper.render.startup": "on",
+        "vesper.bench.path": "fly",
+        "vesper.engine.regionscan": "off",
+        "vesper.engine.cullreuse": "off",
+        "vesper.engine.taskbudget": "off",
+        "vesper.engine.lightscan": "off",
+        "vesper.engine.lightbudget": "off",
+        "vesper.engine.farbudget": "off",
+        "vesper.engine.entityvis": "off",
+        "vesper.engine.renderstack": "off",
+        "vesper.engine.frameclock": "off",
+        "vesper.engine.entityglow": "off",
+        "vesper.engine": "on",
+        "vesper.engine.uploadbudget": "off",
+        "vesper.engine.latencyprobe": "off",
+        "vesper.engine.environment": "off",
+        "vesper.bench.hud": "board",
+        "vesper.hud.work": "off"
+      },
+      "note": "every engine module off"
+    },
+    {
+      "name": "hud-board-on",
+      "setup": "fps-boost",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "mod_jars": [
+        "../../build/vesper-engine.jar"
+      ],
+      "props": {
+        "vesper.render": "off",
+        "vesper.render.startup": "on",
+        "vesper.bench.path": "fly",
+        "vesper.engine.regionscan": "off",
+        "vesper.engine.cullreuse": "off",
+        "vesper.engine.taskbudget": "off",
+        "vesper.engine.lightscan": "off",
+        "vesper.engine.lightbudget": "off",
+        "vesper.engine.farbudget": "off",
+        "vesper.engine.entityvis": "off",
+        "vesper.engine.renderstack": "off",
+        "vesper.engine.frameclock": "off",
+        "vesper.engine.entityglow": "off",
+        "vesper.engine": "on",
+        "vesper.engine.uploadbudget": "off",
+        "vesper.engine.latencyprobe": "off",
+        "vesper.engine.environment": "off",
+        "vesper.bench.hud": "board",
+        "vesper.hud.work": "on"
+      },
+      "note": "every engine module off",
+      "baseline": "hud-board-off"
+    }
+  ]
+}
