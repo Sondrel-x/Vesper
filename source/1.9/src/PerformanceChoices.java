@@ -146,11 +146,19 @@ final class PerformanceChoices {
         };
     }
     static JButton presetButton(Map<Engine.Mod,JCheckBox> additions,Map<String,JCheckBox> toggles,Preset preset){
-        var button=Look.button(preset.label,preset!=Preset.COMPETITIVE);
+        return presetButton(additions,toggles,preset,preset!=Preset.COMPETITIVE,false);
+    }
+    /** The 2.2 page: only the preset recommended for this computer is the solid button, and it says so. */
+    static JButton presetButton(Map<Engine.Mod,JCheckBox> additions,Map<String,JCheckBox> toggles,Preset preset,boolean recommended){
+        return presetButton(additions,toggles,preset,recommended,recommended);
+    }
+    private static JButton presetButton(Map<Engine.Mod,JCheckBox> additions,Map<String,JCheckBox> toggles,Preset preset,boolean primary,boolean recommended){
+        var button=Look.button(preset.label+(recommended?" · Recommended":""),primary);
+        String lead=recommended?"Recommended for this computer. ":"";
         button.setToolTipText(switch(preset){
-            case DISTANT -> "Optimal FPS plus Voxy distant terrain, sized for this computer, with worker threads that adapt while you play.";
-            case COMPETITIVE -> "<html><body style='width:320px'>"+COMPETITIVE_NOTE+"</body></html>";
-            default -> "The full tested set: core mods plus Sodium Extra, ModernFix, C2ME, Gnetum, Debugify, VMP, Ixeris and more, adjusted to this computer. Other additions are switched off; Undo puts them back.";
+            case DISTANT -> lead+"Optimal FPS plus Voxy distant terrain, sized for this computer, with worker threads that adapt while you play.";
+            case COMPETITIVE -> "<html><body style='width:320px'>"+lead+COMPETITIVE_NOTE+"</body></html>";
+            default -> lead+"The full tested set: core mods plus Sodium Extra, ModernFix, C2ME, Debugify, VMP, Ixeris and more, adjusted to this computer. Other additions are switched off; Undo puts them back.";
         });
         button.putClientProperty("preset",preset);
         button.addActionListener(event->{
@@ -164,7 +172,8 @@ final class PerformanceChoices {
             var notes=new ArrayList<String>();
             boolean competitive=preset==Preset.COMPETITIVE;
             additions.forEach((mod,box)->{
-                if(!box.isEnabled())return;
+                // Boxes the page's rules disabled (PresetOptions.wire) still take the preset's pick; the rules re-check after.
+                if(!box.isEnabled()&&box.getClientProperty(PresetOptions.RULED)==null)return;
                 box.setSelected(competitive?COMPETITIVE_MODS.contains(mod.slug()):FPS_MODS.contains(mod.slug())||GpuRenderer.autoEnable(mod.slug(),preset,hw));
                 if(GpuRenderer.autoEnable(mod.slug(),preset,hw))notes.add(GpuRenderer.NOTE);
             });
@@ -244,21 +253,22 @@ final class PerformanceChoices {
         }
         return result;
     }
-    static void presetRows(Engine engine,Engine.Profile p,JPanel pane,Map<Engine.Mod,Content.Item> installed,
-                           Map<Engine.Mod,JCheckBox> checks){
+    /**
+     * Performance mod sections for the Advanced part of the Preset options page. The presets
+     * pick these, so the simple page shows none of them; each box notes the libraries it brings.
+     */
+    static final String[][] SECTIONS={
+        {"fps","Included in Optimal FPS"},
+        {"optional-performance","More performance mods"},
+        {"perf-visual","Rendering and view distance"},
+        {"perf-loading","Loading and memory"},
+        {"perf-audio","Sound and frame pacing"},
+        {"perf-alt","Alternatives · these overlap, pick one per job"},
+        {"experimental","Experimental · test one at a time"}};
+    static void presetSections(Engine engine,Engine.Profile p,JPanel target,Map<Engine.Mod,Content.Item> installed,
+                               Map<Engine.Mod,JCheckBox> checks){
         if(!p.hud())return;
-        var advanced=new Rows();advanced.setBorder(null);
-        var drawer=Look.button("",false);
-        boolean[] anyAdvanced={false};
-        for(String[] row:new String[][]{
-            {"fps","Recommended · part of Optimal FPS"},
-            {"optional-performance","Additional performance mods"},
-            {"perf-visual","Rendering and view distance"},
-            {"perf-loading","Loading and memory"},
-            {"perf-audio","Sound and frame pacing"},
-            {"perf-alt","Alternatives · these overlap, pick one per job"},
-            {"experimental","Experimental · test one at a time"}}){
-            var target=row[0].equals("fps")?pane:advanced;
+        for(String[] row:SECTIONS){
             var rows=new ArrayList<Engine.Mod>();
             for(var m:engine.catalog)if(added(m)){
                 String section=FPS_MODS.contains(m.slug())?"fps":m.group();
@@ -270,15 +280,24 @@ final class PerformanceChoices {
             for(var m:rows){
                 var item=installed.get(m);
                 var box=new JCheckBox(names.get(m.slug()),item!=null&&item.on());
-                box.setToolTipText(tips.get(m.slug()));checks.put(m,box);target.add(box);
-                if(target==advanced&&box.isSelected())anyAdvanced[0]=true;
+                String tip=tips.get(m.slug()),brings=PresetOptions.dependencyNote(engine.catalog,m.slug());
+                box.setToolTipText(brings==null?tip:tip==null?brings:tip+" "+brings);
+                checks.put(m,box);target.add(box);
             }
         }
-        int count=advanced.getComponentCount();
+    }
+    /** All sections behind one drawer, open when something outside Optimal FPS is ticked. */
+    static void presetRows(Engine engine,Engine.Profile p,JPanel pane,Map<Engine.Mod,Content.Item> installed,
+                           Map<Engine.Mod,JCheckBox> checks){
+        if(!p.hud())return;
+        var advanced=new Rows();advanced.setBorder(null);
+        var drawer=Look.button("",false);
+        presetSections(engine,p,advanced,installed,checks);
+        boolean custom=checks.entrySet().stream().anyMatch(x->x.getValue().isSelected()&&!FPS_MODS.contains(x.getKey().slug()));
         Runnable label=()->drawer.setText((advanced.isVisible()?"Hide":"Show")+" advanced performance mods");
-        advanced.setVisible(anyAdvanced[0]);label.run();
+        advanced.setVisible(custom);label.run();
         drawer.addActionListener(e->{advanced.setVisible(!advanced.isVisible());label.run();pane.revalidate();pane.repaint();});
-        if(count>0){pane.add(drawer);pane.add(advanced);}
+        if(advanced.getComponentCount()>0){pane.add(drawer);pane.add(advanced);}
     }
     static String selectionCount(Map<Engine.Mod,JCheckBox> boxes){
         long total=boxes.values().stream().filter(AbstractButton::isSelected).count();
