@@ -14,6 +14,7 @@ final class FrameClockCheck {
     }
 
     static void run(EngineMixinPlugin plugin) {
+        FramePoolCheck.run();
         var module=Modules.ALL.stream().filter(m->m.id().equals("frameclock")).findFirst().orElseThrow();
         String key="vesper.engine.frameclock";
         List<String> mixins=List.of("FrameMixin","PacketApplyMixin","LightDrainMixin","NodeSyncMixin","UploadMixin");
