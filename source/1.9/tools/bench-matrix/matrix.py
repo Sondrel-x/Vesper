@@ -7,7 +7,7 @@ timeout with the game killed afterwards, and invalid-run detection (exit 3). For
 sampler.py (CPU, RAM, GPU, VRAM) and copies the engine's own reports (vesper-startup.json, vesper-render-gui.json,
 vesper-render.json) into the run's results folder.
 
-Rounds are interleaved (round 1 runs every config, then round 2 ...), and the config order rotates each round, so slow
+Rounds are interleaved (round 1 runs every config, then round 2 ...), and the config order reverses each round, so slow
 drift (heat, background load) spreads evenly. State is saved after every run in <batch>/state.json, so an interrupted
 batch resumes where it stopped:
 
@@ -32,7 +32,7 @@ expect_on, is rejected before any run starts, so an "on" arm can never pass with
 "expect": "<key>" copies expect_on / allow_off from the configs file's top-level "expectations" (one entry per lineup).
 Otherwise the run is marked "failed (engine modules)" with the reasons.
 """
-import argparse, json, os, re, shutil, subprocess, sys, time
+import argparse, gzip, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -76,8 +76,47 @@ def command(cfg, world, hud, seconds, label, flags):
         props = {k: v for k, v in props.items() if not k.startswith("vesper.")}
     for k, v in props.items():
         cmd += ["--prop", f"{k}={v}"]
+    if "--jvm-arg" in flags:
+        cmd.append("--jvm-arg=-Xlog:gc:stdout:uptime,level,tags")
     cmd += [str(x) for x in cfg.get("runner_args", [])]  # e.g. ["--collector", "low-latency"]
     return cmd
+
+def require_terrain(world):
+    # Modern level.dat stores the overworld generator as a named NBT string.
+    try:
+        with gzip.open(Path(world) / "level.dat") as f:
+            data = f.read()
+    except (OSError, EOFError) as exc:
+        raise SystemExit(f"Cannot verify benchmark world: {exc}")
+    if b"\x08\x00\x04type\x00\x0eminecraft:flat" in data or b"minecraft:noise" not in data:
+        raise SystemExit("Expected a normal terrain template, not a flat or unknown generator.")
+
+def round_order(configs, rnd):
+    # For three arms, balance every position over six rounds, keeping off/on alternating.
+    if len(configs) == 3:
+        a, b, c = configs
+        return [[a,b,c], [c,b,a], [c,a,b], [b,a,c], [a,c,b], [b,c,a]][(rnd - 1) % 6]
+    # Reverse the entire lineup so every pair swaps precedence, even in large matrices.
+    return configs if rnd % 2 else configs[::-1]
+
+def allocation_rate(log):
+    """Approximate whole-process MiB/s from heap growth between consecutive STW collections."""
+    pause = re.compile(r"\[(\d+\.\d+)s\].*GC\(\d+\) Pause .*?(\d+)M->(\d+)M\(")
+    first = last = previous = None
+    growth = 0
+    try:
+        with log.open(encoding="utf-8", errors="replace") as lines:
+            for line in lines:
+                match = pause.search(line)
+                if not match: continue
+                stamp, before, after = match.groups()
+                last = float(stamp)
+                if previous is None: first = last
+                else: growth += max(0, int(before) - previous)
+                previous = int(after)
+    except OSError:
+        return None
+    return growth / (last - first) if first is not None and last > first else None
 
 def run_one(cfg, rnd, batch, args, flags):
     label = f"{args.tag}-{cfg['name']}"
@@ -120,6 +159,8 @@ def run_one(cfg, rnd, batch, args, flags):
     status = {0: "valid", 3: "invalid"}.get(proc.returncode, f"failed (exit {proc.returncode})")
     res = {"status": status, "exit": proc.returncode, "dir": str(saved) if saved else None, "out": str(out),
            "seconds": round(time.time() - t0), "engine": engine_summary(out / "vesper-engine.json")}
+    if saved:
+        res["alloc_est_mib_s"] = allocation_rate(saved / "local-run.log")
     if status == "valid":
         problems = check_modules(cfg, out / "vesper-engine.json", t0)
         if problems:  # the engine build cannot produce this config's A/B: retrying would not help
@@ -264,10 +305,12 @@ def main():
         sys.exit("Batch plans 0 runs. Check --configs, --only, --rounds and --retries.")
     bad = [f"{c['name']}: {p}" for c in configs for p in validate_config(c)]
     if bad: sys.exit("Config errors (no runs started):\n  " + "\n  ".join(bad))
+    if spec.get("real_terrain") and not args.dry_run:
+        require_terrain(args.world)
     if args.dry_run:
         print(f"{len(configs) * args.rounds} planned runs ({args.rounds} rounds)")
-        for cfg in configs:
-            print(cfg["name"], cfg.get("setup_file") or cfg.get("setup", ""))
+        for rnd in range(1, args.rounds + 1):
+            print("Round", rnd, *(c["name"] for c in round_order(configs, rnd)))
         return
     keep_awake()
     batch = Path(args.batch) if args.batch else CACHE / "local-game" / "matrix" / time.strftime("%Y%m%d-%H%M%S")
@@ -276,7 +319,9 @@ def main():
     if args.hud and Path(args.hud).exists() and not (batch / "hud.jar").exists():
         shutil.copy2(args.hud, batch / "hud.jar")
     args.hud = batch / "hud.jar" if (batch / "hud.jar").exists() else None
+    from analyze import validate_terrain
     state = load_state(batch)
+    validate_terrain(state)
     state.setdefault("configs", configs); state["world"] = str(args.world); save_state(batch, state)
     flags = runner_flags()
     done = {(r["config"], r["round"]) for r in state["runs"] if r["status"] in ("valid",) or r["status"].startswith("skipped")}
@@ -286,14 +331,15 @@ def main():
         if r["status"] == "disturbed": disturbed[(r["config"], r["round"])] = True
     print(f"Batch {batch}: {len(configs)} configs x {args.rounds} rounds", flush=True)
     for rnd in range(1, args.rounds + 1):
-        order = configs[(rnd - 1) % len(configs):] + configs[:(rnd - 1) % len(configs)]
-        for cfg in order:
+        for cfg in round_order(configs, rnd):
             key = (cfg["name"], rnd)
             while key not in done and tries.get(key, 0) <= args.retries + (args.disturbed_retries if disturbed.get(key) else 0):
                 tries[key] = tries.get(key, 0) + 1
                 res = run_one(cfg, rnd, batch, args, flags)
                 res.update(config=cfg["name"], round=rnd, time=time.strftime("%Y-%m-%dT%H:%M:%S"))
-                state["runs"].append(res); save_state(batch, state)
+                state["runs"].append(res)
+                validate_terrain(state)
+                save_state(batch, state)
                 print(f"  round {rnd} {cfg['name']}: {res['status']} ({res.get('seconds', 0)} s)"
                       + (f" engaged={engaged_label(res.get('engine'))}" if "engine" in res else "")
                       + (f" - {'; '.join(res['reasons'])}" if res.get("reasons") else ""), flush=True)

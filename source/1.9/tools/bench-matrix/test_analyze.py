@@ -11,6 +11,26 @@ import analyze
 
 
 class ReportTests(unittest.TestCase):
+    def test_terrain_and_gc(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            batch = Path(tmp)
+            runs = []
+            for i, (fps, sections) in enumerate([(240, 5000), (250, 4800), (245, 5100), (245, 550), (510, None)]):
+                d = batch / str(i)
+                d.mkdir()
+                (d / "benchmark-rows.csv").write_text(f"t,{fps},100,80,9000,b,c,4,220,20,60,3,12\n")
+                module = {"state": "on", "sectionsAdmitted": sections}
+                (d / "vesper-engine.json").write_text(json.dumps({"modules": {"uploadbudget": module}}))
+                runs.append(dict(config="sodium", status="valid", out=str(d), alloc_est_mib_s=42))
+            (batch / "state.json").write_text(json.dumps({"runs": runs}))
+            state, groups = analyze.collect(batch)
+            self.assertEqual(len(groups["sodium"]["rows"]), 3)
+            rows = analyze.attempt_rows(state, {})
+            self.assertEqual([r["status"] for r in rows], ["valid"] * 3 + ["invalid"] * 2)
+            self.assertIn("sectionsAdmitted", rows[3]["reasons"])
+            self.assertIn("average_fps", rows[4]["reasons"])
+            self.assertEqual([float(rows[0][k]) for k in ("gc_count", "gc_ms", "alloc_est_mib_s")], [3, 12, 42])
+
     def test_permutations(self):
         for n, expected in [(3, .2), (4, 4 / 70), (5, 12 / 252)]:
             p, exact = analyze.permutation(list(range(n)), list(range(n, 2*n)), n)

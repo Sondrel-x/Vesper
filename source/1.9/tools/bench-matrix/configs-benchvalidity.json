@@ -1,0 +1,61 @@
+{
+  "configs": [
+    {
+      "name": "benchvalidity-off",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "mod_jars": [
+        "../../build/vesper-engine.jar"
+      ],
+      "props": {
+        "vesper.render": "off",
+        "vesper.render.startup": "on",
+        "vesper.bench.path": "fly",
+        "vesper.engine.regionscan": "off",
+        "vesper.engine.cullreuse": "off",
+        "vesper.engine.taskbudget": "off",
+        "vesper.engine.lightscan": "off",
+        "vesper.engine.lightbudget": "off",
+        "vesper.engine.farbudget": "off",
+        "vesper.engine.entityvis": "off",
+        "vesper.engine.renderstack": "off",
+        "vesper.engine.frameclock": "off",
+        "vesper.engine.entityglow": "off",
+        "vesper.engine.uploadbudget": "off",
+        "vesper.engine.latencyprobe": "off",
+        "vesper.engine.environment": "off",
+        "vesper.engine.benchvalidity": "off"
+      },
+      "setup": "fps-boost"
+    },
+    {
+      "name": "benchvalidity-on",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "mod_jars": [
+        "../../build/vesper-engine.jar"
+      ],
+      "props": {
+        "vesper.render": "off",
+        "vesper.render.startup": "on",
+        "vesper.bench.path": "fly",
+        "vesper.engine.regionscan": "off",
+        "vesper.engine.cullreuse": "off",
+        "vesper.engine.taskbudget": "off",
+        "vesper.engine.lightscan": "off",
+        "vesper.engine.lightbudget": "off",
+        "vesper.engine.farbudget": "off",
+        "vesper.engine.entityvis": "off",
+        "vesper.engine.renderstack": "off",
+        "vesper.engine.frameclock": "off",
+        "vesper.engine.entityglow": "off",
+        "vesper.engine.uploadbudget": "off",
+        "vesper.engine.latencyprobe": "off",
+        "vesper.engine.environment": "off",
+        "vesper.engine.benchvalidity": "on"
+      },
+      "setup": "fps-boost",
+      "expect_on": [
+        "benchvalidity"
+      ]
+    }
+  ]
+}

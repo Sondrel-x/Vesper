@@ -293,12 +293,41 @@ class Report(unittest.TestCase):
         self.assertAlmostEqual(on["comparisons"]["average_fps"]["ratio"], 112 / 102)  # medians of 110..114 vs 100..104
         self.assertEqual(on["engine"], {"runs": 5, "reports": 5, "engaged_runs": {"taskbudget": 5}})
         self.assertIsNone(rep["configs"]["far-fly-off"]["baseline"])
-        rows = list(_csv.DictReader((batch / "rows.csv").open(encoding="utf-8")))
+        with (batch / "rows.csv").open(encoding="utf-8") as stream:
+            rows = list(_csv.DictReader(stream))
         self.assertEqual(len(rows), 11)
         self.assertEqual({r["engaged_modules"] for r in rows if r["config"] == "far-fly-off"}, {"none"})
         self.assertEqual({r["engaged_modules"] for r in rows if r["status"] == "valid" and r["config"] == "far-fly-on"}, {"taskbudget"})
         self.assertEqual([r["engaged_modules"] for r in rows if r["status"] == "invalid"], ["no report"])
         self.assertTrue(all(r["baseline"] == "far-fly-off" for r in rows if r["config"] == "far-fly-on"))
+
+class HarnessTests(unittest.TestCase):
+    def test_order(self):
+        arms = ["a-off", "a-on", "b-off", "b-on"]
+        for rnd in range(1, 7):
+            self.assertEqual(matrix.round_order(arms, rnd), arms if rnd % 2 else arms[::-1])
+
+        orders = [matrix.round_order(arms[:3], rnd) for rnd in range(1, 7)]
+        self.assertEqual(len(set(map(tuple, orders))), 6)
+        self.assertEqual([o.index(arms[0]) < o.index(arms[1]) for o in orders], [True, False] * 3)
+
+    def test_gc_growth(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "local-run.log"
+            log.write_text("[1.000s][info][gc] GC(0) Pause Young 80M->20M(200M)\n")
+            self.assertIsNone(matrix.allocation_rate(log))
+            log.write_text(log.read_text() + "[3.000s][info][gc] GC(1) Pause Young 120M->30M(200M)\n")
+            self.assertEqual(matrix.allocation_rate(log), 50)
+
+    def test_world_generator(self):
+        import gzip
+        with tempfile.TemporaryDirectory() as tmp:
+            level = Path(tmp) / "level.dat"
+            level.write_bytes(gzip.compress(b"minecraft:noise"))
+            matrix.require_terrain(tmp)
+            level.write_bytes(gzip.compress(b"minecraft:noise\x08\x00\x04type\x00\x0eminecraft:flat"))
+            with self.assertRaises(SystemExit):
+                matrix.require_terrain(tmp)
 
 if __name__ == "__main__":
     unittest.main()
