@@ -20,6 +20,8 @@ public final class Modules{
         new Module("latencyprobe","Input and packet latency (observe only)",Set.of(),false,Optional.empty()),
         new Module("entityglow","Per-pass entity outline check",Set.of(),false,Optional.empty()),
         new Module(VkVisibilityProbe.ID,"VulkanMod section visibility (observe only)",Set.of(),false,Optional.empty()),
+        new Module("terrainbatch","Solid terrain buffer runs (observe only)",Set.of("sodium","vulkanmod","iris","nvidium"),false,Optional.empty()),
+        new Module(VesperTerrainPlan.ID,"Vesper solid terrain draw path (standalone)",VesperTerrainPlan.CONFLICTS,false,Optional.empty()),
         new Module(Environment.ID,"Environment profile overrides (startup record)",Set.of(),false,Optional.empty())
     );
     public record State(boolean on,String reason){
@@ -47,6 +49,10 @@ public final class Modules{
     /** The game's decision: rules below, then each module's version adapters (before any mixin is selected). */
     public static State state(Module m){
         State result=state(m,id->FabricLoader.getInstance().isModLoaded(id));
+        if(result.on()&&m.id().equals("terrainbatch")&&!Environment.installedVersion("minecraft").orElse("").equals("1.21.11"))
+            return new State(false,"requires Minecraft 1.21.11");
+        if(result.on()&&m.id().equals(VesperTerrainPlan.ID)&&!Environment.installedVersion("minecraft").orElse("").equals("1.21.11"))
+            return new State(false,"requires Minecraft 1.21.11");
         if(result.on()&&m.id().equals("uploadbudget")){
             // Hooks target Sodium 0.8.12's RenderSectionManager; any other build stays off.
             String v=Environment.installedVersion("sodium").orElse("");
@@ -76,6 +82,11 @@ public final class Modules{
         if(sodiumGated&&!loaded.test("sodium"))return new State(false,"requires Sodium");
         for(String id:m.providedBy())if(loaded.test(id))
             return new State(false,(force?"conflicts with ":"provided by ")+id);
+        if(m.id().equals("terrainbatch")&&!profiles(loaded,config).effective().equals(Set.of(Environment.Profile.STANDALONE)))
+            return new State(false,"requires standalone terrain");
+        // vesperterrain replaces vanilla's solid section submission: plain vanilla renderer only.
+        if(m.id().equals(VesperTerrainPlan.ID)&&!profiles(loaded,config).effective().equals(Set.of(Environment.Profile.STANDALONE)))
+            return new State(false,"requires standalone terrain");
         // vkvisibilityprobe observes VulkanMod's own renderer: plain VulkanMod profile only, refused under Sodium.
         if(Environment.VULKANMOD_ONLY.contains(m.id())){
             State only=Environment.vulkanModOnly(m.id(),loaded,profiles(loaded,config));
