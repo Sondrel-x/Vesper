@@ -35,7 +35,8 @@ public final class WardrobeScreen extends class_437 {
     private String status="";
     private int mx,my;
     private float scroll,scrollTarget;int scrollMax;
-    private float spin,zoom=1f;private boolean spinning,back;
+    private long previewTime;
+    private float spin,angle,displayZoom=1f,zoom=1f;private boolean spinning,back;
     private int[] stage={0,0,0,0},grid={0,0,0,0};
     private int animMode;
 
@@ -306,7 +307,7 @@ public final class WardrobeScreen extends class_437 {
         for(int i=0;i<3;i++){final int v=i;button(g,col+i*(bw+2),cy,bw,pn[i],q.particles==i,()->{q.particles=v;Wardrobe.saveQuality();});}cy+=22;
         var b=q.bands();
         text(g,String.format(Locale.ROOT,"Full detail to %.0f, simplified to %.0f, hidden past %.0f blocks",b.full(),b.simple(),b.cull()),x+2,cy,DIM);cy+=11;
-        text(g,String.format(Locale.ROOT,"Cosmetic cost %.0f µs/frame · %d players · %d textures%s",Cosmetics.costMicros(),
+        text(g,String.format(Locale.ROOT,"CPU submit %.0f µs/frame · %d players · %d textures%s",Cosmetics.costMicros(),
             Cosmetics.visibleAvatars(),Skins.count(),q.preset==Quality.Preset.AUTO?String.format(Locale.ROOT," · auto %.0f%%",q.autoScale*100):""),x+2,cy,DIM);cy+=16;
         button(g,x+2,cy,120,Bench.running()?"Stop benchmark":"Run benchmark",Bench.running(),()->{if(Bench.running())Bench.stop("Benchmark stopped");else{Bench.start();class_310.method_1551().method_1507(null);}});
         cy+=18;
@@ -319,21 +320,31 @@ public final class WardrobeScreen extends class_437 {
     private void drawPreview(class_332 g,int x,int y,int w,int h){
         Paint.round(g,x,y,w,h,0x55000000);
         int footer=58;
-        stage=new int[]{x,y,w,h-footer};
+        stage[0]=x;stage[1]=y;stage[2]=w;stage[3]=h-footer;
+        long now=System.nanoTime();
+        float blend=1f-(float)Math.exp(-18e-9*(now-previewTime));
+        previewTime=now;
+        angle+=Math.IEEEremainder(spin+(back?180:0)-angle,360)*blend;
+        displayZoom+=(zoom-displayZoom)*blend;
+        Paint.round(g,x+2,y+2,w-4,h-footer-2,0x30152540);
         var player=class_310.method_1551().field_1724;
         if(player!=null){
             var look=Wardrobe.selected();
-            int extra=look.in("halo")!=null||look.in("head")!=null?10:0;
-            boolean wings=look.in("wings")!=null;
+            var head=look.in("head");
+            var halo=look.in("halo");
+            int extra=head!=null&&!head.hidden()?Math.max(10,head.item().height()):0;
+            if(halo!=null&&!halo.hidden())extra+=6;
+            var wing=look.in("wings");
+            boolean wings=wing!=null&&!wing.hidden();
             int scale=Math.max(14,Math.min((h-footer-14)*16/(34+extra),(w-10)*16/(wings?60:22)));
-            int zoomed=Math.round(scale*zoom);
+            int zoomed=Math.round(scale*displayZoom);
             var state=class_310.method_1551().method_1561().method_3953(player).method_62425(player,1f);
             state.field_61820=0xf000f0;state.field_61823.clear();state.field_61821=0;
-            if(state instanceof class_10042 living){living.field_53446=(back?16:196)+spin;living.field_53447=0;living.field_53448=0;}
-            g.method_70856(state,zoomed,new org.joml.Vector3f(0,state.field_53330/2+.0625f,0),new org.joml.Quaternionf().rotateZ((float)Math.PI),
-                new org.joml.Quaternionf(),x+2,y+4+extra*scale/16,x+w-2,y+h-footer);
+            if(state instanceof class_10042 living){living.field_53446=196+angle;living.field_53447=0;living.field_53448=0;}
+            g.method_70856(state,zoomed,new org.joml.Vector3f(0,state.field_53330/2+.0625f+extra/32f,0),new org.joml.Quaternionf().rotateZ((float)Math.PI),
+                new org.joml.Quaternionf().rotateX(.12f),x+2,y+4,x+w-2,y+h-footer);
         }else text(g,"Join a world to preview",x+6,y+8,DIM);
-        text(g,"drag · scroll",x+w-width("drag · scroll")-4,y+4,DIM);
+        text(g,"Drag · Zoom",x+w-width("Drag · Zoom")-4,y+4,DIM);
         // Animation preview.
         int ay=y+h-footer+2,ax=x+3,abw=(w-6)/4;
         for(int i=0;i<ANIM_NAMES.length;i++){
@@ -372,7 +383,7 @@ public final class WardrobeScreen extends class_437 {
         }
         if(naming>=0)commitName();
         typing=false;
-        if(onStage(cx,cy)){spinning=true;if(twice){spin=0;zoom=1f;}return true;}
+        if(onStage(cx,cy)){spinning=true;if(twice){spin=0;back=false;zoom=1f;}return true;}
         return false;
     }
     @Override public boolean method_25403(class_11909 click,double dx,double dy){if(!spinning)return false;spin=(float)((spin+dx*2)%360);return true;}

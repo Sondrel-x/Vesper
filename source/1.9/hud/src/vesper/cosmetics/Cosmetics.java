@@ -23,6 +23,7 @@ public final class Cosmetics {
     static final class Inst {
         float[] bones=new float[0], spare=new float[0], anim=new float[0];
         long animAt;
+        String textureKey;
     }
     static final class Avatar {
         final int id;final Motion motion;Look look=Look.EMPTY;Inst[] inst=new Inst[0];
@@ -134,7 +135,7 @@ public final class Cosmetics {
                 pose(vm,item,piece,av,state,inst);
                 inst.animAt=now;
             }
-            var layers=Skins.of(item,vm,piece.colors(),now);
+            var layers=Skins.of(piece,vm,inst,now);
             matrices.method_22903();
             if(model!=null){
                 model.method_63512().method_22703(matrices);

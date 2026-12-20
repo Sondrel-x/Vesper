@@ -19,18 +19,24 @@ final class Skins {
     private static long lastSweep;
     private Skins(){}
 
-    static Layers of(Catalog.Item item,VcmModel model,int[] colors,long now){
+    static Layers of(Look.Piece piece,VcmModel model,Cosmetics.Inst inst,long now){
+        var item=piece.item();
         if(item.kind().equals("cape")){
             return direct.computeIfAbsent(item.texture(),path->{
                 var id=class_2960.method_60655("vesper",path);
                 return new Layers(class_12249.method_75994(id),null);
             });
         }
-        var key=new StringBuilder(item.id());
-        for(int c=0;c<4;c++)key.append('.').append(Integer.toHexString(colors[c]));
-        var k=key.toString();
+        // Instances reset on outfit changes. Keep looking up entries so eviction is safe.
+        String k=inst.textureKey;
+        if(k==null){
+            var key=new StringBuilder(item.id());
+            for(int color:piece.colors())key.append('.').append(Integer.toHexString(color));
+            inst.textureKey=k=key.toString();
+        }
         var e=entries.get(k);
         if(e==null){
+            int[] colors=piece.colors();
             String path="cosmetic/"+item.id()+"/"+Integer.toHexString(k.hashCode());
             var baseId=class_2960.method_60655("vesper",path);
             upload(baseId,model,model.texels(colors,false));
