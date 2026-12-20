@@ -153,3 +153,12 @@ rescue). Keep these templates for benchmarks only. Rebaseline both arms on
 the same template and verify matching starting positions and rescue status.
 The creative HUD and inventory change the workload, and a Y=150 rescue
 changes the view. Do not pool these results with older survival baselines.
+
+### VulkanMod visibility sampling
+
+With vkvisibilityprobe enabled, -Dvesper.engine.vkvisibilityprobe.sampleEvery=16
+times the first completed outer update and every sixteenth thereafter. Set 1 for
+full timing. Check sampledUpdates against updates. Only sampled calls read section
+counts. In sparse mode sampledUpdateMsPerFrame sums sampled calls in frames with
+samples, so it cannot estimate total frame cost directly. Use the off/on matrix
+to measure probe overhead. Full timing retains updateMsPerFrame including idle frames.

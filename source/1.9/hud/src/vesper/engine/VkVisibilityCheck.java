@@ -123,9 +123,19 @@ final class VkVisibilityCheck {
         Thread t=Thread.currentThread();
         var on=new Modules.State(true,"config on");
         var off=new Modules.State(false,"explicit off");
-        VkVisibilityProbe p=new VkVisibilityProbe();
+        VkVisibilityProbe p=new VkVisibilityProbe(1);
         check(p.snapshot(new JsonObject(),off).equals(off),"off passes through");
         check(p.snapshot(new JsonObject(),on).equals(new Modules.State(false,"awaiting SectionGraph.update")),"not engaged before updates");
+
+        var sparse=new VkVisibilityProbe(16);
+        for(int i=1;i<=33;i++) {
+            sparse.frame(i*100L,t);
+            sparse.start(i*100L+1,t);
+            sparse.end(i*100L+1+i,t,i,i);
+        }
+        sparse.frame(3400,t);
+        check(sparse.updates==33&&sparse.updateNs.count()==3&&sparse.updateNs.total()==51
+                &&sparse.visited.count()==3&&sparse.frameUpdateNsHist.count()==3,"sample only updates 1,17,33");
 
         // 100 frames of 16 ms, one update each taking 10..1000 us, visited 1000..1099, visible 500.
         for(int k=0;k<100;k++) {
@@ -173,12 +183,12 @@ final class VkVisibilityCheck {
         check(p.offThreadCalls==1&&p.updates==104,"off-thread ignored");
 
         // Hook problems report off, with what was measured.
-        VkVisibilityProbe missing=new VkVisibilityProbe();
+        VkVisibilityProbe missing=new VkVisibilityProbe(1);
         check(!missing.scanFailed("net.vulkanmod.render.chunk.SectionGraph not installed (class file not found)"),"scan failure");
         missing.frame(1,t); missing.start(2,t); missing.end(3,t,1,1); missing.frame(20,t);
         var unavailable=missing.snapshot(new JsonObject(),on);
         check(!unavailable.on()&&unavailable.reason().startsWith("SectionGraph.update hook unavailable: "),"unscanned target is not engaged");
-        VkVisibilityProbe noFrames=new VkVisibilityProbe();
+        VkVisibilityProbe noFrames=new VkVisibilityProbe(1);
         noFrames.start(1,t); noFrames.end(2,t,1,1);
         check(noFrames.snapshot(new JsonObject(),on).equals(new Modules.State(false,"awaiting frame hook")),"needs the frame hook");
         p.failure="probe fault: test";
@@ -196,7 +206,7 @@ final class VkVisibilityCheck {
 
     private static void readers() {
         Thread t=Thread.currentThread();
-        VkVisibilityProbe p=new VkVisibilityProbe();
+        VkVisibilityProbe p=new VkVisibilityProbe(1);
         Graph graph=new Graph();
         graph.sectionQueue.n=42;
         p.frame(1,t);
@@ -206,7 +216,7 @@ final class VkVisibilityCheck {
         check(p.visibleSource.equals("Graph.nonEmptyChunks")&&p.visitedSource.equals("Graph.sectionQueue.size()"),"readers resolved");
         check(p.visible.max()>>VkVisibilityProbe.COUNT_SHIFT==7&&p.visited.max()>>VkVisibilityProbe.COUNT_SHIFT==42,"counts read");
         // A graph without those fields: still timed, counts unavailable (never reported as zero sections).
-        VkVisibilityProbe q=new VkVisibilityProbe();
+        VkVisibilityProbe q=new VkVisibilityProbe(1);
         q.frame(1,t);
         q.start(2,t);
         q.end(3,t,new Object());
@@ -230,7 +240,7 @@ final class VkVisibilityCheck {
         check("update is static".equals(VkVisibilityTarget.problem(shape(new VkVisibilityTarget.Member(0x0009,"update",desc)))),"static");
         check("update returns Z".equals(VkVisibilityTarget.problem(shape(new VkVisibilityTarget.Member(1,"update","()Z")))),"non-void");
 
-        VkVisibilityProbe p=new VkVisibilityProbe();
+        VkVisibilityProbe p=new VkVisibilityProbe(1);
         check(p.scanned(shape(update))&&p.targetReady&&p.targetScanned&&p.targetFailure==null,"scan ready");
         check(p.scanned(new VkVisibilityTarget.Shape(VkVisibilityProbe.LEGACY_TARGET,List.of(),List.of(update)))
                 &&p.hookTarget.equals(VkVisibilityProbe.LEGACY_TARGET),"legacy hook reported");
