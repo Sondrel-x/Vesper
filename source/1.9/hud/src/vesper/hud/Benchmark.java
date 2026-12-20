@@ -40,9 +40,65 @@ public final class Benchmark{
     private static boolean local(class_310 mc){
         return mc.method_1496()&&!mc.method_1576().method_3860(); // Exclude worlds open to LAN.
     }
+    private static final String TEST_SAVE=AUTO>=0?System.getProperty("vesper.bench.testSave"):null;
+    private static boolean startedWet;
+    private static class_746 tester;
+    private static volatile boolean prepared,wet,failed;
+    private static boolean creative(class_310 mc){
+        return mc.field_1761!=null&&mc.field_1761.method_2920()==class_1934.field_9220
+            &&mc.field_1724.method_31549().field_7478;
+    }
+    private static boolean water(class_746 p){return p.method_5799()||p.method_5869();}
+    // Only run_local opts in. Verify the actual integrated save before touching server state.
+    private static boolean isolated(class_310 mc){
+        if(!local(mc)||!"VesperLocalTest".equals(mc.method_1548().method_1676())
+            ||!TEST_SAVE.matches("vesper-local-test|vesper-bench--?[0-9]+"))return false;
+        try{
+            String cache=System.getenv("VESPER_DEV_CACHE");
+            Path root=(cache==null?Path.of(System.getProperty("user.home"),".cache","vesper-dev"):Path.of(cache))
+                .resolve("local-game").toRealPath();
+            Path game=mc.field_1697.toPath().toRealPath();
+            return root.equals(game.getParent())&&game.resolve("saves").resolve(TEST_SAVE)
+                .equals(mc.method_1576().method_27050(class_5218.field_24188).toRealPath());
+        }catch(java.io.IOException e){return false;}
+    }
+    private static void prepare(class_310 mc,class_746 p){
+        tester=p;
+        if(!isolated(mc)){failed=true;return;}
+        var server=mc.method_1576();
+        var id=p.method_5667();
+        boolean submerged=water(p);
+        server.execute(()->{
+            try{
+                var player=server.method_3760().method_14602(id);
+                if(server.method_3860()||player==null||!player.method_5805())return;
+                player.method_7336(class_1934.field_9220);
+                if(player.field_13974.method_14257()!=class_1934.field_9220)return;
+                // The first server tick may not have updated the entity water flags yet.
+                wet=submerged||player.method_5799()||player.method_5869()
+                    ||player.method_51469().method_8316(player.method_24515()).method_15767(class_3486.field_15517);
+                if(wet){
+                    player.method_31549().field_7479=true;
+                    player.method_5859(player.method_23317(),Math.max(150,player.method_23318()+24),player.method_23321());
+                }
+                player.method_7355();
+                prepared=true;
+            }finally{if(!prepared)failed=true;}
+        });
+    }
+    private static void reject(class_310 mc,String reason){
+        pending=false;
+        cancel();
+        boolean died=mc.field_1724!=null&&!mc.field_1724.method_5805();
+        System.out.println("Vesper benchmark invalid: "+reason+" gamemode="
+            +(mc.field_1724!=null&&creative(mc)?"creative":"unconfirmed")+" startInWater="+wet+" died="+died);
+        tester=null;
+        if(Boolean.getBoolean("vesper.bench.quit"))mc.method_1592();
+    }
     static void start(){
         var mc=Hud.game();var p=mc.field_1724;if(p==null||running())return;
-        pending=false;owner=new WeakReference<>(p);
+        if(TEST_SAVE!=null&&(!prepared||tester!=p||!creative(mc)||water(p)))return;
+        startedWet=water(p);pending=false;owner=new WeakReference<>(p);
         spin="spin".equals(System.getProperty("vesper.bench.path"))&&local(mc);
         menus="menus".equals(System.getProperty("vesper.bench.path"))&&local(mc);
         fly="fly".equals(System.getProperty("vesper.bench.path"))&&local(mc);
@@ -63,7 +119,7 @@ public final class Benchmark{
         if(spin&&p!=null&&p==mc.field_1724&&local(mc)){p.method_36456(yaw);p.method_36457(pitch);}
         if(measuring&&f3)mc.field_61504.method_72770(previousF3);
         particles=null;
-        owner=null;
+        owner=null;tester=null;
         if(inventory!=null&&mc.field_1755==inventory)mc.method_1507(null);
         inventory=null;
     }
@@ -72,6 +128,20 @@ public final class Benchmark{
     public static void frame(){
         if(!running()&&!pending)return;
         var mc=Hud.game();var p=mc.field_1724;long now=System.nanoTime();
+        if(TEST_SAVE!=null){
+            if(tester==null){
+                if(p==null)return;
+                spawn=now;
+                prepare(mc,p);
+            }
+            if(failed||p!=tester||!local(mc)||!p.method_5805()){
+                reject(mc,"setup failed, disconnected or died");return;
+            }
+            if(!prepared||!creative(mc)||water(p)||(wet&&p.method_23318()<149)){
+                if(running()||waiting||now-spawn>15*SECOND)reject(mc,"creative or dry start lost");
+                return;
+            }
+        }
         if(!running()){
             if(p==null){waiting=false;return;}
             if(!waiting){spawn=now;waiting=true;}
@@ -166,7 +236,7 @@ public final class Benchmark{
         if(fly)System.out.println(String.format(java.util.Locale.ROOT,"Vesper benchmark fly: %.0f blocks, waited %.1f s for terrain",flyDist,flyHeld/1e9));
         String header="time,average_fps,low_1_percent,low_0_1_percent,frames,tuning,preset,frame_time_spread_ms,"
             +"median_fps,p99_ms,p999_ms,gc_count,gc_ms,heap_avg_mb,heap_max_mb,label,path,render_flags,sodium"
-            +",menu_open_ms,menu_open_max_ms,menu_close_ms,menu_close_max_ms,menu_transitions,scene,backend";
+            +",menu_open_ms,menu_open_max_ms,menu_close_ms,menu_close_max_ms,menu_transitions,scene,backend,gamemode,startInWater,died";
         String line=String.format(Locale.ROOT,"%s,%.0f,%.0f,%.0f,%d,%s,%s,%.2f,%.2f,%.3f,%.3f,%d,%d,%.2f,%.2f,%s,%s,%s,%s",
             java.time.LocalDateTime.now().withNano(0),s.average(),s.low1(),s.low01(),count,
             csv(System.getProperty("vesper.tuning","unknown")),csv(System.getProperty("vesper.preset","custom")),
@@ -174,6 +244,8 @@ public final class Benchmark{
             csv(System.getProperty("vesper.bench.label","")),spin?"spin":menus?"menus":fly?"fly":"free",csv(flags),csv(sodium));
         line+=menus?","+spikes(opens)+","+spikes(closes)+","+(opens.size()+closes.size()):",,,,,";
         line+=","+csv(scene)+","+(loader.isModLoaded("vulkanmod")?"vulkan":"opengl");
+        var client=Hud.game();
+        line+=","+(creative(client)?"creative":"other")+","+(TEST_SAVE!=null?wet:startedWet)+","+!client.field_1724.method_5805();
         try{
             Path file=loader.getGameDir().resolve("vesper-benchmarks.csv");
             try{Files.writeString(file,header+"\n",StandardOpenOption.CREATE_NEW);}

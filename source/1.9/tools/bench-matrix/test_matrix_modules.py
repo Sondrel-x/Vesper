@@ -140,7 +140,7 @@ class Validation(unittest.TestCase):
                      "configs-compatbench-vulkan-fpsboost.json", "configs-benchharness.json", "configs-uploadbudget.json",
                      "configs-latencyprobe.json", "configs-environment.json", "configs-vulkanram.json",
                      "configs-uploadbudget-heavy.json", "configs-latencyprobe-4arm.json", "configs-fpsboost-tail.json",
-                     "configs-nextcampaign.json"):
+                     "configs-nextcampaign.json", "configs-benchcreative.json"):
             spec = json.loads((HERE / name).read_text(encoding="utf-8"))
             for cfg in matrix.apply_expectations(spec["configs"], spec.get("expectations", {})):
                 self.assertEqual(matrix.validate_config(cfg), [], f"{name}: {cfg['name']}")
@@ -215,7 +215,7 @@ class Archive(unittest.TestCase):
             if write_saved:
                 (saved / "vesper-engine.json").write_text(doc)
                 if stale: old = time.time() - 3600; os.utime(saved / "vesper-engine.json", (old, old))
-            (saved / "benchmark-rows.csv").write_text("x\n")
+            (saved / "benchmark-rows.csv").write_text("x,creative,false,false\n")
             return types.SimpleNamespace(stdout=f"Saved results to {saved}\n", stderr="", returncode=0)
         class Dummy:
             def __init__(self, *a, **k): pass
@@ -253,6 +253,27 @@ class Validity(unittest.TestCase):
         cls.rl = importlib.util.module_from_spec(spec); spec.loader.exec_module(cls.rl)
     def row(self, path, avg, low1, low01, med):
         return f"2026-12-18T10:00:00,{avg},{low1},{low01},9000,balanced,custom,4.00,{med},20.000,60.000,3,40,900,1200,lbl,{path},render=off,0.8.12"
+    def test_player_guard(self):
+        import analyze
+        with tempfile.TemporaryDirectory() as tmp:
+            batch = Path(tmp)
+            (batch / "state.json").write_text(json.dumps({"runs": [
+                {"config": "test", "status": "valid", "out": tmp}]}))
+            rows = batch / "benchmark-rows.csv"
+            prefix = self.row("fly", 140, 70, 18, 150) + ",,,,,,,opengl,"
+            for values, invalid in (("creative,true,false", False), ("creative,false,false", False),
+                                    ("survival,false,false", True), ("creative,false,true", True)):
+                rows.write_text(prefix + values)
+                header = self.HEADER + ",open,max_open,close,max_close,count,scene,backend,gamemode,startInWater,died"
+                self.assertEqual(bool(self.rl.validity(header, prefix + values)), invalid)
+                self.assertEqual(matrix.unsafe_player(batch, require=True), invalid)
+                state, data = analyze.collect(batch)
+                self.assertEqual(state["runs"][0]["status"] == "invalid", invalid)
+                self.assertEqual("test" in data, not invalid)
+            rows.write_text("legacy")
+            self.assertTrue(matrix.unsafe_player(batch, require=True))
+            self.assertFalse(matrix.unsafe_player(batch))
+
     def test_fly_hitches_valid(self):
         self.assertEqual(self.rl.validity(self.HEADER, self.row("fly", 140, 70, 18, 150)), [])
     def test_spin_keeps_strict_rule(self):

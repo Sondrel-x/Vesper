@@ -126,3 +126,23 @@ appears in the 0.1% low even when that percentile misses it.
   if exploring is what you care about.
 - The automated CI boot test only proves the mods load together. It does not
   measure FPS: real numbers need your real hardware.
+
+## Automated tester safety
+
+For automated `--world` copies and `--make-world` seeds, run_local passes
+`vesper.bench.testSave` alongside `vesper.bench.auto`. Before the scene timer starts,
+the HUD checks VesperLocalTest, the actual save under the local-game setup directory
+and a private integrated server. It sets the player to creative on the server thread
+and waits for client confirmation. This applies to every scene, including quick-play
+copies. Source saves, default world rules, cheats and ordinary profiles stay unchanged.
+
+For a wet spawn the tester starts flying at Y = max(150, spawn Y + 24).
+The last CSV fields are `gamemode,startInWater,died`. A rescued start records
+`creative,true,false`. Death, losing creative or entering water aborts the attempt
+without a timing sample. See status.txt and the runner log for the rejection.
+New HUD matrix attempts require creative and no death. Analysis rechecks archived
+rows and retains legacy short rows whose player status was never recorded.
+
+Use normal matrix configs for verification. configs-benchcreative.json is a reserved
+pair following configs-benchharness.json. No benchcreative engine module is registered,
+so module validation will reject that pair. Neither arm disables tester safety.

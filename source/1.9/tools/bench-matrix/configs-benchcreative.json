@@ -1,0 +1,24 @@
+{
+ "note": "A/B for a vesper.engine.benchcreative module: FPS Boost setup, fly path, standalone vesper-engine.jar + vesper-hud-noengine.jar, every engine module explicit off; only vesper.engine.benchcreative differs. NOT RUNNABLE YET: this branch registers no 'benchcreative' module (Modules.ALL), so matrix.py fails both arms with 'benchcreative: not registered in this engine build' instead of measuring a module that does not exist. Submit only after a build that registers the module; the on arm then must report benchcreative on (expect_on).",
+ "configs": [
+  {"name": "benchcreative-off", "setup": "fps-boost",
+   "hud": "../../build/vesper-hud-noengine.jar", "mod_jars": ["../../build/vesper-engine.jar"],
+   "props": {"vesper.render": "off", "vesper.render.startup": "on", "vesper.bench.path": "fly",
+             "vesper.engine.regionscan": "off", "vesper.engine.cullreuse": "off", "vesper.engine.taskbudget": "off",
+             "vesper.engine.lightscan": "off", "vesper.engine.lightbudget": "off", "vesper.engine.farbudget": "off",
+             "vesper.engine.entityvis": "off", "vesper.engine.renderstack": "off", "vesper.engine.frameclock": "off",
+             "vesper.engine.environment": "off", "vesper.engine.uploadbudget": "off", "vesper.engine.latencyprobe": "off",
+             "vesper.engine.entityglow": "off", "vesper.engine.benchcreative": "off"},
+   "note": "every engine module off"},
+  {"name": "benchcreative-on", "setup": "fps-boost", "baseline": "benchcreative-off",
+   "expect_on": ["benchcreative"],
+   "hud": "../../build/vesper-hud-noengine.jar", "mod_jars": ["../../build/vesper-engine.jar"],
+   "props": {"vesper.render": "off", "vesper.render.startup": "on", "vesper.bench.path": "fly",
+             "vesper.engine.regionscan": "off", "vesper.engine.cullreuse": "off", "vesper.engine.taskbudget": "off",
+             "vesper.engine.lightscan": "off", "vesper.engine.lightbudget": "off", "vesper.engine.farbudget": "off",
+             "vesper.engine.entityvis": "off", "vesper.engine.renderstack": "off", "vesper.engine.frameclock": "off",
+             "vesper.engine.environment": "off", "vesper.engine.uploadbudget": "off", "vesper.engine.latencyprobe": "off",
+             "vesper.engine.entityglow": "off", "vesper.engine.benchcreative": "on"},
+   "note": "only benchcreative on; must report on in vesper-engine.json"}
+ ]
+}
