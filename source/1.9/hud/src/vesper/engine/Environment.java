@@ -199,6 +199,7 @@ public final class Environment {
             Set<String> mods=new LinkedHashSet<>(List.of("sodium","vulkanmod"));
             mods.addAll(BRIDGE_MODS);
             mods.addAll(OVERLAY_MODS);
+            mods.addAll(ProviderPolicy.IDS);
             for(Adapter a:ADAPTERS)mods.add(a.mod());
             for(String id:mods)if(loaded.test(id))versions.put(id,versionOf.apply(id).orElse(""));
             List<JsonObject> adapters=new ArrayList<>();
@@ -270,6 +271,16 @@ public final class Environment {
         JsonObject overlay=new JsonObject();
         for(String id:OVERLAY_MODS)overlay.addProperty(id,versions.containsKey(id));
         o.add("overlay",overlay);
+        // Loaded only: whether a provider (or a Vesper hook it gates) engaged is in the hooks' own counters, never here.
+        JsonObject providers=new JsonObject();
+        for(String id:ProviderPolicy.IDS)providers.addProperty(id,versions.containsKey(id));
+        o.add("providersLoaded",providers);
+        if(failure==null){
+            String blocker=ProviderPolicy.particleBlocker(versions::containsKey);
+            o.addProperty("particleHookEligible",blocker==null);
+            if(blocker!=null)o.addProperty("particleHookBlockedBy",blocker);
+            o.addProperty("multipleLodProviders",ProviderPolicy.multipleLods(versions::containsKey));
+        }
         JsonObject v=new JsonObject();
         versions.forEach(v::addProperty);
         o.add("versions",v);
