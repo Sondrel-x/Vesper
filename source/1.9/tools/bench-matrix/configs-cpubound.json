@@ -25,8 +25,7 @@
     "vesper.engine.latencyprobe": "off",
     "vesper.engine.entityglow": "off",
     "vesper.engine.vkvisibilityprobe": "off",
-    "vesper.engine.environment": "off",
-    "vesper.engine.cpubound": "off"
+    "vesper.engine.environment": "off"
    },
    "runner_args": [
     "--cpu-scene"
@@ -37,7 +36,7 @@
    "setup": "fps-boost",
    "baseline": "cpubound-off",
    "expect_on": [
-    "cpubound"
+    "cullreuse"
    ],
    "hud": "../../build/vesper-hud-noengine.jar",
    "mod_jars": [
@@ -48,7 +47,7 @@
     "vesper.render.startup": "on",
     "vesper.bench.path": "fly",
     "vesper.engine.regionscan": "off",
-    "vesper.engine.cullreuse": "off",
+    "vesper.engine.cullreuse": "on",
     "vesper.engine.taskbudget": "off",
     "vesper.engine.lightscan": "off",
     "vesper.engine.lightbudget": "off",
@@ -60,8 +59,7 @@
     "vesper.engine.latencyprobe": "off",
     "vesper.engine.entityglow": "off",
     "vesper.engine.vkvisibilityprobe": "off",
-    "vesper.engine.environment": "off",
-    "vesper.engine.cpubound": "on"
+    "vesper.engine.environment": "off"
    },
    "runner_args": [
     "--cpu-scene"

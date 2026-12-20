@@ -383,7 +383,7 @@ def main():
     ap.add_argument("--setup-file", help='JSON {"name": "...", "groups": [...], "mods": [...], "fps_defaults": false} (mods: catalog names or Modrinth ids); overrides --setup')
     ap.add_argument("--make-world", type=int, metavar="SEED",
                     help="create a normal fixed-seed world client-side, play the spin path once to generate chunks, and save it as "
-                         "local-game/worlds/seed-SEED (then pass that folder as --world); identical start state for every run")
+                         "local-game/worlds/seed-SEED (suffix -rd32 with --cpu-scene, then pass that folder as --world); identical start state for every run")
     ap.add_argument("--collector", choices=["balanced", "low-latency", "plain", "legacy"], default="balanced",
                     help="JVM flags from the launcher's Tuning.jvm (default balanced, what players get); legacy = old -Xmx + G1")
     ap.add_argument("--jvm-arg", action="append", default=[], help="extra raw JVM flag, appended after the collector flags (repeatable)")
@@ -412,9 +412,9 @@ def main():
         else:
             argv.append(sys.argv[i + 1]); i += 1
     a = ap.parse_args(argv)
-    if a.cpu_scene and (a.no_hud or not a.world or a.make_world is not None or
-                        not (Path(a.world) / "vesper-normal-world").is_file()):
-        ap.error("--cpu-scene requires HUD and a fresh --make-world template")
+    if a.cpu_scene and a.make_world is None and (
+            a.no_hud or not a.world or not (Path(a.world) / "vesper-normal-world-rd32").is_file()):
+        ap.error("--cpu-scene requires HUD and a template made with --cpu-scene --make-world SEED")
     if not a.world and a.make_world is None and any(x.startswith("vesper.bench.auto=") for x in a.prop):
         ap.error("vesper.bench.auto requires --world or --make-world for isolated creative setup")
 
@@ -453,13 +453,25 @@ def run_once(a, spec, exclude):
     finally:
         release_lock()
 
+def preset_props(setup, props):
+    if setup in ("fps-boost", "fps-boost-preset") and not any(p.startswith("vesper.preset=") for p in props):
+        return [*props, "vesper.preset=fps-boost"]
+    return props
+
+
 def install_timer(run, cp):
     """Test-only Fabric mixin. Both arms time exactly the same Sodium call."""
     import tempfile, zipfile
     source = Path(__file__).with_name("TraversalTimer.java")
     with tempfile.TemporaryDirectory(dir=run) as tmp:
         jars = [str(j) for j in cp if "mixin" in Path(j).name] + [str(run / "mods/Vesper-HUD.jar")]
-        subprocess.run(["javac", "-proc:none", "--release", "21", "-cp", os.pathsep.join(jars),
+        java = java25()
+        compiler = Path(shutil.which(java) or java).with_name("javac.exe" if os.name == "nt" else "javac")
+        if not compiler.is_file():  # The cached Zulu runtime can be a JRE.
+            compiler = shutil.which("javac")
+            if not compiler:
+                sys.exit("--cpu-scene needs a JDK via VESPER_TEST_JAVA or javac 21+ on PATH")
+        subprocess.run([str(compiler), "-proc:none", "--release", "21", "-cp", os.pathsep.join(jars),
                         "-d", tmp, str(source)], check=True)
         with zipfile.ZipFile(run / "mods/vesper-bench-timer.jar", "w") as jar:
             jar.writestr("fabric.mod.json", json.dumps(dict(schemaVersion=1, id="vesper_bench_timer",
@@ -509,11 +521,11 @@ def _run_locked(a, spec, exclude):
     for f in ("benchmark-scene.json", "vesper-render.json", "vesper-engine.json"):
         (run / f).unlink(missing_ok=True)
     cp, main_class = classpath()
-    if a.cpu_scene:
+    if a.cpu_scene and a.make_world is None:
         install_timer(run, cp)
         a.prop = [*a.prop, "vesper.bench.timer=true"]
-    if a.setup in ("fps-boost", "fps-boost-preset") and not any(p.startswith("vesper.preset=") for p in a.prop):
-        a.prop = [*a.prop, "vesper.preset=fps-boost"]
+    if not a.no_hud:
+        a.prop = preset_props(a.setup, a.prop)
     props = [f"-D{p}" for p in a.prop] + ([f"-Dvesper.bench.label={a.label}"] if a.label else [])
     (run / "profile.jfr").unlink(missing_ok=True)
     if world and any(p.startswith("vesper.bench.auto=") for p in a.prop):
@@ -591,12 +603,12 @@ def _run_locked(a, spec, exclude):
     made = None
     if a.make_world is not None:
         made = False
-        if status == "exited" and (run / "saves" / world / "level.dat").exists():
-            tpl = CACHE / "local-game" / "worlds" / f"seed-{a.make_world}"
+        if status == "exited" and (rows or not a.cpu_scene) and (run / "saves" / world / "level.dat").exists():
+            tpl = CACHE / "local-game" / "worlds" / (f"seed-{a.make_world}" + ("-rd32" if a.cpu_scene else ""))
             stage = tpl.with_name(tpl.name + ".new")
             if stage.exists(): shutil.rmtree(stage)
             shutil.copytree(run / "saves" / world, stage, ignore=shutil.ignore_patterns("session.lock"))
-            (stage / "vesper-normal-world").write_text(str(a.make_world))
+            (stage / ("vesper-normal-world-rd32" if a.cpu_scene else "vesper-normal-world")).write_text(str(a.make_world))
             if tpl.exists(): shutil.rmtree(tpl)
             stage.rename(tpl); made = True
             print("Saved benchmark world template", tpl, f"({sum(f.stat().st_size for f in tpl.rglob('*') if f.is_file()) // 1048576} MB)")

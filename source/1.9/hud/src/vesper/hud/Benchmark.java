@@ -11,9 +11,19 @@ public final class Benchmark{
     private Benchmark(){}
     private static long traversalNs, traversalSamples;
 
-    // Called on the render thread only by the isolated runner's optional timer mixin.
-    public static void traversal(long ns){
-        if(measuring && ns>0){traversalNs+=ns;traversalSamples++;}
+    // Keep the timer window independent of the render thread's measuring flag.
+    private static final ThreadLocal<long[]> traversalStart=ThreadLocal.withInitial(()->new long[1]);
+    private static long windowStart;
+    public static void beginTraversal(){traversalStart.get()[0]=System.nanoTime();}
+    public static void endTraversal(){
+        long end=System.nanoTime();
+        long[] slot=traversalStart.get();
+        long start=slot[0];slot[0]=0;
+        synchronized(Benchmark.class){
+            if(windowStart!=0 && start!=0 && start>=windowStart && end>start){
+                traversalNs+=end-start;traversalSamples++;
+            }
+        }
     }
     private static final long SECOND=1_000_000_000L,WARMUP=3*SECOND;
     private static final int SECONDS=Integer.getInteger("vesper.bench.length",60);
@@ -124,6 +134,7 @@ public final class Benchmark{
         var mc=Hud.game();var p=owner.get();
         if(spin&&p!=null&&p==mc.field_1724&&local(mc)){p.method_36456(yaw);p.method_36457(pitch);}
         if(measuring&&f3)mc.field_61504.method_72770(previousF3);
+        synchronized(Benchmark.class){windowStart=0;}
         particles=null;
         owner=null;tester=null;
         if(inventory!=null&&mc.field_1755==inventory)mc.method_1507(null);
@@ -187,7 +198,7 @@ public final class Benchmark{
         }
         if(elapsed<WARMUP)return;
         if(!measuring){
-            traversalNs=traversalSamples=0;
+            synchronized(Benchmark.class){traversalNs=traversalSamples=0;windowStart=now;}
             measuring=true;sampleStart=last=now;gcCount=gcMs=0;
             for(var bean:collectors){gcCount-=Math.max(0,bean.getCollectionCount());gcMs-=Math.max(0,bean.getCollectionTime());}
             if(f3)previousF3=mc.field_61504.method_72776();

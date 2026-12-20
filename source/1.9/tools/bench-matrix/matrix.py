@@ -97,6 +97,12 @@ def boost_setup(cfg):
             else cfg.get("setup") == "fps-boost")
 
 
+def valid_traversal(scene):
+    return isinstance(scene, dict) and all(
+        type(scene.get(k)) is int and 0 < scene[k] <= 2**63 - 1
+        for k in ("samples", "totalNs", "frames"))
+
+
 def profile_errors(cfg, out):
     """Check archived evidence too, so old mislabeled pairs cannot enter a new summary."""
     if cfg.get("no_hud"): return []
@@ -118,7 +124,10 @@ def profile_errors(cfg, out):
         expected["overridesHonoured"] = mode == "on"
     errors = []
     try:
-        if expected:
+        no_engine = (Path(cfg.get("hud") or "").name == "vesper-hud-noengine.jar"
+                     and not cfg.get("mod_jars") and not cfg.get("expect_environment")
+                     and not cfg.get("expect_on") and not any(k.startswith("vesper.engine.") for k in props))
+        if expected and not no_engine:
             env = json.loads((out / "vesper-engine.json").read_text(encoding="utf8"))["environment"]
             for key, value in expected.items():
                 if env.get(key) != value or type(env.get(key)) != type(value):
@@ -136,7 +145,7 @@ def profile_errors(cfg, out):
         if "--cpu-scene" in cfg.get("runner_args", []):
             scene = json.loads((out / "benchmark-scene.json").read_text())
             if (scene["path"] != props["vesper.bench.path"] or
-                    any(type(scene[k]) is not int or scene[k] <= 0 for k in ("samples", "totalNs", "frames"))):
+                    not valid_traversal(scene)):
                 errors.append("wrong path or traversal timer inactive")
             if "renderDistance:32" not in (out / "options.txt").read_text(encoding="utf8").splitlines():
                 errors.append("render distance mismatch")
@@ -160,8 +169,6 @@ def command(cfg, world, hud, seconds, label, flags):
     for slug in exclusions(cfg, lineup(cfg)):
         cmd += ["--exclude", slug]
     props = dict(COMMON); props.update(cfg.get("props", {}))
-    if boost_setup(cfg):
-        props.setdefault("vesper.preset", "fps-boost")
     if cfg.get("no_hud"):
         props = {k: v for k, v in props.items() if not k.startswith("vesper.")}
     for k, v in props.items():
