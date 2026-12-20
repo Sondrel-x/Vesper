@@ -1,0 +1,64 @@
+{
+  "rounds": 5,
+  "note": "Use local-run.log GL draw/frame (GlStateManager only) and profile.jfr Render thread terrain samples to estimate terrain ms during measurement.",
+  "configs": [
+    {
+      "name": "vanilla-fly",
+      "setup": "vanilla",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "runner_args": [
+        "--jfr"
+      ],
+      "props": {
+        "vesper.render": "off",
+        "vesper.render.startup": "on",
+        "vesper.render.glstats": "on",
+        "vesper.bench.path": "fly"
+      }
+    },
+    {
+      "name": "vanilla-spin",
+      "setup": "vanilla",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "runner_args": [
+        "--jfr"
+      ],
+      "props": {
+        "vesper.render": "off",
+        "vesper.render.startup": "on",
+        "vesper.render.glstats": "on",
+        "vesper.bench.path": "spin"
+      }
+    },
+    {
+      "name": "sodium-only-fly",
+      "setup": "vanilla",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "runner_args": [
+        "--jfr"
+      ],
+      "props": {
+        "vesper.render": "off",
+        "vesper.render.startup": "on",
+        "vesper.render.glstats": "on",
+        "vesper.bench.path": "fly"
+      },
+      "setup_file": "lineups/sodium-only.json"
+    },
+    {
+      "name": "sodium-only-spin",
+      "setup": "vanilla",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "runner_args": [
+        "--jfr"
+      ],
+      "props": {
+        "vesper.render": "off",
+        "vesper.render.startup": "on",
+        "vesper.render.glstats": "on",
+        "vesper.bench.path": "spin"
+      },
+      "setup_file": "lineups/sodium-only.json"
+    }
+  ]
+}

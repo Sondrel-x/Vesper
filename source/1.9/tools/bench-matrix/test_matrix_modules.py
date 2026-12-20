@@ -279,11 +279,11 @@ class Validity(unittest.TestCase):
             (batch / "state.json").write_text(json.dumps({"runs": [
                 {"config": "test", "status": "valid", "out": tmp}]}))
             rows = batch / "benchmark-rows.csv"
-            prefix = self.row("fly", 140, 70, 18, 150) + ",,,,,,,opengl,"
-            for values, invalid in (("creative,true,false", False), ("creative,false,false", False),
+            prefix = self.row("fly", 140, 70, 18, 150) + ",,,,,,,opengl,true,"  # wet spawn, then creative lift
+            for values, invalid in (("creative,true,false", True), ("creative,false,false", False),
                                     ("survival,false,false", True), ("creative,false,true", True)):
                 rows.write_text(prefix + values)
-                header = self.HEADER + ",open,max_open,close,max_close,count,scene,backend,gamemode,startInWater,died"
+                header = self.HEADER + ",open,max_open,close,max_close,count,scene,backend,spawnInWater,gamemode,startInWater,died"
                 self.assertEqual(bool(self.rl.validity(header, prefix + values)), invalid)
                 self.assertEqual(matrix.unsafe_player(batch, require=True), invalid)
                 state, data = analyze.collect(batch)

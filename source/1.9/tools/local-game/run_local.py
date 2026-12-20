@@ -179,8 +179,8 @@ def validity(header, row):
     if any(v != v for v in (avg, f("low_1_percent"), low01)):
         return ["required metric missing or not a number"]
     bad = []
-    if "gamemode" in header.split(",") and not re.search(r",creative,(true|false),false$", row):
-        bad.append("missing creative confirmation or player died")
+    if "gamemode" in header.split(",") and not re.search(r",creative,false,false$", row):
+        bad.append("missing dry creative confirmation or player died")
     low1 = f("low_1_percent")
     # Throttling (inactivity limit, unfocused/minimized window) runs for seconds at 10-30 FPS, so it reaches the 1% low.
     # The "fly" path is a chunk-loading measurement: a handful of >32 ms loading hitches (Voxy LOD ingest, chunk builds)
@@ -301,12 +301,19 @@ def repair_csv(bench):
     row unreadable: put the game's own header back (taken from Benchmark.java) and keep the data rows."""
     if not bench.exists(): return
     lines = bench.read_text(encoding="utf-8").splitlines()
-    if lines and lines[0].endswith(",gamemode,startInWater,died"): return
+    if lines and lines[0].endswith(",spawnInWater,gamemode,startInWater,died"): return
     src = (BASE / "hud" / "src" / "vesper" / "hud" / "Benchmark.java").read_text(encoding="utf-8")
     m = re.search(r'String header="(time,[^"]*)"\s*\+"([^"]*)"\s*\+"([^"]*)"', src)
     if not m: return
     header = "".join(m.groups())
     rows = [l for l in lines if l.strip() and not l.startswith("time,")]
+    # Old guarded rows recorded spawn water under startInWater. Leave the actual start unknown.
+    if lines and lines[0].endswith(",backend,gamemode,startInWater,died"):
+        for i, row in enumerate(rows):
+            parts = row.rsplit(",", 3)
+            if len(parts) == 4 and parts[1] in ("creative", "other"):
+                prefix, mode, spawn, died = parts
+                rows[i] = f"{prefix},{spawn},{mode},,{died}"
     bench.write_text("\n".join([header] + rows) + "\n", encoding="utf-8")
     print("Repaired benchmark CSV header in", bench)
 
@@ -551,7 +558,7 @@ def _run_locked(a, spec, exclude):
     if any(p.startswith("vesper.bench.auto") for p in a.prop):
         reasons = [reason for row in (rows or [""]) for reason in validity(header, row)]
         if rows and "gamemode" not in header.split(","):
-            reasons.append("missing creative confirmation or player died")
+            reasons.append("missing dry creative confirmation or player died")
         reasons.extend(line.split("Vesper benchmark invalid: ", 1)[1] for line in text.splitlines()
                        if "Vesper benchmark invalid: " in line)
         if reasons:
