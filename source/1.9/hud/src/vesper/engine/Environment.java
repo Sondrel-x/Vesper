@@ -167,27 +167,6 @@ public final class Environment {
         return set!=null&&profiles.any(set);
     }
 
-    /**
-     * Modules that hook VulkanMod's own renderer (M15 bridge step 1). Fabric refuses Sodium next to VulkanMod (Sodium
-     * declares breaks), and both overwrite the same LevelRenderer methods, so these run only in the plain VulkanMod
-     * profile: refused when Sodium is loaded, under a bridge or any other override, and when detection failed.
-     */
-    static final Set<String> VULKANMOD_ONLY=Set.of(VkVisibilityProbe.ID);
-    /** Off decision for a VulkanMod-only module outside the plain VulkanMod profile, or null when it may run. */
-    static Modules.State vulkanModOnly(String module,Predicate<String> loaded,Profiles profiles) {
-        if(!VULKANMOD_ONLY.contains(module))return null;
-        if(!loaded.test("vulkanmod"))return new Modules.State(false,"requires VulkanMod");
-        if(loaded.test("sodium"))return new Modules.State(false,"refused under Sodium ("+module+" observes VulkanMod's renderer; vulkanmod profile only)");
-        if(profiles.failure()!=null)return new Modules.State(false,module+" refused: environment detection failed ("+profiles.failure()+")");
-        Set<Profile> effective=profiles.effective();
-        if(!effective.equals(EnumSet.of(Profile.VULKANMOD))) {
-            List<String> ids=new ArrayList<>();
-            for(Profile p:effective)ids.add(p.id);
-            return new Modules.State(false,module+" requires the vulkanmod profile only (effective: "+String.join("+",ids)+")");
-        }
-        return null;
-    }
-
     // ---- The startup record ----
 
     final Profiles profiles;

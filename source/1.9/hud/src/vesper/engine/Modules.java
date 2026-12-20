@@ -19,7 +19,6 @@ public final class Modules{
         new Module("uploadbudget","Sodium completed upload budget",Set.of("vulkanmod","nvidium"),false,Optional.empty()),
         new Module("latencyprobe","Input and packet latency (observe only)",Set.of(),false,Optional.empty()),
         new Module("entityglow","Per-pass entity outline check",Set.of(),false,Optional.empty()),
-        new Module(VkVisibilityProbe.ID,"VulkanMod section visibility (observe only)",Set.of(),false,Optional.empty()),
         new Module(Environment.ID,"Environment profile overrides (startup record)",Set.of(),false,Optional.empty())
     );
     public record State(boolean on,String reason){
@@ -76,11 +75,6 @@ public final class Modules{
         if(sodiumGated&&!loaded.test("sodium"))return new State(false,"requires Sodium");
         for(String id:m.providedBy())if(loaded.test(id))
             return new State(false,(force?"conflicts with ":"provided by ")+id);
-        // vkvisibilityprobe observes VulkanMod's own renderer: plain VulkanMod profile only, refused under Sodium.
-        if(Environment.VULKANMOD_ONLY.contains(m.id())){
-            State only=Environment.vulkanModOnly(m.id(),loaded,profiles(loaded,config));
-            if(only!=null)return only;
-        }
         // Sodium render-path hooks are off when VulkanMod draws (VulkanMod, Both, Bridge profiles), even if forced on.
         if(Environment.MODULE_EXCLUSIONS.containsKey(m.id())){
             State excluded=Environment.exclusion(m.id(),profiles(loaded,config));

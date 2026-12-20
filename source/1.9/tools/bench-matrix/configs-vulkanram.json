@@ -1,8 +1,9 @@
 {
  "rounds": 10,
+ "note": "Repeat the original compatbench module set. Compare RAM against the same-path off arm for both on and duplicate off.",
  "configs": [
   {
-   "name": "vulkanram-off",
+   "name": "vulkan-fly-off",
    "setup_file": "lineups/vulkan-preset.json",
    "hud": "../../build/vesper-hud-noengine.jar",
    "mod_jars": [
@@ -23,15 +24,51 @@
     "vesper.engine.frameclock": "off",
     "vesper.engine.entityglow": "off",
     "vesper.engine.uploadbudget": "off",
-    "vesper.engine.latencyprobe": "off",
-    "vesper.engine.environment": "off",
-    "vesper.engine.vkvisibilityprobe": "off",
-    "vesper.engine.vulkanram": "off"
-   },
-   "setup": "fps-boost"
+    "vesper.engine.latencyprobe": "off"
+   }
   },
   {
-   "name": "vulkanram-on",
+   "name": "vulkan-fly-on",
+   "setup_file": "lineups/vulkan-preset.json",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly",
+    "vesper.engine.regionscan": "on",
+    "vesper.engine.cullreuse": "on",
+    "vesper.engine.taskbudget": "on",
+    "vesper.engine.lightscan": "on",
+    "vesper.engine.lightbudget": "on",
+    "vesper.engine.farbudget": "on",
+    "vesper.engine.entityvis": "on",
+    "vesper.engine.renderstack": "on",
+    "vesper.engine.frameclock": "on",
+    "vesper.engine.entityglow": "on",
+    "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off"
+   },
+   "baseline": "vulkan-fly-off",
+   "expect_on": [
+    "taskbudget",
+    "frameclock"
+   ],
+   "allow_off": {
+    "regionscan": "requires Sodium",
+    "cullreuse": "requires Sodium",
+    "renderstack": "requires Sodium",
+    "farbudget": "requires distant terrain tuning",
+    "lightbudget": "",
+    "lightscan": "",
+    "entityvis": "",
+    "entityglow": ""
+   }
+  },
+  {
+   "name": "vulkan-fly-off-repeat",
    "setup_file": "lineups/vulkan-preset.json",
    "hud": "../../build/vesper-hud-noengine.jar",
    "mod_jars": [
@@ -52,16 +89,100 @@
     "vesper.engine.frameclock": "off",
     "vesper.engine.entityglow": "off",
     "vesper.engine.uploadbudget": "off",
-    "vesper.engine.latencyprobe": "off",
-    "vesper.engine.environment": "off",
-    "vesper.engine.vkvisibilityprobe": "off",
-    "vesper.engine.vulkanram": "on"
+    "vesper.engine.latencyprobe": "off"
    },
-   "setup": "fps-boost",
-   "baseline": "vulkanram-off",
+   "baseline": "vulkan-fly-off"
+  },
+  {
+   "name": "vulkan-spin-off",
+   "setup_file": "lineups/vulkan-preset.json",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "spin",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.frameclock": "off",
+    "vesper.engine.entityglow": "off",
+    "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off"
+   }
+  },
+  {
+   "name": "vulkan-spin-on",
+   "setup_file": "lineups/vulkan-preset.json",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "spin",
+    "vesper.engine.regionscan": "on",
+    "vesper.engine.cullreuse": "on",
+    "vesper.engine.taskbudget": "on",
+    "vesper.engine.lightscan": "on",
+    "vesper.engine.lightbudget": "on",
+    "vesper.engine.farbudget": "on",
+    "vesper.engine.entityvis": "on",
+    "vesper.engine.renderstack": "on",
+    "vesper.engine.frameclock": "on",
+    "vesper.engine.entityglow": "on",
+    "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off"
+   },
+   "baseline": "vulkan-spin-off",
    "expect_on": [
-    "vulkanram"
-   ]
+    "taskbudget",
+    "frameclock"
+   ],
+   "allow_off": {
+    "regionscan": "requires Sodium",
+    "cullreuse": "requires Sodium",
+    "renderstack": "requires Sodium",
+    "farbudget": "requires distant terrain tuning",
+    "lightbudget": "",
+    "lightscan": "",
+    "entityvis": "",
+    "entityglow": ""
+   }
+  },
+  {
+   "name": "vulkan-spin-off-repeat",
+   "setup_file": "lineups/vulkan-preset.json",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "spin",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.frameclock": "off",
+    "vesper.engine.entityglow": "off",
+    "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off"
+   },
+   "baseline": "vulkan-spin-off"
   }
  ]
 }

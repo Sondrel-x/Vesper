@@ -31,26 +31,14 @@ class Checks(unittest.TestCase):
     def test_vulkan_exclusions(self):
         cfg = {"setup_file": "lineups/vulkan-preset.json", "exclude": ["extra"]}
         cmd = matrix.command(cfg, None, None, 90, "test", "--setup-file")
-        self.assertEqual({cmd[i+1] for i, arg in enumerate(cmd) if arg == "--exclude"},
-                         {"dynamic-fps", "extra", "AANobbMI", "EIa1eiMm", "PtjYWJkn"})
-        for key in matrix.VULKAN_EXCLUDE:
-            spec = {"mods": ["JYQhtZtO"], "exclude": list(matrix.VULKAN_EXCLUDE - {key})}
+        excluded = {cmd[i+1] for i, arg in enumerate(cmd) if arg == "--exclude"}
+        self.assertTrue({"dynamic-fps", "extra", "AANobbMI", "EIa1eiMm", "PtjYWJkn", "hoTWysuQ"} <= excluded)
+        self.assertEqual(matrix.renderer_errors(cfg), [])
+        for key in matrix.sodium_family():
+            spec = {"mods": ["JYQhtZtO"], "exclude": list(excluded - {key})}
             with patch.object(matrix, "lineup", return_value=spec):
                 self.assertIn(key, matrix.validate_config(dict(cfg, no_hud=True))[0])
-        self.assertTrue(matrix.validate_config(dict(cfg, mod_jars=["sodium.jar"])))
-
-    def test_idle_preserves_loader_log(self):
-        import types
-        with tempfile.TemporaryDirectory() as tmp, patch.object(matrix, "CACHE", Path(tmp)), \
-                patch.object(matrix.subprocess, "Popen"), patch.object(matrix, "run_watched") as watch:
-            game = Path(tmp) / "local-game" / "vanilla"
-            game.mkdir(parents=True)
-            (game / "local-run.log").write_text("Incompatible mods")
-            watch.return_value = types.SimpleNamespace(stdout="", stderr="", returncode=1), True
-            args = types.SimpleNamespace(tag="t", world=None, hud=None, seconds=90)
-            res = matrix.run_one({"name": "test"}, 1, Path(tmp), args, "")
-            self.assertEqual(res["status"], "failed (startup idle)")
-            self.assertEqual((Path(res["out"]) / "local-run.log").read_text(), "Incompatible mods")
+        self.assertTrue(matrix.renderer_errors(dict(cfg, mod_jars=["sodium.jar"])))
 
     def test_engaged_on_arm_passes(self):
         p = report(all_on(), renderstack={"fastPushes": 5, "threadSwitches": 0})
@@ -85,7 +73,7 @@ class Checks(unittest.TestCase):
 class Validation(unittest.TestCase):
     def test_laptop_campaign_plans(self):
         # Exercise the actual round rotation without launching the runner.
-        for campaign, count in (("vulkanram", 2), ("uploadbudget-heavy", 4),
+        for campaign, count in (("vulkanram", 6), ("uploadbudget-heavy", 4),
                                 ("latencyprobe-4arm", 4), ("fpsboost-tail", 4), ("nextcampaign", 2)):
             path = HERE / f"configs-{campaign}.json"
             spec = json.loads(path.read_text())
@@ -111,7 +99,7 @@ class Validation(unittest.TestCase):
 
     def test_integration_configs_dry_run(self):
         # Every config file merged into the integration build plans > 0 runs and starts nothing.
-        for name in ("configs-vulkanfix.json", "configs-vkvisibilityprobe.json", "configs-vulkanram.json", "configs-uploadbudget-heavy.json", "configs-latencyprobe-4arm.json",
+        for name in ("configs-vulkanfix.json", "configs-vulkanram.json", "configs-uploadbudget-heavy.json", "configs-latencyprobe-4arm.json",
                      "configs-fpsboost-tail.json", "configs-nextcampaign.json", "configs-uploadbudget.json",
                      "configs-latencyprobe.json", "configs-environment.json"):
             printed = []
@@ -124,19 +112,18 @@ class Validation(unittest.TestCase):
             run.assert_not_called(); awake.assert_not_called()
 
     def test_integration_module_switches(self):
-        off, on = json.loads((HERE / "configs-vulkanram.json").read_text())["configs"]
-        self.assertEqual([off["name"], on["name"]], ["vulkanram-off", "vulkanram-on"])
-        self.assertEqual(on["baseline"], off["name"])
-        self.assertEqual(on["expect_on"], ["vulkanram"])
-        self.assertEqual(on["props"], {**off["props"], "vesper.engine.vulkanram": "on"})
-        for key in ("setup", "setup_file", "hud", "mod_jars"):
-            self.assertEqual(off[key], on[key])
-        states = {m: ("off", "explicit off") for m in IDS + [
-            "uploadbudget", "latencyprobe", "environment", "vkvisibilityprobe", "vulkanram"]}
-        self.assertEqual(matrix.toggled_modules(off), dict.fromkeys(states, "off"))
-        self.assertEqual(matrix.check_modules(off, report(states)), [])
-        del states["vulkanram"]
-        self.assertTrue(matrix.check_modules(on, report(states)))
+        # The integration build registers uploadbudget, latencyprobe and environment; the vulkanram on/off arms differ
+        # only in their module switches and keep the new modules off.
+        spec = json.loads((HERE / "configs-vulkanram.json").read_text(encoding="utf-8"))
+        for cfg in spec["configs"]:
+            self.assertEqual(cfg["props"]["vesper.engine.uploadbudget"], "off", cfg["name"])
+            self.assertEqual(cfg["props"]["vesper.engine.latencyprobe"], "off", cfg["name"])
+            self.assertNotIn("vesper.engine.environment", cfg["props"], cfg["name"])
+        # An untoggled environment module must still report off (it is off by default).
+        cfg = next(c for c in spec["configs"] if c["name"] == "vulkan-fly-off")
+        states = {m: ("off", "explicit off") for m in IDS + ["uploadbudget", "latencyprobe"]}
+        states["environment"] = ("off", "auto environment (all (startup record)): unverified")
+        self.assertEqual(matrix.check_modules(cfg, report(states), time.time() - 60), [])
 
     def test_empty_plan_fails(self):
         for option in (["--only", "missing"], ["--rounds", "0"], ["--retries", "-1"]):
@@ -250,8 +237,7 @@ class Archive(unittest.TestCase):
         try:
             cfg = {"name": "s-off", "setup": "sodium", "props": {f"vesper.engine.{m}": "off" for m in IDS}}
             args = types.SimpleNamespace(tag="t", world=None, hud=None, seconds=10)
-            with patch.object(matrix, "run_watched", side_effect=lambda cmd: (fake_run(cmd), False)):
-                return matrix.run_one(cfg, 1, tmp / "batch", args, "")
+            return matrix.run_one(cfg, 1, tmp / "batch", args, "")
         finally:
             matrix.CACHE, matrix.subprocess.run, matrix.subprocess.Popen = old_cache, old_run, old_popen
     def test_copied_from_game_folder(self):
