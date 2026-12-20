@@ -311,18 +311,30 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual(len(set(map(tuple, orders))), 6)
         self.assertEqual([o.index(arms[0]) < o.index(arms[1]) for o in orders], [True, False] * 3)
 
-    def test_gc_growth(self):
+    def test_retry_earlier_round(self):
         with tempfile.TemporaryDirectory() as tmp:
-            log = Path(tmp) / "local-run.log"
-            log.write_text("[1.000s][info][gc] GC(0) Pause Young 80M->20M(200M)\n")
-            self.assertIsNone(matrix.allocation_rate(log))
-            log.write_text(log.read_text() + "[3.000s][info][gc] GC(1) Pause Young 120M->30M(200M)\n")
-            self.assertEqual(matrix.allocation_rate(log), 50)
+            spec = Path(tmp) / "spec.json"
+            spec.write_text(json.dumps({"real_terrain": True, "configs": [{"name": "x"}]}))
+            argv = ["matrix", "--configs", str(spec), "--world", tmp, "--batch", tmp, "--gap", "0", "--hud", ""]
+            results = [dict(status="valid", out=tmp, measurements={"average_fps": fps})
+                       for fps in (210, 100, 105, 101)]
+            with patch("sys.argv", argv), patch.object(matrix, "run_one", side_effect=results), \
+                    patch.object(matrix, "require_terrain"), patch.object(matrix, "keep_awake"), \
+                    patch.object(matrix, "runner_flags", return_value=""):
+                matrix.main()
+            runs = matrix.load_state(Path(tmp))["runs"]
+            self.assertEqual([r["round"] for r in runs], [1, 2, 3, 1])
+            self.assertEqual([r["status"] for r in runs], ["invalid", "valid", "valid", "valid"])
+
+    def test_no_implicit_gc_logging(self):
+        self.assertFalse(any("Xlog:gc" in arg for arg in matrix.command({}, "", "", 100, "test", "--jvm-arg")))
 
     def test_world_generator(self):
         import gzip
         with tempfile.TemporaryDirectory() as tmp:
             level = Path(tmp) / "level.dat"
+            level.write_bytes(gzip.compress(b"\x08\x00\x0dgeneratorName\x00\x07default"))
+            matrix.require_terrain(tmp)
             level.write_bytes(gzip.compress(b"minecraft:noise"))
             matrix.require_terrain(tmp)
             level.write_bytes(gzip.compress(b"minecraft:noise\x08\x00\x04type\x00\x0eminecraft:flat"))

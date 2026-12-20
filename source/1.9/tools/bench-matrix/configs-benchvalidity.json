@@ -22,8 +22,7 @@
         "vesper.engine.entityglow": "off",
         "vesper.engine.uploadbudget": "off",
         "vesper.engine.latencyprobe": "off",
-        "vesper.engine.environment": "off",
-        "vesper.engine.benchvalidity": "off"
+        "vesper.engine.environment": "off"
       },
       "setup": "fps-boost"
     },
@@ -49,13 +48,11 @@
         "vesper.engine.entityglow": "off",
         "vesper.engine.uploadbudget": "off",
         "vesper.engine.latencyprobe": "off",
-        "vesper.engine.environment": "off",
-        "vesper.engine.benchvalidity": "on"
+        "vesper.engine.environment": "off"
       },
-      "setup": "fps-boost",
-      "expect_on": [
-        "benchvalidity"
-      ]
+      "setup": "fps-boost"
     }
-  ]
+  ],
+  "real_terrain": true,
+  "note": "A/A flight repeatability control on normal terrain. Both arms intentionally run with every module off."
 }

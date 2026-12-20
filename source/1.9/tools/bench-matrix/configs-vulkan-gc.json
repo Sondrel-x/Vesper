@@ -1,7 +1,7 @@
 {
   "rounds": 6,
   "real_terrain": true,
-  "note": "Supply the same isolated normal terrain seed template via --world for every run. GC logging is automatic.",
+  "note": "Supply the same isolated normal terrain seed template via --world for every run. HUD records measured-window GC count and time. Require flight summary and at most 10% terrain wait.",
   "configs": [
     {
       "name": "vulkan-fly-off",

@@ -22,14 +22,35 @@ class ReportTests(unittest.TestCase):
                 module = {"state": "on", "sectionsAdmitted": sections}
                 (d / "vesper-engine.json").write_text(json.dumps({"modules": {"uploadbudget": module}}))
                 runs.append(dict(config="sodium", status="valid", out=str(d), alloc_est_mib_s=42))
-            (batch / "state.json").write_text(json.dumps({"runs": runs}))
+            (batch / "state.json").write_text(json.dumps({"real_terrain": True, "runs": runs}))
             state, groups = analyze.collect(batch)
             self.assertEqual(len(groups["sodium"]["rows"]), 3)
             rows = analyze.attempt_rows(state, {})
             self.assertEqual([r["status"] for r in rows], ["valid"] * 3 + ["invalid"] * 2)
             self.assertIn("sectionsAdmitted", rows[3]["reasons"])
             self.assertIn("average_fps", rows[4]["reasons"])
-            self.assertEqual([float(rows[0][k]) for k in ("gc_count", "gc_ms", "alloc_est_mib_s")], [3, 12, 42])
+            self.assertEqual([float(rows[0][k]) for k in ("gc_count", "gc_ms")], [3, 12])
+            self.assertNotIn("alloc_est_mib_s", rows[0])
+
+    def test_flight_without_uploadbudget(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = {"configs": [{"name": "vk", "props": {"vesper.bench.path": "fly"}}], "runs": []}
+            for i, summary in enumerate(["768 blocks, waited 0.0", "670 blocks, waited 6.1", "missing", "120 blocks, waited 0.0"]):
+                d = Path(tmp) / str(i)
+                d.mkdir()
+                (d / "local-run.log").write_text(f"Vesper benchmark fly: {summary} s for terrain")
+                state["runs"].append(dict(config="vk", round=i, status="valid", out=str(d), dir=str(d)))
+            self.assertEqual(analyze.validate_terrain(state), [])  # legacy batch
+            state["real_terrain"] = True
+            self.assertEqual(analyze.validate_terrain(state), [("vk", 1), ("vk", 2), ("vk", 3)])
+            self.assertEqual(state["runs"][0]["measurements"]["fly_blocks"], 768)
+
+    def test_fixed_reference(self):
+        state = {"real_terrain": True, "runs": [
+            dict(config="x", round=i, status="valid", out=".", measurements={"average_fps": fps})
+            for i, fps in enumerate([100, 140, 220, 200, 100])]}
+        self.assertEqual(analyze.validate_terrain(state), [("x", 2)])
+        self.assertEqual(analyze.validate_terrain(state), [])
 
     def test_permutations(self):
         for n, expected in [(3, .2), (4, 4 / 70), (5, 12 / 252)]:

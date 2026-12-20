@@ -25,7 +25,7 @@ from matrix import engine_summary, engaged_label  # one definition of "engaged" 
 
 METRICS = [("average_fps", "avg FPS", +1), ("low_1_percent", "1% low", +1), ("low_0_1_percent", "0.1% low", +1),
            ("p99_ms", "p99 ms", -1), ("p999_ms", "p99.9 ms", -1), ("frame_time_spread_ms", "spread ms", -1),
-           ("gc_ms", "GC ms", -1), ("gc_count", "GC count", -1), ("alloc_est_mib_s", "Est alloc MiB/s", -1)]
+           ("gc_ms", "GC ms", -1), ("gc_count", "GC count", -1)]
 RES = [("cpu_pct", "CPU %"), ("ram_ws_mib", "RAM MiB"), ("gpu_pct", "GPU %")]
 
 def num(v):
@@ -66,7 +66,14 @@ def run_engine(r):
     return r.get("engine") or {"report": False, "engaged": [], "refused": {}}
 
 def validate_terrain(state):
-    """Use comparable repeats only. Different renderers, paths and enabled hooks have different workloads."""
+    """Only new opt-in batches. Return newly invalidated slots for bounded retries."""
+    if not state.get("real_terrain"): return []
+    rejected = []
+    props = {c["name"]: c.get("props", {}) for c in state.get("configs", [])}
+    def reject(run, reason):
+        run.update(status="invalid", reasons=[reason])
+        rejected.append((run["config"], run.get("round")))
+
     groups = {}
     for r in state["runs"]:
         if r["status"] != "valid" or not r.get("out"): continue
@@ -77,22 +84,42 @@ def validate_terrain(state):
             modules = report.get("modules") if isinstance(report, dict) else None
             for module in modules.values() if isinstance(modules, dict) else ():
                 if not isinstance(module, dict) or module.get("state") != "on": continue
-                for key in ("sectionsAdmitted", "sectionsRendered"):
-                    if num(module.get(key)) is not None: m[key] = num(module[key])
+                if num(module.get("sectionsAdmitted")) is not None:
+                    m["sectionsAdmitted"] = num(module["sectionsAdmitted"])
+            settings = props.get(r["config"], {})
+            if settings.get("vesper.bench.path") == "fly":
+                # HUD checks the client chunk two chunks ahead before advancing.
+                # Distance includes warmup, held time only covers measurement.
+                try:
+                    log = (Path(r["dir"]) / "local-run.log").read_text(encoding="utf-8", errors="replace")
+                except (OSError, KeyError, TypeError):
+                    log = ""
+                match = re.search(r"Vesper benchmark fly: (\d+) blocks, waited (\d+\.\d+) s for terrain", log)
+                if match:
+                    m.update(fly_blocks=int(match[1]), terrain_wait_s=float(match[2]))
+                length = float(settings.get("vesper.bench.length", 45))
+                speed = float(settings.get("vesper.bench.flySpeed", 16))
+                if not match or m["fly_blocks"] < .9 * speed * length or m["terrain_wait_s"] > .1 * length:
+                    reject(r, "missing flight summary or more than 10% of measured route lost to terrain waits")
             r["measurements"] = m
-        groups.setdefault(r["config"], []).append(r)
-    for runs in groups.values():
-        for key in ("sectionsAdmitted", "sectionsRendered", "average_fps"):
-            samples = [(r, r["measurements"].get(key)) for r in runs]
+        if r["status"] == "valid":
+            groups.setdefault(r["config"], []).append(r)
+    # Freeze each reference at the first three comparable samples. Neither
+    # rejections nor replacement attempts should move an established cutoff.
+    for name, runs in groups.items():
+        centers = state.setdefault("terrain_centers", {}).setdefault(name, {})
+        for key in ("sectionsAdmitted", "average_fps"):
+            samples = [(r, r["measurements"].get(key)) for r in runs if r["status"] == "valid"]
             samples = [(r, v) for r, v in samples if v is not None]
-            if len(samples) < 3: continue
-            center = med([v for _, v in samples])
+            if key not in centers:
+                if len(samples) < 3: continue
+                centers[key] = med([v for _, v in samples[:3]])
+            center = centers[key]
             if center <= 0: continue
             for r, v in samples:
                 if (v > 1.5 * center if key == "average_fps" else v < 0.5 * center):
-                    r["status"] = "invalid"
-                    r.setdefault("reasons", []).append(
-                        f"possible terrain streaming failure: {key} {v:g}, config median {center:g}")
+                    reject(r, f"possible terrain streaming failure: {key} {v:g}, config median {center:g}")
+    return rejected
 
 def collect(batch):
     state = json.loads((batch / "state.json").read_text())
@@ -103,7 +130,6 @@ def collect(batch):
         d = Path(r["out"]); c = out.setdefault(r["config"], {"rows": [], "res": [], "startup": [], "gui": [], "engine": []})
         run = run_metrics(d)
         if run is not None:
-            run["alloc_est_mib_s"] = r.get("alloc_est_mib_s", run["alloc_est_mib_s"])
             c["rows"].append({k: run[k] for k, _, _ in METRICS})
         if (d / "resources.json").exists(): c["res"].append(json.loads((d / "resources.json").read_text()))
         if (d / "vesper-startup.json").exists():
@@ -117,7 +143,7 @@ def collect(batch):
 
 ROW_COLS = ["config", "round", "attempt", "status", "baseline", "average_fps", "low_1_percent", "low_0_1_percent",
             "median_fps", "p99_ms", "frame_time_spread_ms", "startup_s", "ram_ws_mib", "engine_report", "engaged_modules",
-            "refused_modules", "gc_count", "gc_ms", "alloc_est_mib_s", "sectionsAdmitted", "sectionsRendered", "reasons"]
+            "refused_modules", "gc_count", "gc_ms", "fly_blocks", "terrain_wait_s", "sectionsAdmitted", "reasons"]
 
 def attempt_rows(state, baselines):
     """One row per attempt (every status), so invalid and failed attempts stay visible next to the valid ones."""
@@ -135,8 +161,7 @@ def attempt_rows(state, baselines):
                      "baseline": baselines.get(r.get("config")) or "",
                      **{k: cell(m.get(k)) for k in ("average_fps", "low_1_percent", "low_0_1_percent", "median_fps",
                                                      "p99_ms", "frame_time_spread_ms", "gc_ms", "gc_count",
-                                                     "sectionsAdmitted", "sectionsRendered")},
-                     "alloc_est_mib_s": cell(r.get("alloc_est_mib_s", m.get("alloc_est_mib_s"))),
+                                                     "fly_blocks", "terrain_wait_s", "sectionsAdmitted")},
                      "startup_s": cell(startup / 1000 if startup is not None else None),
                      "ram_ws_mib": cell(num((res.get("ram_ws_mib") or {}).get("avg")) if isinstance(res.get("ram_ws_mib"), dict) else None),
                      "engine_report": "yes" if eng.get("report") else "no",

@@ -7,8 +7,8 @@ timeout with the game killed afterwards, and invalid-run detection (exit 3). For
 sampler.py (CPU, RAM, GPU, VRAM) and copies the engine's own reports (vesper-startup.json, vesper-render-gui.json,
 vesper-render.json) into the run's results folder.
 
-Rounds are interleaved (round 1 runs every config, then round 2 ...), and the config order reverses each round, so slow
-drift (heat, background load) spreads evenly. State is saved after every run in <batch>/state.json, so an interrupted
+Each round runs every config. Three arms cycle through all six permutations. Other lineups reverse each round
+to spread drift from heat and background load. State is saved after every run in <batch>/state.json, so an interrupted
 batch resumes where it stopped:
 
   py matrix.py --configs configs.json --world <world folder> [--rounds N] [--only velocity-off,velocity-on] [--batch <dir>]
@@ -76,8 +76,6 @@ def command(cfg, world, hud, seconds, label, flags):
         props = {k: v for k, v in props.items() if not k.startswith("vesper.")}
     for k, v in props.items():
         cmd += ["--prop", f"{k}={v}"]
-    if "--jvm-arg" in flags:
-        cmd.append("--jvm-arg=-Xlog:gc:stdout:uptime,level,tags")
     cmd += [str(x) for x in cfg.get("runner_args", [])]  # e.g. ["--collector", "low-latency"]
     return cmd
 
@@ -88,6 +86,11 @@ def require_terrain(world):
             data = f.read()
     except (OSError, EOFError) as exc:
         raise SystemExit(f"Cannot verify benchmark world: {exc}")
+    legacy = re.search(rb"\x08\x00\x0dgeneratorName\x00(.)", data, re.S)
+    if legacy:
+        start = legacy.end()
+        if data[start:start + legacy[1][0]].lower() in (b"default", b"default_1_1", b"largebiomes", b"amplified"):
+            return
     if b"\x08\x00\x04type\x00\x0eminecraft:flat" in data or b"minecraft:noise" not in data:
         raise SystemExit("Expected a normal terrain template, not a flat or unknown generator.")
 
@@ -98,25 +101,6 @@ def round_order(configs, rnd):
         return [[a,b,c], [c,b,a], [c,a,b], [b,a,c], [a,c,b], [b,c,a]][(rnd - 1) % 6]
     # Reverse the entire lineup so every pair swaps precedence, even in large matrices.
     return configs if rnd % 2 else configs[::-1]
-
-def allocation_rate(log):
-    """Approximate whole-process MiB/s from heap growth between consecutive STW collections."""
-    pause = re.compile(r"\[(\d+\.\d+)s\].*GC\(\d+\) Pause .*?(\d+)M->(\d+)M\(")
-    first = last = previous = None
-    growth = 0
-    try:
-        with log.open(encoding="utf-8", errors="replace") as lines:
-            for line in lines:
-                match = pause.search(line)
-                if not match: continue
-                stamp, before, after = match.groups()
-                last = float(stamp)
-                if previous is None: first = last
-                else: growth += max(0, int(before) - previous)
-                previous = int(after)
-    except OSError:
-        return None
-    return growth / (last - first) if first is not None and last > first else None
 
 def run_one(cfg, rnd, batch, args, flags):
     label = f"{args.tag}-{cfg['name']}"
@@ -159,8 +143,6 @@ def run_one(cfg, rnd, batch, args, flags):
     status = {0: "valid", 3: "invalid"}.get(proc.returncode, f"failed (exit {proc.returncode})")
     res = {"status": status, "exit": proc.returncode, "dir": str(saved) if saved else None, "out": str(out),
            "seconds": round(time.time() - t0), "engine": engine_summary(out / "vesper-engine.json")}
-    if saved:
-        res["alloc_est_mib_s"] = allocation_rate(saved / "local-run.log")
     if status == "valid":
         problems = check_modules(cfg, out / "vesper-engine.json", t0)
         if problems:  # the engine build cannot produce this config's A/B: retrying would not help
@@ -321,6 +303,8 @@ def main():
     args.hud = batch / "hud.jar" if (batch / "hud.jar").exists() else None
     from analyze import validate_terrain
     state = load_state(batch)
+    if not state["runs"]:
+        state["real_terrain"] = bool(spec.get("real_terrain"))
     validate_terrain(state)
     state.setdefault("configs", configs); state["world"] = str(args.world); save_state(batch, state)
     flags = runner_flags()
@@ -330,25 +314,32 @@ def main():
         tries[(r["config"], r["round"])] = tries.get((r["config"], r["round"]), 0) + 1
         if r["status"] == "disturbed": disturbed[(r["config"], r["round"])] = True
     print(f"Batch {batch}: {len(configs)} configs x {args.rounds} rounds", flush=True)
-    for rnd in range(1, args.rounds + 1):
-        for cfg in round_order(configs, rnd):
-            key = (cfg["name"], rnd)
-            while key not in done and tries.get(key, 0) <= args.retries + (args.disturbed_retries if disturbed.get(key) else 0):
-                tries[key] = tries.get(key, 0) + 1
-                res = run_one(cfg, rnd, batch, args, flags)
-                res.update(config=cfg["name"], round=rnd, time=time.strftime("%Y-%m-%dT%H:%M:%S"))
-                state["runs"].append(res)
-                validate_terrain(state)
-                save_state(batch, state)
-                print(f"  round {rnd} {cfg['name']}: {res['status']} ({res.get('seconds', 0)} s)"
-                      + (f" engaged={engaged_label(res.get('engine'))}" if "engine" in res else "")
-                      + (f" - {'; '.join(res['reasons'])}" if res.get("reasons") else ""), flush=True)
-                if res["status"] == "disturbed": disturbed[key] = True
-                time.sleep(args.gap)  # the GPU lock is not FIFO: give other sessions' waiting runs a chance
-                if res["status"] == "valid" or res["status"].startswith("skipped"):
-                    done.add(key)
-                elif res["status"].startswith("failed"):
-                    break  # a crash is a result in itself; don't burn GPU time retrying it
+    # Requeue previously completed slots when later evidence invalidates them.
+    slots = {(cfg["name"], rnd): cfg for rnd in range(1, args.rounds + 1) for cfg in round_order(configs, rnd)}
+    from collections import deque
+    pending = deque(slots)
+    while pending:
+        key = pending.popleft()
+        cfg, rnd = slots[key], key[1]
+        while key not in done and tries.get(key, 0) <= args.retries + (args.disturbed_retries if disturbed.get(key) else 0):
+            tries[key] = tries.get(key, 0) + 1
+            res = run_one(cfg, rnd, batch, args, flags)
+            res.update(config=cfg["name"], round=rnd, time=time.strftime("%Y-%m-%dT%H:%M:%S"))
+            state["runs"].append(res)
+            for rejected in validate_terrain(state):
+                if rejected in done and rejected in slots:
+                    done.remove(rejected)
+                    pending.append(rejected)
+            save_state(batch, state)
+            print(f"  round {rnd} {cfg['name']}: {res['status']} ({res.get('seconds', 0)} s)"
+                  + (f" engaged={engaged_label(res.get('engine'))}" if "engine" in res else "")
+                  + (f" - {'; '.join(res['reasons'])}" if res.get("reasons") else ""), flush=True)
+            if res["status"] == "disturbed": disturbed[key] = True
+            time.sleep(args.gap)  # the GPU lock is not FIFO: give other sessions' waiting runs a chance
+            if res["status"] == "valid" or res["status"].startswith("skipped"):
+                done.add(key)
+            elif res["status"].startswith("failed"):
+                break  # a crash is a result in itself; don't burn GPU time retrying it
     print(f"Done. Report: py {HERE / 'analyze.py'} {batch}  (pairs each config with its declared or matching -off "
           f"baseline; writes rows.csv and report.json into the batch)")
 
