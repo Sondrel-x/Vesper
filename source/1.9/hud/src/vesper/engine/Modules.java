@@ -20,7 +20,7 @@ public final class Modules{
         new Module("latencyprobe","Input and packet latency (observe only)",Set.of(),false,Optional.empty()),
         new Module("entityglow","Per-pass entity outline check",Set.of(),false,Optional.empty()),
         new Module(VkVisibilityProbe.ID,"VulkanMod section visibility (observe only)",Set.of(),false,Optional.empty()),
-        new Module("terrainbatch","Solid terrain submission potential (observe only)",Set.of("sodium","vulkanmod","iris","nvidium"),false,Optional.empty()),
+        new Module("terrainbatch","Solid terrain buffer runs (observe only)",Set.of("sodium","vulkanmod","iris","nvidium"),false,Optional.empty()),
         new Module(Environment.ID,"Environment profile overrides (startup record)",Set.of(),false,Optional.empty())
     );
     public record State(boolean on,String reason){
@@ -67,8 +67,6 @@ public final class Modules{
         boolean force=mode.equals("on");
         State decision=force?new State(true,how+" on"):AutoRules.decide(m,loaded);
         if(!decision.on())return decision;
-        if(m.id().equals("terrainbatch")&&!profiles(loaded,config).effective().equals(Set.of(Environment.Profile.STANDALONE)))
-            return new State(false,"requires standalone terrain");
         if(m.id().equals("farbudget")){
             if(Integer.getInteger("vesper.adaptiveTerrain",0)<=0)return new State(false,"requires distant terrain tuning");
             if(!loaded.test("voxy")||!loaded.test("sodium"))return new State(false,"requires Voxy and Sodium");
@@ -81,6 +79,8 @@ public final class Modules{
         if(sodiumGated&&!loaded.test("sodium"))return new State(false,"requires Sodium");
         for(String id:m.providedBy())if(loaded.test(id))
             return new State(false,(force?"conflicts with ":"provided by ")+id);
+        if(m.id().equals("terrainbatch")&&!profiles(loaded,config).effective().equals(Set.of(Environment.Profile.STANDALONE)))
+            return new State(false,"requires standalone terrain");
         // vkvisibilityprobe observes VulkanMod's own renderer: plain VulkanMod profile only, refused under Sodium.
         if(Environment.VULKANMOD_ONLY.contains(m.id())){
             State only=Environment.vulkanModOnly(m.id(),loaded,profiles(loaded,config));

@@ -77,7 +77,7 @@ public final class EngineCheck{
             System.setProperty(master+".terrainbatch","on");
             check(Modules.state(terrain,id->false).on());
             for(String mod:List.of("sodium","vulkanmod","iris","nvidium"))
-                check(!Modules.state(terrain,mod::equals).on());
+                check(Modules.state(terrain,mod::equals).equals(new Modules.State(false,"conflicts with "+mod)));
             System.setProperty(master,"off");
             check(!Modules.state(terrain,id->false).on());
             System.clearProperty(master);
