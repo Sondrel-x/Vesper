@@ -309,6 +309,8 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="validate and print the run plan without starting a batch")
     args = ap.parse_args()
     spec = json.loads(Path(args.configs).read_text())
+    if spec.get("single_attempt") is True:
+        args.retries = args.disturbed_retries = 0
     if args.rounds is None: args.rounds = int(spec.get("rounds", 3))
     configs = apply_expectations(spec["configs"], spec.get("expectations", {}))
     if args.only:
