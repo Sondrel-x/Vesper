@@ -7,6 +7,7 @@ public final class Modules{
     private Modules(){}
     // Every module is off by default: defaultOn=false, and "auto" goes through AutoRules, whose rows are all unverified.
     public static final List<Module> ALL=List.of(
+        new Module(ThreadPlan.ID,"Shared terrain worker limits",Set.of(),false,Optional.empty()),
         new Module("regionscan","Sodium region and section cache checks",Set.of(),false,Optional.empty()),
         new Module("cullreuse","Sodium rotation culling cache",Set.of("iris","nvidium","vulkanmod"),false,Optional.empty()),
         new Module("taskbudget","Terrain packet budget",Set.of(),false,Optional.empty()),
@@ -49,6 +50,9 @@ public final class Modules{
     /** The game's decision: rules below, then each module's version adapters (before any mixin is selected). */
     public static State state(Module m){
         State result=state(m,id->FabricLoader.getInstance().isModLoaded(id));
+        if(result.on()&&m.id().equals(ThreadPlan.ID)
+                &&!ThreadPlan.start(id->Environment.installedVersion(id).orElse("")))
+            return new State(false,"requires two supported terrain worker pools");
         if(result.on()&&m.id().equals("terrainbatch")&&!Environment.installedVersion("minecraft").orElse("").equals("1.21.11"))
             return new State(false,"requires Minecraft 1.21.11");
         if(result.on()&&m.id().equals(VesperTerrainPlan.ID)&&!Environment.installedVersion("minecraft").orElse("").equals("1.21.11"))

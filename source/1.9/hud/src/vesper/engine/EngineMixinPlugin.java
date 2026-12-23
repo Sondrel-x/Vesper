@@ -14,6 +14,7 @@ public final class EngineMixinPlugin implements IMixinConfigPlugin{
     }
     // Skip injection entirely to avoid CallbackInfo allocation in disabled hot paths.
     @Override public boolean shouldApplyMixin(String target,String name){
+        if(name.startsWith(PREFIX+"threadplan.")&&!ThreadPlan.supports(name))return false;
         // vkvisibilityprobe: read VulkanMod's SectionGraph class file first; skip the hook if update is not one void instance method.
         if(name.equals(VkVisibilityProbe.GRAPH_MIXIN)&&applies(name,states,profiles)&&!VkVisibilityTarget.ready(target,name))return false;
         return applies(name,states,profiles);
