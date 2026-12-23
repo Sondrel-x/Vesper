@@ -55,7 +55,7 @@ import org.lwjgl.opengl.GL43C;
 public final class VesperHiz {
     private VesperHiz(){}
     public static final String ID=VesperHizCull.ID;
-    static final int UNIT=15, RING=3, GL_CHECK_BUILDS=240, MAX_FADING=512, MAX_PENDING_FRAMES=16, MAX_CHANGES=1024;
+    static final int UNIT=15, RING=3, MAX_FADING=512, MAX_PENDING_FRAMES=16, MAX_CHANGES=1024;
     /** Recorded block changes stay as guards this long (async re-meshing may lag the change by several frames). */
     static final long KEEP_NS=3_000_000_000L;
     static final int KEEP_FRAMES=180;
@@ -88,9 +88,8 @@ public final class VesperHiz {
     private static final Slot[] ring=new Slot[RING];
     static { for (int i=0; i<RING; i++) ring[i]=new Slot(); }
     private static final ArrayDeque<Change> changes=new ArrayDeque<>();
-    private static volatile long changeOverflowUntil;
-    /** Frame number before which everything stays guarded (world replacement / off-thread invalidation). */
-    private static long quietUntilFrame;
+    /** Everything stays guarded: lost changes (overflow, off-thread), world replacement, off-thread invalidation. */
+    private static final VesperHizCull.Quiet quiet=new VesperHizCull.Quiet(KEEP_NS,KEEP_FRAMES);
     /** Set by an invalidation requested off the render thread; applied at the next frame start. */
     private static volatile boolean invalidateRequested;
     private static final VesperHizCull.Epoch epoch=new VesperHizCull.Epoch();
@@ -139,11 +138,10 @@ public final class VesperHiz {
     // ---- block changes (WorldRenderer.updateBlock HEAD) ----
     public static void blockChanged(int x, int y, int z) {
         if (failure!=null) return;
-        long now=System.nanoTime();
-        if (Thread.currentThread()!=renderThread) { changeOverflowUntil=now+KEEP_NS; changeOverflows++; return; }
+        if (Thread.currentThread()!=renderThread) { quiet.request(); changeOverflows++; return; }
         changedBlocks++;
-        if (changes.size()>=MAX_CHANGES) { changeOverflowUntil=now+KEEP_NS; changeOverflows++; return; }
-        changes.addLast(new Change(now,frames,new double[]{x,y,z,x+1,y+1,z+1}));
+        if (changes.size()>=MAX_CHANGES) { quiet.request(); changeOverflows++; return; }
+        changes.addLast(new Change(System.nanoTime(),frames,new double[]{x,y,z,x+1,y+1,z+1}));
     }
 
     // ---- depth invalidation (WorldRenderer.setWorld / reload, ClientChunkManager.unload) ----
@@ -162,28 +160,22 @@ public final class VesperHiz {
         if (Thread.currentThread()!=renderThread) { requestInvalidate(); return; }
         invalidate(false);
         // The unloaded sections' meshes may still be drawn (and so in newer depth) until they are cleared.
-        if (changes.size()>=MAX_CHANGES) { changeOverflowUntil=System.nanoTime()+KEEP_NS; changeOverflows++; return; }
+        if (changes.size()>=MAX_CHANGES) { quiet.request(); changeOverflows++; return; }
         changes.addLast(new Change(System.nanoTime(),frames,VesperHizCull.chunkColumn(cx,cz)));
     }
 
-    private static void requestInvalidate() {
-        changeOverflowUntil=System.nanoTime()+KEEP_NS;
-        invalidateRequested=true;
-    }
+    private static void requestInvalidate() { invalidateRequested=true; }
 
     /**
-     * Render thread: discard the pyramid and (via the generation) every readback in flight. quiet: also guard
+     * Render thread: discard the pyramid and (via the generation) every readback in flight. guardAll: also guard
      * everything for the keep window (world replacement / unknown scope); a chunk unload guards only its column.
      */
-    private static void invalidate(boolean quiet) {
+    private static void invalidate(boolean guardAll) {
         epoch.invalidate();
         invalidations++;
         current=null;
         frameReady=false;
-        if (quiet) {
-            changeOverflowUntil=System.nanoTime()+KEEP_NS;
-            quietUntilFrame=frames+KEEP_FRAMES;
-        }
+        if (guardAll) quiet.request();
     }
 
     // ---- frame start (WorldRenderer.renderBlockLayers HEAD) ----
@@ -224,13 +216,13 @@ public final class VesperHiz {
             long now=System.nanoTime();
             while (!changes.isEmpty()) {
                 Change c=changes.peekFirst();
-                if (now-c.nanos()<KEEP_NS||frames-c.frame()<KEEP_FRAMES) break;
+                if (VesperHizCull.retained(c.nanos(),c.frame(),now,frames,KEEP_NS,KEEP_FRAMES)) break;
                 changes.removeFirst();
             }
             List<double[]> boxes=new ArrayList<>(changes.size());
             for (Change c:changes) boxes.add(c.box());
             changedNow=boxes;
-            changeOverflowNow=now-changeOverflowUntil<0||frames<quietUntilFrame;
+            changeOverflowNow=quiet.active(now,frames);
             frameFading=new ArrayList<>();
             frameFadingOverflow=false;
             capturing=true;
@@ -349,8 +341,9 @@ public final class VesperHiz {
         if (!ensureProgram()) return;
         int tile=VesperHizCull.tileSize(width), gw=VesperHizCull.grid(width,tile), gh=VesperHizCull.grid(height,tile);
         long bytes=(long)gw*gh*8;
-        boolean check=pyramidsBuilt<GL_CHECK_BUILDS;
-        if (check) clearErrors();
+        // Checked on every build: a refused resize or dispatch leaves an earlier frame's tiles in the slot, which must
+        // never be read back under this frame's view.
+        VesperHizCull.drainErrors(GL11C::glGetError);
         int prevProgram=GL11C.glGetInteger(GL20C.GL_CURRENT_PROGRAM);
         int prevActive=GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
         int prevSsbo=GL11C.glGetInteger(GL43C.GL_SHADER_STORAGE_BUFFER_BINDING);
@@ -366,7 +359,13 @@ public final class VesperHiz {
             if (slot.buffer==0) slot.buffer=GL15C.glGenBuffers();
             GL15C.glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER,slot.buffer);
             if (slot.capacity<bytes) {
-                GL15C.glBufferData(GL43C.GL_SHADER_STORAGE_BUFFER,bytes,GL15C.GL_STREAM_READ);
+                slot.capacity=0; // the old store is gone; the new one counts only once GL accepted it
+                int refused=VesperHizCull.checked(GL11C::glGetError,
+                        ()->GL15C.glBufferData(GL43C.GL_SHADER_STORAGE_BUFFER,bytes,GL15C.GL_STREAM_READ));
+                if (refused!=GL11C.GL_NO_ERROR) {
+                    fail("GL error 0x"+Integer.toHexString(refused)+" allocating the depth pyramid buffer");
+                    return;
+                }
                 slot.capacity=bytes;
             }
             GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER,0,slot.buffer);
@@ -385,14 +384,12 @@ public final class VesperHiz {
             restoreIndexed(prevSsbo0,prevSsbo0Start,prevSsbo0Size);
             GL15C.glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER,prevSsbo);
         }
-        if (check) {
-            glChecks++;
-            int error=GL11C.glGetError();
-            if (error!=GL11C.GL_NO_ERROR) {
-                if (fence!=0) GL32C.glDeleteSync(fence);
-                fail("GL error 0x"+Integer.toHexString(error)+" building the depth pyramid");
-                return;
-            }
+        glChecks++;
+        int error=GL11C.glGetError();
+        if (error!=GL11C.GL_NO_ERROR) {
+            if (fence!=0) GL32C.glDeleteSync(fence);
+            fail("GL error 0x"+Integer.toHexString(error)+" building the depth pyramid");
+            return;
         }
         if (fence==0) { fail("depth pyramid fence unavailable"); return; }
         slot.fence=fence;
@@ -413,10 +410,6 @@ public final class VesperHiz {
         if (VesperHizCull.rangedRestore(buffer,size))
             GL30C.glBindBufferRange(GL43C.GL_SHADER_STORAGE_BUFFER,0,buffer,start,size);
         else GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER,0,buffer);
-    }
-
-    private static void clearErrors() {
-        for (int i=0; i<16&&GL11C.glGetError()!=GL11C.GL_NO_ERROR; i++) {}
     }
 
     /** Signalled slots: read the newest one back into the current frame, free them all. */
@@ -459,12 +452,19 @@ public final class VesperHiz {
         if (readBuffer==null||readBuffer.capacity()<n*2)
             readBuffer=ByteBuffer.allocateDirect(Math.max(n*2,1<<16)*4).order(ByteOrder.nativeOrder()).asFloatBuffer();
         readBuffer.clear().limit(n*2);
-        int prev=GL11C.glGetInteger(GL43C.GL_SHADER_STORAGE_BUFFER_BINDING);
+        int prev=GL11C.glGetInteger(GL43C.GL_SHADER_STORAGE_BUFFER_BINDING), error;
         try {
-            GL15C.glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER,s.buffer);
-            GL15C.glGetBufferSubData(GL43C.GL_SHADER_STORAGE_BUFFER,0L,readBuffer);
+            error=VesperHizCull.checked(GL11C::glGetError,()->{
+                GL15C.glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER,s.buffer);
+                GL15C.glGetBufferSubData(GL43C.GL_SHADER_STORAGE_BUFFER,0L,readBuffer);
+            });
         } finally {
             GL15C.glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER,prev);
+        }
+        // A failed copy leaves the previous readback in readBuffer: old depth that must not get this slot's view.
+        if (error!=GL11C.GL_NO_ERROR) {
+            fail("GL error 0x"+Integer.toHexString(error)+" reading back the depth pyramid");
+            return;
         }
         float[] max=new float[n], min=new float[n];
         for (int i=0; i<n; i++) { max[i]=readBuffer.get(2*i); min[i]=readBuffer.get(2*i+1); }

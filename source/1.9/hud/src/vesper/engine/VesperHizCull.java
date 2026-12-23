@@ -1,6 +1,7 @@
 package vesper.engine;
 
 import java.util.*;
+import java.util.function.IntSupplier;
 
 /**
  * Pure hierarchical-Z logic for the vesperhiz module (no Minecraft or GL types; unit-checked by VesperHizCheck).
@@ -262,6 +263,43 @@ final class VesperHizCull {
         /** A readback (or a frame's planning) stamped `stamp` may still be used. */
         boolean accepts(long stamp) { return stamp==generation; }
         boolean usable(Frame f) { return f!=null&&accepts(f.generation); }
+    }
+
+    /** Whether something recorded at (nanos, frame) still guards: until BOTH the time and the frame count have passed. */
+    static boolean retained(long nanos, long frame, long now, long frameNow, long keepNanos, long keepFrames) {
+        return now-nanos<keepNanos||frameNow-frame<keepFrames;
+    }
+
+    /**
+     * Guard-everything window for changes that could not be recorded one by one. request() may come from any thread; the
+     * window starts at the next frame start (active), so a stall between the request and that frame consumes none of
+     * it, and it ends like a recorded change's: only after both limits (a stall alone cannot expire it).
+     */
+    static final class Quiet {
+        private final long keepNanos, keepFrames;
+        private volatile boolean requested;
+        private boolean armed;
+        private long nanos, frame;
+        Quiet(long keepNanos, long keepFrames) { this.keepNanos=keepNanos; this.keepFrames=keepFrames; }
+        void request() { requested=true; }
+        /** Render thread, once per frame start. */
+        boolean active(long now, long frameNow) {
+            if (requested) { requested=false; armed=true; nanos=now; frame=frameNow; }
+            if (armed&&!retained(nanos,frame,now,frameNow,keepNanos,keepFrames)) armed=false;
+            return armed;
+        }
+    }
+
+    /** Drains pending GL errors (bounded: a lost context reports errors forever). */
+    static void drainErrors(IntSupplier errors) {
+        for (int i=0; i<16&&errors.getAsInt()!=0; i++) {}
+    }
+
+    /** Runs one GL operation with its own error check: earlier errors are not blamed on it. Returns its error, 0 = ok. */
+    static int checked(IntSupplier errors, Runnable operation) {
+        drainErrors(errors);
+        operation.run();
+        return errors.getAsInt();
     }
 
     /**

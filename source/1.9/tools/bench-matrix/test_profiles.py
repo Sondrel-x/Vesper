@@ -139,11 +139,41 @@ class Profiles(unittest.TestCase):
                              {"vesper.engine.vesperhiz": "on"})
             self.assertEqual(vt["expect_on"], ["vesperterrain"])
             self.assertEqual(mdi["expect_on"], ["vesperterrain"])
-            self.assertIn("vesperterrain.mdi.mdiCalls", mdi["expect_positive"])
+            for arm in (mdi, hiz):
+                self.assertIn("vesperterrain.mdi.mdiCalls", arm["expect_positive"])
+                self.assertEqual(arm["expect_equal"], {"vesperterrain.mdi.state": "engaged"})
+            self.assertEqual("vesperhiz.regionsHizCulled" in hiz["expect_positive"], p == "spin")
             self.assertEqual(sorted(hiz["expect_on"]), ["vesperhiz", "vesperterrain"])
             self.assertEqual(by[f"c3-sodium-{p}"]["setup_file"], "lineups/sodium-only.json")
             self.assertEqual(by[f"c3-sodium-{p}"]["props"], base["props"])
             self.assertNotIn("setup_file", base)
+
+    def candidate3_problems(self, name, mdi=None, hiz=None):
+        """check_modules of one arm against a healthy report with the given vesperterrain.mdi / vesperhiz changes."""
+        spec = json.loads((matrix.HERE / "configs-candidate3.json").read_text())
+        cfg = next(c for c in spec["configs"] if c["name"] == name)
+        modules = {m: dict(state=v, reason=f"explicit {v}") for m, v in matrix.toggled_modules(cfg).items()}
+        modules["vesperterrain"]["mdi"] = {"state": "engaged", "mdiCalls": 5000, **(mdi or {})}
+        modules["vesperhiz"].update({"regionsTested": 900, "regionsHizCulled": 40, **(hiz or {})})
+        path = self.out / "vesper-engine.json"
+        path.write_text(json.dumps(dict(modules=modules)))
+        return matrix.check_modules(cfg, path)
+
+    def test_candidate3_mdi_fallback_fails(self):
+        """A permanent MDI fallback keeps its earlier positive mdiCalls: the arm must still fail."""
+        for name in ("c3-vt-mdi-fly", "c3-vt-mdi-hiz-fly", "c3-vt-mdi-spin", "c3-vt-mdi-hiz-spin"):
+            self.assertEqual(self.candidate3_problems(name), [])
+            for state in ("stage-1 multi-draw: GL error 0x505 after MDI region draws", None):
+                problems = self.candidate3_problems(name, mdi=dict(state=state))
+                self.assertEqual(len(problems), 1, name)
+                self.assertIn("vesperterrain.mdi.state: expected 'engaged'", problems[0])
+
+    def test_candidate3_spin_needs_hiz_culls(self):
+        """Spin is the arm where HiZ can cull: zero culls fails there; in fly zero is by design."""
+        problems = self.candidate3_problems("c3-vt-mdi-hiz-spin", hiz=dict(regionsHizCulled=0))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("vesperhiz.regionsHizCulled", problems[0])
+        self.assertEqual(self.candidate3_problems("c3-vt-mdi-hiz-fly", hiz=dict(regionsHizCulled=0)), [])
 
     def test_candidate3_plan(self):
         """What --dry-run validates, plus the runner command each arm would launch (nothing is started)."""

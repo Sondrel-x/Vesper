@@ -8,7 +8,7 @@ import java.util.*;
  * module gating; depth/eye math; pyramid queries cover every pixel of a rect; the in-game transform verification;
  * hand-built occluder cases (culled behind a wall, visible in front / through a hole / off screen / at the camera);
  * every guard; the two-wall disocclusion regression (translated-eye rejection stays disabled); depth invalidation on
- * world replacement and chunk unload; indexed SSBO range restore; and randomized soundness: whatever is CULLED is
+ * world replacement and chunk unload; guard retention across a stall; GL error scoping; indexed SSBO range restore; and randomized soundness: whatever is CULLED is
  * invisible at every pixel center of the frame that will be drawn - from the same camera behind arbitrary boxes, and
  * nothing at all is culled after a camera move behind a wall with holes. Candidate 3 wiring: the HiZ test as the
  * planner's region callback takes hidden regions out of every submission path (vanilla list, stage 1, MDI), and the
@@ -28,6 +28,8 @@ public final class VesperHizCheck {
         guards();
         twoWalls();
         epochs();
+        retention();
+        glErrors();
         bindings();
         randomStatic();
         randomMoving();
@@ -414,6 +416,40 @@ public final class VesperHizCheck {
         double[] aside=VesperHizCull.chunkColumn(Math.floorDiv(fx-48, 16), Math.floorDiv(fz, 16));
         check(test(after, 22, CX, CY, CZ, List.<double[]>of(aside), false, deep)==VesperHizCull.CULLED,
                 "unloaded column off the footprint does not guard");
+    }
+
+    /** Review regression: a frame stall longer than the keep time must not expire the overflow guard on its own. */
+    private static void retention() {
+        long keep=3_000_000_000L, start=Long.MAX_VALUE-keep/2; // nanoTime may wrap inside the window
+        check(VesperHizCull.retained(start, 10, start+keep*5, 11, keep, 180), "a stall alone keeps a recorded change");
+        check(VesperHizCull.retained(start, 10, start+keep-1, 1000, keep, 180), "frames alone keep a recorded change");
+        check(!VesperHizCull.retained(start, 10, start+keep, 190, keep, 180), "both limits passed");
+        var quiet=new VesperHizCull.Quiet(keep, 180);
+        check(!quiet.active(start, 1), "nothing requested");
+        quiet.request();
+        long now=start+keep*5; // the stall before the next frame start consumes none of the window
+        check(quiet.active(now, 10), "overflow guards the next frame however late it comes");
+        now+=keep*5;
+        check(quiet.active(now, 11), "a stall inside the window does not expire it");
+        check(quiet.active(now, 189), "guarded for the whole frame minimum");
+        check(!quiet.active(now, 190), "expires after both limits");
+        quiet.request();
+        check(quiet.active(now, 200) && quiet.active(now+1, 500), "many quick frames do not expire it either");
+        quiet.request();
+        check(quiet.active(now+keep-1, 600) && quiet.active(now+keep+1, 800), "a new request restarts the window");
+        check(!quiet.active(now+2*keep, 801), "then expires");
+    }
+
+    /** Resize/readback checks: the operation's own error is reported, an earlier pending one is not, a lost context is. */
+    private static void glErrors() {
+        var pending=new ArrayDeque<Integer>();
+        java.util.function.IntSupplier errors=() -> pending.isEmpty() ? 0 : pending.poll();
+        int[] ran={0};
+        pending.add(0x502);
+        check(VesperHizCull.checked(errors, () -> ran[0]++)==0 && ran[0]==1, "an earlier error is not blamed on the operation");
+        pending.add(0x502);
+        check(VesperHizCull.checked(errors, () -> pending.add(0x505))==0x505, "the operation's own failure is reported");
+        check(VesperHizCull.checked(() -> 0x507, () -> ran[0]++)==0x507 && ran[0]==2, "a lost context fails, without looping");
     }
 
     /** Indexed SSBO binding 0 restore: a ranged binding keeps offset and size, a whole-buffer one uses Base. */

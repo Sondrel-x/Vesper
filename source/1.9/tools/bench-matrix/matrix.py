@@ -27,6 +27,8 @@ modules report off, modules the config does not toggle report off, and every "on
   "allow_off": {id: reason substring} ids that may refuse, but only with a reason containing the substring ("" = any
                reason). A reason saying the hook was unavailable or failed, or that the engine is disabled, is always
                rejected.
+  "expect_positive": ["<id>.<counter>"] report values that must be > 0 (cumulative: they survive a later fallback);
+  "expect_equal": {"<id>.<field>": value} report values that must match exactly in the final report.
 A config that forces a module on without listing it in expect_on or allow_off, or forces modules on with an empty
 expect_on, is rejected before any run starts, so an "on" arm can never pass with the engine silently disabled.
 "expect": "<key>" copies expect_on / allow_off from the configs file's top-level "expectations" (one entry per lineup).
@@ -353,12 +355,20 @@ def check_modules(cfg, report_path, since=None):
             elif m in allow_off and allow_off[m] not in reason:
                 problems.append(f"{m}: expected to refuse with '{allow_off[m]}' but reports {desc(m)}")
     # Smoke arms can require individual counters or boolean hook flags, including nested replay evidence.
-    for key in cfg.get("expect_positive", []):
+    def lookup(key):
         value = modules
         for part in key.split("."):
             value = value.get(part) if isinstance(value, dict) else None
+        return value
+    for key in cfg.get("expect_positive", []):
+        value = lookup(key)
         if not isinstance(value, (int, float)) or not value > 0:
             problems.append(f"{key}: expected positive engagement evidence, got {value!r}")
+    # Counters are cumulative and stay positive after a permanent fallback: final states are compared exactly.
+    for key, want in cfg.get("expect_equal", {}).items():
+        value = lookup(key)
+        if type(value) is not type(want) or value != want:
+            problems.append(f"{key}: expected {want!r}, got {value!r}")
     return problems
 
 def mark_disturbed(res):
