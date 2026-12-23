@@ -72,6 +72,8 @@ public final class EngineReport implements ClientModInitializer{
             if(id.equals(VkVisibilityProbe.ID)&&state.on())state=VkVisibilityProbe.report(entry,state);
             // Engaged only when the window hook ran the probe and it finished without a fault or timeout.
             if(id.equals(VkProbe.ID)&&state.on())state=VkProbe.report(entry,state);
+            // Engaged only when the test window hook ran and at least one Vulkan frame was presented without a failure.
+            if(id.equals(VkDevice.ID)&&state.on())state=VkDevice.report(entry,state);
             // Engaged only when the startup record was built without a failure and with the overrides honoured.
             if(id.equals(Environment.ID)&&state.on())state=Modules.ENVIRONMENT.report(entry,state);
             entry.addProperty("state",state.label());
@@ -128,6 +130,8 @@ public final class EngineReport implements ClientModInitializer{
             counting|=states.get(id).on();
         // vkprobe runs at window creation, after this first write: the final report carries its result.
         counting|=states.get(VkProbe.ID).on();
+        // vkdevice presents frames after this first write: the final report carries its counters.
+        counting|=states.get(VkDevice.ID).on();
         if(counting){
             TaskBudget counters=budget;
             LightBudget lightCounters=light;

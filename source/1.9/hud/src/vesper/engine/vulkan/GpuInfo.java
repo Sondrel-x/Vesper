@@ -35,7 +35,8 @@ public record GpuInfo(String name,int vendorId,int deviceId,int type,int apiVers
         return maj>major||(maj==major&&min>=minor);
     }
 
-    public String typeName(){
+    public String typeName(){return typeName(type);}
+    public static String typeName(int type){
         return switch(type){
             case TYPE_INTEGRATED->"integrated";
             case TYPE_DISCRETE->"discrete";

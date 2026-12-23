@@ -86,10 +86,11 @@ public final class EngineCheck{
             TerrainBatchCheck.run();
             VesperTerrainCheck.run(plugin);
             VkProbeCheck.run(plugin);
+            VkDeviceCheck.run(plugin);
             check(Modules.ALL.stream().map(Module::id).toList().equals(List.of(
                     "regionscan","cullreuse","taskbudget","lightscan","lightbudget","farbudget",
                     "entityvis","renderstack","frameclock","uploadbudget","latencyprobe","entityglow","vkvisibilityprobe",
-                    "terrainbatch","vesperterrain","vkprobe","environment")));
+                    "terrainbatch","vesperterrain","vkprobe","vkdevice","environment")));
         }finally{System.setProperties(original);}
         System.out.println("Vesper engine modules verified.");
     }

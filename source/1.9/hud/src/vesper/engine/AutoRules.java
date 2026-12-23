@@ -84,6 +84,7 @@ final class AutoRules {
         Map.entry("terrainbatch", new Rule(false, "standalone (observe only)", f -> f.profile().equals("standalone"))),
         Map.entry("vesperterrain", new Rule(false, "standalone (vanilla renderer)", f -> f.profile().equals("standalone"))),
         Map.entry("vkprobe", new Rule(false, "all GPUs (startup probe, observe only)", f -> true)),
+        Map.entry("vkdevice", new Rule(false, "Vulkan test window (test only)", f -> true)),
         Map.entry("environment", new Rule(false, "all (startup record)", f -> true))
     );
 
