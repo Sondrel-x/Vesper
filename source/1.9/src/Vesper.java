@@ -9,6 +9,7 @@ import java.util.*;
 import java.util.List;
 
 public final class Vesper extends JFrame {
+    private final RepairGuard repairs = new RepairGuard();
     static final Color BG=new Color(14,26,30), INK=new Color(236,244,242), MUTED=new Color(150,170,172), PURPLE=new Color(115,229,194);
     final Engine e;
     final Studio studio=new Studio(this);
@@ -377,7 +378,7 @@ public final class Vesper extends JFrame {
         if(JOptionPane.showConfirmDialog(this,new Object[]{"Put "+p.name()+" back as it was. Your current state is saved first, so you can undo this too.",Look.scroll(list)},
             "Restore points",JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)!=0||list.getSelectedValue()==null)return;
         var point=list.getSelectedValue();
-        work("Restoring "+point.label()+"…",u->{String m=RestorePoints.restore(p,point);SwingUtilities.invokeLater(()->safe(this::refresh));return m;});
+        work("Restoring "+point.label()+"…",u->{String m=RestorePoints.restore(p,point);repairs.clear(p.dir());SwingUtilities.invokeLater(()->safe(this::refresh));return m;});
     }
     void editEnv(Engine.Profile p,boolean global)throws Exception{
         var launcherFile=e.base.resolve("launcher.properties");var prefs=global?Engine.read(launcherFile):personal(p);
@@ -722,6 +723,7 @@ public final class Vesper extends JFrame {
                 proc.onExit().thenRun(()->SwingUtilities.invokeLater(()->{
                     if(!running.remove(p.dir(),proc)||!isDisplayable())return;
                     int code=proc.exitValue();
+                    if(code==0)repairs.clear(p.dir());
                     String result=p.name()+" closed"+(code==0?".":" with exit code "+code+".");
                     if(!busy&&p.equals(profile()))status.setText(result);
                     if(code!=0){
@@ -731,7 +733,7 @@ public final class Vesper extends JFrame {
                             safe(()->{GpuRenderer.disable(p);status.setText("Nvidium turned off for "+p.name()+". Press Play to try again.");});
                             return;
                         }
-                        if(CrashRepair.offer(this,e,p,started,result))return;
+                        if(CrashRepair.offer(repairs,this,e,p,started,result))return;
                         String detail=crash==null?"Open the Vesper launch log for startup errors.":crash.summary();
                         String[] choices=crash==null?new String[]{"Open launch log","Copy cleaned log","Close"}:new String[]{"Open crash report","Open launch log","Copy cleaned log","Close"};
                         int choice=JOptionPane.showOptionDialog(this,result+"\n"+detail,

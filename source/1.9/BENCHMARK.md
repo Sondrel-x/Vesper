@@ -126,3 +126,17 @@ appears in the 0.1% low even when that percentile misses it.
   if exploring is what you care about.
 - The automated CI boot test only proves the mods load together. It does not
   measure FPS: real numbers need your real hardware.
+
+## Mod conflict comparisons
+
+For a controlled pair, the laptop runner can set `vesper.bench.label` to
+`mod:<minecraft-version>:<fabric-id>@<mod-version>` for the one enabled
+alternative in each run. Use the same profile, machine, scene, other mods
+and settings for both alternatives. The label records the runner's choice.
+The launcher cannot independently recover the active jar list from the CSV.
+
+The conflict dialog reads the profile's `vesper-benchmarks.csv`. It requires
+at least three runs per side with matching path, preset, tuning, flags,
+Sodium, scene and backend. It withholds a recommendation when the comparison
+is inconclusive, the winner has worse lows or spread, or matched groups disagree.
+Unlabelled historical runs do not establish a mod preference.

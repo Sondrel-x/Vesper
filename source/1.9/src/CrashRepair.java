@@ -86,7 +86,7 @@ final class CrashRepair {
     }
 
     /** Called from the failed-launch handler. Returns true when it handled the dialog. */
-    static boolean offer(Component parent,Engine engine,Engine.Profile p,long started,String result){
+    static boolean offer(RepairGuard guard,Component parent,Engine engine,Engine.Profile p,long started,String result){
         Plan plan;
         try{
             var lines=new ArrayList<String>();
@@ -113,6 +113,10 @@ final class CrashRepair {
             JOptionPane.ERROR_MESSAGE,null,choices,choices[0]);
         if(choice<0||choices[choice].equals("Close"))return true;
         if(choices[choice].equals("Show crash details"))return false;
+        if(!guard.begin(p.dir(),plan.cause(),plan.target())){
+            JOptionPane.showMessageDialog(parent,"This repair was already attempted for this profile. Review the crash details or use Restore points before trying again.");
+            return false;
+        }
         try{
             // A restore point only brings back files that existed: make sure the file this fix writes is captured.
             if("RAISE_MEMORY".equals(plan.action())&&!Files.exists(p.dir().resolve("personal.properties")))Engine.save(p.dir().resolve("personal.properties"),new Properties());
@@ -120,6 +124,7 @@ final class CrashRepair {
             String done=apply(engine,p,plan);
             JOptionPane.showMessageDialog(parent,done+"\nPress Play to try again. Restore points can undo this.");
         }catch(Exception ex){
+            guard.release(p.dir(),plan.cause(),plan.target());
             JOptionPane.showMessageDialog(parent,"The fix could not be applied: "+ex.getMessage(),"Vesper Launcher",JOptionPane.ERROR_MESSAGE);
         }
         return true;

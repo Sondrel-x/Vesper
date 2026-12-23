@@ -62,6 +62,7 @@ class ModScannerTest {
             interruptedChanges(root);
             undoRetry(root);
             runPoints(root);
+            stagedRepair(root);
         }finally{
             try(var walk=Files.walk(root)){for(Path f:walk.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(f);}
         }
@@ -461,6 +462,26 @@ class ModScannerTest {
         put(mods(b),"lib-1.jar",mod("lib","1.0.0",""));put(mods(b),"lib-2.jar",mod("lib","2.0.0",""));
         Files.writeString(Bisect.file(b),"");
         check(!ModManager.auto(engine,b,ModManager.RunPoint.PRE_LAUNCH).changed()&&Files.exists(mods(b).resolve("lib-1.jar")),"nothing moves during a crash search");
+    }
+
+    /** Integration: scanner preferences are copied into the staged repair, and publish/undo is atomic from the user's perspective. */
+    static void stagedRepair(Path root)throws Exception{
+        var engine=new Engine(root.resolve("repair-engine"));
+        var p=profile(root,"staged-repair");
+        byte[] old=mod("lib","1.0.0",""),fresh=mod("lib","2.0.0","");
+        put(mods(p),"lib-1.jar",old);put(mods(p),"lib-2.jar",fresh);
+        ModManager.keep(p,"lib","lib-1.jar");
+        var staged=Compatibility.stageRepair(engine,p,root.resolve("repair-stage"),List.of());
+        check(Files.isRegularFile(mods(staged).resolve("lib-1.jar"))&&Files.isRegularFile(parked(staged).resolve("lib-2.jar")),"staged repair respects the chosen older copy");
+        check(Files.isRegularFile(mods(p).resolve("lib-1.jar"))&&Files.isRegularFile(mods(p).resolve("lib-2.jar"))&&Files.notExists(parked(p).resolve("lib-2.jar")),"staging never changes the real profile");
+        var changes=Compatibility.apply(p,staged,root.resolve("repair-backup"));
+        check(Files.isRegularFile(parked(p).resolve("lib-2.jar"))&&Files.notExists(mods(p).resolve("lib-2.jar")),"confirmed staged changes are published");
+        changes.undo();
+        check(Arrays.equals(Files.readAllBytes(mods(p).resolve("lib-1.jar")),old)&&Arrays.equals(Files.readAllBytes(mods(p).resolve("lib-2.jar")),fresh),"Undo restores both original jar bytes");
+        check(Files.notExists(parked(p).resolve("lib-2.jar"))&&"lib-1.jar".equals(Engine.read(ModManager.choicesFile(p)).getProperty("keep.lib")),"Undo keeps the original mod choice and removes the trial change");
+        var explicit=Compatibility.stageRepair(engine,p,root.resolve("repair-explicit"),List.of(mods(p).resolve("lib-1.jar")));
+        check(!Content.active(Engine.read(Content.stateFile(explicit)),"lib-1.jar")&&Files.isRegularFile(mods(explicit).resolve("lib-2.jar")),"explicit Keep/Disable choice does not trigger unrelated duplicate resolution");
+        check(Content.active(Engine.read(Content.stateFile(p)),"lib-1.jar"),"explicit disable is also isolated");
     }
 
     static void overlapsAndEngine(Path root)throws Exception{
