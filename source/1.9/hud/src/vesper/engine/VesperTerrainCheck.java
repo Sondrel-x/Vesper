@@ -236,6 +236,56 @@ public final class VesperTerrainCheck {
     }
 
     /**
+     * Translucent needs the (require=0) resort injection: an unavailable hook must keep translucent vanilla even after
+     * every draw hook was seen, and the bytecode check must only accept a call to the handler on ChunkRenderData.
+     */
+    private static void resortHook() {
+        String owner = VesperTerrainPlan.RESORT_OWNER;
+        check(VesperTerrainPlan.callsResortHandler(List.of("java/nio/ByteBuffer", owner),
+                List.of("remaining", "handler$zza000$vesper$resort")), "renamed resort handler found");
+        check(VesperTerrainPlan.callsResortHandler(List.of(owner), List.of("vesper$resort")), "plain resort handler found");
+        check(!VesperTerrainPlan.callsResortHandler(List.of(), List.of()), "empty method: hook unavailable");
+        check(!VesperTerrainPlan.callsResortHandler(List.of(owner, "com/mojang/blaze3d/systems/CommandEncoder"),
+                List.of("method_72034", "writeToBuffer")), "vanilla body only: hook unavailable");
+        check(!VesperTerrainPlan.callsResortHandler(List.of("net/minecraft/class_11517"), List.of("handler$zza000$vesper$resort")),
+                "handler on another class refused");
+        check(!VesperTerrainPlan.callsResortHandler(List.of(owner), List.of("handler$zza000$vesper$resortX")),
+                "other handler names refused");
+        check(!VesperTerrainPlan.callsResortHandler(List.of(owner), List.of("a", "b")) && !VesperTerrainPlan.callsResortHandler(null, null),
+                "malformed input refused");
+        check(!VesperTerrainPlan.mayPlanTranslucent(true, true, false, 50), "no translucent takeover without the resort hook");
+        check(VesperTerrainPlan.mayPlanTranslucent(true, true, true, 2), "translucent with the resort hook and both draw hooks");
+        check(!VesperTerrainPlan.mayPlanTranslucent(false, true, true, 50) && !VesperTerrainPlan.mayPlanTranslucent(true, false, true, 50)
+                && !VesperTerrainPlan.mayPlanTranslucent(true, true, true, 1), "resort hook does not bypass draw-hook gating");
+    }
+
+    /** Failures recorded from several threads keep the first reason, and the render thread cleans up exactly once. */
+    private static void failureLatch() {
+        var latch = new VesperTerrainPlan.Latch();
+        check(latch.get() == null && !latch.takeCleanup(), "no failure: nothing to clean");
+        int threads = 8;
+        var wins = new java.util.concurrent.atomic.AtomicInteger();
+        var start = new java.util.concurrent.CountDownLatch(1);
+        var pool = new Thread[threads];
+        for (int t = 0; t < threads; t++) {
+            String why = "worker " + t;
+            pool[t] = new Thread(() -> {
+                try { start.await(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                if (latch.record(why)) wins.incrementAndGet();
+            });
+            pool[t].start();
+        }
+        start.countDown();
+        for (Thread t : pool) {
+            try { t.join(10_000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }
+        check(wins.get() == 1 && latch.get() != null && latch.get().startsWith("worker "), "exactly one failure recorded");
+        String first = latch.get();
+        check(!latch.record("later") && first.equals(latch.get()), "later failures do not replace the first");
+        check(latch.takeCleanup() && !latch.takeCleanup(), "cleanup taken exactly once");
+    }
+
+    /**
      * Solid + cutout in one frame: each layer list is planned on its own (index 0 of each stays vanilla, nothing lost or
      * duplicated), and the single ChunkSection uniform write maps every region of every layer to its own slot.
      */
@@ -258,6 +308,8 @@ public final class VesperTerrainCheck {
         check(VesperTerrainPlan.mayPlan(VesperTerrainPlan.TRANSLUCENT, true, true, 2), "translucent after both hooks");
         check(!VesperTerrainPlan.mayPlan(3, true, true, 50) && !VesperTerrainPlan.mayPlan(-1, true, true, 50), "other layers refused");
         check(Arrays.equals(VesperTerrainPlan.uniformOffsets(3, 0, 5), new int[]{0, 3, 3, 8}), "uniform offsets from region counts");
+        resortHook();
+        failureLatch();
 
         Object matrix = new Object(), token = new Object();
         Random random = new Random(1623);

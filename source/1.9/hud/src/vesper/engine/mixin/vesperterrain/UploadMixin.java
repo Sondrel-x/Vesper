@@ -14,6 +14,9 @@ import vesper.engine.VesperTerrain;
  * vertices (and, for translucent, the sorted quad indices) into the arena while the built buffer is still valid;
  * RETURN keys the copy by vanilla's vertex buffer.
  * ChunkRenderData.uploadIndexBuffer(layer, buffer, sectionPos): vanilla's translucent re-sort result; HEAD mirrors it.
+ * It is require=0 like the others (fail-open), so EngineMixinPlugin.postApply checks the transformed method really
+ * calls vesper$resort; translucent is never taken over without that (VesperTerrainPlan.resortHookInstalled).
+ * Keep the handler name: the check matches it.
  */
 @Mixin(targets="net.minecraft.class_11516")
 abstract class UploadMixin {

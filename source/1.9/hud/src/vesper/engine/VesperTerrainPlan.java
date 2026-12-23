@@ -43,6 +43,58 @@ final class VesperTerrainPlan {
         return solidHookSeen&&layerHookSeen&&listSize>=2;
     }
 
+    /** ChunkRenderData (intermediary) and its uploadIndexBuffer method: where vanilla writes a translucent re-sort. */
+    static final String RESORT_OWNER="net/minecraft/class_11516", RESORT_METHOD="method_72030", RESORT_HANDLER="vesper$resort";
+    /**
+     * Set once by EngineMixinPlugin.postApply after it read ChunkRenderData's transformed bytecode: true only if
+     * uploadIndexBuffer really calls UploadMixin's resort handler. The injection is require=0 (fail-open), so without
+     * this a missing hook would leave mirrored translucent indices stale after the camera moves while the translucent
+     * path stays on. ChunkRenderData is transformed when it loads, before any of its upload methods can run, so the
+     * flag is final before the first translucent upload is seen.
+     */
+    static volatile boolean resortHookInstalled;
+
+    /**
+     * Whether a method body (the owner/name of every method call in ChunkRenderData.uploadIndexBuffer, in order) calls
+     * the mixin's resort handler: a call on the target class itself to vesper$resort or to Mixin's renamed copy of it
+     * (handler$xxx000$vesper$resort).
+     */
+    static boolean callsResortHandler(List<String> owners, List<String> names) {
+        if (owners==null||names==null||owners.size()!=names.size()) return false;
+        for (int i=0; i<owners.size(); i++) {
+            String name=names.get(i);
+            if (RESORT_OWNER.equals(owners.get(i))&&name!=null
+                    &&(name.equals(RESORT_HANDLER)||name.endsWith("$"+RESORT_HANDLER))) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Translucent gating on top of mayPlan: mirrored indices only stay in vanilla's order if every re-sort reaches
+     * Vesper, so nothing is taken unless the resort hook was verified installed.
+     */
+    static boolean mayPlanTranslucent(boolean solidHookSeen, boolean translucentHookSeen, boolean resortHook, int listSize) {
+        return resortHook&&mayPlan(TRANSLUCENT,solidHookSeen,translucentHookSeen,listSize);
+    }
+
+    /**
+     * Thread-safe failure latch: records the first reason only. Callers on any thread may record; whatever the failure
+     * must undo (mirrors, plans, arena handles) is undone later on the render thread, never by the recording thread.
+     */
+    static final class Latch {
+        private final java.util.concurrent.atomic.AtomicReference<String> why=new java.util.concurrent.atomic.AtomicReference<>();
+        private volatile boolean cleaned;
+        /** True only for the call that recorded the failure. */
+        boolean record(String reason) { return why.compareAndSet(null,reason==null?"unknown":reason); }
+        String get() { return why.get(); }
+        /** Render thread: true exactly once after a failure was recorded (the moment to undo its state). */
+        boolean takeCleanup() {
+            if (cleaned||why.get()==null) return false;
+            cleaned=true;
+            return true;
+        }
+    }
+
     /**
      * All layers' region uniforms go into one ChunkSection write per frame. Returns where each layer's regions start in
      * that write (null result = layer not planned, zero regions); the last element is the total.

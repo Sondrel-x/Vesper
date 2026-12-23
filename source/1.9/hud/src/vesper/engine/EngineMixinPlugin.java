@@ -1,6 +1,9 @@
 package vesper.engine;
 import java.util.*;
+import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
 import org.spongepowered.asm.mixin.extensibility.*;
 
 public final class EngineMixinPlugin implements IMixinConfigPlugin{
@@ -49,5 +52,26 @@ public final class EngineMixinPlugin implements IMixinConfigPlugin{
     @Override public void acceptTargets(Set<String> mine,Set<String> others){}
     @Override public List<String> getMixins(){return null;}
     @Override public void preApply(String t,ClassNode c,String n,IMixinInfo i){}
-    @Override public void postApply(String t,ClassNode c,String n,IMixinInfo i){}
+    @Override public void postApply(String t,ClassNode c,String n,IMixinInfo i){
+        // vesperterrain: the translucent path needs the (require=0) resort injection; verify it really landed.
+        if(RESORT_MIXIN.equals(n)&&c!=null)VesperTerrainPlan.resortHookInstalled=resortHookIn(c);
+    }
+    static final String RESORT_MIXIN=PREFIX+"vesperterrain.UploadMixin";
+    /** Reads only the transformed target's bytecode (no Minecraft class is loaded here). */
+    private static boolean resortHookIn(ClassNode c){
+        try{
+            if(!VesperTerrainPlan.RESORT_OWNER.equals(c.name))return false;
+            for(MethodNode m:c.methods){
+                if(!VesperTerrainPlan.RESORT_METHOD.equals(m.name)||m.instructions==null)continue;
+                List<String> owners=new ArrayList<>(), names=new ArrayList<>();
+                for(AbstractInsnNode insn:m.instructions){
+                    if(insn instanceof MethodInsnNode call){owners.add(call.owner);names.add(call.name);}
+                }
+                if(VesperTerrainPlan.callsResortHandler(owners,names))return true;
+            }
+        }catch(RuntimeException|LinkageError e){
+            System.err.println("Vesper engine: vesperterrain resort hook check failed: "+e);
+        }
+        return false;
+    }
 }

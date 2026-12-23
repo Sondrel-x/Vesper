@@ -62,7 +62,10 @@ import org.lwjgl.opengl.GL32C;
  * into one multi-draw at that place, every other section staying a vanilla call at its own place. Blend order, depth
  * order and pipeline state are therefore vanilla's (see VesperTerrainPlan.planOrdered for why regions are not re-sorted).
  * Translucent-only trouble (index buffer unavailable, skipped hook) turns just the translucent path off; a GL error
- * turns the whole module off, as for solid/cutout.
+ * turns the whole module off, as for solid/cutout. The resort hook is optional (require=0), so translucent is only
+ * mirrored once EngineMixinPlugin verified in ChunkRenderData's transformed bytecode that uploadIndexBuffer calls it.
+ * Failures may be recorded from any thread (atomically, reason only); mirrors, plans and arena handles are only ever
+ * changed on the render thread, which undoes a recorded failure at the next plan.
  *
  * Each region's block AABB is tested against the frustum vanilla passed to WorldRenderer.updateCamera this frame (only
  * when it is fresh and sits at the camera position renderBlockLayers draws from); a region outside it is not drawn.
@@ -84,14 +87,15 @@ public final class VesperTerrain {
     // ---- counters (vesper-engine.json) ----
     static long frames, plansBuilt, plansExecuted, missedPlans, sectionsTaken, vanillaSolidDraws, regionsDrawn,
             multiDraws, regionsCulled, rejectedFade, rejectedShape, rejectedOffset, noMirror, planSkips,
-            uploads, uploadBytes, uploadsSkipped, arenaFull, offThreadUploads, frameFallbacks, glChecks, retired,
+            uploads, uploadBytes, uploadsSkipped, arenaFull, frameFallbacks, glChecks, retired,
             cutoutUploads, cutoutPlans, cutoutDraws, cutoutSectionsTaken, vanillaCutoutDraws, frustumPlans, frustumSkips,
             translucentUploads, translucentPlans, translucentExecuted, translucentDraws, translucentDrawsReplaced,
             translucentVanillaCalls, translucentRegionsDrawn, translucentNoMirror, translucentMissedPlans,
             translucentFallbacks, translucentGlChecks, resorts, resortsDropped;
     static int lastRegions, lastTaken, lastVanilla, lastCutoutTaken, lastTranslucentTaken, lastTranslucentDraws,
             peakLive, missedInRow, translucentMissedInRow;
-    static volatile String failure, translucentFailure;
+    static volatile String failure;
+    static String translucentFailure() { return TRANSLUCENT_FAILURE.get(); }
     static volatile boolean drawHookSeen, cutoutHookSeen, translucentHookSeen, translucentReversed;
 
     /** Index = VesperTerrainPlan.SOLID / CUTOUT / TRANSLUCENT. */
@@ -102,7 +106,10 @@ public final class VesperTerrain {
         if (layer==LAYERS[TRANSLUCENT]&&translucentAllowed()) return TRANSLUCENT;
         return -1;
     }
-    private static boolean translucentAllowed() { return TRANSLUCENT_ON&&translucentFailure==null; }
+    /** Translucent switch on, no translucent failure, and the resort hook verified in ChunkRenderData's bytecode. */
+    private static boolean translucentAllowed() {
+        return TRANSLUCENT_ON&&translucentFailure()==null&&VesperTerrainPlan.resortHookInstalled;
+    }
 
     // ---- render-thread state ----
     /** indices/indexCount: TRANSLUCENT only (mirrored sorted quad indices, int); null/0 for solid and cutout. */
@@ -174,19 +181,37 @@ public final class VesperTerrain {
     public static List<VesperTerrainPlan.Region> lastRegions() { return lastRegionList; }
     public static boolean active() { return failure==null; }
 
+    /**
+     * Any thread. Only records the reason (atomically); every reader checks failure before touching render-thread
+     * state, and release() runs on the render thread at the next plan.
+     */
     static void fail(String why) {
-        if (failure==null) {
+        synchronized (FAIL_LOCK) {
+            if (failure!=null) return;
             failure=why;
-            System.err.println("Vesper engine: vesperterrain back to vanilla: "+why);
+        }
+        System.err.println("Vesper engine: vesperterrain back to vanilla: "+why);
+    }
+    private static final Object FAIL_LOCK=new Object();
+
+    /**
+     * Translucent-only failure, any thread: solid/cutout continue. Only the reason is recorded here (atomically); the
+     * translucent plan and mirrors are dropped on the render thread by dropTranslucent() at the next plan. Until then
+     * translucentAllowed() is false, so no translucent upload, resort or draw uses them (a planned translucent list is
+     * drawn whole by vanilla).
+     */
+    static void translucentFail(String why) {
+        if (TRANSLUCENT_FAILURE.record(why)) {
+            System.err.println("Vesper engine: vesperterrain translucent back to vanilla: "+why);
         }
     }
+    private static final VesperTerrainPlan.Latch TRANSLUCENT_FAILURE=new VesperTerrainPlan.Latch();
 
-    /** Translucent-only failure (render thread): solid/cutout continue; translucent mirrors are dropped. */
-    static void translucentFail(String why) {
-        if (translucentFailure!=null) return;
-        translucentFailure=why;
-        System.err.println("Vesper engine: vesperterrain translucent back to vanilla: "+why);
+    /** Render thread: undo a recorded translucent failure once (plan, mirrors, index-arena handles). */
+    private static void dropTranslucent() {
+        if (!TRANSLUCENT_FAILURE.takeCleanup()) return;
         plans[TRANSLUCENT]=null;
+        if (pendingUpload!=null&&pendingUpload.layer()==TRANSLUCENT) { retire(pendingUpload); pendingUpload=null; }
         var it=MIRRORS.values().iterator();
         while (it.hasNext()) {
             Entry e=it.next();
@@ -237,18 +262,14 @@ public final class VesperTerrain {
      * (translucent switch on) TRANSLUCENT vertices plus the built buffer's sorted quad indices.
      */
     public static void beforeUpload(class_11515 layer, class_9801 built, long sectionPos) {
+        int l=layerIndex(layer);
+        // A mirror can only stay in sync if every write of a mirrored layer is seen on the render thread. Off-thread:
+        // record the failure only; no render-thread state (mirrors, plans, arenas, upload tracking) is touched here.
+        if (offThread(l,"upload")) return;
         uploadActive=true;
         uploadSection=sectionPos;
-        int l=layerIndex(layer);
         if (l<0||failure!=null) return;
         try {
-            // A mirror can only stay in sync if every write of a mirrored layer is seen on the render thread.
-            if (!RenderSystem.isOnRenderThread()) {
-                offThreadUploads++;
-                if (l==TRANSLUCENT) translucentFail("off-thread translucent upload");
-                else fail("off-thread "+VesperTerrainPlan.LAYERS.get(l)+" upload");
-                return;
-            }
             if (pendingUpload!=null) { retire(pendingUpload); pendingUpload=null; }
             var params=built.method_60822();
             VertexFormat f=params.comp_749();
@@ -305,6 +326,24 @@ public final class VesperTerrain {
         }
     }
 
+    /**
+     * True when called off the render thread (the caller must return at once). For a mirrored layer the failure is
+     * recorded (translucent: translucent path only); cleanup happens on the render thread at the next plan.
+     */
+    private static boolean offThread(int l, String what) {
+        boolean off;
+        try { off=!RenderSystem.isOnRenderThread(); }
+        catch (RuntimeException|LinkageError e) { fail("render thread check failed: "+e); return true; }
+        if (!off) return false;
+        if (l>=0&&failure==null) {
+            OFF_THREAD.incrementAndGet();
+            if (l==TRANSLUCENT) translucentFail("off-thread translucent "+what);
+            else fail("off-thread "+VesperTerrainPlan.LAYERS.get(l)+" "+what);
+        }
+        return true;
+    }
+    private static final java.util.concurrent.atomic.AtomicLong OFF_THREAD=new java.util.concurrent.atomic.AtomicLong();
+
     private static int indexSize(VertexFormat.class_5595 type) {
         return type==VertexFormat.class_5595.field_27372?2:type==VertexFormat.class_5595.field_27373?4:-1;
     }
@@ -317,10 +356,11 @@ public final class VesperTerrain {
      * in-place index write.
      */
     public static void beforeIndexUpload(Object renderData, class_11515 layer, class_9799.class_9800 buffer, long sectionPos) {
-        if (layer!=LAYERS[TRANSLUCENT]||!translucentAllowed()||failure!=null||arena==null||indexBuffer==null) return;
+        if (layer!=LAYERS[TRANSLUCENT]||!translucentAllowed()||failure!=null) return;
+        if (offThread(TRANSLUCENT,"resort")) return; // records only; mirrors are dropped on the render thread
+        if (arena==null||indexBuffer==null) return;
         if (uploadActive&&uploadSection==sectionPos) return; // part of upload(): its mirror already holds these indices
         try {
-            if (!RenderSystem.isOnRenderThread()) { translucentFail("off-thread translucent resort"); return; }
             class_10896 buffers=((class_11517)renderData).method_72034(layer);
             GpuBuffer vb=buffers==null?null:buffers.method_68540();
             Entry e=vb==null?null:MIRRORS.get(vb);
@@ -345,14 +385,10 @@ public final class VesperTerrain {
 
     /** RETURN of ChunkRenderData.upload: key the mirror by vanilla's vertex buffer for this layer. */
     public static void afterUpload(Object renderData, class_11515 layer) {
-        uploadActive=false;
         int l=layerIndex(layer);
+        if (offThread(l,"upload")) return; // records only; render-thread state is left to the render thread
+        uploadActive=false;
         if (l<0||arena==null) return;
-        if (!RenderSystem.isOnRenderThread()) {
-            if (l==TRANSLUCENT) translucentFail("off-thread translucent upload");
-            else fail("off-thread "+VesperTerrainPlan.LAYERS.get(l)+" upload");
-            return;
-        }
         Entry entry=pendingUpload;
         pendingUpload=null;
         try {
@@ -415,7 +451,7 @@ public final class VesperTerrain {
         format=f;
         stride=size;
         posOffset=off;
-        if (TRANSLUCENT_ON) {
+        if (translucentAllowed()) { // switch on and resort hook verified: otherwise translucent stays vanilla
             // Sorted translucent indices (int): ~24 bytes per quad against ~128 vertex bytes, so a quarter of the vertex
             // arena is ample. Its own arena: the main arena's index pool only holds placeholders.
             long imb=Math.max(4,Math.min(256,mb/4));
@@ -480,6 +516,8 @@ public final class VesperTerrain {
                 }
                 plans[TRANSLUCENT]=null;
             }
+            // Failures recorded since the last plan (possibly off the render thread) are undone here, on it.
+            dropTranslucent();
             if (failure!=null) { release(); return; }
             if (arena==null) return;
             pollFences();
@@ -641,7 +679,8 @@ public final class VesperTerrain {
                                                   VesperTerrainPlan.Visibility test) {
         if (!translucentAllowed()||indexBuffer==null||indexArena==null) return null;
         if (!(raw instanceof List<?> list)||!(list instanceof RandomAccess)) return null;
-        if (!VesperTerrainPlan.mayPlan(TRANSLUCENT,drawHookSeen,translucentHookSeen,list.size())) return null;
+        if (!VesperTerrainPlan.mayPlanTranslucent(drawHookSeen,translucentHookSeen,VesperTerrainPlan.resortHookInstalled,
+                list.size())) return null;
         int n=list.size();
         boolean reversed=translucentReversed;
         String[] uniformName={null};
@@ -971,7 +1010,7 @@ public final class VesperTerrain {
         entry.addProperty("uploads",uploads);
         entry.addProperty("uploadBytes",uploadBytes);
         entry.addProperty("uploadsSkipped",uploadsSkipped);
-        entry.addProperty("offThreadUploads",offThreadUploads);
+        entry.addProperty("offThreadUploads",OFF_THREAD.get());
         entry.addProperty("arenaFull",arenaFull);
         entry.addProperty("arenaMb",Math.max(16,Math.min(1024,Long.getLong(ARENA_MB_KEY,256L))));
         entry.addProperty("peakMirrors",peakLive);
@@ -981,7 +1020,7 @@ public final class VesperTerrain {
         entry.addProperty("rejectedOffset",rejectedOffset);
         entry.addProperty("noMirror",noMirror);
         entry.addProperty("planSkips",planSkips);
-        entry.addProperty("fallbacks",frameFallbacks+(failure==null?0:1)+(translucentFailure==null?0:1));
+        entry.addProperty("fallbacks",frameFallbacks+(failure==null?0:1)+(translucentFailure()==null?0:1));
         entry.addProperty("glChecks",glChecks);
         entry.addProperty("drawHookSeen",drawHookSeen);
         // TRANSLUCENT (stage 1c): separate from the solid/cutout totals above except uploads/uploadBytes/regions*/
@@ -1008,7 +1047,7 @@ public final class VesperTerrain {
         entry.addProperty("resorts",resorts);
         entry.addProperty("resortsDropped",resortsDropped);
         entry.addProperty("indexArenaMb",indexArenaMb);
-        if (translucentFailure!=null) entry.addProperty("translucentFailure",translucentFailure);
+        if (translucentFailure()!=null) entry.addProperty("translucentFailure",translucentFailure());
         if (failure!=null) {
             entry.addProperty("failure",failure);
             return new Modules.State(false,"fell back to vanilla: "+failure);
@@ -1023,7 +1062,9 @@ public final class VesperTerrain {
     private static String translucentState() {
         if (!TRANSLUCENT_ON) return "off (-D"+TRANSLUCENT_KEY+"=true to enable)";
         if (failure!=null) return "vanilla (module fell back)";
-        if (translucentFailure!=null) return "fell back to vanilla: "+translucentFailure;
+        if (!VesperTerrainPlan.resortHookInstalled&&translucentFailure()==null)
+            return "vanilla: resort hook (ChunkRenderData.uploadIndexBuffer) not verified installed";
+        if (translucentFailure()!=null) return "fell back to vanilla: "+translucentFailure();
         if (!translucentHookSeen) return "awaiting translucent draw hook";
         if (translucentUploads==0) return "awaiting translucent uploads";
         if (translucentExecuted==0||translucentDraws==0) return "no translucent region draws submitted";
