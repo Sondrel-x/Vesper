@@ -483,6 +483,12 @@ public final class VesperTerrain {
     // ---- planning (RETURN of WorldRenderer.renderBlockLayers) ----
     @SuppressWarnings({"unchecked","rawtypes"})
     public static void plan(class_11532 state) {
+        // terraincontract (M15.1) must see vanilla's full lists: when this RETURN handler runs before the contract's,
+        // capture them here, before anything below edits a list (the hook captures once per frame, whoever is first).
+        if (vesper.engine.bridge.TerrainBridge.enabled()) {
+            try { vesper.engine.bridge.TerrainContractHook.frame(state); }
+            catch (RuntimeException|LinkageError e) { vesper.engine.bridge.TerrainBridge.stop("frame capture from the planner failed: "+e); }
+        }
         planning=false;
         class_11282.class_12294[] values=capturedValues;
         GpuBufferSlice[] slices=capturedSlices;
@@ -1055,6 +1061,8 @@ public final class VesperTerrain {
         if (!drawHookSeen) return new Modules.State(false,"awaiting solid draw hook");
         if (uploads==0) return new Modules.State(false,"awaiting solid uploads");
         if (plansExecuted==0||multiDraws==0) return new Modules.State(false,"no region draws submitted");
+        if (Boolean.getBoolean("vesper.bench.requireExtras") && TRANSLUCENT_ON && !"engaged".equals(translucentState()))
+            return new Modules.State(false,translucentState());
         return state;
     }
 

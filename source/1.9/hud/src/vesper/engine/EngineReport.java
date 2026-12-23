@@ -22,6 +22,11 @@ public final class EngineReport implements ClientModInitializer{
         root.add("modules",modules);
         states.forEach((id,state)->{
             JsonObject entry=new JsonObject();
+            if(id.equals(ThreadPlan.ID)){
+                entry.addProperty("engaged",false);
+                if(state.on()&&!ThreadPlan.report(entry))
+                    state=new Modules.State(false,"waiting for all planned worker pools");
+            }
             if(id.equals("regionscan")&&state.on())state=RegionScan.report(entry,state);
             if(id.equals("cullreuse")&&state.on())state=CullReuseHook.report(entry,state);
             if(id.equals("taskbudget")&&budget!=null){
@@ -68,10 +73,16 @@ public final class EngineReport implements ClientModInitializer{
             if(id.equals("terrainbatch")&&state.on())state=TerrainBatchProbe.report(entry,state);
             // Engaged only when the draw hook ran, solid uploads were mirrored and region draws were submitted without a fallback.
             if(id.equals(VesperTerrainPlan.ID)&&state.on())state=VesperTerrain.report(entry,state);
+            // Engaged only when uploads were published, frames built and visible sections resolved, with no failure.
+            if(id.equals(vesper.engine.bridge.TerrainBridge.ID)&&state.on())state=vesper.engine.bridge.TerrainBridge.report(entry,state);
             // Engaged only when SectionGraph passed the startup scan and both hooks fired (updates>0, frames>0).
             if(id.equals(VkVisibilityProbe.ID)&&state.on())state=VkVisibilityProbe.report(entry,state);
+            // Engaged only when the window hook ran the probe and it finished without a fault or timeout.
+            if(id.equals(VkProbe.ID)&&state.on())state=VkProbe.report(entry,state);
             // Engaged only when the startup record was built without a failure and with the overrides honoured.
             if(id.equals(Environment.ID)&&state.on())state=Modules.ENVIRONMENT.report(entry,state);
+            // Engaged only when all four hooks fired, at least one entity pass used the section set, and no fallback tripped.
+            if(id.equals(EntityOcclusion.ID)&&state.on())state=EntityOcclusion.report(entry,state);
             entry.addProperty("state",state.label());
             entry.addProperty("reason",state.reason());
             modules.add(id,entry);
@@ -121,9 +132,13 @@ public final class EngineReport implements ClientModInitializer{
                 +(env.failure!=null?", detection failed ("+env.failure+")":""));
         write(path,states,budget,light);
         boolean counting=budget!=null||light!=null||FarBudgetHook.counters()!=null;
+        counting|=states.get(ThreadPlan.ID).on();
         for(String id:List.of("regionscan","cullreuse","lightscan","entityvis","renderstack","frameclock","uploadbudget",
-                "latencyprobe","entityglow",VkVisibilityProbe.ID,"terrainbatch",VesperTerrainPlan.ID))
+                "latencyprobe","entityglow",VkVisibilityProbe.ID,"terrainbatch",VesperTerrainPlan.ID,EntityOcclusion.ID))
             counting|=states.get(id).on();
+        counting|=states.get(vesper.engine.bridge.TerrainBridge.ID).on();
+        // vkprobe runs at window creation, after this first write: the final report carries its result.
+        counting|=states.get(VkProbe.ID).on();
         if(counting){
             TaskBudget counters=budget;
             LightBudget lightCounters=light;

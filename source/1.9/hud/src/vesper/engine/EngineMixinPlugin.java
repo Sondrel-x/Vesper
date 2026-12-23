@@ -14,9 +14,13 @@ public final class EngineMixinPlugin implements IMixinConfigPlugin{
     @Override public void onLoad(String pkg){
         states=Modules.STARTUP;
         profiles=Modules.ENVIRONMENT.profiles;
+        // terraincontract: the single on-screen terrain submitter is claimed from the frozen decisions (pure Java).
+        vesper.engine.bridge.TerrainBridge.startup(states);
     }
     // Skip injection entirely to avoid CallbackInfo allocation in disabled hot paths.
     @Override public boolean shouldApplyMixin(String target,String name){
+        if(name.equals(PREFIX+"videosettings.OptionsMixin")&&!net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("sodium"))return false;
+        if(name.startsWith(PREFIX+"threadplan.")&&!ThreadPlan.supports(name))return false;
         // vkvisibilityprobe: read VulkanMod's SectionGraph class file first; skip the hook if update is not one void instance method.
         if(name.equals(VkVisibilityProbe.GRAPH_MIXIN)&&applies(name,states,profiles)&&!VkVisibilityTarget.ready(target,name))return false;
         return applies(name,states,profiles);

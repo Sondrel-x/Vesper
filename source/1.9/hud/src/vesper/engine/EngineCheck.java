@@ -4,7 +4,25 @@ import com.google.gson.JsonParser;
 
 public final class EngineCheck{
     private static void check(boolean ok){if(!ok)throw new AssertionError();}
-    public static void main(String[] args){
+    private static void checkVideoSettings(EngineMixinPlugin plugin) throws java.io.IOException {
+        vesper.engine.settings.VideoSettingsCheck.main(new String[0]);
+        Module video=Modules.module("videosettings").orElseThrow();
+        String key="vesper.engine."+video.id(), prefix="vesper.engine.mixin.videosettings.";
+        try{
+            for(String mode:List.of("auto","off","on")){
+                System.setProperty(key,mode);
+                for(Set<String> mods:List.of(Set.<String>of(),Set.of("sodium"),Set.of("vulkanmod"),Set.of("sodium","vulkanmod"))){
+                    var states=Map.of(video.id(),Modules.state(video,mods::contains));
+                    var profiles=Modules.profiles(mods::contains,EngineConfig.current());
+                    for(String hook:List.of("ReportMixin","VideoMixin","OptionsMixin"))
+                        check(plugin.applies(prefix+hook,states,profiles)==mode.equals("on"));
+                }
+            }
+            // The standalone check runs without Sodium. Only shouldApplyMixin consults Fabric.
+            check(!plugin.shouldApplyMixin("net.minecraft.class_429",prefix+"OptionsMixin"));
+        }finally{System.clearProperty(key);}
+    }
+    public static void main(String[] args) throws java.io.IOException {
         Module m=new Module("particles","Particles",Set.of("particle_core"),true,Optional.empty());
         String master="vesper.engine",key=master+"."+m.id();
         Properties original=System.getProperties();
@@ -57,7 +75,12 @@ public final class EngineCheck{
             }
             System.clearProperty(master+".taskbudget");
             // One check per module; every registered module must have one here.
+            ThreadPlanCheck.main(args);
+            var pending=EngineReport.json(Map.of(ThreadPlan.ID,on))
+                    .getAsJsonObject("modules").getAsJsonObject(ThreadPlan.ID);
+            check(!pending.get("engaged").getAsBoolean()&&pending.get("state").getAsString().equals("off"));
             AutoRulesCheck.run();
+            checkVideoSettings(plugin);
             TaskBudgetCheck.run();
             CullReuseCheck.run(plugin);
             RegionScanCheck.main(args);
@@ -85,11 +108,52 @@ public final class EngineCheck{
             System.clearProperty(master+".terrainbatch");
             TerrainBatchCheck.run();
             VesperTerrainCheck.run(plugin);
+            // terraincontract: off by default, auto stays off, forced on only in standalone, refused with any renderer mod.
+            Module contract=Modules.module(vesper.engine.bridge.TerrainBridge.ID).orElseThrow();
+            check(!Modules.state(contract,id->false).on());
+            System.setProperty(master+"."+contract.id(),"auto");
+            check(!Modules.state(contract,id->false).on());
+            System.setProperty(master+"."+contract.id(),"on");
+            check(Modules.state(contract,id->false).on());
+            for(String mod:VesperTerrainPlan.CONFLICTS)
+                check(Modules.state(contract,mod::equals).equals(new Modules.State(false,"conflicts with "+mod)));
+            System.clearProperty(master+"."+contract.id());
+            for(String cm:List.of("vesper.engine.mixin.terraincontract.UploadMixin","vesper.engine.mixin.terraincontract.FrameMixin",
+                    "vesper.engine.mixin.terraincontract.DrawMixin")){
+                check(plugin.applies(cm,Map.of(contract.id(),new Modules.State(true,"explicit on"))));
+                check(!plugin.applies(cm,Map.of(contract.id(),new Modules.State(false,"explicit off"))));
+            }
+            check(EngineReport.json(Map.of(contract.id(),new Modules.State(false,"explicit off")))
+                    .getAsJsonObject("modules").getAsJsonObject(contract.id()).get("state").getAsString().equals("off"));
+            vesper.engine.bridge.TerrainContractCheck.run();
+            VkProbeCheck.run(plugin);
+            EntityOcclusionCheck.run(plugin);
             check(Modules.ALL.stream().map(Module::id).toList().equals(List.of(
-                    "regionscan","cullreuse","taskbudget","lightscan","lightbudget","farbudget",
+                    "videosettings","threadplan","regionscan","cullreuse","taskbudget","lightscan","lightbudget","farbudget",
                     "entityvis","renderstack","frameclock","uploadbudget","latencyprobe","entityglow","vkvisibilityprobe",
-                    "terrainbatch","vesperterrain","environment")));
+                    "terrainbatch","vesperterrain","terraincontract","vkprobe","environment","entityocclusion")));
+            // Last because a successful start installs a process-wide plan.
+            checkThreadPlan(plugin);
         }finally{System.setProperties(original);}
         System.out.println("Vesper engine modules verified.");
+    }
+    private static void checkThreadPlan(EngineMixinPlugin plugin){
+        String prefix="vesper.engine.mixin.threadplan.";
+        var enabled=Map.of(ThreadPlan.ID,new Modules.State(true,"on"));
+        var disabled=Map.of(ThreadPlan.ID,new Modules.State(false,"off"));
+        for(String hook:List.of("SodiumMixin","C2MEMixin","VoxyMixin")){
+            check(plugin.applies(prefix+hook,enabled));
+            check(!plugin.applies(prefix+hook,disabled));
+            check(!plugin.shouldApplyMixin("Target",prefix+hook));
+        }
+        var pins=Map.of("sodium","0.8.12+mc1.21.11","c2me-base","0.4.0-alpha.0.28+1.21.11",
+                "voxy","0.2.16-beta");
+        for(String pool:pins.keySet())
+            check(!ThreadPlan.start(id->id.equals(pool)?pins.get(id):pins.get(id)+"-other"));
+        check(ThreadPlan.start(pins::get));
+        check(ThreadPlan.supports(prefix+"SodiumMixin"));
+        check(ThreadPlan.supports(prefix+"C2MEMixin"));
+        check(ThreadPlan.supports(prefix+"VoxyMixin"));
+        check(!ThreadPlan.supports(prefix+"UnknownMixin"));
     }
 }

@@ -28,7 +28,13 @@ public final class AutoRulesCheck {
         check(AutoRules.TABLE.get("farbudget").decide("farbudget", sodium).reason().contains("unverified"));
         check(AutoRules.TABLE.get("farbudget").decide("farbudget", vulkan).reason().contains("unmatched"));
         check(AutoRules.TABLE.get("lightbudget").decide("lightbudget", sodium).reason().contains("unmatched"));
-        check(AutoRules.TABLE.keySet().equals(Set.copyOf(Modules.ALL.stream().map(Module::id).toList())));
+        var registered = Set.copyOf(Modules.ALL.stream().map(Module::id).toList());
+        if (!AutoRules.TABLE.keySet().equals(registered))
+            throw new AssertionError("Registered modules " + registered + " differ from auto rules " + AutoRules.TABLE.keySet());
+        var plan = AutoRules.TABLE.get(ThreadPlan.ID);
+        var single = new AutoRules.Facts(6, gpu, "sodium"::equals);
+        check(plan.decide(ThreadPlan.ID, single).reason().contains("unmatched"));
+        check(plan.decide(ThreadPlan.ID, sodium).reason().contains("unverified"));
         for (Module module : Modules.ALL) {
             var rule = AutoRules.TABLE.get(module.id());
             check(!rule.verified());

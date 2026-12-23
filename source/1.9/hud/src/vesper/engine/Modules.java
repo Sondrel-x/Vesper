@@ -2,11 +2,14 @@ package vesper.engine;
 import java.util.*;
 import java.util.function.Predicate;
 import net.fabricmc.loader.api.FabricLoader;
+import vesper.engine.bridge.TerrainBridge;
 
 public final class Modules{
     private Modules(){}
     // Every module is off by default: defaultOn=false, and "auto" goes through AutoRules, whose rows are all unverified.
     public static final List<Module> ALL=List.of(
+        new Module("videosettings","Video settings",Set.of(),false,Optional.empty()),
+        new Module(ThreadPlan.ID,"Shared terrain worker limits",Set.of(),false,Optional.empty()),
         new Module("regionscan","Sodium region and section cache checks",Set.of(),false,Optional.empty()),
         new Module("cullreuse","Sodium rotation culling cache",Set.of("iris","nvidium","vulkanmod"),false,Optional.empty()),
         new Module("taskbudget","Terrain packet budget",Set.of(),false,Optional.empty()),
@@ -22,7 +25,10 @@ public final class Modules{
         new Module(VkVisibilityProbe.ID,"VulkanMod section visibility (observe only)",Set.of(),false,Optional.empty()),
         new Module("terrainbatch","Solid terrain buffer runs (observe only)",Set.of("sodium","vulkanmod","iris","nvidium"),false,Optional.empty()),
         new Module(VesperTerrainPlan.ID,"Vesper solid terrain draw path (standalone)",VesperTerrainPlan.CONFLICTS,false,Optional.empty()),
-        new Module(Environment.ID,"Environment profile overrides (startup record)",Set.of(),false,Optional.empty())
+        new Module(TerrainBridge.ID,"Terrain contract and offscreen Vulkan mesh replay (standalone)",VesperTerrainPlan.CONFLICTS,false,Optional.empty()),
+        new Module(VkProbe.ID,"Vulkan GPU probe before window creation (observe only)",Set.of(),false,Optional.empty()),
+        new Module(Environment.ID,"Environment profile overrides (startup record)",Set.of(),false,Optional.empty()),
+        EntityOcclusion.MODULE
     );
     public record State(boolean on,String reason){
         String label(){return on?"on":"off";}
@@ -49,9 +55,17 @@ public final class Modules{
     /** The game's decision: rules below, then each module's version adapters (before any mixin is selected). */
     public static State state(Module m){
         State result=state(m,id->FabricLoader.getInstance().isModLoaded(id));
+        if(result.on()&&m.id().equals(ThreadPlan.ID)
+                &&!ThreadPlan.start(id->Environment.installedVersion(id).orElse("")))
+            return new State(false,"requires two supported terrain worker pools");
         if(result.on()&&m.id().equals("terrainbatch")&&!Environment.installedVersion("minecraft").orElse("").equals("1.21.11"))
             return new State(false,"requires Minecraft 1.21.11");
         if(result.on()&&m.id().equals(VesperTerrainPlan.ID)&&!Environment.installedVersion("minecraft").orElse("").equals("1.21.11"))
+            return new State(false,"requires Minecraft 1.21.11");
+        if(result.on()&&m.id().equals(TerrainBridge.ID)&&!Environment.installedVersion("minecraft").orElse("").equals("1.21.11"))
+            return new State(false,"requires Minecraft 1.21.11");
+        // entityocclusion's EntityRenderer @Shadow members are 1.21.11 intermediary names: a mismatch would fail mixin apply.
+        if(result.on()&&m.id().equals(EntityOcclusion.ID)&&!Environment.installedVersion("minecraft").orElse("").equals("1.21.11"))
             return new State(false,"requires Minecraft 1.21.11");
         if(result.on()&&m.id().equals("uploadbudget")){
             // Hooks target Sodium 0.8.12's RenderSectionManager; any other build stays off.
@@ -86,6 +100,9 @@ public final class Modules{
             return new State(false,"requires standalone terrain");
         // vesperterrain replaces vanilla's solid section submission: plain vanilla renderer only.
         if(m.id().equals(VesperTerrainPlan.ID)&&!profiles(loaded,config).effective().equals(Set.of(Environment.Profile.STANDALONE)))
+            return new State(false,"requires standalone terrain");
+        // terraincontract publishes the M16 path's meshes: same profile as vesperterrain.
+        if(m.id().equals(TerrainBridge.ID)&&!profiles(loaded,config).effective().equals(Set.of(Environment.Profile.STANDALONE)))
             return new State(false,"requires standalone terrain");
         // vkvisibilityprobe observes VulkanMod's own renderer: plain VulkanMod profile only, refused under Sodium.
         if(Environment.VULKANMOD_ONLY.contains(m.id())){

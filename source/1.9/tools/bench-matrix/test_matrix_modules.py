@@ -28,6 +28,27 @@ def all_on():
     return s
 
 class Checks(unittest.TestCase):
+    def test_candidate_smoke(self):
+        spec = json.loads((HERE / "configs-smoke.json").read_text())
+        self.assertEqual(spec["rounds"], 1)
+        configs = {c["name"]: c for c in spec["configs"]}
+        self.assertEqual(len(configs), 4)
+        for setup, ids in [("vanilla", {"vesperterrain", "terraincontract", "vkprobe", "entityocclusion"}),
+                           ("fps-boost", {"threadplan", "videosettings"})]:
+            on = configs[f"smoke-{setup}-on"]
+            off = configs[on["baseline"]]
+            self.assertEqual(set(on["expect_on"]), ids)
+            for cfg in (off, on):
+                self.assertEqual(cfg["setup"], setup)
+                self.assertEqual(cfg["props"]["vesper.bench.shot"], "true")
+                self.assertEqual(matrix.validate_config(cfg), [])
+                self.assertEqual(matrix.toggled_modules(cfg), {
+                    m: "on" if cfg is on and m in ids else "off" for m in matrix.toggled_modules(off)})
+            self.assertTrue(ids <= matrix.toggled_modules(off).keys())
+        props = configs["smoke-vanilla-on"]["props"]
+        for key in ("vesperterrain.translucent", "terraincontract.replay"):
+            self.assertEqual(props["vesper.engine." + key], "true")
+
     def test_vulkan_exclusions(self):
         cfg = {"setup_file": "lineups/vulkan-preset.json", "exclude": ["extra"]}
         cmd = matrix.command(cfg, None, None, 90, "test", "--setup-file")
