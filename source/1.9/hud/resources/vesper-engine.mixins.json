@@ -3,4 +3,5 @@
 "vesperterrain.UploadMixin","vesperterrain.UniformsMixin","vesperterrain.PlanMixin","vesperterrain.DrawMixin",
 "vkprobe.WindowMixin",
 "vkdevice.WindowMixin","vkdevice.FrameMixin",
+"vkterrain.WindowMixin","vkterrain.FrameMixin","vkterrain.CameraMixin",
 "latencyprobe.KeyMixin","latencyprobe.MouseMixin","latencyprobe.FrameMixin","latencyprobe.ArrivalMixin","latencyprobe.EntryMixin"],"injectors":{"defaultRequire":0}}

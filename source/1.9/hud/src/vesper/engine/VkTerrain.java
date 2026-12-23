@@ -1,0 +1,247 @@
+package vesper.engine;
+
+import com.google.gson.JsonObject;
+import java.nio.ByteBuffer;
+import vesper.engine.vulkan.GlfwHost;
+import vesper.engine.vulkan.PresentState;
+import vesper.engine.vulkan.TerrainFeed;
+import vesper.engine.vulkan.TerrainScene;
+import vesper.engine.vulkan.TestWindowHost;
+import vesper.engine.vulkan.VkPresenter;
+
+/**
+ * vkterrain (M16 Vulkan V2): draws the game's terrain with a native Vulkan graphics pipeline into a separate test
+ * window. The game's GL window stays the real output; nothing here changes what it draws. Off by default, test only.
+ *
+ * Lifecycle: the vkdevice machinery (VkDevice: GLFW test window without a client API, presenter thread, exit handling
+ * with surface revoke) with VkPresenter hosting a TerrainScene, which adds a depth buffer, the terrain pipelines, the
+ * block atlas and per-region vkCmdDrawIndexedIndirect draws (TerrainScene, TerrainPlan).
+ *
+ * Inputs (render thread, through TerrainFeed):
+ *   meshes   the terrain contract's producer (terraincontract's TerrainBridge, M15.1) calls meshUploaded/meshDropped for
+ *            every SOLID/CUTOUT/TRANSLUCENT section mesh it publishes, meshResorted for translucent re-sorts, and
+ *            sectionsVisible with each frame's per-layer visible sections in draw order. This build has no
+ *            terraincontract module, so until that call site exists the scene clears and reports "awaiting terrain
+ *            meshes" (not engaged).
+ *   camera   the game's culling frustum (WorldRenderer.updateCamera) and the camera position (renderBlockLayers), via
+ *            this module's own mixins (VkTerrainGame).
+ *   atlas    the block atlas, read back from GL with its mip chain at the first swapBuffers it exists, again when its GL
+ *            texture changes (resource reload). A one-off stall of a few milliseconds per readback (test path).
+ *
+ * Properties: vesper.vkterrain.vertexMb (256), sortedMb (32), queueMb (64), cull (back | none), multiDraw (true); the
+ * window/device options are vkdevice's (vesper.vkdevice.presentMode, validation, maxFps, gpu, closeTimeoutMs).
+ *
+ * Engaged only when the window hook ran, frames were presented, the scene started, meshes, a visible-section list and
+ * the atlas arrived, and terrain was really drawn (vkDrawCalls > 0) with no failure.
+ */
+public final class VkTerrain{
+    private VkTerrain(){}
+    public static final String ID="vkterrain";
+    static final String WINDOW_MIXIN="vesper.engine.mixin.vkterrain.WindowMixin";
+    static final String FRAME_MIXIN="vesper.engine.mixin.vkterrain.FrameMixin";
+    static final String CAMERA_MIXIN="vesper.engine.mixin.vkterrain.CameraMixin";
+    static final int WIDTH=854, HEIGHT=480;
+    static final String TITLE="Vesper Vulkan terrain test window (vkterrain)";
+
+    static final VkDevice DEVICE=new VkDevice(Long.getLong("vesper.vkdevice.closeTimeoutMs",3000L));
+    static final TerrainFeed FEED=new TerrainFeed(mb("vesper.vkterrain.queueMb",64,8,1024));
+    static volatile TerrainScene scene;
+    static volatile String failure;
+    static volatile String cameraStatus="no frustum yet", atlasStatus="not read";
+    static volatile boolean frameHooked, cameraHooked;
+
+    static long mb(String key,long dflt,long min,long max){return Math.max(min,Math.min(max,Long.getLong(key,dflt)))<<20;}
+
+    static TerrainScene.Options sceneOptions(){
+        return new TerrainScene.Options(mb("vesper.vkterrain.vertexMb",256,16,1024),mb("vesper.vkterrain.sortedMb",32,1,256),
+                !"none".equalsIgnoreCase(System.getProperty("vesper.vkterrain.cull","back").trim()),
+                !"false".equalsIgnoreCase(System.getProperty("vesper.vkterrain.multiDraw","true").trim()));
+    }
+
+    /** The module's frozen startup decision (its mixins are applied only then); the producer asks this before copying. */
+    private static volatile Boolean enabled;
+    public static boolean enabled(){
+        Boolean e=enabled;
+        if(e==null){
+            try{
+                Modules.State s=Modules.STARTUP.get(ID);
+                e=s!=null&&s.on();
+            }catch(RuntimeException|LinkageError x){
+                e=false;
+            }
+            enabled=e;
+        }
+        return e&&failure==null;
+    }
+
+    static void fault(String where,Throwable e){
+        if(failure==null){
+            failure="vkterrain "+where+" fault: "+e;
+            System.err.println("Vesper engine: "+failure);
+        }
+    }
+
+    // ---- mixin entry points (main/render thread); never throw into Minecraft ----
+    public static void afterWindow(){
+        try{DEVICE.start(new Window(new GlfwHost()),VkTerrain::presenter);}catch(RuntimeException|LinkageError e){fault("start",e);}
+    }
+    public static void frame(){
+        frameHooked=true;
+        try{DEVICE.tick();}catch(RuntimeException|LinkageError e){fault("frame",e);}
+        if(failure!=null||DEVICE.state==null||DEVICE.state.done)return;
+        try{VkTerrainGame.atlas(FEED);}catch(RuntimeException|LinkageError e){atlasStatus="readback failed: "+e;fault("atlas",e);}
+    }
+    public static void close(){
+        try{DEVICE.stop();}catch(RuntimeException|LinkageError e){fault("close",e);}
+    }
+    /** WorldRenderer.updateCamera HEAD (the argument is the game's Frustum). */
+    public static void frustum(Object frustum){
+        if(failure!=null)return;
+        try{VkTerrainGame.frustum(frustum);}catch(RuntimeException|LinkageError e){fault("frustum",e);}
+    }
+    /** WorldRenderer.renderBlockLayers HEAD: camera position. */
+    public static void camera(double x,double y,double z){
+        if(failure!=null)return;
+        try{VkTerrainGame.camera(x,y,z);}catch(RuntimeException|LinkageError e){fault("camera",e);}
+    }
+
+    /** The test window: vkdevice's GLFW host with this module's title and a larger default size. */
+    static final class Window implements TestWindowHost{
+        private final TestWindowHost host;
+        Window(TestWindowHost host){this.host=host;}
+        @Override public long create(int width,int height,String title){return host.create(WIDTH,HEIGHT,TITLE);}
+        @Override public void destroy(long window){host.destroy(window);}
+        @Override public boolean closeRequested(long window){return host.closeRequested(window);}
+        @Override public void framebufferSize(long window,int[] w,int[] h){host.framebufferSize(window,w,h);}
+        @Override public long function(String name){return host.function(name);}
+    }
+
+    static Runnable presenter(long window,TestWindowHost host,PresentState state){
+        long extensions=host.function("glfwGetRequiredInstanceExtensions"), surface=host.function("glfwCreateWindowSurface");
+        if(extensions==0||surface==0)return ()->{
+            state.fail("GLFW library has no Vulkan surface functions");
+            state.teardown="nothing created";
+            state.done=true;
+        };
+        TerrainScene s=new TerrainScene(FEED,sceneOptions());
+        scene=s;
+        return new VkPresenter(window,extensions,surface,VkDevice.options(),state,s);
+    }
+
+    // ---- producer API: terraincontract's section meshes (render thread) ----
+    /**
+     * One section layer's mesh, as the terrain contract publishes it: section key in vanilla's packed layout, layer
+     * 0 solid / 1 cutout / 2 translucent, the vertex format's stride and float3 position offset, positions section-local,
+     * vertices from vertexBytes.position(), native int sorted indices for translucent (else null). Copied; never kept.
+     */
+    public static void meshUploaded(long sectionKey,int layer,int stride,int positionOffset,int vertices,int indexCount,
+                                    ByteBuffer vertexBytes,ByteBuffer sortedInts){
+        if(!enabled())return;
+        try{
+            if(FEED.layout()==null){
+                TerrainFeed.Layout l=VkTerrainGame.layout(stride,positionOffset);
+                if(l!=null)FEED.layout(l);
+            }
+            FEED.upload(sectionKey,layer,stride,positionOffset,vertices,indexCount,vertexBytes,sortedInts);
+        }catch(RuntimeException|LinkageError e){
+            fault("mesh upload",e);
+        }
+    }
+    /** A translucent section's re-sort outside an upload: its new native int indices (same count as its mesh). */
+    public static void meshResorted(long sectionKey,int indexCount,ByteBuffer sortedInts){
+        if(!enabled())return;
+        try{FEED.resort(sectionKey,indexCount,sortedInts);}catch(RuntimeException|LinkageError e){fault("mesh resort",e);}
+    }
+    /** The producer freed (or could not publish) a section layer's mesh. */
+    public static void meshDropped(long sectionKey,int layer){
+        if(!enabled())return;
+        try{FEED.drop(sectionKey,layer);}catch(RuntimeException|LinkageError e){fault("mesh drop",e);}
+    }
+    /** One frame's visible sections per layer, in the producer's draw order (translucent: blend order; null = withheld). */
+    public static void sectionsVisible(long serial,long[] solid,long[] cutout,long[] translucent){
+        if(!enabled())return;
+        try{FEED.view(serial,solid,cutout,translucent);}catch(RuntimeException|LinkageError e){fault("visible sections",e);}
+    }
+
+    // ---- report ----
+    static Modules.State report(JsonObject entry,Modules.State state){return snapshot(entry,state,DEVICE,scene,FEED,failure);}
+
+    /** Counters (vesper-engine.json) and the engagement decision; see the class comment for what "engaged" means. */
+    static Modules.State snapshot(JsonObject e,Modules.State st,VkDevice device,TerrainScene s,TerrainFeed feed,String fault){
+        device.json(e);
+        e.addProperty("frameHook",frameHooked);
+        e.addProperty("cameraHook",cameraHooked);
+        e.addProperty("camera",cameraStatus);
+        e.addProperty("atlasReadback",atlasStatus);
+        JsonObject f=new JsonObject();
+        f.addProperty("source","terraincontract (TerrainBridge -> VkTerrain.meshUploaded/meshResorted/meshDropped/sectionsVisible)");
+        TerrainFeed.Layout l=feed.layout();
+        f.addProperty("vertexLayout",l==null?"none":"stride "+l.stride()+", position "+l.position()+", color "+l.color()
+                +", uv0 "+l.uv0()+", uv2 "+l.uv2());
+        f.addProperty("uploads",feed.uploads.get());
+        f.addProperty("uploadBytes",feed.uploadBytes.get());
+        f.addProperty("drops",feed.drops.get());
+        f.addProperty("resorts",feed.resorts.get());
+        f.addProperty("refusedFormat",feed.refusedFormat.get());
+        f.addProperty("refusedShape",feed.refusedShape.get());
+        f.addProperty("refusedQueueFull",feed.refusedQueueFull.get());
+        f.addProperty("visibleLists",feed.views.get());
+        f.addProperty("cameras",feed.cameras.get());
+        f.addProperty("atlasReadbacks",feed.atlases.get());
+        f.addProperty("queuedBytes",feed.queuedBytes());
+        e.add("feed",f);
+        if(s!=null){
+            e.addProperty("vkDrawCalls",s.drawCalls);
+            e.addProperty("vkDrawCallsLastFrame",s.lastDrawCalls);
+            e.addProperty("vkFrameMs",s.frameMsAverage());
+            e.addProperty("vkFrameMsMax",s.frameNsMax/1e6);
+            e.addProperty("vkFrameIntervalMs",s.intervalMsAverage());
+            e.addProperty("regionsDrawn",s.regionsDrawn);
+            e.addProperty("regionsDrawnLastFrame",s.lastRegions);
+            e.addProperty("regionsCulled",s.regionsCulled);
+            e.addProperty("regionsCulledLastFrame",s.lastCulled);
+            e.addProperty("sectionsDrawn",s.sectionsDrawn);
+            e.addProperty("sectionsLastFrame",s.lastSections);
+            e.addProperty("missingSections",s.missingSections);
+            e.addProperty("missingLastFrame",s.lastMissing);
+            e.addProperty("framesDrawn",s.framesDrawn);
+            e.addProperty("framesEmpty",s.framesEmpty);
+            e.addProperty("multiDrawIndirect",s.multiDrawIndirect);
+            e.addProperty("depthFormat",s.depthFormatName);
+            e.addProperty("vertexMemory",s.memoryKind);
+            e.addProperty("slots",s.slots);
+            e.addProperty("uploadsApplied",s.uploadsApplied);
+            e.addProperty("uploadsNoSlot",s.uploadsNoSlot);
+            e.addProperty("uploadsRefusedIndices",s.uploadsRefusedIndices);
+            e.addProperty("dropsApplied",s.dropsApplied);
+            e.addProperty("resortsApplied",s.resortsApplied);
+            e.addProperty("vertexBytesUsed",s.vertexBytesUsed);
+            e.addProperty("vertexBytesPeak",s.vertexBytesPeak);
+            e.addProperty("vertexBytesCapacity",s.vertexBytesCapacity);
+            e.addProperty("atlas",s.atlasWidth+"x"+s.atlasHeight+", "+s.atlasLevels+" level(s)");
+            e.addProperty("atlasUploads",s.atlasUploads);
+            e.addProperty("atlasBytes",s.atlasBytes);
+            if(s.failure!=null)e.addProperty("sceneTeardown",s.failure);
+        }else{
+            e.addProperty("vkDrawCalls",0);
+            e.addProperty("vkFrameMs",0);
+            e.addProperty("regionsDrawn",0);
+        }
+        if(fault!=null)e.addProperty("failure",fault);
+        if(!st.on())return st;
+        if(!device.hooked)return new Modules.State(false,"awaiting window creation hook ("+WINDOW_MIXIN+")");
+        if(fault!=null)return new Modules.State(false,fault);
+        if(device.failure!=null)return new Modules.State(false,device.failure);
+        PresentState ps=device.state;
+        if(ps==null)return new Modules.State(false,"presenter not started");
+        if(ps.failure!=null)return new Modules.State(false,ps.failure);
+        if(ps.framesPresented.get()==0)return new Modules.State(false,"no frame presented yet (status "+ps.status+")");
+        if(s==null||!s.started)return new Modules.State(false,"terrain scene not started");
+        if(l==null||feed.uploads.get()==0)
+            return new Modules.State(false,"awaiting terrain meshes (terraincontract must call VkTerrain.meshUploaded)");
+        if(feed.views.get()==0)return new Modules.State(false,"awaiting visible-section lists (VkTerrain.sectionsVisible)");
+        if(s.atlasUploads==0)return new Modules.State(false,"awaiting the block atlas ("+atlasStatus+")");
+        if(s.drawCalls==0)return new Modules.State(false,"no terrain drawn yet ("+s.missingSections+" visible sections without a mesh)");
+        return st;
+    }
+}

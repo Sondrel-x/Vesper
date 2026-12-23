@@ -37,6 +37,10 @@ public final class VkPresenter implements Runnable{
     private final long window, glfwRequiredExtensions, glfwCreateSurface;
     private final Options options;
     private final PresentState state;
+    /** vkterrain's renderer (null for vkdevice: clear only). */
+    private final Scene scene;
+    /** The scene's depth attachment format (0 = colour only, the V1 render pass). */
+    private int depthFormat;
     private VkCalls c;
 
     private long gipa, instance, surface, physical, device, queue;
@@ -64,11 +68,17 @@ public final class VkPresenter implements Runnable{
      * addresses of glfwGetRequiredInstanceExtensions / glfwCreateWindowSurface in the game's GLFW library.
      */
     public VkPresenter(long window,long glfwRequiredExtensions,long glfwCreateSurface,Options options,PresentState state){
+        this(window,glfwRequiredExtensions,glfwCreateSurface,options,state,null);
+    }
+
+    /** As above, drawing `scene` (with a depth attachment when it asks for one) instead of only clearing. */
+    public VkPresenter(long window,long glfwRequiredExtensions,long glfwCreateSurface,Options options,PresentState state,Scene scene){
         this.window=window;
         this.glfwRequiredExtensions=glfwRequiredExtensions;
         this.glfwCreateSurface=glfwCreateSurface;
         this.options=options;
         this.state=state;
+        this.scene=scene;
     }
 
     @Override public void run(){
@@ -142,7 +152,7 @@ public final class VkPresenter implements Runnable{
         swapchainInfo=c.alloc(SCI_SIZE);
         viewInfo=c.alloc(IVCI_SIZE);
         framebufferInfo=c.alloc(FBCI_SIZE);
-        attachmentSlot=c.alloc(8);
+        attachmentSlot=c.alloc(16);   // colour view, then the scene's depth view
         imageList=c.alloc(8L*MAX_IMAGES);
     }
 
@@ -325,6 +335,10 @@ public final class VkPresenter implements Runnable{
         MemoryUtil.memPutAddress(info+DCI_QUEUES,queueInfo);
         MemoryUtil.memPutInt(info+DCI_EXT_COUNT,extCount);
         MemoryUtil.memPutAddress(info+DCI_EXTS,exts);
+        if(scene!=null){
+            long features=scene.features(physical,n->proc(instance,n));
+            if(features!=0)MemoryUtil.memPutAddress(info+DCI_FEATURES,features);
+        }
         long pDevice=c.alloc(8);
         check(c.ppppi(physical,info,0,pDevice,fnCreateDevice),"vkCreateDevice");
         device=MemoryUtil.memGetAddress(pDevice);
@@ -361,6 +375,10 @@ public final class VkPresenter implements Runnable{
         c.piipv(device,family,0,pQueue,fnGetDeviceQueue);
         queue=MemoryUtil.memGetAddress(pQueue);
         if(queue==0)throw new Failure("vkGetDeviceQueue returned no queue");
+        if(scene!=null){
+            scene.start(physical,device,queue,family,n->proc(instance,n),n->c.ppp(device,c.cstr(n),fnGetDeviceProcAddr));
+            depthFormat=scene.depthFormat();
+        }
     }
 
     private void createFrameObjects(){
@@ -416,10 +434,12 @@ public final class VkPresenter implements Runnable{
         beginInfo=c.alloc(CBBI_SIZE);
         MemoryUtil.memPutInt(beginInfo,ST_COMMAND_BUFFER_BEGIN_INFO);
         MemoryUtil.memPutInt(beginInfo+CBBI_FLAGS,CB_USAGE_ONE_TIME_SUBMIT);
-        clear=c.alloc(CLEAR_SIZE);
+        // Colour clear, then (with a scene depth attachment) VkClearDepthStencilValue{1.0, 0}.
+        clear=c.alloc(2L*CLEAR_SIZE);
+        MemoryUtil.memPutFloat(clear+CLEAR_SIZE,1f);
         passBegin=c.alloc(RPBI_SIZE);
         MemoryUtil.memPutInt(passBegin,ST_RENDER_PASS_BEGIN_INFO);
-        MemoryUtil.memPutInt(passBegin+RPBI_CLEAR_COUNT,1);
+        MemoryUtil.memPutInt(passBegin+RPBI_CLEAR_COUNT,depthFormat!=0?2:1);
         MemoryUtil.memPutAddress(passBegin+RPBI_CLEARS,clear);
     }
 
@@ -468,8 +488,10 @@ public final class VkPresenter implements Runnable{
     private void release(long p){c.release(p);}
 
     private void createRenderPass(int format){
-        long attachment=c.alloc(AD_SIZE), reference=c.alloc(AR_SIZE), subpass=c.alloc(SD_SIZE), dependency=c.alloc(DEP_SIZE),
-                info=c.alloc(RPCI_SIZE);
+        boolean depth=depthFormat!=0;
+        int attachments=depth?2:1;
+        long attachment=c.alloc((long)AD_SIZE*attachments), reference=c.alloc(2L*AR_SIZE), subpass=c.alloc(SD_SIZE),
+                dependency=c.alloc(DEP_SIZE), info=c.alloc(RPCI_SIZE);
         try{
             MemoryUtil.memPutInt(attachment+AD_FORMAT,format);
             MemoryUtil.memPutInt(attachment+AD_SAMPLES,SAMPLES_1);
@@ -491,8 +513,29 @@ public final class VkPresenter implements Runnable{
             MemoryUtil.memPutInt(dependency+DEP_DST_STAGE,STAGE_COLOR_ATTACHMENT_OUTPUT);
             MemoryUtil.memPutInt(dependency+DEP_SRC_ACCESS,0);
             MemoryUtil.memPutInt(dependency+DEP_DST_ACCESS,ACCESS_COLOR_ATTACHMENT_WRITE);
+            if(depth){
+                // One depth image serves both frames in flight: cleared at load, never stored, laid out for depth tests.
+                long d=attachment+AD_SIZE;
+                MemoryUtil.memPutInt(d+AD_FORMAT,depthFormat);
+                MemoryUtil.memPutInt(d+AD_SAMPLES,SAMPLES_1);
+                MemoryUtil.memPutInt(d+AD_LOAD,LOAD_OP_CLEAR);
+                MemoryUtil.memPutInt(d+AD_STORE,STORE_OP_DONT_CARE);
+                MemoryUtil.memPutInt(d+AD_STENCIL_LOAD,LOAD_OP_DONT_CARE);
+                MemoryUtil.memPutInt(d+AD_STENCIL_STORE,STORE_OP_DONT_CARE);
+                MemoryUtil.memPutInt(d+AD_INITIAL,LAYOUT_UNDEFINED);
+                MemoryUtil.memPutInt(d+AD_FINAL,TerrainStructs.LAYOUT_DEPTH_ATTACHMENT);
+                MemoryUtil.memPutInt(reference+AR_SIZE+AR_ATTACHMENT,1);
+                MemoryUtil.memPutInt(reference+AR_SIZE+AR_LAYOUT,TerrainStructs.LAYOUT_DEPTH_ATTACHMENT);
+                MemoryUtil.memPutAddress(subpass+SD_DEPTH,reference+AR_SIZE);
+                // The previous frame's depth writes (late tests) finish before this frame's clear and tests (early).
+                MemoryUtil.memPutInt(dependency+DEP_SRC_STAGE,STAGE_COLOR_ATTACHMENT_OUTPUT|TerrainStructs.STAGE_LATE_FRAGMENT_TESTS);
+                MemoryUtil.memPutInt(dependency+DEP_DST_STAGE,STAGE_COLOR_ATTACHMENT_OUTPUT|TerrainStructs.STAGE_EARLY_FRAGMENT_TESTS);
+                MemoryUtil.memPutInt(dependency+DEP_SRC_ACCESS,TerrainStructs.ACCESS_DEPTH_WRITE);
+                MemoryUtil.memPutInt(dependency+DEP_DST_ACCESS,ACCESS_COLOR_ATTACHMENT_WRITE|TerrainStructs.ACCESS_DEPTH_READ
+                        |TerrainStructs.ACCESS_DEPTH_WRITE);
+            }
             MemoryUtil.memPutInt(info,ST_RENDER_PASS_CREATE_INFO);
-            MemoryUtil.memPutInt(info+RPCI_ATTACHMENT_COUNT,1);
+            MemoryUtil.memPutInt(info+RPCI_ATTACHMENT_COUNT,attachments);
             MemoryUtil.memPutAddress(info+RPCI_ATTACHMENTS,attachment);
             MemoryUtil.memPutInt(info+RPCI_SUBPASS_COUNT,1);
             MemoryUtil.memPutAddress(info+RPCI_SUBPASSES,subpass);
@@ -558,6 +601,9 @@ public final class VkPresenter implements Runnable{
         views=new long[n];
         framebuffers=new long[n];
         renderSemaphores=new long[n];
+        // The scene's size-dependent objects (depth image, pipelines for a new render pass) come before the framebuffers.
+        long depthView=scene!=null?scene.resize(renderPass,extent[0],extent[1]):0;
+        if(depthFormat!=0&&depthView==0)throw new Failure("scene has a depth format but returned no depth view");
         long semaphoreInfo=c.alloc(SYNC_CI_SIZE);
         try{
             MemoryUtil.memPutInt(semaphoreInfo,ST_SEMAPHORE_CREATE_INFO);
@@ -579,7 +625,8 @@ public final class VkPresenter implements Runnable{
                 MemoryUtil.memPutInt(framebufferInfo,ST_FRAMEBUFFER_CREATE_INFO);
                 MemoryUtil.memPutLong(framebufferInfo+FBCI_RENDER_PASS,renderPass);
                 MemoryUtil.memPutLong(attachmentSlot,views[i]);
-                MemoryUtil.memPutInt(framebufferInfo+FBCI_ATTACHMENT_COUNT,1);
+                MemoryUtil.memPutLong(attachmentSlot+8,depthView);
+                MemoryUtil.memPutInt(framebufferInfo+FBCI_ATTACHMENT_COUNT,depthFormat!=0?2:1);
                 MemoryUtil.memPutAddress(framebufferInfo+FBCI_ATTACHMENTS,attachmentSlot);
                 MemoryUtil.memPutInt(framebufferInfo+FBCI_W,extent[0]);
                 MemoryUtil.memPutInt(framebufferInfo+FBCI_H,extent[1]);
@@ -607,6 +654,7 @@ public final class VkPresenter implements Runnable{
     }
 
     private void destroySwapchainObjects(){
+        if(scene!=null)scene.releaseSize();
         for(int i=0;i<framebuffers.length;i++)if(framebuffers[i]!=0){c.pjpv(device,framebuffers[i],0,fnDestroyFramebuffer);framebuffers[i]=0;}
         for(int i=0;i<views.length;i++)if(views[i]!=0){c.pjpv(device,views[i],0,fnDestroyImageView);views[i]=0;}
         for(int i=0;i<renderSemaphores.length;i++)if(renderSemaphores[i]!=0){c.pjpv(device,renderSemaphores[i],0,fnDestroySemaphore);renderSemaphores[i]=0;}
@@ -710,15 +758,17 @@ public final class VkPresenter implements Runnable{
         long cb=commandBuffers[f];
         check(c.pii(cb,0,fnResetCommandBuffer),"vkResetCommandBuffer");
         check(c.ppi(cb,beginInfo,fnBeginCommandBuffer),"vkBeginCommandBuffer");
+        if(scene!=null)scene.prepare(cb,f);
         MemoryUtil.memPutLong(passBegin+RPBI_RENDER_PASS,renderPass);
         MemoryUtil.memPutLong(passBegin+RPBI_FRAMEBUFFER,framebuffers[image]);
         MemoryUtil.memPutInt(passBegin+RPBI_X,0);
         MemoryUtil.memPutInt(passBegin+RPBI_Y,0);
         MemoryUtil.memPutInt(passBegin+RPBI_W,width);
         MemoryUtil.memPutInt(passBegin+RPBI_H,height);
-        float[] rgba=SwapchainPlan.clearColor(state.framesPresented.get());
+        float[] rgba=scene!=null?scene.clearColor():SwapchainPlan.clearColor(state.framesPresented.get());
         for(int i=0;i<4;i++)MemoryUtil.memPutFloat(clear+4L*i,rgba[i]);
         c.ppiv(cb,passBegin,SUBPASS_CONTENTS_INLINE,fnCmdBeginRenderPass);
+        if(scene!=null)scene.draw(cb,f,width,height);
         c.pv(cb,fnCmdEndRenderPass);
         check(c.pi(cb,fnEndCommandBuffer),"vkEndCommandBuffer");
     }
@@ -760,6 +810,8 @@ public final class VkPresenter implements Runnable{
     private void destroyAll(){
         if(device!=0&&fnDeviceWaitIdle!=0)attempt("vkDeviceWaitIdle",()->c.pi(device,fnDeviceWaitIdle));
         attempt("swapchain objects",()->{if(device!=0)destroySwapchainObjects();});
+        // The scene's objects belong to the device: released while it is idle, before vkDestroyDevice.
+        if(scene!=null&&device!=0)attempt("scene",scene::destroy);
         for(int i=0;i<FRAMES;i++){
             destroy("semaphore",acquireSemaphores[i],fnDestroySemaphore);
             destroy("fence",fences[i],fnDestroyFence);
