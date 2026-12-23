@@ -109,12 +109,20 @@ def valid_frames(scene):
             and all(type(scene.get(k)) is int and scene[k] >= 0 for k in ("samples", "totalNs")))
 
 
-def sodium_renderer(cfg):
-    """Whether the lineup draws terrain with Sodium (the --cpu-scene traversal timer then must have samples)."""
-    if boost_setup(cfg): return True
+def sodium_renderer(cfg, versions=()):
+    """Whether the lineup draws terrain with Sodium (the --cpu-scene traversal timer then must have samples).
+    versions: the mods the engine recorded in the run, when known. Extra jars count by file name (any "sodium")."""
+    if boost_setup(cfg) or "sodium" in versions: return True
+    if any("sodium" in Path(jar).name.lower() for jar in cfg.get("mod_jars", [])): return True
     spec = lineup(cfg)
     names = set(spec.get("mods", [])) | set(spec.get("slugs", []))
     return "sodium" in names or cfg.get("setup", "vanilla") not in ("vanilla",)
+
+
+def recorded_versions(out):
+    """Mod versions the engine recorded in this run; empty without a report (e.g. a lineup without the engine)."""
+    try: return json.loads((out / "vesper-engine.json").read_text(encoding="utf8"))["environment"]["versions"] or {}
+    except (OSError, ValueError, TypeError, KeyError): return {}
 
 
 def profile_errors(cfg, out):
@@ -160,7 +168,7 @@ def profile_errors(cfg, out):
             scene = json.loads((out / "benchmark-scene.json").read_text())
             # The traversal timer hooks Sodium's culler: a vanilla-renderer arm (no Sodium) legitimately has 0 samples,
             # but must still show the right path and a measured window.
-            timed = valid_traversal(scene) if sodium_renderer(cfg) else valid_frames(scene)
+            timed = valid_traversal(scene) if sodium_renderer(cfg, recorded_versions(out)) else valid_frames(scene)
             if scene["path"] != props["vesper.bench.path"] or not timed:
                 errors.append("wrong path or traversal timer inactive")
             if "renderDistance:32" not in (out / "options.txt").read_text(encoding="utf8").splitlines():
@@ -359,6 +367,12 @@ def check_modules(cfg, report_path, since=None):
             value = value.get(part) if isinstance(value, dict) else None
         if not isinstance(value, (int, float)) or not value > 0:
             problems.append(f"{key}: expected positive engagement evidence, got {value!r}")
+    # Final states: a path that ran briefly and then fell back still has positive counters.
+    for key, want in cfg.get("expect_state", {}).items():
+        value = modules
+        for part in key.split("."):
+            value = value.get(part) if isinstance(value, dict) else None
+        if value != want: problems.append(f"{key}: expected {want!r}, got {value!r}")
     return problems
 
 def mark_disturbed(res):

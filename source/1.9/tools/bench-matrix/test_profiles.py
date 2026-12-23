@@ -139,11 +139,30 @@ class Profiles(unittest.TestCase):
                              {"vesper.engine.vesperhiz": "on"})
             self.assertEqual(vt["expect_on"], ["vesperterrain"])
             self.assertEqual(mdi["expect_on"], ["vesperterrain"])
-            self.assertIn("vesperterrain.mdi.mdiCalls", mdi["expect_positive"])
+            for c in (mdi, hiz):
+                self.assertIn("vesperterrain.mdi.mdiCalls", c["expect_positive"])
+                self.assertIn("vesperterrain.mdi.commandsReused", c["expect_positive"])
+                self.assertEqual(c["expect_state"], {"vesperterrain.mdi.state": "engaged"})
+            # HiZ keeps everything visible while the eye moves, so only spin must show culled regions.
+            self.assertEqual("vesperhiz.regionsHizCulled" in hiz["expect_positive"], p == "spin")
             self.assertEqual(sorted(hiz["expect_on"]), ["vesperhiz", "vesperterrain"])
             self.assertEqual(by[f"c3-sodium-{p}"]["setup_file"], "lineups/sodium-only.json")
             self.assertEqual(by[f"c3-sodium-{p}"]["props"], base["props"])
             self.assertNotIn("setup_file", base)
+
+    def test_sodium_from_jar_or_report(self):
+        vanilla = dict(setup="vanilla", mod_jars=["../../build/vesper-engine.jar"])
+        self.assertFalse(matrix.sodium_renderer(vanilla))
+        self.assertTrue(matrix.sodium_renderer(vanilla, {"sodium": "0.8.12"}))
+        self.assertTrue(matrix.sodium_renderer(dict(vanilla, mod_jars=["C:/mods/Sodium-fabric-0.8.12.jar"])))
+        self.assertEqual(matrix.recorded_versions(self.out / "missing"), {})
+
+    def test_expect_state(self):
+        cfg = dict(props={"vesper.engine.x": "on"}, expect_on=["x"], expect_state={"x.mdi.state": "engaged"})
+        report = self.out / "state-report.json"
+        for state, ok in (("engaged", True), ("stage-1 multi-draw: GL error", False), (None, False)):
+            report.write_text(json.dumps(dict(modules=dict(x=dict(state="on", mdi=dict(state=state))))))
+            self.assertEqual(matrix.check_modules(cfg, report) == [], ok, state)
 
     def test_candidate3_plan(self):
         """What --dry-run validates, plus the runner command each arm would launch (nothing is started)."""

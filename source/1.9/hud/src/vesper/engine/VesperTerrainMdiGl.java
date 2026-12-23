@@ -14,7 +14,8 @@ import org.lwjgl.opengl.GL44C;
 /**
  * GL side of VesperTerrainMdi: one draw-indirect buffer per opaque layer, created with raw GL (Blaze3D has no indirect
  * buffer usage). It is only ever bound to GL_DRAW_INDIRECT_BUFFER, a target Blaze3D never binds or caches, and that
- * binding is reset to 0 after each layer, so Blaze3D's own buffer bookkeeping is never disturbed.
+ * binding is reset to 0 after each layer, so Blaze3D's own buffer bookkeeping is never disturbed. Check frames verify
+ * that nobody else left a buffer bound there; if someone did, MDI switches off instead of clobbering that binding.
  *
  * PERSISTENT (GL 4.4 / ARB_buffer_storage): immutable storage of RING segments, mapped once (write, persistent,
  * coherent). A rebuild writes the next segment whose fence signaled; the fence of the segment being left is inserted at
@@ -55,6 +56,10 @@ final class VesperTerrainMdiGl {
         try {
             if (mode==null) probe();
             if (mode==VesperTerrainMdi.Mode.NONE) { VesperTerrainMdi.fallbacks++; return -1; }
+            boolean verify=check||VesperTerrainMdi.layersDrawn<CHECK_FRAMES;
+            // Queried only on check frames: a glGet on every layer of every frame would stall a threaded driver.
+            if (verify&&GL11C.glGetInteger(GL40C.GL_DRAW_INDIRECT_BUFFER_BINDING)!=0)
+                throw new VesperTerrainPlan.SubmitFailure("another component uses the draw-indirect binding");
             int n=r.counts().length;
             L=ensure(layer,n);
             if (L==null) { VesperTerrainMdi.fallbacks++; return -1; }
@@ -77,7 +82,6 @@ final class VesperTerrainMdiGl {
                 VesperTerrainMdi.commandsWritten+=n;
             }
             long segmentBase=(long)segment*L.capacity*VesperTerrainMdi.COMMAND_BYTES;
-            boolean verify=check||VesperTerrainMdi.layersDrawn<CHECK_FRAMES;
             int buffer=L.buffer;
             int calls=VesperTerrainMdi.submit(r,segmentBase,new VesperTerrainMdi.Gpu() {
                 public void clearErrors() { base.clearErrors(); }

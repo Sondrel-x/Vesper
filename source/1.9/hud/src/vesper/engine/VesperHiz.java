@@ -55,7 +55,7 @@ import org.lwjgl.opengl.GL43C;
 public final class VesperHiz {
     private VesperHiz(){}
     public static final String ID=VesperHizCull.ID;
-    static final int UNIT=15, RING=3, GL_CHECK_BUILDS=240, MAX_FADING=512, MAX_PENDING_FRAMES=16, MAX_CHANGES=1024;
+    static final int UNIT=15, RING=3, MAX_FADING=512, MAX_PENDING_FRAMES=16, MAX_CHANGES=1024;
     /** Recorded block changes stay as guards this long (async re-meshing may lag the change by several frames). */
     static final long KEEP_NS=3_000_000_000L;
     static final int KEEP_FRAMES=180;
@@ -189,7 +189,7 @@ public final class VesperHiz {
     // ---- frame start (WorldRenderer.renderBlockLayers HEAD) ----
     public static void beginBlockLayers(Matrix4fc matrix, double x, double y, double z) {
         renderThread=Thread.currentThread();
-        if (failure!=null) return;
+        if (failure!=null) { release(); return; }
         frameReady=false;
         capturing=false;
         try {
@@ -349,8 +349,8 @@ public final class VesperHiz {
         if (!ensureProgram()) return;
         int tile=VesperHizCull.tileSize(width), gw=VesperHizCull.grid(width,tile), gh=VesperHizCull.grid(height,tile);
         long bytes=(long)gw*gh*8;
-        boolean check=pyramidsBuilt<GL_CHECK_BUILDS;
-        if (check) clearErrors();
+        // Every build is checked: a refused (re)allocation after a resize must never lead to a published pyramid.
+        clearErrors();
         int prevProgram=GL11C.glGetInteger(GL20C.GL_CURRENT_PROGRAM);
         int prevActive=GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
         int prevSsbo=GL11C.glGetInteger(GL43C.GL_SHADER_STORAGE_BUFFER_BINDING);
@@ -385,14 +385,12 @@ public final class VesperHiz {
             restoreIndexed(prevSsbo0,prevSsbo0Start,prevSsbo0Size);
             GL15C.glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER,prevSsbo);
         }
-        if (check) {
-            glChecks++;
-            int error=GL11C.glGetError();
-            if (error!=GL11C.GL_NO_ERROR) {
-                if (fence!=0) GL32C.glDeleteSync(fence);
-                fail("GL error 0x"+Integer.toHexString(error)+" building the depth pyramid");
-                return;
-            }
+        glChecks++;
+        int error=GL11C.glGetError();
+        if (error!=GL11C.GL_NO_ERROR) {
+            if (fence!=0) GL32C.glDeleteSync(fence);
+            fail("GL error 0x"+Integer.toHexString(error)+" building the depth pyramid");
+            return;
         }
         if (fence==0) { fail("depth pyramid fence unavailable"); return; }
         slot.fence=fence;
@@ -413,6 +411,22 @@ public final class VesperHiz {
         if (VesperHizCull.rangedRestore(buffer,size))
             GL30C.glBindBufferRange(GL43C.GL_SHADER_STORAGE_BUFFER,0,buffer,start,size);
         else GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER,0,buffer);
+    }
+
+    /** Render thread, after a session-wide failure: frees every GL object once (later calls find nothing left). */
+    private static void release() {
+        try {
+            for (Slot s:ring) {
+                if (s.fence!=0) { GL32C.glDeleteSync(s.fence); s.fence=0; }
+                if (s.buffer!=0) { GL15C.glDeleteBuffers(s.buffer); s.buffer=0; }
+                s.capacity=0;
+                s.pending=false;
+            }
+            if (sampler!=0) { GL33C.glDeleteSamplers(sampler); sampler=0; }
+            if (program!=0) { GL20C.glDeleteProgram(program); program=0; }
+            readBuffer=null;
+        } catch (RuntimeException|LinkageError ignored) {
+        }
     }
 
     private static void clearErrors() {
@@ -459,12 +473,19 @@ public final class VesperHiz {
         if (readBuffer==null||readBuffer.capacity()<n*2)
             readBuffer=ByteBuffer.allocateDirect(Math.max(n*2,1<<16)*4).order(ByteOrder.nativeOrder()).asFloatBuffer();
         readBuffer.clear().limit(n*2);
+        clearErrors();
         int prev=GL11C.glGetInteger(GL43C.GL_SHADER_STORAGE_BUFFER_BINDING);
         try {
             GL15C.glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER,s.buffer);
             GL15C.glGetBufferSubData(GL43C.GL_SHADER_STORAGE_BUFFER,0L,readBuffer);
         } finally {
             GL15C.glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER,prev);
+        }
+        // A failed copy leaves the previous pyramid's values in readBuffer: never publish them under this frame's camera.
+        int error=GL11C.glGetError();
+        if (error!=GL11C.GL_NO_ERROR) {
+            fail("GL error 0x"+Integer.toHexString(error)+" reading the depth pyramid back");
+            return;
         }
         float[] max=new float[n], min=new float[n];
         for (int i=0; i<n; i++) { max[i]=readBuffer.get(2*i); min[i]=readBuffer.get(2*i+1); }
