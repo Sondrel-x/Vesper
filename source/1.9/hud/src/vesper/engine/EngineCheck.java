@@ -57,6 +57,10 @@ public final class EngineCheck{
             }
             System.clearProperty(master+".taskbudget");
             // One check per module; every registered module must have one here.
+            ThreadPlanCheck.main(args);
+            var pending=EngineReport.json(Map.of(ThreadPlan.ID,on))
+                    .getAsJsonObject("modules").getAsJsonObject(ThreadPlan.ID);
+            check(!pending.get("engaged").getAsBoolean()&&pending.get("state").getAsString().equals("off"));
             AutoRulesCheck.run();
             TaskBudgetCheck.run();
             CullReuseCheck.run(plugin);
@@ -86,6 +90,7 @@ public final class EngineCheck{
             TerrainBatchCheck.run();
             VesperTerrainCheck.run(plugin);
             check(Modules.ALL.stream().map(Module::id).toList().equals(List.of(
+                    "threadplan",
                     "regionscan","cullreuse","taskbudget","lightscan","lightbudget","farbudget",
                     "entityvis","renderstack","frameclock","uploadbudget","latencyprobe","entityglow","vkvisibilityprobe",
                     "terrainbatch","vesperterrain","environment")));

@@ -22,6 +22,11 @@ public final class EngineReport implements ClientModInitializer{
         root.add("modules",modules);
         states.forEach((id,state)->{
             JsonObject entry=new JsonObject();
+            if(id.equals(ThreadPlan.ID)){
+                entry.addProperty("engaged",false);
+                if(state.on()&&!ThreadPlan.report(entry))
+                    state=new Modules.State(false,"waiting for all planned worker pools");
+            }
             if(id.equals("regionscan")&&state.on())state=RegionScan.report(entry,state);
             if(id.equals("cullreuse")&&state.on())state=CullReuseHook.report(entry,state);
             if(id.equals("taskbudget")&&budget!=null){
@@ -121,6 +126,7 @@ public final class EngineReport implements ClientModInitializer{
                 +(env.failure!=null?", detection failed ("+env.failure+")":""));
         write(path,states,budget,light);
         boolean counting=budget!=null||light!=null||FarBudgetHook.counters()!=null;
+        counting|=states.get(ThreadPlan.ID).on();
         for(String id:List.of("regionscan","cullreuse","lightscan","entityvis","renderstack","frameclock","uploadbudget",
                 "latencyprobe","entityglow",VkVisibilityProbe.ID,"terrainbatch",VesperTerrainPlan.ID))
             counting|=states.get(id).on();
