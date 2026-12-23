@@ -336,6 +336,13 @@ def check_modules(cfg, report_path, since=None):
                 problems.append(f"{m}: hook broken: {reason}")
             elif m in allow_off and allow_off[m] not in reason:
                 problems.append(f"{m}: expected to refuse with '{allow_off[m]}' but reports {desc(m)}")
+    # Smoke arms can require individual counters or boolean hook flags, including nested replay evidence.
+    for key in cfg.get("expect_positive", []):
+        value = modules
+        for part in key.split("."):
+            value = value.get(part) if isinstance(value, dict) else None
+        if not isinstance(value, (int, float)) or not value > 0:
+            problems.append(f"{key}: expected positive engagement evidence, got {value!r}")
     return problems
 
 def mark_disturbed(res):

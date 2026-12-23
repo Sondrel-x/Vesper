@@ -1,9 +1,13 @@
 {
+  "name": "vanilla",
+  "slugs": [
+    "fabric-api"
+  ],
   "rounds": 1,
   "configs": [
     {
-      "name": "smoke-off",
-      "setup": "fps-boost",
+      "name": "smoke-vanilla-off",
+      "setup": "vanilla",
       "hud": "../../build/vesper-hud-noengine.jar",
       "mod_jars": [
         "../../build/vesper-engine.jar"
@@ -34,12 +38,66 @@
         "vesper.engine.videosettings": "off",
         "vesper.engine.terraincontract": "off",
         "vesper.engine.vkprobe": "off",
-        "vesper.engine.entityocclusion": "off",
-        "vesper.engine.smoke": "off"
-      }
+        "vesper.engine.entityocclusion": "off"
+      },
+      "setup_file": "configs-smoke.json"
     },
     {
-      "name": "smoke-on",
+      "name": "smoke-vanilla-on",
+      "setup": "vanilla",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "mod_jars": [
+        "../../build/vesper-engine.jar"
+      ],
+      "props": {
+        "vesper.render": "off",
+        "vesper.render.startup": "on",
+        "vesper.bench.lift": "true",
+        "vesper.bench.path": "fly",
+        "vesper.engine.regionscan": "off",
+        "vesper.engine.cullreuse": "off",
+        "vesper.engine.taskbudget": "off",
+        "vesper.engine.lightscan": "off",
+        "vesper.engine.lightbudget": "off",
+        "vesper.engine.farbudget": "off",
+        "vesper.engine.entityvis": "off",
+        "vesper.engine.renderstack": "off",
+        "vesper.engine.frameclock": "off",
+        "vesper.engine.uploadbudget": "off",
+        "vesper.engine.latencyprobe": "off",
+        "vesper.engine.entityglow": "off",
+        "vesper.engine.vkvisibilityprobe": "off",
+        "vesper.engine.terrainbatch": "off",
+        "vesper.engine.environment": "off",
+        "vesper.engine.vesperterrain": "on",
+        "vesper.bench.shot": "true",
+        "vesper.engine.threadplan": "off",
+        "vesper.engine.videosettings": "off",
+        "vesper.engine.terraincontract": "on",
+        "vesper.engine.vkprobe": "on",
+        "vesper.engine.entityocclusion": "on",
+        "vesper.engine.vesperterrain.translucent": "true",
+        "vesper.engine.terraincontract.replay": "true",
+        "vesper.bench.requireExtras": "true"
+      },
+      "baseline": "smoke-vanilla-off",
+      "expect_on": [
+        "vesperterrain",
+        "terraincontract",
+        "vkprobe",
+        "entityocclusion"
+      ],
+      "setup_file": "configs-smoke.json",
+      "expect_positive": [
+        "vesperterrain.vanillaDrawsReplaced",
+        "vesperterrain.translucentDrawsReplaced",
+        "terraincontract.vkmeshreplay.verifiedFrames",
+        "vkprobe.hooked",
+        "entityocclusion.framesActive"
+      ]
+    },
+    {
+      "name": "smoke-fps-boost-off",
       "setup": "fps-boost",
       "hud": "../../build/vesper-hud-noengine.jar",
       "mod_jars": [
@@ -71,9 +129,56 @@
         "vesper.engine.videosettings": "off",
         "vesper.engine.terraincontract": "off",
         "vesper.engine.vkprobe": "off",
+        "vesper.engine.entityocclusion": "off"
+      },
+      "setup_file": "lineups/fps-boost-preset.json"
+    },
+    {
+      "name": "smoke-fps-boost-on",
+      "setup": "fps-boost",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "mod_jars": [
+        "../../build/vesper-engine.jar"
+      ],
+      "props": {
+        "vesper.render": "off",
+        "vesper.render.startup": "on",
+        "vesper.bench.lift": "true",
+        "vesper.bench.path": "fly",
+        "vesper.engine.regionscan": "off",
+        "vesper.engine.cullreuse": "off",
+        "vesper.engine.taskbudget": "off",
+        "vesper.engine.lightscan": "off",
+        "vesper.engine.lightbudget": "off",
+        "vesper.engine.farbudget": "off",
+        "vesper.engine.entityvis": "off",
+        "vesper.engine.renderstack": "off",
+        "vesper.engine.frameclock": "off",
+        "vesper.engine.uploadbudget": "off",
+        "vesper.engine.latencyprobe": "off",
+        "vesper.engine.entityglow": "off",
+        "vesper.engine.vkvisibilityprobe": "off",
+        "vesper.engine.terrainbatch": "off",
+        "vesper.engine.environment": "off",
+        "vesper.engine.vesperterrain": "off",
+        "vesper.bench.shot": "true",
+        "vesper.engine.threadplan": "on",
+        "vesper.engine.videosettings": "on",
+        "vesper.engine.terraincontract": "off",
+        "vesper.engine.vkprobe": "off",
         "vesper.engine.entityocclusion": "off",
-        "vesper.engine.smoke": "on"
-      }
+        "vesper.bench.videoSmoke": "true"
+      },
+      "baseline": "smoke-fps-boost-off",
+      "expect_on": [
+        "threadplan",
+        "videosettings"
+      ],
+      "setup_file": "lineups/fps-boost-preset.json",
+      "expect_positive": [
+        "threadplan.engaged",
+        "videosettings.screenOpens"
+      ]
     }
   ]
 }

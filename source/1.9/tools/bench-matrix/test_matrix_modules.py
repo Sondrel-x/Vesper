@@ -38,8 +38,20 @@ class Checks(unittest.TestCase):
             on = configs[f"smoke-{setup}-on"]
             off = configs[on["baseline"]]
             self.assertEqual(set(on["expect_on"]), ids)
+            self.assertEqual({k.split(".")[0] for k in on["expect_positive"]}, ids)
+            states = {m: (v, "explicit") for m, v in matrix.toggled_modules(on).items()}
+            counters = {}
+            for key in on["expect_positive"]:
+                *parts, field = key.split(".")
+                entry = counters
+                for part in parts:
+                    entry = entry.setdefault(part, {})
+                entry[field] = 1
+            self.assertEqual(matrix.check_modules(on, report(states, **counters)), [])
+            self.assertEqual(len(matrix.check_modules(on, report(states))), len(on["expect_positive"]))
             for cfg in (off, on):
                 self.assertEqual(cfg["setup"], setup)
+                self.assertEqual(matrix.lineup(cfg)["name"], "vanilla" if setup == "vanilla" else "fps-boost-preset")
                 self.assertEqual(cfg["props"]["vesper.bench.shot"], "true")
                 self.assertEqual(matrix.validate_config(cfg), [])
                 self.assertEqual(matrix.toggled_modules(cfg), {
@@ -124,9 +136,8 @@ class Validation(unittest.TestCase):
 
     def test_integration_configs_dry_run(self):
         # Every config file merged into the integration build plans > 0 runs and starts nothing.
-        for name in ("configs-vulkanfix.json", "configs-vulkanram.json", "configs-uploadbudget-heavy.json", "configs-latencyprobe-4arm.json",
-                     "configs-fpsboost-tail.json", "configs-nextcampaign.json", "configs-uploadbudget.json",
-                     "configs-latencyprobe.json", "configs-environment.json"):
+        for path in sorted(HERE.glob("configs-*.json")):
+            name = path.name
             printed = []
             with patch("sys.argv", ["matrix", "--world", "test", "--dry-run", "--configs", str(HERE / name)]), \
                     patch.object(matrix, "keep_awake") as awake, patch.object(matrix, "run_one") as run, \
