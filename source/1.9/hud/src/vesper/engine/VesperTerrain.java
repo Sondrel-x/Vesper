@@ -764,6 +764,7 @@ public final class VesperTerrain {
             MIRRORS.clear();
             arenaBuffer.close();
             if (indexBuffer!=null) indexBuffer.close();
+            if (VesperTerrainMdi.ON) VesperTerrainMdiGl.release();
         } catch (RuntimeException ignored) {
         } finally {
             arenaBuffer=null;
@@ -939,7 +940,7 @@ public final class VesperTerrain {
             bases.clear(); bases.put(r.bases()).flip();
             pass.setVertexBuffer(0,arenaBuffer);
             pass.setIndexBuffer(indices,type);
-            int draws=VesperTerrainPlan.submit(r,new VesperTerrainPlan.Gpu() {
+            var gpu=new VesperTerrainPlan.Gpu() {
                 public void clearErrors() { for (int i=0; i<16&&GL11C.glGetError()!=GL11C.GL_NO_ERROR; i++) {} }
                 public void uniform(int region) { pass.setUniform(p.uniform,p.regionSlices[region]); }
                 public boolean setup() { return invokeSetup(encoder,impl); }
@@ -952,7 +953,11 @@ public final class VesperTerrain {
                     GL32C.glMultiDrawElementsBaseVertex(GL11C.GL_TRIANGLES,counts,glType,offsets,bases);
                 }
                 public int error() { return GL11C.glGetError(); }
-            },check);
+            };
+            // MDI switch (-Dvesper.engine.vesperterrain.mdi=true): one indirect multi-draw per region from commands kept
+            // on the GPU; -1 = not drawn that way (off, unsupported, ring busy, MDI failure): stage 1 draws the layer.
+            int draws=VesperTerrainMdi.ON?VesperTerrainMdiGl.submit(p.layer,r,gpu,glType,check):-1;
+            if (draws<0) draws=VesperTerrainPlan.submit(r,gpu,check);
             if (check) glChecks++;
             // Counted only once every run was issued and (while checking) GL reported no error.
             multiDraws+=draws;
@@ -1048,6 +1053,7 @@ public final class VesperTerrain {
         entry.addProperty("resortsDropped",resortsDropped);
         entry.addProperty("indexArenaMb",indexArenaMb);
         if (translucentFailure()!=null) entry.addProperty("translucentFailure",translucentFailure());
+        VesperTerrainMdi.report(entry); // "mdi": {state, mdiCalls, commandsReused, commandRebuilds, fallbacks, ...}
         if (failure!=null) {
             entry.addProperty("failure",failure);
             return new Modules.State(false,"fell back to vanilla: "+failure);

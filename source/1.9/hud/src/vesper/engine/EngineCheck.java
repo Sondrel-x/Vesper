@@ -85,6 +85,7 @@ public final class EngineCheck{
             System.clearProperty(master+".terrainbatch");
             TerrainBatchCheck.run();
             VesperTerrainCheck.run(plugin);
+            VesperTerrainMdiCheck.run();
             check(Modules.ALL.stream().map(Module::id).toList().equals(List.of(
                     "regionscan","cullreuse","taskbudget","lightscan","lightbudget","farbudget",
                     "entityvis","renderstack","frameclock","uploadbudget","latencyprobe","entityglow","vkvisibilityprobe",
