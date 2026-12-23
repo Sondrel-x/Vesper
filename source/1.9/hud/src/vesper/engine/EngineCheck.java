@@ -4,7 +4,25 @@ import com.google.gson.JsonParser;
 
 public final class EngineCheck{
     private static void check(boolean ok){if(!ok)throw new AssertionError();}
-    public static void main(String[] args){
+    private static void checkVideoSettings(EngineMixinPlugin plugin) throws java.io.IOException {
+        vesper.engine.settings.VideoSettingsCheck.main(new String[0]);
+        Module video=Modules.module("videosettings").orElseThrow();
+        String key="vesper.engine."+video.id(), prefix="vesper.engine.mixin.videosettings.";
+        try{
+            for(String mode:List.of("auto","off","on")){
+                System.setProperty(key,mode);
+                for(Set<String> mods:List.of(Set.<String>of(),Set.of("sodium"),Set.of("vulkanmod"),Set.of("sodium","vulkanmod"))){
+                    var states=Map.of(video.id(),Modules.state(video,mods::contains));
+                    var profiles=Modules.profiles(mods::contains,EngineConfig.current());
+                    for(String hook:List.of("ReportMixin","VideoMixin","OptionsMixin"))
+                        check(plugin.applies(prefix+hook,states,profiles)==mode.equals("on"));
+                }
+            }
+            // The standalone check runs without Sodium. Only shouldApplyMixin consults Fabric.
+            check(!plugin.shouldApplyMixin("net.minecraft.class_429",prefix+"OptionsMixin"));
+        }finally{System.clearProperty(key);}
+    }
+    public static void main(String[] args) throws java.io.IOException {
         Module m=new Module("particles","Particles",Set.of("particle_core"),true,Optional.empty());
         String master="vesper.engine",key=master+"."+m.id();
         Properties original=System.getProperties();
@@ -58,6 +76,7 @@ public final class EngineCheck{
             System.clearProperty(master+".taskbudget");
             // One check per module; every registered module must have one here.
             AutoRulesCheck.run();
+            checkVideoSettings(plugin);
             TaskBudgetCheck.run();
             CullReuseCheck.run(plugin);
             RegionScanCheck.main(args);
@@ -86,7 +105,7 @@ public final class EngineCheck{
             TerrainBatchCheck.run();
             VesperTerrainCheck.run(plugin);
             check(Modules.ALL.stream().map(Module::id).toList().equals(List.of(
-                    "regionscan","cullreuse","taskbudget","lightscan","lightbudget","farbudget",
+                    "videosettings","regionscan","cullreuse","taskbudget","lightscan","lightbudget","farbudget",
                     "entityvis","renderstack","frameclock","uploadbudget","latencyprobe","entityglow","vkvisibilityprobe",
                     "terrainbatch","vesperterrain","environment")));
         }finally{System.setProperties(original);}

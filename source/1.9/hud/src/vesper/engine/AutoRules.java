@@ -67,6 +67,7 @@ final class AutoRules {
     // Candidate populations only. Verification requires evidence before enabling any row.
     // Every registered module needs a row (AutoRulesCheck); all rows stay unverified, so "auto" is off everywhere.
     static final Map<String, Rule> TABLE = Map.ofEntries(
+        Map.entry("videosettings", new Rule(false, "all renderers", f -> true)),
         Map.entry("regionscan", new Rule(false, "Sodium", f -> f.renderer().equals("Sodium"))),
         Map.entry("cullreuse", new Rule(false, "Sodium", f -> f.renderer().equals("Sodium"))),
         Map.entry("taskbudget", new Rule(false, "all CPUs", f -> true)),
