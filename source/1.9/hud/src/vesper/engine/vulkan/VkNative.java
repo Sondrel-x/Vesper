@@ -49,14 +49,7 @@ public final class VkNative{
 
     /** Loader library names for this OS; LWJGL's own org.lwjgl.vulkan.libname override comes first. */
     public static List<String> defaultLibraries(){
-        List<String> out=new ArrayList<>();
-        String custom=System.getProperty("org.lwjgl.vulkan.libname");
-        if(custom!=null&&!custom.isBlank())out.add(custom);
-        String os=System.getProperty("os.name","").toLowerCase(Locale.ROOT);
-        if(os.contains("win"))out.add("vulkan-1.dll");
-        else if(os.contains("mac")||os.contains("darwin"))out.addAll(List.of("libvulkan.1.dylib","libvulkan.dylib","libMoltenVK.dylib"));
-        else out.addAll(List.of("libvulkan.so.1","libvulkan.so"));
-        return out;
+        return ProbeResult.libraries(System.getProperty("os.name",""),System.getProperty("org.lwjgl.vulkan.libname"));
     }
 
     /** org.lwjgl.system.JNI stubs; LWJGL has named them call* (3.3) and invoke* (older), so resolve by name. */
@@ -207,21 +200,20 @@ public final class VkNative{
             if(enumerateDevices==0||getProps==0||getFeatures==0||getMemory==0)
                 return ProbeResult.failed("instance is missing core 1.0 entry points",System.nanoTime()-t0,tried);
             long pCount=c.alloc(4);
-            res=c.pppi(instance,pCount,0,enumerateDevices);
-            if(res!=VK_SUCCESS)
-                return new ProbeResult(ProbeResult.OK,loader,instanceVersion,List.of(),"vkEnumeratePhysicalDevices returned "+res,System.nanoTime()-t0,tried);
-            int n=Math.min(Math.max(MemoryUtil.memGetInt(pCount),0),MAX_DEVICES);
+            int countRes=c.pppi(instance,pCount,0,enumerateDevices);
+            int n=countRes==VK_SUCCESS?Math.min(Math.max(MemoryUtil.memGetInt(pCount),0),MAX_DEVICES):0;
+            int fillRes=VK_SUCCESS;
             List<GpuInfo> devices=new ArrayList<>();
             if(n>0){
                 long handles=c.alloc(8L*n);
                 MemoryUtil.memPutInt(pCount,n);
-                res=c.pppi(instance,pCount,handles,enumerateDevices);
-                if(res!=VK_SUCCESS&&res!=VK_INCOMPLETE)
-                    return new ProbeResult(ProbeResult.OK,loader,instanceVersion,List.of(),"vkEnumeratePhysicalDevices returned "+res,System.nanoTime()-t0,tried);
-                n=Math.min(MemoryUtil.memGetInt(pCount),n);
-                for(int i=0;i<n;i++)devices.add(device(c,MemoryUtil.memGetAddress(handles+8L*i),getProps,getFeatures,getFeatures2,getMemory));
+                fillRes=c.pppi(instance,pCount,handles,enumerateDevices);
+                if(fillRes==VK_SUCCESS||fillRes==VK_INCOMPLETE){
+                    int got=Math.min(Math.max(MemoryUtil.memGetInt(pCount),0),n);
+                    for(int i=0;i<got;i++)devices.add(device(c,MemoryUtil.memGetAddress(handles+8L*i),getProps,getFeatures,getFeatures2,getMemory));
+                }
             }
-            return new ProbeResult(ProbeResult.OK,loader,instanceVersion,devices,"",System.nanoTime()-t0,tried);
+            return ProbeResult.enumerated(countRes,n,fillRes,devices,loader,instanceVersion,System.nanoTime()-t0,tried);
         }finally{
             if(destroy!=0)c.ppv(instance,0,destroy);
         }

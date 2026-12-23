@@ -36,6 +36,8 @@ final class VkProbeCheck{
         }
         choice();
         offsets();
+        libraries();
+        enumeration();
         engagement();
         System.out.println("Vesper engine vkprobe verified.");
     }
@@ -91,6 +93,51 @@ final class VkProbeCheck{
     /** The hand-written C layouts (64-bit) the native layer reads. */
     static void offsets(){
         check(vesper.engine.vulkan.VkNativeLayout.ok(),"struct offsets: "+vesper.engine.vulkan.VkNativeLayout.problem());
+    }
+
+    /** Loader names per os.name; "Mac OS X" and "Darwin" ("darwin" contains "win") must get the macOS loaders. */
+    static void libraries(){
+        var mac=List.of("libvulkan.1.dylib","libvulkan.dylib","libMoltenVK.dylib");
+        var linux=List.of("libvulkan.so.1","libvulkan.so");
+        check(ProbeResult.libraries("Windows 11",null).equals(List.of("vulkan-1.dll")),"windows");
+        check(ProbeResult.libraries("Mac OS X",null).equals(mac),"mac os x");
+        check(ProbeResult.libraries("Darwin",null).equals(mac),"darwin is macOS, not Windows: "+ProbeResult.libraries("Darwin",null));
+        check(ProbeResult.libraries("Linux","").equals(linux),"linux, blank override ignored");
+        check(ProbeResult.libraries("FreeBSD",null).equals(linux),"other unix");
+        check(ProbeResult.libraries("Darwin","/opt/vk/libvulkan.dylib").equals(
+                java.util.stream.Stream.concat(java.util.stream.Stream.of("/opt/vk/libvulkan.dylib"),mac.stream()).toList()),"override first");
+    }
+
+    /** Enumeration errors are FAILED (not engaged); a successful zero-device answer is OK (engaged, OpenGL). */
+    static void enumeration(){
+        int v=GpuInfo.makeVersion(1,3,0);
+        var tried=List.of("vulkan-1.dll");
+        var dev=List.of(gpu("RTX",GpuInfo.TYPE_DISCRETE,v,true));
+        final int SUCCESS=0, INCOMPLETE=5, OUT_OF_HOST=-1, INIT_FAILED=-3;
+        var zero=ProbeResult.enumerated(SUCCESS,0,SUCCESS,List.of(),"vulkan-1.dll",v,1000L,tried);
+        check(zero.status().equals(ProbeResult.OK)&&zero.worked()&&zero.devices().isEmpty()&&zero.detail().isEmpty(),"zero devices is ok: "+zero);
+        var countErr=ProbeResult.enumerated(INIT_FAILED,0,SUCCESS,List.of(),"vulkan-1.dll",v,1000L,tried);
+        check(countErr.status().equals(ProbeResult.FAILED)&&!countErr.worked()&&countErr.detail().contains("-3"),"count error is failed: "+countErr);
+        // A count error with a stale non-zero count still fails.
+        check(!ProbeResult.enumerated(OUT_OF_HOST,2,SUCCESS,List.of(),"vulkan-1.dll",v,1000L,tried).worked(),"count error ignores count");
+        var fillErr=ProbeResult.enumerated(SUCCESS,1,OUT_OF_HOST,List.of(),"vulkan-1.dll",v,1000L,tried);
+        check(fillErr.status().equals(ProbeResult.FAILED)&&fillErr.detail().contains("-1"),"fill error is failed: "+fillErr);
+        check(ProbeResult.enumerated(SUCCESS,1,INCOMPLETE,dev,"vulkan-1.dll",v,1000L,tried).devices().size()==1,"incomplete keeps devices");
+        check(ProbeResult.enumerated(SUCCESS,1,SUCCESS,dev,"vulkan-1.dll",v,1000L,tried).status().equals(ProbeResult.OK),"devices ok");
+        // No second call when the count is zero: its result is ignored.
+        check(ProbeResult.enumerated(SUCCESS,0,OUT_OF_HOST,List.of(),"vulkan-1.dll",v,1000L,tried).worked(),"fill ignored at zero count");
+
+        // Through the report: zero devices engages, an enumeration error does not.
+        var on=new Modules.State(true,"explicit on");
+        var okProbe=new VkProbe(1000);
+        okProbe.run(()->zero);
+        JsonObject z=new JsonObject();
+        check(okProbe.snapshot(z,on).on()&&z.get("status").getAsString().equals("ok")&&z.get("devices").getAsInt()==0,"zero devices engaged "+z);
+        var errProbe=new VkProbe(1000);
+        errProbe.run(()->countErr);
+        JsonObject f=new JsonObject();
+        var fs=errProbe.snapshot(f,on);
+        check(!fs.on()&&fs.reason().contains("vkEnumeratePhysicalDevices")&&f.get("status").getAsString().equals("failed"),"enumeration error not engaged: "+fs);
     }
 
     static ProbeResult result(String status,List<GpuInfo> devices){
