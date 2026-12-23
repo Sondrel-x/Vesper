@@ -113,7 +113,13 @@ final class EntityOcclusionCheck {
         t.start();
         try { t.join(); } catch (InterruptedException e) { throw new AssertionError(e); }
         check(!other[0], "other thread never culls");
-        EntityOcclusion.culled();
+        // Name tags: a hidden entity whose label vanilla would draw (through terrain) is kept, and counted as such.
+        check(!EntityOcclusion.cull(true, false), "labelled entity (player name tag) is kept");
+        check(!EntityOcclusion.cull(true, true), "labelled exempt entity is kept");
+        check(EntityOcclusion.labelKept == 2 && EntityOcclusion.exempt == 0 && EntityOcclusion.entitiesCulled == 0, "label counted before exempt");
+        check(!EntityOcclusion.cull(false, true), "exempt entity is kept");
+        check(EntityOcclusion.exempt == 1 && EntityOcclusion.entitiesCulled == 0, "exempt counted");
+        check(EntityOcclusion.cull(false, false), "unlabelled, non-exempt hidden entity is culled");
         EntityOcclusion.end();
         check(!EntityOcclusion.active() && !mobHidden(56, 70, 56), "no culling after the pass ends");
         check(EntityOcclusion.framesActive == 1 && EntityOcclusion.lastCulled == 1, "frame counters");
@@ -121,9 +127,15 @@ final class EntityOcclusionCheck {
         // Report honesty: hooks seen and a usable frame -> engaged, with the proof counters.
         JsonObject entry = new JsonObject();
         check(EntityOcclusion.report(entry, requested).equals(requested), "engaged after a usable frame");
-        for (String k : List.of("entitiesCulledByOcclusion", "blockEntitiesCulled", "entitiesChecked", "framesActive", "rebuilds"))
+        for (String k : List.of("entitiesCulledByOcclusion", "blockEntitiesCulled", "entitiesChecked", "entitiesLabelKept", "framesActive", "rebuilds"))
             check(entry.has(k), "report has " + k);
         check(entry.get("entitiesCulledByOcclusion").getAsLong() == 1 && entry.get("blockEntitiesCulled").getAsLong() == 0, "report values");
+        check(entry.get("entitiesLabelKept").getAsLong() == 2 && entry.get("entitiesExempt").getAsLong() == 1, "report label/exempt values");
+        // EngineReport wires the module's report: same honesty through the registry path.
+        var viaReport = EngineReport.json(Map.of(EntityOcclusion.ID, requested), null, null, null).getAsJsonObject("modules").getAsJsonObject(EntityOcclusion.ID);
+        check(viaReport.get("state").getAsString().equals("on") && viaReport.has("entitiesCulledByOcclusion"), "EngineReport includes entityocclusion counters");
+        var unhooked = EngineReport.json(Map.of(EntityOcclusion.ID, new Modules.State(false, "default")), null, null, null).getAsJsonObject("modules").getAsJsonObject(EntityOcclusion.ID);
+        check(!unhooked.has("entitiesCulledByOcclusion") && unhooked.get("state").getAsString().equals("off"), "EngineReport leaves an off module bare");
 
         // Unchanged list (no applyFrustum, same size): no rebuild, still usable.
         frame(false, VISIBLE);
@@ -199,6 +211,10 @@ final class EntityOcclusionCheck {
     static void module(EngineMixinPlugin plugin) {
         Module m = EntityOcclusion.MODULE;
         check(m.id().equals(EntityOcclusion.ID) && !m.defaultOn(), "off by default");
+        // Registered: discoverable, frozen at startup, and given an (unverified) auto rule.
+        check(Modules.module(EntityOcclusion.ID).orElse(null) == m, "registered in Modules.ALL");
+        check(Modules.STARTUP.containsKey(m.id()), "startup decision recorded");
+        check(AutoRules.TABLE.containsKey(m.id()) && !AutoRules.TABLE.get(m.id()).verified(), "auto rule present and unverified");
         String key = "vesper.engine." + m.id(), saved = System.getProperty(key), master = System.getProperty("vesper.engine");
         try {
             System.clearProperty("vesper.engine");
@@ -219,9 +235,8 @@ final class EntityOcclusionCheck {
             String mixin = "vesper.engine.mixin.entityocclusion." + name;
             check(plugin.applies(mixin, Map.of(m.id(), on)), name + " applies when on");
             check(!plugin.applies(mixin, Map.of(m.id(), new Modules.State(false, "default"))), name + " skipped when off");
-            // Follows the startup decision (off by default; skipped as an unknown package until registered).
-            boolean startup = Modules.STARTUP.containsKey(m.id()) && Modules.STARTUP.get(m.id()).on();
-            check(plugin.shouldApplyMixin("net.minecraft.class_761", mixin) == startup, name + " follows startup");
+            // Follows the startup decision (the package is a known module, never skipped as unknown).
+            check(plugin.shouldApplyMixin("net.minecraft.class_761", mixin) == Modules.STARTUP.get(m.id()).on(), name + " follows startup");
         }
     }
 }

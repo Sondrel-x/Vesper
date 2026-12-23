@@ -27,7 +27,9 @@ import java.util.Set;
  * MARGIN plus its shadow radius (name tag, shadow, vanilla's own 0.5 growth), touches no section in that set, every
  * touched section lies inside world height and well inside the view distance (sections the graph could have reached),
  * the camera's own section is in the set, and the box spans at most MAX_SECTIONS sections. Never culled: entities the
- * renderer says cannot be culled (ignoreCameraFrustum and renderer overrides), glowing or outlined entities, leashed
+ * renderer says cannot be culled (ignoreCameraFrustum and renderer overrides), entities whose name tag the renderer would
+ * draw (EntityRenderer.hasLabel: player names and visible custom names use the see-through text layer, so vanilla shows
+ * them through terrain), glowing or outlined entities, leashed
  * entities, vehicles and passengers, the camera entity and local player, the crosshair target, fishing bobbers (their
  * line reaches the player). Renderers that add their own reasons to draw (guardian and end-crystal beams) OR them onto
  * the base result we change, so those still draw. Rendering only: no tick, AI, sound or network code is touched.
@@ -45,7 +47,7 @@ public final class EntityOcclusion {
     public static final String ID = "entityocclusion";
     /** Renderers that replace vanilla's section graph (builtChunks is empty or not what is drawn). Sodium culls entities itself. */
     static final Set<String> CONFLICTS = Set.of("sodium", "vulkanmod", "iris", "nvidium", "optifabric", "canvas");
-    /** The registry entry (see the integration note in the task report: Modules.ALL, AutoRules.TABLE, EngineCheck). */
+    /** The registry entry: Modules.ALL, AutoRules.TABLE, EngineReport and EngineCheck (via EntityOcclusionCheck). 1.21.11 only. */
     public static final Module MODULE = new Module(ID, "Entity occlusion culling (vanilla section graph)", CONFLICTS, false, Optional.empty());
 
     /** Blocks added on every side of the renderer's culling box (vanilla grows it by 0.5; name tags sit ~0.5 above). */
@@ -58,7 +60,7 @@ public final class EntityOcclusion {
 
     // ---- counters (vesper-engine.json); render thread, plain fields ----
     static long frames, framesActive, framesStale, framesCaptured, framesEmpty, framesCamera, framesSpotFailed,
-            rebuilds, rebuildNanos, rebuildMaxNanos, checked, entitiesCulled, exempt, outOfRange, tooLarge, badBox;
+            rebuilds, rebuildNanos, rebuildMaxNanos, checked, entitiesCulled, exempt, labelKept, outOfRange, tooLarge, badBox;
     static int lastCulled, peakCulled, lastVisible;
     static volatile boolean cameraHookSeen, frustumHookSeen, fillHookSeen, entityHookSeen;
     static volatile String failure;
@@ -202,9 +204,18 @@ public final class EntityOcclusion {
         return true;
     }
 
-    /** The entity passed hidden() but is one we never cull (glowing, leashed, passenger, target...). */
-    public static void exempt() { exempt++; }
-    public static void culled() { entitiesCulled++; frameCulled++; }
+    /**
+     * The entity passed hidden(): true to cull. Kept when the renderer would draw its label (name tags are drawn
+     * through terrain: player names, visible custom names, the targeted mob's name) or when it is one we never cull
+     * (glowing, leashed, passenger, target...). Labels take precedence so the counters show why players stayed.
+     */
+    public static boolean cull(boolean labelled, boolean exemptEntity) {
+        if (labelled) { labelKept++; return false; }
+        if (exemptEntity) { exempt++; return false; }
+        entitiesCulled++;
+        frameCulled++;
+        return true;
+    }
 
     /** Any thread: switch to vanilla for the rest of the session. */
     public static void fail(String why) {
@@ -229,6 +240,8 @@ public final class EntityOcclusion {
         // Entities that passed vanilla's frustum test inside a usable frame and were tested against the visible set.
         entry.addProperty("entitiesChecked", checked);
         entry.addProperty("entitiesExempt", exempt);
+        // Hidden by the graph but kept because vanilla would draw their name tag (drawn through terrain).
+        entry.addProperty("entitiesLabelKept", labelKept);
         entry.addProperty("entitiesOutOfRange", outOfRange);
         entry.addProperty("entitiesTooLarge", tooLarge);
         entry.addProperty("entitiesBadBox", badBox);
@@ -265,7 +278,7 @@ public final class EntityOcclusion {
     /** Test seam: forget all per-session state (EntityOcclusionCheck only). */
     static void resetForCheck() {
         frames = framesActive = framesStale = framesCaptured = framesEmpty = framesCamera = framesSpotFailed = 0;
-        rebuilds = rebuildNanos = rebuildMaxNanos = checked = entitiesCulled = exempt = outOfRange = tooLarge = badBox = 0;
+        rebuilds = rebuildNanos = rebuildMaxNanos = checked = entitiesCulled = exempt = labelKept = outOfRange = tooLarge = badBox = 0;
         lastCulled = peakCulled = lastVisible = 0;
         cameraHookSeen = frustumHookSeen = fillHookSeen = entityHookSeen = false;
         failure = null;

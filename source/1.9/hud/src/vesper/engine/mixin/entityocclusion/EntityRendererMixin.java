@@ -28,6 +28,14 @@ abstract class EntityRendererMixin {
     /** canBeCulled(entity): false for ignoreCameraFrustum entities and renderers that opt out of culling. */
     @Shadow protected abstract boolean method_62406(class_1297 entity);
 
+    /**
+     * hasLabel(entity, squaredDistanceToCamera): the renderer's own name-tag decision (player names, visible custom names,
+     * the targeted mob's name). Vanilla draws non-sneaking labels with the see-through text layer, i.e. through terrain,
+     * so an entity whose label would be drawn is never culled. Subclass overrides (LivingEntityRenderer, MobEntityRenderer)
+     * are reached by virtual dispatch.
+     */
+    @Shadow protected abstract boolean method_3921(class_1297 entity, double squaredDistanceToCamera);
+
     @Inject(method = "method_3933", at = @At("RETURN"), cancellable = true, require = 0, expect = 0)
     private void vesper$occlusion(class_1297 entity, class_4604 frustum, double x, double y, double z,
                                   CallbackInfoReturnable<Boolean> cir) {
@@ -38,8 +46,9 @@ abstract class EntityRendererMixin {
             if (box == null) return;
             if (!EntityOcclusion.hidden(box.field_1323, box.field_1322, box.field_1321, box.field_1320, box.field_1325,
                     box.field_1324, EntityOcclusion.margin(field_4673), x, y, z)) return;
-            if (EntityOcclusionHook.exempt(entity)) { EntityOcclusion.exempt(); return; }
-            EntityOcclusion.culled();
+            // Same distance vanilla passes to hasLabel (camera position = the x/y/z given to shouldRender).
+            boolean labelled = method_3921(entity, entity.method_5649(x, y, z));
+            if (!EntityOcclusion.cull(labelled, !labelled && EntityOcclusionHook.exempt(entity))) return;
             cir.setReturnValue(false);
         } catch (RuntimeException | LinkageError e) {
             EntityOcclusion.fail("entity check failed: " + e);

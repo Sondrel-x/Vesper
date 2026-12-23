@@ -83,7 +83,8 @@ final class AutoRules {
                 f -> f.renderer().equals("VulkanMod") && !f.loaded().test("sodium"))),
         Map.entry("terrainbatch", new Rule(false, "standalone (observe only)", f -> f.profile().equals("standalone"))),
         Map.entry("vesperterrain", new Rule(false, "standalone (vanilla renderer)", f -> f.profile().equals("standalone"))),
-        Map.entry("environment", new Rule(false, "all (startup record)", f -> true))
+        Map.entry("environment", new Rule(false, "all (startup record)", f -> true)),
+        Map.entry("entityocclusion", new Rule(false, "standalone (vanilla section graph)", f -> f.profile().equals("standalone")))
     );
 
     private static class Startup {

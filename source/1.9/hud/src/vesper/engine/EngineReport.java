@@ -72,6 +72,8 @@ public final class EngineReport implements ClientModInitializer{
             if(id.equals(VkVisibilityProbe.ID)&&state.on())state=VkVisibilityProbe.report(entry,state);
             // Engaged only when the startup record was built without a failure and with the overrides honoured.
             if(id.equals(Environment.ID)&&state.on())state=Modules.ENVIRONMENT.report(entry,state);
+            // Engaged only when all four hooks fired, at least one entity pass used the section set, and no fallback tripped.
+            if(id.equals(EntityOcclusion.ID)&&state.on())state=EntityOcclusion.report(entry,state);
             entry.addProperty("state",state.label());
             entry.addProperty("reason",state.reason());
             modules.add(id,entry);
@@ -122,7 +124,7 @@ public final class EngineReport implements ClientModInitializer{
         write(path,states,budget,light);
         boolean counting=budget!=null||light!=null||FarBudgetHook.counters()!=null;
         for(String id:List.of("regionscan","cullreuse","lightscan","entityvis","renderstack","frameclock","uploadbudget",
-                "latencyprobe","entityglow",VkVisibilityProbe.ID,"terrainbatch",VesperTerrainPlan.ID))
+                "latencyprobe","entityglow",VkVisibilityProbe.ID,"terrainbatch",VesperTerrainPlan.ID,EntityOcclusion.ID))
             counting|=states.get(id).on();
         if(counting){
             TaskBudget counters=budget;

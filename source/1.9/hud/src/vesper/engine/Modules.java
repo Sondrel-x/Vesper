@@ -22,7 +22,8 @@ public final class Modules{
         new Module(VkVisibilityProbe.ID,"VulkanMod section visibility (observe only)",Set.of(),false,Optional.empty()),
         new Module("terrainbatch","Solid terrain buffer runs (observe only)",Set.of("sodium","vulkanmod","iris","nvidium"),false,Optional.empty()),
         new Module(VesperTerrainPlan.ID,"Vesper solid terrain draw path (standalone)",VesperTerrainPlan.CONFLICTS,false,Optional.empty()),
-        new Module(Environment.ID,"Environment profile overrides (startup record)",Set.of(),false,Optional.empty())
+        new Module(Environment.ID,"Environment profile overrides (startup record)",Set.of(),false,Optional.empty()),
+        EntityOcclusion.MODULE
     );
     public record State(boolean on,String reason){
         String label(){return on?"on":"off";}
@@ -52,6 +53,9 @@ public final class Modules{
         if(result.on()&&m.id().equals("terrainbatch")&&!Environment.installedVersion("minecraft").orElse("").equals("1.21.11"))
             return new State(false,"requires Minecraft 1.21.11");
         if(result.on()&&m.id().equals(VesperTerrainPlan.ID)&&!Environment.installedVersion("minecraft").orElse("").equals("1.21.11"))
+            return new State(false,"requires Minecraft 1.21.11");
+        // entityocclusion's EntityRenderer @Shadow members are 1.21.11 intermediary names: a mismatch would fail mixin apply.
+        if(result.on()&&m.id().equals(EntityOcclusion.ID)&&!Environment.installedVersion("minecraft").orElse("").equals("1.21.11"))
             return new State(false,"requires Minecraft 1.21.11");
         if(result.on()&&m.id().equals("uploadbudget")){
             // Hooks target Sodium 0.8.12's RenderSectionManager; any other build stays off.
