@@ -7,6 +7,7 @@ public final class Modules{
     private Modules(){}
     // Every module is off by default: defaultOn=false, and "auto" goes through AutoRules, whose rows are all unverified.
     public static final List<Module> ALL=List.of(
+        new Module("videosettings","Video settings",Set.of(),false,Optional.empty()),
         new Module("regionscan","Sodium region and section cache checks",Set.of(),false,Optional.empty()),
         new Module("cullreuse","Sodium rotation culling cache",Set.of("iris","nvidium","vulkanmod"),false,Optional.empty()),
         new Module("taskbudget","Terrain packet budget",Set.of(),false,Optional.empty()),
