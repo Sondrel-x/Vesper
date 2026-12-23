@@ -3,6 +3,7 @@ package vesper.engine.bridge;
 import com.google.gson.JsonObject;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
@@ -28,9 +29,13 @@ import vesper.engine.bridge.TerrainContract.SectionMesh;
  * Nothing here draws or changes what vanilla or M16 draw: the on-screen submitter stays the one claimed at startup
  * ("vesperterrain" when that module is on, else "vanilla"), and no other submitter can claim the screen.
  *
- * Consumer: vkmeshreplay (VkMeshReplay), only with -Dvesper.engine.terraincontract.replay=true: every published mesh is
- * also copied into Vulkan-layout buffers on an offscreen device and every frame is replayed into indirect draw
- * commands, all verified by read-back. A translation mismatch stops the replay (the contract keeps running).
+ * Consumer: vkmeshreplay (VkMeshReplay), a debug tool, only with -Dvesper.engine.terraincontract.replay=true: every
+ * published mesh is also copied into Vulkan-layout buffers on an offscreen device and every changed frame is replayed
+ * into indirect draw commands, all verified by read-back on the render thread. It costs frame time and up to
+ * MAX_REPLAY_MB plus indices of RAM, so "true" is ignored in an automatic benchmark (vesper.bench.auto): a benchmark
+ * that is about the replay must say =bench. A translation mismatch stops the replay (the contract keeps running).
+ *
+ * A frame whose draw lists and published meshes did not change is not rebuilt: the last Frame object is kept.
  *
  * Fail-open: any failure stops the module for the session and the report says it is not engaged. Render thread only;
  * failures may be recorded from any thread (reason only).
@@ -38,8 +43,11 @@ import vesper.engine.bridge.TerrainContract.SectionMesh;
 public final class TerrainBridge {
     private TerrainBridge() {}
     public static final String ID="terraincontract";
-    /** Replay switch on top of the module switch: vkmeshreplay only runs when this is exactly "true". */
+    /** Replay switch on top of the module switch: "true" (never in an automatic benchmark) or "bench" (there too). */
     public static final String REPLAY_KEY="vesper.engine.terraincontract.replay";
+    static final String BENCH_KEY="vesper.bench.auto";
+    /** Largest (and default) replay vertex buffer; the sorted-index buffer is an eighth of it. */
+    static final long MAX_REPLAY_MB=128;
     static final String REPLAY_MB_KEY="vesper.terraincontract.replayMb";
     static final String PRODUCER="m16-sections";
     static final String M16_SUBMITTER="vesperterrain", VANILLA_SUBMITTER="vanilla";
@@ -51,8 +59,13 @@ public final class TerrainBridge {
     private static volatile boolean enabled;
     public static boolean enabled() { return enabled; }
 
-    static boolean replayRequested() { return Boolean.getBoolean(REPLAY_KEY); }
-    static long replayMb() { return Math.max(16,Math.min(1024,Long.getLong(REPLAY_MB_KEY,256L))); }
+    static boolean replayRequested() {
+        return replayAllowed(System.getProperty(REPLAY_KEY),System.getProperty(BENCH_KEY)!=null);
+    }
+    static boolean replayAllowed(String mode, boolean benchmark) {
+        return "bench".equals(mode)||"true".equals(mode)&&!benchmark;
+    }
+    static long replayMb() { return Math.max(16,Math.min(MAX_REPLAY_MB,Long.getLong(REPLAY_MB_KEY,MAX_REPLAY_MB))); }
 
     /**
      * Mixin plugin load, from the frozen module decisions: the M16 path holds the screen when its module is on,
@@ -95,7 +108,11 @@ public final class TerrainBridge {
         if (replay!=null&&!replay.closed()) {
             try { replay.close(); } catch (RuntimeException e) { System.err.println("Vesper engine: vkmeshreplay close failed: "+e); }
         }
-        if (FAILURE.get()!=null) scratch=null;
+        if (FAILURE.get()!=null) {
+            scratch=null;
+            Arrays.fill(lastTokens,null); // no vanilla buffer stays referenced
+            Arrays.fill(lastCounts,-1);
+        }
     }
 
     // ---- frame capture (exactly once per renderBlockLayers, whatever the mixin order) ----
@@ -124,14 +141,49 @@ public final class TerrainBridge {
 
     // ---- counters (vesper-engine.json) ----
     static long uploads, uploadsSkipped, keyed, unkeyed, removed, resortsSeen, resortsReplayed, resortsDropped, frames,
-            sectionsResolved, unknownDraws, regionsBuilt, swept, replayUploadsRefused;
+            framesReused, sectionsResolved, unknownDraws, regionsBuilt, swept, replayUploadsRefused;
     static int lastSections, lastRegions, lastUnknown, peakMeshes;
 
     /** Bytes the replay's device still holds (0 once released or never built). */
     static long deviceBytes() { return device instanceof VkMeshReplay.OffscreenDevice d?d.bytes():0; }
 
-    /** The last frame published (immutable), for later consumers (HiZ, adapters). Null before the first frame. */
+    /**
+     * The last frame published (immutable), for later consumers (HiZ, adapters). Null before the first frame. The same
+     * object is returned for as long as nothing in it changed; its serial is the frame it was built in.
+     */
     public static Frame lastFrame() { return lastFrame; }
+
+    /** What lastFrame was built from: the draw tokens per layer (count -1 = layer not drawn) and the store version. */
+    private static final Object[][] lastTokens=new Object[Layer.values().length][];
+    private static final int[] lastCounts=new int[lastTokens.length];
+    static { Arrays.fill(lastCounts,-1); }
+    private static final Layer[] LAYERS=Layer.values();
+    private static long lastVersion;
+
+    /** Same tokens in the same order, same published meshes, and a translucent order that needs no more watching. */
+    private static boolean unchanged(Map<Layer,? extends List<?>> draws, MeshStore s) {
+        if (lastFrame==null||s.version()!=lastVersion||!ORDER.settled(draws.get(Layer.TRANSLUCENT))) return false;
+        for (int l=0; l<LAYERS.length; l++) {
+            List<?> d=draws.get(LAYERS[l]);
+            int n=d==null?-1:d.size();
+            if (n!=lastCounts[l]) return false;
+            for (int i=0; i<n; i++) if (d.get(i)!=lastTokens[l][i]) return false;
+        }
+        return true;
+    }
+    /** Test seam (TerrainContractCheck only). */
+    static boolean unchangedForCheck(Map<Layer,? extends List<?>> draws) { return unchanged(draws,store()); }
+    private static void remember(Map<Layer,? extends List<?>> draws, MeshStore s) {
+        lastVersion=s.version();
+        for (int l=0; l<LAYERS.length; l++) {
+            List<?> d=draws.get(LAYERS[l]);
+            int n=d==null?-1:d.size();
+            if (n>0&&(lastTokens[l]==null||lastTokens[l].length<n)) lastTokens[l]=new Object[Integer.highestOneBit(n)<<1];
+            for (int i=0; i<n; i++) lastTokens[l][i]=d.get(i);
+            if (lastTokens[l]!=null) Arrays.fill(lastTokens[l],Math.max(n,0),lastTokens[l].length,null);
+            lastCounts[l]=n;
+        }
+    }
     /** Region visibility the replay applies (the on-screen submitter applies its own). */
     public static void setVisibility(TerrainContract.Visibility v) { visibility=v; }
 
@@ -171,7 +223,7 @@ public final class TerrainBridge {
                 long mb=replayMb();
                 VkMeshReplay.Device d=new VkMeshReplay.OffscreenDevice();
                 // The constructor frees its own partial allocations when it throws; only a built replay is kept.
-                replay=new VkMeshReplay(d,mesh.format(),mb<<20,Math.max(4,mb/4)<<20);
+                replay=new VkMeshReplay(d,mesh.format(),mb<<20,Math.max(4,mb/8)<<20);
                 device=d;
             }
             if (!replay.upload(mesh,vertices,sortedInts)) {
@@ -240,16 +292,21 @@ public final class TerrainBridge {
         frames++;
         uploadActive=false; // uploads never span a frame's block-layer pass
         if (frames%SWEEP_FRAMES==0) swept+=s.sweep(dead);
-        Frame f=s.frame(frames,PRODUCER,String.valueOf(submitter),ORDER.capture(draws));
-        int sections=0, unknown=0, regions=0;
-        for (LayerView v:f.layers()) { sections+=v.sections().length; unknown+=v.unknown(); regions+=v.regions().size(); }
-        sectionsResolved+=sections;
-        unknownDraws+=unknown;
-        regionsBuilt+=regions;
-        lastSections=sections;
-        lastUnknown=unknown;
-        lastRegions=regions;
-        lastFrame=f;
+        Frame f=lastFrame;
+        if (unchanged(draws,s)) framesReused++;
+        else {
+            f=s.frame(frames,PRODUCER,String.valueOf(submitter),ORDER.capture(draws));
+            int sections=0, unknown=0, regions=0;
+            for (LayerView v:f.layers()) { sections+=v.sections().length; unknown+=v.unknown(); regions+=v.regions().size(); }
+            regionsBuilt+=regions;
+            lastSections=sections;
+            lastUnknown=unknown;
+            lastRegions=regions;
+            lastFrame=f;
+            remember(draws,s);
+        }
+        sectionsResolved+=lastSections;
+        unknownDraws+=lastUnknown;
         if (!replayRunning()) return;
         try {
             replay.replay(f,visibility);
@@ -307,7 +364,7 @@ public final class TerrainBridge {
 
     /** The replay's own state; "engaged" only after verified uploads and replayed frames with no mismatch. */
     static String replayState(boolean requested, String failure, VkMeshReplay r) {
-        if (!requested) return "off (-D"+REPLAY_KEY+"=true to enable)";
+        if (!requested) return "off (debug only: -D"+REPLAY_KEY+"=true, or =bench in a benchmark)";
         if (failure!=null) return "stopped: "+failure;
         if (r==null) return "awaiting first mesh";
         if (r.verifiedUploads==0) return "no verified uploads";
@@ -329,6 +386,7 @@ public final class TerrainBridge {
         entry.addProperty("meshesSwept",swept);
         entry.addProperty("peakMeshes",peakMeshes);
         entry.addProperty("frames",frames);
+        entry.addProperty("framesReused",framesReused);
         entry.addProperty("sectionsResolved",sectionsResolved);
         entry.addProperty("unknownDraws",unknownDraws);
         entry.addProperty("regionsBuilt",regionsBuilt);
@@ -359,6 +417,7 @@ public final class TerrainBridge {
             r.addProperty("uploadMismatches",rep.uploadMismatches);
             r.addProperty("maxPositionError",rep.maxError);
             r.addProperty("frames",rep.frames);
+            r.addProperty("framesRepeated",rep.repeated);
             r.addProperty("verifiedFrames",rep.verifiedFrames);
             r.addProperty("commands",rep.commands);
             r.addProperty("indirectDraws",rep.draws);

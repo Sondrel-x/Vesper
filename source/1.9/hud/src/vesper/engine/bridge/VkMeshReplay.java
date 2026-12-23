@@ -95,11 +95,17 @@ public final class VkMeshReplay {
     private final EnumMap<Layer,HashMap<Long,Slot>> slots=new EnumMap<>(Layer.class);
     private int sampleCursor;
     private boolean closed;
+    // Reused between frames; revision changes with every slot or index change, so an unchanged frame is not redone.
+    private final List<Slot> order=new ArrayList<>();
+    private final List<Integer> slotOf=new ArrayList<>();
+    private long revision, lastRevision;
+    private Frame lastFrame;
+    private Replayed lastReplayed;
 
     // ---- counters ----
     long uploads, uploadBytes, refusedFormat, refusedSize, refusedIndices, full, dropped, resorts, resortsRefused,
             verifiedUploads, verifiedVertices, uploadMismatches, frames, verifiedFrames, commands, draws, missing,
-            culledRegions, commandMismatches, decodedIndices;
+            culledRegions, commandMismatches, decodedIndices, repeated;
     double maxError;
 
     /**
@@ -191,6 +197,7 @@ public final class VkMeshReplay {
             return false;
         }
         slots.get(mesh.layer()).put(mesh.key(),slot);
+        revision++;
         uploads++;
         uploadBytes+=bytes+(sorted?(long)mesh.indexCount()*4:0);
         return true;
@@ -207,6 +214,7 @@ public final class VkMeshReplay {
             return false;
         }
         writeSorted(s.firstIndex(),sortedIndices,mesh.indexCount());
+        revision++;
         resorts++;
         return true;
     }
@@ -216,6 +224,7 @@ public final class VkMeshReplay {
         Slot s=slots.get(layer).remove(key);
         if (s==null) return false;
         release(s);
+        revision++;
         dropped++;
         return true;
     }
@@ -290,9 +299,19 @@ public final class VkMeshReplay {
      */
     public Replayed replay(Frame frame, Visibility visibility) {
         open();
+        if (visibility==null&&frame==lastFrame&&lastRevision==revision) {
+            // Same frame object and same slots: the indirect buffer already holds exactly these commands.
+            Replayed r=lastReplayed;
+            repeated++;
+            count(r);
+            return r;
+        }
+        lastFrame=null;
         List<Draw> out=new ArrayList<>();
-        List<Slot> order=new ArrayList<>();
-        List<Integer> slotOf=new ArrayList<>();
+        List<Slot> order=this.order;
+        List<Integer> slotOf=this.slotOf;
+        order.clear();
+        slotOf.clear();
         int miss=0, culled=0;
         for (LayerView view:frame.layers()) {
             HashMap<Long,Slot> live=slots.get(view.layer());
@@ -355,16 +374,22 @@ public final class VkMeshReplay {
                 ind.putInt(at+16,slotOf.get(i));
             }
         }
-        frames++;
-        commands+=order.size();
-        draws+=out.size();
-        missing+=miss;
-        culledRegions+=culled;
+        Replayed r=new Replayed(frame.serial(),List.copyOf(out),order.size(),miss,culled);
+        count(r);
         if (verifiedFrames<VERIFY_FRAMES&&!order.isEmpty()) {
             verifyCommands(order,slotOf);
             verifiedFrames++;
         }
-        return new Replayed(frame.serial(),List.copyOf(out),order.size(),miss,culled);
+        if (visibility==null) { lastFrame=frame; lastRevision=revision; lastReplayed=r; }
+        return r;
+    }
+
+    private void count(Replayed r) {
+        frames++;
+        commands+=r.commands();
+        draws+=r.draws().size();
+        missing+=r.missing();
+        culledRegions+=r.culledRegions();
     }
 
     private static Draw draw(Layer layer, long region, int regionSlot, int first, int end) {
@@ -417,6 +442,10 @@ public final class VkMeshReplay {
         if (closed) return;
         closed=true;
         for (HashMap<Long,Slot> m:slots.values()) m.clear();
+        order.clear();
+        slotOf.clear();
+        lastFrame=null;
+        lastReplayed=null;
         device.destroy(vertexBuffer);
         device.destroy(indexBuffer);
         if (indirectBuffer!=0) device.destroy(indirectBuffer);

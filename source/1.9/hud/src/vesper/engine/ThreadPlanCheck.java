@@ -20,7 +20,8 @@ public final class ThreadPlanCheck {
         }
         var six=new ThreadPlan(6,pools);
         for(String pool:pools){
-            check(six.apply(pool,12)==2);
+            // C2ME's pool has a share but no hook: its size is never changed.
+            check(six.apply(pool,12)==(pool.equals("c2me-base")?12:2));
             check(six.apply(pool,1)==1);
         }
         var plan=new ThreadPlan(11,pools);
@@ -31,7 +32,12 @@ public final class ThreadPlanCheck {
         check(plan.apply("c2me-base",1)==1);
         check(plan.apply("voxy",0)==0&&!plan.write(json));
         check(plan.apply("voxy",8)==2&&plan.write(json));
-        check(json.getAsJsonObject("appliedThreads").get("c2me-base").getAsInt()==1);
+        check(!json.getAsJsonObject("appliedThreads").has("c2me-base"));
+        check(json.getAsJsonArray("uncappedPools").toString().equals("[\"c2me-base\"]"));
+        // The FPS Boost lineup (Sodium + C2ME, no Voxy) engages on the Sodium cap alone, and only once it was applied.
+        var boost=new ThreadPlan(11,Set.of("sodium","c2me-base"));
+        check(!boost.write(new JsonObject()));
+        check(boost.apply("sodium",10)==4&&boost.write(new JsonObject()));
         check(!ThreadPlan.start(id->"unsupported"));
         System.out.println("ThreadPlan checks passed");
     }

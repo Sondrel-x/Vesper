@@ -33,6 +33,11 @@ final class TranslucentOrder {
     /** Whether a token belongs to this frame's watched translucent list. */
     boolean watches(Object token) { return index!=null&&token!=null&&index.containsKey(token); }
 
+    /** Whether capturing this same list again would change nothing: not watched, and its order is known or irrelevant. */
+    boolean settled(List<?> translucent) {
+        return index==null&&(translucent==null||translucent.size()<2||order!=UNKNOWN&&frames>=VERIFY_FRAMES);
+    }
+
     /**
      * Frame capture: remembers this frame's translucent tokens while the direction is unknown or still verified, and
      * returns the draws with TRANSLUCENT in draw order (reversed when vanilla draws it reversed; left out while the

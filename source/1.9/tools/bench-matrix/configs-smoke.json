@@ -77,7 +77,6 @@
         "vesper.engine.vkprobe": "on",
         "vesper.engine.entityocclusion": "on",
         "vesper.engine.vesperterrain.translucent": "true",
-        "vesper.engine.terraincontract.replay": "true",
         "vesper.bench.requireExtras": "true"
       },
       "baseline": "smoke-vanilla-off",
@@ -91,7 +90,7 @@
       "expect_positive": [
         "vesperterrain.vanillaDrawsReplaced",
         "vesperterrain.translucentDrawsReplaced",
-        "terraincontract.vkmeshreplay.verifiedFrames",
+        "terraincontract.sectionsResolved",
         "vkprobe.hooked",
         "entityocclusion.framesActive"
       ]

@@ -145,18 +145,25 @@ public final class TerrainContractHook {
         if (!renderThread()) return;
         try {
             Map<?,?> map=state.comp_4402();
-            EnumMap<Layer,List<Object>> draws=new EnumMap<>(Layer.class);
             for (int i=0; i<LAYERS.length; i++) {
-                if (!(map.get(LAYERS[i]) instanceof List<?> list)) continue;
-                List<Object> tokens=new ArrayList<>(list.size());
-                for (Object o:list) tokens.add(token(o));
-                draws.put(CONTRACT[i],tokens);
+                List<Object> tokens=TOKENS.get(i);
+                tokens.clear();
+                if (!(map.get(LAYERS[i]) instanceof List<?> list)) { DRAWS.remove(CONTRACT[i]); continue; }
+                for (int k=0, n=list.size(); k<n; k++) tokens.add(token(list.get(k)));
+                DRAWS.put(CONTRACT[i],tokens);
             }
-            TerrainBridge.frame(draws,token->token instanceof GpuBuffer b&&b.isClosed());
+            TerrainBridge.frame(DRAWS,CLOSED);
         } catch (RuntimeException|LinkageError e) {
             TerrainBridge.fail("frame capture failed: "+e);
+        } finally {
+            for (List<Object> tokens:TOKENS) tokens.clear(); // no vanilla buffer stays referenced
         }
     }
+
+    // Reused every frame (render thread only); TerrainBridge.frame copies what it keeps.
+    private static final EnumMap<Layer,List<Object>> DRAWS=new EnumMap<>(Layer.class);
+    private static final List<List<Object>> TOKENS=List.of(new ArrayList<>(),new ArrayList<>(),new ArrayList<>());
+    private static final java.util.function.Predicate<Object> CLOSED=token->token instanceof GpuBuffer b&&b.isClosed();
 
     private static Object token(Object drawObject) {
         return drawObject instanceof RenderPass.class_10884<?> obj?obj.comp_3805():null;
