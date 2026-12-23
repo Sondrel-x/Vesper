@@ -21,6 +21,7 @@ public final class VideoStats {
         if(modules==null)return;
         JsonObject entry=modules.getAsJsonObject("videosettings");
         if(entry==null||!entry.has("state")||!"on".equals(entry.get("state").getAsString()))return;
+        entry.addProperty("engaged",opens>0&&failures==0);
         entry.addProperty("screenBuilds",builds);
         entry.addProperty("screenOpens",opens);
         entry.addProperty("sodiumPageOpens",sodiumPageOpens);

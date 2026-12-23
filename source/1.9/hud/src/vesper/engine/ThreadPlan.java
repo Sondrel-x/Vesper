@@ -17,9 +17,10 @@ public final class ThreadPlan {
     ThreadPlan(int capacity,Set<String> pools){
         this.capacity=capacity;
         var limits=new LinkedHashMap<String,Integer>();
-        // Reserve three core equivalents for render, main and networking.
-        // Keep each pool alive even on machines too small for that reserve.
-        int remaining=Math.max(capacity-3,pools.size());
+        // These are independent ceilings, not dedicated cores. Allow two workers per
+        // pool at six cores, scaling down on smaller CPUs and reserving three on large CPUs.
+        int floor=Math.min(2,Math.max(1,capacity/3));
+        int remaining=Math.max(capacity-3,floor*pools.size());
         int count=pools.size();
         for(String pool:List.of("sodium","c2me-base","voxy")){
             if(!pools.contains(pool))continue;

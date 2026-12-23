@@ -18,8 +18,8 @@ public final class EngineCheck{
                         check(plugin.applies(prefix+hook,states,profiles)==mode.equals("on"));
                 }
             }
-            // The standalone check runs without Sodium. Only shouldApplyMixin consults Fabric.
-            check(!plugin.shouldApplyMixin("net.minecraft.class_429",prefix+"OptionsMixin"));
+            // The live OptionsMixin gate requires Fabric. Test the disabled decision offline.
+            check(!plugin.applies(prefix+"OptionsMixin",Map.of()));
         }finally{System.clearProperty(key);}
     }
     public static void main(String[] args) throws java.io.IOException {
@@ -28,11 +28,16 @@ public final class EngineCheck{
         Properties original=System.getProperties();
         System.setProperties((Properties)original.clone());
         try{
+            EngineConfig.offlineCheck=true;
             System.clearProperty(master);
             System.clearProperty(key);
             // Resolve every registered module against fake loaders in its own check, even if the
             // launching shell has enabled an experiment via JAVA_TOOL_OPTIONS.
             for(Module module:Modules.ALL)System.clearProperty(master+"."+module.id());
+            check(EngineConfig.current().path==null&&EngineConfig.current().error==null);
+            var offlineVideo=EngineReport.json(Map.of("videosettings",new Modules.State(true,"on")))
+                    .getAsJsonObject("modules").getAsJsonObject("videosettings");
+            check(!offlineVideo.get("engaged").getAsBoolean()&&offlineVideo.get("state").getAsString().equals("off"));
             check(Modules.state(m,id->false).on());
             System.setProperty(key,"auto");
             var provided=Modules.state(m,"particle_core"::equals);
@@ -134,7 +139,7 @@ public final class EngineCheck{
                     "terrainbatch","vesperterrain","terraincontract","vkprobe","environment","entityocclusion")));
             // Last because a successful start installs a process-wide plan.
             checkThreadPlan(plugin);
-        }finally{System.setProperties(original);}
+        }finally{EngineConfig.offlineCheck=false;System.setProperties(original);}
         System.out.println("Vesper engine modules verified.");
     }
     private static void checkThreadPlan(EngineMixinPlugin plugin){

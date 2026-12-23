@@ -87,6 +87,7 @@ public final class EngineReport implements ClientModInitializer{
             entry.addProperty("reason",state.reason());
             modules.add(id,entry);
         });
+        vesper.engine.settings.VideoStats.report(root);
         return root;
     }
     @Override public void onInitializeClient(){
@@ -139,6 +140,7 @@ public final class EngineReport implements ClientModInitializer{
         counting|=states.get(vesper.engine.bridge.TerrainBridge.ID).on();
         // vkprobe runs at window creation, after this first write: the final report carries its result.
         counting|=states.get(VkProbe.ID).on();
+        counting|=states.get("videosettings").on()||states.get(ThreadPlan.ID).on();
         if(counting){
             TaskBudget counters=budget;
             LightBudget lightCounters=light;

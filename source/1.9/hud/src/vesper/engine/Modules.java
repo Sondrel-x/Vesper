@@ -36,9 +36,11 @@ public final class Modules{
     // Read config/vesper-engine.properties before the startup decisions below are frozen.
     static{EngineConfig.loadStartup(ALL);}
     // Startup environment record (profile, FPS Boost overlay, adapters); before STARTUP so both agree.
-    static final Environment ENVIRONMENT=Environment.startup(environmentOn(Modules::state));
+    static final Environment ENVIRONMENT=EngineConfig.offlineCheck?Environment.failed("offline check"):
+            Environment.startup(environmentOn(Modules::state));
     // Freeze decisions once so the report matches the mixins selected at startup.
-    static final Map<String,State> STARTUP=snapshot(ALL,Modules::state);
+    static final Map<String,State> STARTUP=snapshot(ALL,EngineConfig.offlineCheck?
+            m->state(m,id->false):Modules::state);
     static Map<String,State> snapshot(List<Module> modules,java.util.function.Function<Module,State> resolve){
         Map<String,State> states=new LinkedHashMap<>();
         for(Module m:modules)if(states.put(m.id(),resolve.apply(m))!=null)throw new IllegalArgumentException(m.id());

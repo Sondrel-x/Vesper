@@ -22,7 +22,7 @@ abstract class VideoMixin {
             client.method_1507(options);
             for(var child:options.method_25396()){
                 if(child instanceof class_4185 button && button.field_22764 && button.field_22763
-                        && "Vesper Engine".equals(button.method_25369().getString())){
+                        && VideoAccess.LABEL.equals(button.method_25369().getString())){
                     button.method_25306(null);
                     break;
                 }
@@ -41,7 +41,7 @@ abstract class VideoMixin {
         if(!(previous instanceof class_429))return next;
         try{
             if(VideoAccess.replace(next.getClass()==class_446.class||next.getClass().getName().equals("net.vulkanmod.config.gui.VOptionScreen"),
-                    FabricLoader.getInstance().isModLoaded("sodium")&&VideoAccess.sodiumMenu()))return new VideoScreen(previous,next);
+                    FabricLoader.getInstance().isModLoaded("sodium")))return new VideoScreen(previous,next);
         }catch(RuntimeException|LinkageError e){VideoStats.failures++;}
         return next;
     }

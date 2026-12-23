@@ -59,9 +59,15 @@ public final class EngineConfig{
         return file!=null?new Choice(file,true):new Choice("auto",false);
     }
 
+    static boolean offlineCheck;
+
     /** Called once from Modules' static initialiser; never throws. */
     static void loadStartup(List<Module> modules){
         List<String> keys=keys(modules);
+        if(offlineCheck){
+            current=new EngineConfig(null,"defaults",Map.of(),List.of(),null,keys);
+            return;
+        }
         try{
             FabricLoader loader=FabricLoader.getInstance();
             // Outside a game launch (unit checks) there is no game folder: never touch the disk.

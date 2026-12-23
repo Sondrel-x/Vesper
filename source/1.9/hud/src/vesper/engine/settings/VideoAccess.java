@@ -3,10 +3,8 @@ package vesper.engine.settings;
 import java.util.List;
 
 public final class VideoAccess {
-    public static boolean sodiumMenu(){
-        return VideoAccess.class.getClassLoader().getResource(
-                "net/caffeinemc/mods/sodium/client/gui/VideoSettingsScreen.class")!=null;
-    }
+    public static final String LABEL="Vesper Engine";
+    public static final int WIDTH=96, HEIGHT=20;
 
     public static boolean replace(boolean supported,boolean sodiumMenu){
         return supported&&!sodiumMenu;
@@ -19,10 +17,12 @@ public final class VideoAccess {
     }
 
     public static Box placement(int width,int height,List<Box> occupied){
-        for(int y=height-24;y>=4;y-=2){
-            for(int x:new int[]{4,width-100}){
-                Box candidate=new Box(x,y,96,20);
-                if(x>=4&&x+96<=width-4&&occupied.stream().noneMatch(candidate::overlaps))return candidate;
+        for(int y=height-HEIGHT-4;y>=4;y-=2){
+            for(int x=4;x+WIDTH<=width-4;x++){
+                Box candidate=new Box(x,y,WIDTH,HEIGHT);
+                boolean free=true;
+                for(Box other:occupied)if(candidate.overlaps(other)){free=false;break;}
+                if(free)return candidate;
             }
         }
         return null;

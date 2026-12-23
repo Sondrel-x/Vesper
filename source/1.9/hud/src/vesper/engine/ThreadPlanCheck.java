@@ -16,7 +16,12 @@ public final class ThreadPlanCheck {
         for(int cores=1;cores<=64;cores++){
             var plan=new ThreadPlan(cores,pools);
             check(plan.caps.values().stream().allMatch(n->n>=1));
-            check(plan.caps.values().stream().mapToInt(i->i).sum()==Math.max(3,cores-3));
+            check(plan.caps.values().stream().mapToInt(i->i).sum()==Math.max(cores>=6?6:3,cores-3));
+        }
+        var six=new ThreadPlan(6,pools);
+        for(String pool:pools){
+            check(six.apply(pool,12)==2);
+            check(six.apply(pool,1)==1);
         }
         var plan=new ThreadPlan(11,pools);
         var json=new JsonObject();

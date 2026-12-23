@@ -18,7 +18,7 @@ abstract class OptionsMixin extends class_437 {
     @Inject(method="method_48640",at=@At("TAIL"),require=0)
     private void vesperOptions(CallbackInfo ci){
         try{
-            if(!VideoAccess.sodiumMenu())return;
+            // EngineMixinPlugin already gates this hook on the Sodium mod id.
             var occupied=new java.util.ArrayList<VideoAccess.Box>();
             int titleWidth=field_22793.method_27525(field_22785);
             occupied.add(new VideoAccess.Box((field_22789-titleWidth)/2,0,titleWidth,32));
@@ -28,9 +28,9 @@ abstract class OptionsMixin extends class_437 {
             }
             var box=VideoAccess.placement(field_22789,field_22790,occupied);
             if(vesperButton==null||!method_25396().contains(vesperButton)){
-                vesperButton=method_37063(class_4185.method_46430(class_2561.method_43470("Vesper Engine"),
+                vesperButton=method_37063(class_4185.method_46430(class_2561.method_43470(VideoAccess.LABEL),
                         b->class_310.method_1551().method_1507(new VideoScreen(this,null)))
-                        .method_46434(0,0,96,20).method_46431());
+                        .method_46434(0,0,VideoAccess.WIDTH,VideoAccess.HEIGHT).method_46431());
             }
             vesperButton.field_22764=box!=null;
             if(box!=null){

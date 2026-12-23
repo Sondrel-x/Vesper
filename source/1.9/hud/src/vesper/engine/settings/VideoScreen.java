@@ -8,7 +8,8 @@ import vesper.engine.Modules;
 /** Independent layout using Minecraft option widgets. Sodium 0.8.12 (PolyForm Shield
  * 1.0.0) retains its own screen. No Sodium implementation or assets included. */
 public final class VideoScreen extends class_437 {
-    private static final String[] TABS={"General","Quality","Performance","Advanced","Vesper Engine"};
+    private static final String[] TABS={"General","Quality","Performance","Advanced",VideoAccess.LABEL};
+    private static final int ENGINE_TAB=TABS.length-1;
     private final class_437 parent, original;
     private final Preferences prefs;
     private int tab,page;
@@ -19,7 +20,7 @@ public final class VideoScreen extends class_437 {
         super(class_2561.method_43470("Video Settings"));
         this.parent=parent;
         this.original=original;
-        if(original==null)tab=4;
+        if(original==null)tab=ENGINE_TAB;
         Preferences loaded=null;
         try{
             loaded=new Preferences(FabricLoader.getInstance().getConfigDir().resolve("vesper-engine.properties"));
@@ -38,14 +39,14 @@ public final class VideoScreen extends class_437 {
         int x=(field_22789-304)/2,y=(field_22790-176)/2;
         for(int i=0;i<TABS.length;i++){
             int index=i;
-            if(original!=null||i==4)button(x,y+22*i,100,TABS[i],tab==i?null:()->{
+            if(original!=null||i==ENGINE_TAB)button(x,y+22*i,100,TABS[i],tab==i?null:()->{
                 tab=index;
                 method_41843();
             });
         }
         int right=x+108;
         class_315 o=class_310.method_1551().field_1690;
-        if(tab==4){
+        if(tab==ENGINE_TAB){
             int count=Modules.ALL.size()+1;
             for(int row=0;row<5;row++){
                 int index=page*5+row;
