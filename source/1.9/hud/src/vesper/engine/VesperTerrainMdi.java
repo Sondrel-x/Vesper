@@ -111,6 +111,8 @@ final class VesperTerrainMdi {
     /**
      * The segment a rebuild may write: the next one after `current` (round robin) whose fence signaled, never the
      * current one (the GPU may still read it for an earlier frame). -1 = all busy: draw this frame with stage 1.
+     * "No fence" may only mean "never drawn from": a segment that was drawn from must hold a real fence, so a fence
+     * that could not be created is a failure (VesperTerrainMdiGl.fence), never an empty slot.
      */
     static int nextSegment(int current, int ring, Fences fences) {
         if (ring<2) return -1;
@@ -126,6 +128,32 @@ final class VesperTerrainMdi {
         int cap=Math.max(4096,current);
         while (cap<needed&&cap<(1<<26)) cap<<=1;
         return cap>=needed?cap:-1;
+    }
+
+    // ---- command upload ----
+    /** The GL side of one command rebuild (VesperTerrainMdiGl; the check records). */
+    interface Upload {
+        void clearErrors();
+        /** Writes the commands; returns the segment written, or -1 when refused before writing (ring busy, bad plan). */
+        int write();
+        int error();
+    }
+
+    /**
+     * Runs one command rebuild with its own GL error check, on every rebuild and not only on check frames: an upload
+     * that failed (GL_OUT_OF_MEMORY from glBufferData/glBufferSubData, a failed fence) leaves the GPU copy invalid, and
+     * the caller caches whatever it writes, so a failure here must never reach the cache or the draws. Pending errors
+     * are drained first so an earlier, unrelated error is not blamed on the upload. submit's own clearErrors only
+     * covers the draws that follow and therefore cannot conceal an upload error. Returns write()'s segment (-1 = not
+     * written, draw with stage 1); throws VesperTerrainPlan.SubmitFailure on a GL error, even when write() returned -1
+     * (a fence may have been inserted). Costs one error drain and one glGetError per rebuild; reuse frames call nothing.
+     */
+    static int upload(Upload u) {
+        u.clearErrors();
+        int segment=u.write();
+        int error=u.error();
+        if (error!=0) throw new VesperTerrainPlan.SubmitFailure("GL error 0x"+Integer.toHexString(error)+" while writing MDI commands");
+        return segment;
     }
 
     // ---- submission ----
@@ -147,7 +175,8 @@ final class VesperTerrainMdi {
     /**
      * One glMultiDrawElementsIndirect per region of r, in region order, over commands encoded at segmentBase in the
      * same order as r.counts(). Returns the number of MDI calls; throws VesperTerrainPlan.SubmitFailure when setup is
-     * refused or (check) a GL error follows. The indirect binding is reset even when something throws.
+     * refused or (check) a GL error follows. The indirect binding is reset even when something throws. The commands
+     * must already have passed upload(): the clearErrors here only scopes the draw check.
      */
     static int submit(VesperTerrainPlan.Result r, long segmentBase, Gpu gpu, boolean check) {
         List<VesperTerrainPlan.Region> regions=r.regions();

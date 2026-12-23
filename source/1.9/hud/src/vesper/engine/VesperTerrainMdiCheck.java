@@ -24,6 +24,7 @@ public final class VesperTerrainMdiCheck {
         ring();
         capacity();
         submission();
+        upload();
         System.out.println("Vesper terrain MDI verified.");
     }
 
@@ -204,5 +205,43 @@ public final class VesperTerrainMdiCheck {
                 (x0, y0, z0, x1, y1, z1) -> false, new Object());
         gpu = new Recorder();
         check(VesperTerrainMdi.submit(none, 0, gpu, false) == 0 && gpu.calls.equals(List.of("unbind")), "culled plan draws nothing");
+    }
+
+    private static class Uploader implements VesperTerrainMdi.Upload {
+        final List<String> calls = new ArrayList<>();
+        int segment, pendingError;
+        public void clearErrors() { calls.add("clear"); }
+        public int write() { calls.add("write"); return segment; }
+        public int error() { calls.add("error"); return pendingError; }
+    }
+
+    /** Uploads are error-checked on their own, before submit's clearErrors, and a failure never reaches the cache. */
+    private static void upload() {
+        var ok = new Uploader();
+        ok.segment = 2;
+        check(VesperTerrainMdi.upload(ok) == 2 && ok.calls.equals(List.of("clear", "write", "error")),
+                "upload drains, writes, then checks " + ok.calls);
+        var busy = new Uploader();
+        busy.segment = -1;
+        check(VesperTerrainMdi.upload(busy) == -1 && busy.calls.contains("error"), "busy ring still checked (fence inserted)");
+        // The caller's sequence: cache stored only from upload's return; an upload error throws past the store.
+        var r = plan(0);
+        var cache = new VesperTerrainMdi.Cache();
+        var oom = new Uploader();
+        oom.pendingError = 0x505;
+        boolean threw = false;
+        try {
+            int seg = VesperTerrainMdi.upload(oom);
+            cache.store(r.counts(), r.bases(), seg, 1);
+        } catch (VesperTerrainPlan.SubmitFailure f) { threw = f.getMessage().contains("0x505"); }
+        check(threw, "GL_OUT_OF_MEMORY on upload is a failure");
+        check(!cache.matches(r.counts(), r.bases(), 1), "failed upload never cached for reuse");
+        // The error is consumed by upload's own check, so submit's draw check cannot be the one that hides it.
+        var failBusy = new Uploader();
+        failBusy.segment = -1;
+        failBusy.pendingError = 0x502;
+        threw = false;
+        try { VesperTerrainMdi.upload(failBusy); } catch (VesperTerrainPlan.SubmitFailure f) { threw = true; }
+        check(threw, "an error from a refused write (failed fence) is still a failure");
     }
 }

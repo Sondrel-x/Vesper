@@ -21,7 +21,10 @@ import org.lwjgl.opengl.GL44C;
  * that moment, after every earlier command that read it. No free segment: that layer-frame is drawn by stage 1.
  * ORPHAN: one segment; a rebuild re-specifies the store (glBufferData with no data) before writing it, so the driver
  * hands out fresh memory instead of waiting for the GPU to finish the old commands.
- * Reused commands are never written, so a reuse frame costs no buffer traffic in either mode. Render thread only.
+ * Reused commands are never written, so a reuse frame costs no buffer traffic in either mode. Every allocation and
+ * every rebuild is GL-error checked (not only on check frames), and a fence that cannot be created or waited on is a
+ * failure: any of these switches MDI off for the session before the cache can describe commands that are not on the
+ * GPU or a segment can be rewritten while the GPU may read it. Render thread only.
  */
 final class VesperTerrainMdiGl {
     private VesperTerrainMdiGl(){}
@@ -60,7 +63,14 @@ final class VesperTerrainMdiGl {
                 segment=L.cache.segment;
                 VesperTerrainMdi.commandsReused++;
             } else {
-                segment=write(L,r);
+                // Checked upload: a GL error throws (caught below: cache cleared, MDI off), so only commands that
+                // really reached the GPU are ever stored in the cache and reused.
+                final Layer target=L;
+                segment=VesperTerrainMdi.upload(new VesperTerrainMdi.Upload() {
+                    public void clearErrors() { base.clearErrors(); }
+                    public int write() { return VesperTerrainMdiGl.write(target,r); }
+                    public int error() { return base.error(); }
+                });
                 if (segment<0) { VesperTerrainMdi.fallbacks++; return -1; }
                 L.cache.store(r.counts(),r.bases(),segment,L.generation);
                 VesperTerrainMdi.commandRebuilds++;
@@ -93,11 +103,22 @@ final class VesperTerrainMdiGl {
         }
     }
 
+    /** Session-wide MDI failure: forget every cached command and drop the buffers (MDI never runs again). */
     private static int failed(Layer L, String why) {
         if (L!=null) L.cache.clear();
         VesperTerrainMdi.fallbacks++;
         VesperTerrainMdi.fail(why);
+        release(); // GL defers deletion past draws already submitted; stage 1 never reads these buffers
         return -1;
+    }
+
+    /** Drains pending GL errors so the next check sees only ours (same bound as stage 1's clearErrors). */
+    private static void clearErrors() { for (int i=0; i<16&&GL11C.glGetError()!=GL11C.GL_NO_ERROR; i++) {} }
+
+    private static void checkError(String what) {
+        int error=GL11C.glGetError();
+        if (error!=GL11C.GL_NO_ERROR)
+            throw new VesperTerrainPlan.SubmitFailure("GL error 0x"+Integer.toHexString(error)+" "+what);
     }
 
     private static void probe() {
@@ -118,6 +139,9 @@ final class VesperTerrainMdiGl {
         LAYERS[layer]=L;
         L.capacity=cap;
         L.generation=++generations;
+        // Allocation is error-checked on every (re)creation: a store the driver refused (GL_OUT_OF_MEMORY) must never
+        // be written to or drawn from. The throw reaches submit's catch (MDI off, buffers released).
+        clearErrors();
         L.buffer=GL15C.glGenBuffers();
         GL15C.glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER,L.buffer);
         try {
@@ -125,6 +149,7 @@ final class VesperTerrainMdiGl {
                 long bytes=(long)cap*VesperTerrainMdi.COMMAND_BYTES*VesperTerrainMdi.RING;
                 int flags=GL30C.GL_MAP_WRITE_BIT|GL44C.GL_MAP_PERSISTENT_BIT|GL44C.GL_MAP_COHERENT_BIT;
                 GL44C.glBufferStorage(GL40C.GL_DRAW_INDIRECT_BUFFER,bytes,flags);
+                checkError("allocating the persistent MDI command buffer");
                 ByteBuffer map=GL30C.glMapBufferRange(GL40C.GL_DRAW_INDIRECT_BUFFER,0,bytes,flags);
                 if (map!=null) {
                     L.mapped=map.order(ByteOrder.nativeOrder());
@@ -132,6 +157,7 @@ final class VesperTerrainMdiGl {
                     return L;
                 }
                 // Mapping refused: orphaning from now on (an immutable store cannot be re-specified, so start over).
+                clearErrors(); // the refused map's own error; the orphan store below is checked on its own
                 GL15C.glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER,0);
                 GL15C.glDeleteBuffers(L.buffer);
                 mode=VesperTerrainMdi.Mode.ORPHAN;
@@ -140,6 +166,7 @@ final class VesperTerrainMdiGl {
                 GL15C.glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER,L.buffer);
             }
             GL15C.glBufferData(GL40C.GL_DRAW_INDIRECT_BUFFER,(long)cap*VesperTerrainMdi.COMMAND_BYTES,GL15C.GL_STREAM_DRAW);
+            checkError("allocating the MDI command buffer");
             L.ring=1;
             return L;
         } finally {
@@ -164,6 +191,9 @@ final class VesperTerrainMdiGl {
             scratch=ByteBuffer.allocateDirect(Math.max(bytes,1<<16)).order(ByteOrder.nativeOrder());
         if (!VesperTerrainMdi.encode(r.counts(),r.bases(),scratch,0)) return -1;
         scratch.limit(bytes).position(0);
+        // Re-specifying the store discards the commands the cache describes: forget them before touching the buffer, so
+        // a failed upload can never be followed by a "reuse" of an empty or partial store.
+        L.cache.clear();
         GL15C.glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER,L.buffer);
         try {
             GL15C.glBufferData(GL40C.GL_DRAW_INDIRECT_BUFFER,(long)L.capacity*VesperTerrainMdi.COMMAND_BYTES,GL15C.GL_STREAM_DRAW);
@@ -175,15 +205,24 @@ final class VesperTerrainMdiGl {
         return 0;
     }
 
+    /**
+     * Fences the segment being left. A 0 sync (creation failed) must not be stored: signaled() reads 0 as "never drawn
+     * from", which would let the next rebuild overwrite commands the GPU may still be reading. It throws instead (MDI
+     * off for the session, buffers released); the old fence is kept until the new one exists.
+     */
     private static void fence(Layer L, int segment) {
+        long f=GL32C.glFenceSync(GL32C.GL_SYNC_GPU_COMMANDS_COMPLETE,0);
+        if (f==0) throw new VesperTerrainPlan.SubmitFailure("glFenceSync failed for MDI ring segment "+segment);
         if (L.fences[segment]!=0) GL32C.glDeleteSync(L.fences[segment]);
-        L.fences[segment]=GL32C.glFenceSync(GL32C.GL_SYNC_GPU_COMMANDS_COMPLETE,0);
+        L.fences[segment]=f;
     }
 
+    /** 0 = never drawn from (fence() never stores a failed sync). GL_WAIT_FAILED is a failure, not "busy forever". */
     private static boolean signaled(Layer L, int segment) {
         long f=L.fences[segment];
         if (f==0) return true;
         int s=GL32C.glClientWaitSync(f,0,0L);
+        if (s==GL32C.GL_WAIT_FAILED) throw new VesperTerrainPlan.SubmitFailure("glClientWaitSync failed for MDI ring segment "+segment);
         return s==GL32C.GL_ALREADY_SIGNALED||s==GL32C.GL_CONDITION_SATISFIED;
     }
 
