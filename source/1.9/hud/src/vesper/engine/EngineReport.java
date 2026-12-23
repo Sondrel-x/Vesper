@@ -70,6 +70,8 @@ public final class EngineReport implements ClientModInitializer{
             if(id.equals(VesperTerrainPlan.ID)&&state.on())state=VesperTerrain.report(entry,state);
             // Engaged only when SectionGraph passed the startup scan and both hooks fired (updates>0, frames>0).
             if(id.equals(VkVisibilityProbe.ID)&&state.on())state=VkVisibilityProbe.report(entry,state);
+            // Engaged only when the window hook ran the probe and it finished without a fault or timeout.
+            if(id.equals(VkProbe.ID)&&state.on())state=VkProbe.report(entry,state);
             // Engaged only when the startup record was built without a failure and with the overrides honoured.
             if(id.equals(Environment.ID)&&state.on())state=Modules.ENVIRONMENT.report(entry,state);
             entry.addProperty("state",state.label());
@@ -124,6 +126,8 @@ public final class EngineReport implements ClientModInitializer{
         for(String id:List.of("regionscan","cullreuse","lightscan","entityvis","renderstack","frameclock","uploadbudget",
                 "latencyprobe","entityglow",VkVisibilityProbe.ID,"terrainbatch",VesperTerrainPlan.ID))
             counting|=states.get(id).on();
+        // vkprobe runs at window creation, after this first write: the final report carries its result.
+        counting|=states.get(VkProbe.ID).on();
         if(counting){
             TaskBudget counters=budget;
             LightBudget lightCounters=light;
