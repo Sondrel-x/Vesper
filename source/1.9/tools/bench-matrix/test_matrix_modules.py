@@ -59,12 +59,31 @@ class Checks(unittest.TestCase):
             self.assertTrue(ids <= matrix.toggled_modules(off).keys())
         props = configs["smoke-vanilla-on"]["props"]
         self.assertEqual(props["vesper.engine.vesperterrain.translucent"], "true")
-        self.assertNotIn(matrix.REPLAY, props)  # a debug tool: it cost RAM and lows in bench-1223-184225-17ad
+        # A debug tool, not part of the candidate. It was on in bench-1223-184225-17ad together with the other modules, so
+        # its share of that RAM and lows regression is unmeasured until configs-replay.json has results.
+        self.assertNotIn(matrix.REPLAY, props)
+
+    def test_partial_replay_failure_fails_run(self):
+        cfg = next(c for c in json.loads((HERE / "configs-replay.json").read_text())["configs"]
+                   if c["name"] == "split-replay-on")
+        self.assertEqual(cfg["props"][matrix.REQUIRE_EXTRAS], "true")
+        # A verified frame alone is not enough: with requireExtras the engine reports a later stop as module off
+        # (TerrainContractCheck.module checks that side), and the run must fail on it.
+        evidence = {"vkmeshreplay": {"verifiedFrames": 1}}
+        states = {"vesperterrain": ("on", "explicit on"), "terraincontract": ("on", "explicit on")}
+        self.assertEqual(matrix.check_modules(cfg, report(states, terraincontract=evidence)), [])
+        states["terraincontract"] = ("off", "replay: stopped: replay frame failed: x")
+        problems = matrix.check_modules(cfg, report(states, terraincontract=evidence))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("terraincontract: expected on but reports off (replay: stopped", problems[0])
+        # Dropping the flag is a config error, caught before any run.
+        del cfg["props"][matrix.REQUIRE_EXTRAS]
+        self.assertTrue(any(matrix.REQUIRE_EXTRAS in p for p in matrix.validate_config(cfg)))
 
     def test_replay_must_be_named(self):
         def problems(name, value):
             return matrix.validate_config({"name": name, "expect_on": ["terraincontract"], "props": {
-                "vesper.engine.terraincontract": "on", matrix.REPLAY: value}})
+                "vesper.engine.terraincontract": "on", matrix.REPLAY: value, matrix.REQUIRE_EXTRAS: "true"}})
         self.assertEqual(problems("split-replay-on", "bench"), [])
         self.assertEqual(problems("smoke-on", "false"), [])
         for name, value in (("smoke-on", "true"), ("smoke-on", "bench"), ("split-replay-on", "true")):
@@ -78,7 +97,9 @@ class Checks(unittest.TestCase):
             self.assertEqual(matrix.validate_config(cfg), [])
             if "baseline" in cfg:
                 a, b = split[cfg["baseline"]]["props"], cfg["props"]
-                self.assertEqual(sum(a.get(k) != b.get(k) for k in {*a, *b}), 1, cfg["name"])
+                diff = {k for k in {*a, *b} if a.get(k) != b.get(k)}
+                if matrix.REPLAY in diff: diff.discard(matrix.REQUIRE_EXTRAS)  # only changes what the report accepts
+                self.assertEqual(len(diff), 1, cfg["name"])
 
     def test_vulkan_exclusions(self):
         cfg = {"setup_file": "lineups/vulkan-preset.json", "exclude": ["extra"]}

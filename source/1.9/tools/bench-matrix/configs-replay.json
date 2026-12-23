@@ -1,6 +1,6 @@
 {
   "name": "vanilla",
-  "note": "Splits the bench-1223-184225-17ad regression by module on vanilla fly: all off, vesperterrain alone, plus terraincontract, plus the debug replay. Each arm adds one thing to its baseline. The replay arm is a debug measurement, never a player setting.",
+  "note": "Splits the bench-1223-184225-17ad regression by module on vanilla fly: all off, vesperterrain alone, plus terraincontract, plus the debug replay. That bench changed several modules at once, so no module is the established cause until this split has results. Each arm adds one thing to its baseline; requireExtras on the replay arm only makes a replay that stops part-way fail the run. The replay arm is a debug measurement, never a player setting.",
   "slugs": [
     "fabric-api"
   ],
@@ -77,7 +77,8 @@
         "vesper.bench.path": "fly",
         "vesper.engine.vesperterrain": "on",
         "vesper.engine.terraincontract": "on",
-        "vesper.engine.terraincontract.replay": "bench"
+        "vesper.engine.terraincontract.replay": "bench",
+        "vesper.bench.requireExtras": "true"
       },
       "baseline": "split-contract-on",
       "expect_on": [

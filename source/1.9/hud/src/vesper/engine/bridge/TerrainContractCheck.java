@@ -509,7 +509,9 @@ public final class TerrainContractCheck {
 
         if (!TerrainBridge.active()||TerrainBridge.uploads!=0) return; // only on a fresh JVM
         String key=TerrainBridge.REPLAY_KEY, mb=TerrainBridge.REPLAY_MB_KEY;
-        String oldKey=System.getProperty(key), oldMb=System.getProperty(mb);
+        String extras="vesper.bench.requireExtras";
+        String oldKey=System.getProperty(key), oldMb=System.getProperty(mb), oldExtras=System.getProperty(extras);
+        System.clearProperty(extras);
         System.setProperty(key,"true");
         System.setProperty(mb,"16");
         try {
@@ -585,6 +587,12 @@ public final class TerrainContractCheck {
             JsonObject sr=stopped.getAsJsonObject("vkmeshreplay");
             check(after==on&&sr.get("state").getAsString().startsWith("stopped: check")&&sr.get("released").getAsBoolean()
                     &&sr.get("deviceBytes").getAsLong()==0,"stopped replay reported and released");
+            // The replay verified frames before it stopped: only requireExtras makes that partial run not engaged.
+            check(sr.get("verifiedFrames").getAsLong()>0,"stopped after verified frames");
+            System.setProperty(extras,"true");
+            var partial=TerrainBridge.report(new JsonObject(),on);
+            check(!partial.on()&&partial.reason().startsWith("replay: stopped: check"),"partial replay rejected: "+partial.reason());
+            System.clearProperty(extras);
             long uploadsBefore=TerrainBridge.uploads;
             TerrainBridge.beginUpload(Layer.SOLID,a.key(),a,vertices(4,BLOCK,1),null);
             TerrainBridge.endUpload(Layer.SOLID,new Object());
@@ -592,6 +600,7 @@ public final class TerrainContractCheck {
         } finally {
             if (oldKey==null) System.clearProperty(key); else System.setProperty(key,oldKey);
             if (oldMb==null) System.clearProperty(mb); else System.setProperty(mb,oldMb);
+            if (oldExtras==null) System.clearProperty(extras); else System.setProperty(extras,oldExtras);
         }
     }
 }

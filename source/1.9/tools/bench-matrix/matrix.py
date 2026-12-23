@@ -301,13 +301,19 @@ def validate_config(cfg):
     problems += [f"{m}: in both expect_on and allow_off" for m in sorted(expect_on & set(allow_off))]
     problems += [f"{m}: expected on but the config sets it {toggled[m]}" for m in sorted(expect_on) if toggled.get(m, "on") != "on"]
     if on and not expect_on: problems.append("forces modules on but expects none on: a disabled engine would pass")
-    # The replay is a debug tool that costs frame time and RAM: only a config that is openly about it may run it.
+    # The replay is a debug tool (extra render-thread work and its own buffers; its share of any measured regression is
+    # not established): only a config that is openly about it may run it.
     replay = cfg.get("props", {}).get(REPLAY)
-    if replay not in (None, "false") and (replay != "bench" or "replay" not in cfg.get("name", "")):
-        problems.append(f"{REPLAY}={replay}: debug only; a benchmark needs =bench and 'replay' in the config name")
+    if replay not in (None, "false"):
+        if replay != "bench" or "replay" not in cfg.get("name", ""):
+            problems.append(f"{REPLAY}={replay}: debug only; a benchmark needs =bench and 'replay' in the config name")
+        # Without the flag the engine still reports terraincontract on after the replay stopped part-way.
+        if cfg["props"].get(REQUIRE_EXTRAS) != "true":
+            problems.append(f"{REPLAY}={replay}: needs {REQUIRE_EXTRAS}=true, or a replay that stops part-way passes")
     return problems
 
 REPLAY = "vesper.engine.terraincontract.replay"
+REQUIRE_EXTRAS = "vesper.bench.requireExtras"
 
 def configs_without_valid_runs(configs, runs):
     """{config name: its attempt statuses} for every config of this batch that has no valid run."""
