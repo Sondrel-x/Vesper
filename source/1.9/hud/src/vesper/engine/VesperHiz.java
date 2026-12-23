@@ -10,8 +10,6 @@ import net.minecraft.class_10868;
 import net.minecraft.class_11282;
 import net.minecraft.class_11531;
 import net.minecraft.class_276;
-import net.minecraft.class_631;
-import net.minecraft.class_761;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.lwjgl.opengl.GL;
@@ -97,6 +95,7 @@ public final class VesperHiz {
     private static long frameGeneration;
     private static volatile Thread renderThread;
     private static int program, infoLocation, sampler;
+    private static int lastWidth, lastHeight;
     private static FloatBuffer readBuffer;
     private static float[] projection;
     // This frame (set at renderBlockLayers HEAD, read by the region callback during the same call's planning).
@@ -248,18 +247,12 @@ public final class VesperHiz {
         if (!VesperTerrain.active()) return false;
         gl43=GL.getCapabilities().OpenGL43;
         if (!gl43) { fail("OpenGL 4.3 compute shaders unavailable (HiZ off)"); return false; }
-        for (String handler:new String[]{CHANGE_HANDLER,WORLD_HANDLER,RELOAD_HANDLER})
-            if (!merged(class_761.class,handler)) { fail(handler+" hook not applied (guard unavailable)"); return false; }
-        for (String handler:new String[]{UNLOAD_HANDLER,CHUNK_DATA_HANDLER,DISTANCE_HANDLER})
-            if (!merged(class_631.class,handler)) { fail(handler+" hook not applied (guard unavailable)"); return false; }
+        // Read from the transformed bytecode: Minecraft really calls each guard, not just "the handler was merged".
+        for (String handler:EngineMixinPlugin.HIZ_HOOKS)
+            if (!VesperHizCull.hookLanded(handler)) { fail(handler+" hook not applied (guard unavailable)"); return false; }
         VesperTerrain.setVisibility(VesperHiz::visible);
         installed=true;
         return true;
-    }
-
-    private static boolean merged(Class<?> target, String handler) {
-        for (var m:target.getDeclaredMethods()) if (m.getName().contains(handler)) return true;
-        return false;
     }
 
     /**
@@ -343,6 +336,12 @@ public final class VesperHiz {
         if (!(depth instanceof class_10868 texture)) { buildSkips++; return; }
         int width=depth.getWidth(0), height=depth.getHeight(0);
         if (width<=0||height<=0) { buildSkips++; return; }
+        if (width!=lastWidth||height!=lastHeight) {
+            // Window or framebuffer resize: drop old depth and pending readbacks; the next frame starts afresh.
+            boolean resized=lastWidth!=0;
+            lastWidth=width; lastHeight=height;
+            if (resized) { invalidate(false); buildSkips++; return; }
+        }
         Slot slot=null;
         for (Slot s:ring) if (!s.pending) { slot=s; break; }
         if (slot==null) { pyramidsDropped++; return; }

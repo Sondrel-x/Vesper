@@ -406,4 +406,22 @@ final class VesperHizCull {
         }
         return new float[][]{mx,mn};
     }
+
+    // ---- hook verification (EngineMixinPlugin.postApply; pure Java, loads no Minecraft class) ----
+    private static final java.util.Set<String> LANDED=java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * Records which handlers one method of a transformed class really calls (owners/names: its call instructions). An optional (require=0) handler is merged as
+     * a method even when its injection point was not found, so its presence alone proves nothing: only a call from
+     * another method does.
+     */
+    static void recordHooks(String target, String method, java.util.List<String> owners, java.util.List<String> names,
+                            java.util.List<String> handlers) {
+        for (int i=0; i<names.size(); i++) {
+            if (!owners.get(i).equals(target)) continue;
+            for (String h:handlers) if (names.get(i).contains(h)&&!method.contains(h)) LANDED.add(h);
+        }
+    }
+
+    static boolean hookLanded(String handler) { return LANDED.contains(handler); }
 }

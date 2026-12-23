@@ -32,7 +32,21 @@ public final class VesperHizCheck {
         randomStatic();
         randomMoving();
         wiring();
+        hooks();
         System.out.println("Vesper HiZ occlusion verified.");
+    }
+
+    /** A merged handler that nothing calls is not a hook; one Minecraft method calling it is. */
+    private static void hooks() {
+        var handlers=List.of("vesperhiz$testdead", "vesperhiz$testlive", "vesperhiz$testforeign");
+        // The dead handler only appears in its own body; the foreign one is called on another class.
+        VesperHizCull.recordHooks("t/T", "handler$a$vesperhiz$testdead", List.of("t/T"), List.of("handler$a$vesperhiz$testdead"), handlers);
+        VesperHizCull.recordHooks("t/T", "method_1", List.of("t/T", "o/O"),
+                List.of("handler$a$vesperhiz$testlive", "handler$a$vesperhiz$testforeign"), handlers);
+        check(!VesperHizCull.hookLanded("vesperhiz$testforeign"), "a call on another class is not this hook");
+        check(VesperHizCull.hookLanded("vesperhiz$testlive"), "called handler counts as installed");
+        check(!VesperHizCull.hookLanded("vesperhiz$testdead"), "merged but never called handler is not installed");
+        check(EngineMixinPlugin.HIZ_HOOKS.size()==6, "all six guard hooks are required");
     }
 
     public static void main(String[] args) {

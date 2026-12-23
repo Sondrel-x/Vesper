@@ -59,7 +59,24 @@ public final class EngineMixinPlugin implements IMixinConfigPlugin{
     @Override public void postApply(String t,ClassNode c,String n,IMixinInfo i){
         // vesperterrain: the translucent path needs the (require=0) resort injection; verify it really landed.
         if(RESORT_MIXIN.equals(n)&&c!=null)VesperTerrainPlan.resortHookInstalled=resortHookIn(c);
+        // vesperhiz: its guard hooks are require=0 too; without all of them it refuses to cull.
+        if(c!=null&&n!=null&&n.startsWith(PREFIX+"vesperhiz.")){
+            try{
+                for(MethodNode m:c.methods){
+                    if(m.instructions==null)continue;
+                    List<String> owners=new ArrayList<>(), names=new ArrayList<>();
+                    for(AbstractInsnNode insn:m.instructions){
+                        if(insn instanceof MethodInsnNode call){owners.add(call.owner);names.add(call.name);}
+                    }
+                    VesperHizCull.recordHooks(c.name,m.name,owners,names,HIZ_HOOKS);
+                }
+            }
+            catch(RuntimeException|LinkageError e){System.err.println("Vesper engine: vesperhiz hook check failed: "+e);}
+        }
     }
+    /** Compile-time constants: naming them here does not load VesperHiz. */
+    static final List<String> HIZ_HOOKS=List.of(VesperHiz.CHANGE_HANDLER,VesperHiz.WORLD_HANDLER,VesperHiz.RELOAD_HANDLER,
+            VesperHiz.UNLOAD_HANDLER,VesperHiz.CHUNK_DATA_HANDLER,VesperHiz.DISTANCE_HANDLER);
     static final String RESORT_MIXIN=PREFIX+"vesperterrain.UploadMixin";
     /** Reads only the transformed target's bytecode (no Minecraft class is loaded here). */
     private static boolean resortHookIn(ClassNode c){

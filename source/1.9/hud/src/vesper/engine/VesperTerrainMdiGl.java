@@ -14,7 +14,7 @@ import org.lwjgl.opengl.GL44C;
 /**
  * GL side of VesperTerrainMdi: one draw-indirect buffer per opaque layer, created with raw GL (Blaze3D has no indirect
  * buffer usage). It is only ever bound to GL_DRAW_INDIRECT_BUFFER, a target Blaze3D never binds or caches, and that
- * binding is reset to 0 after each layer, so Blaze3D's own buffer bookkeeping is never disturbed. Check frames verify
+ * binding is reset to 0 after each layer, so Blaze3D's own buffer bookkeeping is never disturbed. Checked draws verify
  * that nobody else left a buffer bound there; if someone did, MDI switches off instead of clobbering that binding.
  *
  * PERSISTENT (GL 4.4 / ARB_buffer_storage): immutable storage of RING segments, mapped once (write, persistent,
@@ -29,7 +29,8 @@ import org.lwjgl.opengl.GL44C;
  */
 final class VesperTerrainMdiGl {
     private VesperTerrainMdiGl(){}
-    private static final int CHECK_FRAMES=240;
+    /** Every layer draw is checked during start-up, then one in CHECK_EVERY for the rest of the session. */
+    private static final int CHECK_FRAMES=240, CHECK_EVERY=256;
 
     private static final class Layer {
         int buffer, capacity; // capacity: commands per segment
@@ -56,8 +57,8 @@ final class VesperTerrainMdiGl {
         try {
             if (mode==null) probe();
             if (mode==VesperTerrainMdi.Mode.NONE) { VesperTerrainMdi.fallbacks++; return -1; }
-            boolean verify=check||VesperTerrainMdi.layersDrawn<CHECK_FRAMES;
-            // Queried only on check frames: a glGet on every layer of every frame would stall a threaded driver.
+            boolean verify=check||VesperTerrainMdi.layersDrawn<CHECK_FRAMES||VesperTerrainMdi.layersDrawn%CHECK_EVERY==0;
+            // Queried only on checked draws: a glGet on every layer of every frame would stall a threaded driver.
             if (verify&&GL11C.glGetInteger(GL40C.GL_DRAW_INDIRECT_BUFFER_BINDING)!=0)
                 throw new VesperTerrainPlan.SubmitFailure("another component uses the draw-indirect binding");
             int n=r.counts().length;
