@@ -96,6 +96,20 @@ def ensure_no_test_instance(wait=900):
 GPU_LOCK = CACHE / "local-game" / ".gpu.lock"
 _lock_handle = None
 
+def legacy_holder_alive(pid, age_s):
+    """Windows reuses process ids: a stale .run.lock can name a live but unrelated process (seen 2026-12-23: a
+    Claude terminal host held 'the GPU' for days and every run was skipped). A holder counts only if it is a Python
+    process (runners are Python) and the file is younger than the longest possible run (3 h)."""
+    if age_s > 3 * 3600:
+        return False
+    out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
+    for line in out.splitlines():
+        cells = [c.strip('"') for c in line.split('","')]
+        if len(cells) > 1 and cells[1].strip('"') == str(pid):
+            return cells[0].lower().startswith(("python", "pythonw", "py.exe"))
+    return False
+
+
 def take_lock(wait=1800):
     """Shared GPU lock for every session: an OS byte-range lock on local-game/.gpu.lock (msvcrt), held for the whole
     run and released by Windows if the process dies, so there is no stale-lock takeover race. While a runner from
@@ -122,7 +136,7 @@ def take_lock(wait=1800):
         except FileExistsError:
             try:
                 old = int(LOCK.read_text().strip() or 0)
-                alive = old > 0 and str(old) in subprocess.run(["tasklist", "/FI", f"PID eq {old}", "/NH"], capture_output=True, text=True).stdout
+                alive = old > 0 and legacy_holder_alive(old, time.time() - LOCK.stat().st_mtime)
             except Exception:
                 old, alive = 0, True
             if not alive:
