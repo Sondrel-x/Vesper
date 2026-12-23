@@ -94,7 +94,28 @@ public final class EngineCheck{
                     "regionscan","cullreuse","taskbudget","lightscan","lightbudget","farbudget",
                     "entityvis","renderstack","frameclock","uploadbudget","latencyprobe","entityglow","vkvisibilityprobe",
                     "terrainbatch","vesperterrain","environment")));
+            // Last because a successful start installs a process-wide plan.
+            checkThreadPlan(plugin);
         }finally{System.setProperties(original);}
         System.out.println("Vesper engine modules verified.");
+    }
+    private static void checkThreadPlan(EngineMixinPlugin plugin){
+        String prefix="vesper.engine.mixin.threadplan.";
+        var enabled=Map.of(ThreadPlan.ID,new Modules.State(true,"on"));
+        var disabled=Map.of(ThreadPlan.ID,new Modules.State(false,"off"));
+        for(String hook:List.of("SodiumMixin","C2MEMixin","VoxyMixin")){
+            check(plugin.applies(prefix+hook,enabled));
+            check(!plugin.applies(prefix+hook,disabled));
+            check(!plugin.shouldApplyMixin("Target",prefix+hook));
+        }
+        var pins=Map.of("sodium","0.8.12+mc1.21.11","c2me-base","0.4.0-alpha.0.28+1.21.11",
+                "voxy","0.2.16-beta");
+        for(String pool:pins.keySet())
+            check(!ThreadPlan.start(id->id.equals(pool)?pins.get(id):pins.get(id)+"-other"));
+        check(ThreadPlan.start(pins::get));
+        check(ThreadPlan.supports(prefix+"SodiumMixin"));
+        check(ThreadPlan.supports(prefix+"C2MEMixin"));
+        check(ThreadPlan.supports(prefix+"VoxyMixin"));
+        check(!ThreadPlan.supports(prefix+"UnknownMixin"));
     }
 }
