@@ -27,6 +27,37 @@ def all_on():
     s["lightbudget"] = ("off", "requires ScalableLux")
     return s
 
+class BenchShots(unittest.TestCase):
+    def test_arms(self):
+        off, on = json.loads((HERE / "configs-benchshots.json").read_text())["configs"]
+        for cfg, value in ((off, "false"), (on, "true"), ({"name": "default"}, "true")):
+            self.assertEqual(matrix.validate_config(cfg), [])
+            self.assertIn("vesper.bench.shot=" + value, matrix.command(cfg, None, None, 200, "test", ""))
+        self.assertFalse(matrix.wants_shot({"no_hud": True}))
+        self.assertEqual(matrix.toggled_modules(off), matrix.toggled_modules(on))
+        self.assertEqual(set(matrix.toggled_modules(on).values()), {"off"})
+
+    def test_rotation(self):
+        self.assertEqual([matrix.round_order("abc", r, 2) for r in range(1, 5)],
+                         ["cab", "abc", "bca", "cab"])
+
+    def test_archive(self):
+        import base64
+        png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "screenshots" / "vesper-bench-a_b.png"
+            src.parent.mkdir()
+            src.write_bytes(png)
+            self.assertFalse(matrix.archive_shot(root, root, "a b", time.time()+10))
+            self.assertTrue(matrix.archive_shot(root, root, "a b", 0))
+            self.assertEqual((root / "screenshot.png").read_bytes(), png)
+            src.write_bytes(png[:-1])
+            self.assertFalse(matrix.archive_shot(root, root, "a b", 0))
+            src.write_bytes(bytes(2000000))
+            with patch.object(matrix, "smaller_png", return_value=png):
+                self.assertTrue(matrix.archive_shot(root, root, "a b", 0))
+
 class Checks(unittest.TestCase):
     def test_vulkan_exclusions(self):
         cfg = {"setup_file": "lineups/vulkan-preset.json", "exclude": ["extra"]}

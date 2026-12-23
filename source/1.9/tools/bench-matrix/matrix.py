@@ -32,6 +32,7 @@ expect_on, is rejected before any run starts, so an "on" arm can never pass with
 "expect": "<key>" copies expect_on / allow_off from the configs file's top-level "expectations" (one entry per lineup).
 Otherwise the run is marked "failed (engine modules)" with the reasons.
 """
+import base64, random
 import argparse, csv, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 
@@ -154,6 +155,52 @@ def profile_errors(cfg, out):
     return errors
 
 
+def round_order(configs, rnd, start):
+    offset = (start + rnd - 1) % len(configs)
+    return configs[offset:] + configs[:offset]
+
+def wants_shot(cfg):
+    props = cfg.get("props", {})
+    return (not cfg.get("no_hud") and props.get("vesper.engine.benchshots", "on") == "on"
+            and str(props.get("vesper.bench.shot", "true")).lower() == "true")
+
+def smaller_png(src):
+    # Windows runners have System.Drawing. Resize only after the measured process exits.
+    script = """
+    $ErrorActionPreference = 'Stop'
+    Add-Type -AssemblyName System.Drawing
+    $img = [Drawing.Image]::FromFile($env:VESPER_SHOT)
+    try {
+        $scale = [Math]::Sqrt(450000.0 / ($img.Width * $img.Height))
+        $w = [Math]::Max(1, [int]($img.Width * $scale))
+        $h = [Math]::Max(1, [int]($img.Height * $scale))
+        $small = [Drawing.Bitmap]::new($img, $w, $h)
+        $stream = [IO.MemoryStream]::new()
+        $small.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
+        [Console]::Write([Convert]::ToBase64String($stream.ToArray()))
+    } finally { $img.Dispose() }
+    """
+    return base64.b64decode(subprocess.check_output(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+        env=dict(os.environ, VESPER_SHOT=str(src)), timeout=30))
+
+def archive_shot(run_dir, out, label, since):
+    # The HUD sanitizes its label. Never pick up a manual screenshot or a previous retry.
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", label)
+    src = run_dir / "screenshots" / f"vesper-bench-{safe}.png"
+    try:
+        stat = src.stat()
+        if stat.st_mtime < since:
+            return False
+        data = src.read_bytes() if stat.st_size < 2_000_000 else smaller_png(src)
+        if len(data) >= 2_000_000: return False
+        if not data.startswith(b"\x89PNG\r\n\x1a\n") or not data.endswith(b"IEND\xaeB`\x82"):
+            return False
+        (out / "screenshot.png").write_bytes(data)
+        return True
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False
+
 def command(cfg, world, hud, seconds, label, flags):
     cmd = [sys.executable, str(RUNNER), "--setup", cfg.get("setup", "vanilla"), "--label", label, "--seconds", str(seconds)]
     if world: cmd += ["--world", str(world)]
@@ -171,6 +218,7 @@ def command(cfg, world, hud, seconds, label, flags):
     props = dict(COMMON); props.update(cfg.get("props", {}))
     if cfg.get("no_hud"):
         props = {k: v for k, v in props.items() if not k.startswith("vesper.")}
+    else: props["vesper.bench.shot"] = str(wants_shot(cfg)).lower()
     for k, v in props.items():
         cmd += ["--prop", f"{k}={v}"]
     cmd += [str(x) for x in cfg.get("runner_args", [])]  # e.g. ["--collector", "low-latency"]
@@ -228,6 +276,13 @@ def run_one(cfg, rnd, batch, args, flags):
     status = {0: "valid", 3: "invalid"}.get(proc.returncode, f"failed (exit {proc.returncode})")
     res = {"status": status, "exit": proc.returncode, "dir": str(saved) if saved else None, "out": str(out),
            "seconds": round(time.time() - t0), "engine": engine_summary(out / "vesper-engine.json")}
+    if wants_shot(cfg):
+        res["screenshot"] = archive_shot(run_dir, out, label, t0)
+        if not res["screenshot"]:
+            print(f"Missing, stale, incomplete or oversized screenshot for {out.name}", flush=True)
+            if status == "valid" and cfg.get("props", {}).get("vesper.engine.benchshots") == "on":
+                res.update(status="invalid", reasons=["missing benchmark screenshot"])
+                return res
     if status == "valid":
         if not cfg.get("no_hud") and unsafe_player(out, require=True):
             res.update(status="invalid", reasons=["missing dry creative confirmation or player died"])
@@ -274,8 +329,9 @@ def engaged_label(summary):
 def toggled_modules(cfg):
     """vesper.engine.<id> module switches. Module sub-options (vesper.engine.<id>.<option>) are passed through as plain
     properties and are not module switches."""
+    # benchshots controls the HUD, not a registered engine module.
     p = "vesper.engine."
-    return {k[len(p):]: v for k, v in cfg.get("props", {}).items() if k.startswith(p) and "." not in k[len(p):]}
+    return {k[len(p):]: v for k, v in cfg.get("props", {}).items() if k != "vesper.engine.benchshots" and k.startswith(p) and "." not in k[len(p):]}
 
 def apply_expectations(configs, expectations):
     """Copy expect_on / allow_off from the configs file's top-level "expectations" into configs that name one."""
@@ -379,19 +435,22 @@ def main():
         sys.exit("Batch plans 0 runs. Check --configs, --only, --rounds and --retries.")
     bad = [f"{c['name']}: {p}" for c in configs for p in validate_config(c)]
     if bad: sys.exit("Config errors (no runs started):\n  " + "\n  ".join(bad))
+    batch = Path(args.batch) if args.batch else CACHE / "local-game" / "matrix" / time.strftime("%Y%m%d-%H%M%S")
+    state = load_state(batch)
+    if "start_offset" not in state:
+        state["start_offset"] = 0 if state["runs"] else random.randrange(len(configs))
     if args.dry_run:
         print(f"{len(configs) * args.rounds} planned runs ({args.rounds} rounds)")
-        for cfg in configs:
-            print(cfg["name"], cfg.get("setup_file") or cfg.get("setup", ""))
+        for rnd in range(1, args.rounds + 1):
+            for cfg in round_order(configs, rnd, state["start_offset"]):
+                print(cfg["name"], cfg.get("setup_file") or cfg.get("setup", ""), rnd, "shot", wants_shot(cfg))
         return
     keep_awake()
-    batch = Path(args.batch) if args.batch else CACHE / "local-game" / "matrix" / time.strftime("%Y%m%d-%H%M%S")
     batch.mkdir(parents=True, exist_ok=True)
     # Snapshot the HUD jar so a rebuild during the batch cannot change what is measured.
     if args.hud and Path(args.hud).exists() and not (batch / "hud.jar").exists():
         shutil.copy2(args.hud, batch / "hud.jar")
     args.hud = batch / "hud.jar" if (batch / "hud.jar").exists() else None
-    state = load_state(batch)
     state.setdefault("configs", configs); state["world"] = str(args.world); save_state(batch, state)
     flags = runner_flags()
     done = {(r["config"], r["round"]) for r in state["runs"] if r["status"] in ("valid",) or r["status"].startswith("skipped")}
@@ -401,7 +460,7 @@ def main():
         if r["status"] == "disturbed": disturbed[(r["config"], r["round"])] = True
     print(f"Batch {batch}: {len(configs)} configs x {args.rounds} rounds", flush=True)
     for rnd in range(1, args.rounds + 1):
-        order = configs[(rnd - 1) % len(configs):] + configs[:(rnd - 1) % len(configs)]
+        order = round_order(configs, rnd, state["start_offset"])
         for cfg in order:
             key = (cfg["name"], rnd)
             while key not in done and tries.get(key, 0) <= args.retries + (args.disturbed_retries if disturbed.get(key) else 0):
