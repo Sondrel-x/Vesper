@@ -6,7 +6,26 @@ import static org.joml.Math.fma;
 /** 1.21.11 class_11944.method_74321. No state shared between quads except render-thread totals. */
 public final class ParticleWrite {
     private ParticleWrite() {}
-    private static volatile long vertices, unsupported, invalidRotation;
+    private static long vertices, unsupported, invalidRotation;
+
+    // Query once after transformation. Refuse even unrelated injections on this
+    // class since applied mixins need not retain their original target selectors.
+    private static final class Compatibility {
+        static final boolean exclusive = exclusiveTarget();
+        private static boolean exclusiveTarget() {
+            try {
+                var applied = org.spongepowered.asm.mixin.Mixins.getMixinsForClass("net.minecraft.class_11944");
+                return applied.size() == 1 && applied.iterator().next().getClassName()
+                        .equals("vesper.engine.mixin.particlewrite.BillboardMixin");
+            } catch (RuntimeException | LinkageError unavailable) {
+                return false;
+            }
+        }
+    }
+
+    public static boolean exclusiveTarget() {
+        return Compatibility.exclusive;
+    }
 
     public interface Sink<T> {
         void vertex(T out, float x, float y, float z, float u, float v, int color, int light);

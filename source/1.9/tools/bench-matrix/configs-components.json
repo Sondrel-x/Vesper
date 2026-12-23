@@ -43,9 +43,8 @@
         "vesper.adaptiveTerrain": "4",
         "vesper.targetFps": "240"
       },
-      "runner_args": [
-        "--cpu-scene"
-      ],
+      "runner_args": [],
+      "note": "Fly scene uses runner options. Verify renderDistance:32 in options.txt before counting as CPU-bound.",
       "expect_on": [
         "frameclock",
         "uploadbudget",
@@ -90,9 +89,8 @@
         "vesper.adaptiveTerrain": "4",
         "vesper.targetFps": "240"
       },
-      "runner_args": [
-        "--cpu-scene"
-      ],
+      "runner_args": [],
+      "note": "Fly scene uses runner options. Verify renderDistance:32 in options.txt before counting as CPU-bound.",
       "expect_on": [
         "frameclock",
         "uploadbudget",
