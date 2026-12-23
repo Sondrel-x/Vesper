@@ -13,12 +13,12 @@ for u in https://repo1.maven.org/maven2/com/formdev/flatlaf/3.6.1/flatlaf-3.6.1.
   [ -s "$V/$(basename "$u")" ] || curl -fsSL "$u" -o "$V/$(basename "$u")"
 done
 work="$(mktemp -d)"; raw="$work"; work="$(mixed "$work")"; trap 'rm -rf "$raw"' EXIT
-javac --release 21 -proc:none -encoding UTF-8 -nowarn -cp "$V/*" -d "$work/c" "$base"/src/*.java 2>&1 | grep -v '^Note:' || true
+javac --release 21 -proc:none -encoding UTF-8 -nowarn -cp "$V/*" -d "$work/c" "$base"/src/*.java 
 # Placeholder scene images (the real ones come from the 1.6 installer in CI) so UI tests can load Look.
 IMG="$work/img"; mkdir -p "$IMG"
 printf 'import java.awt.image.*;class P{public static void main(String[] a)throws Exception{for(String n:new String[]{"court","pier","rail"})javax.imageio.ImageIO.write(new BufferedImage(8,8,1),"jpg",new java.io.File(a[0],n+".jpg"));}}' > "$IMG/P.java"
 java "$IMG/P.java" "$IMG"; rm -f "$IMG/P.java"
-tests="${*:-GpuRendererTest TuningTest BoosterTest}"
+tests="${*:-GpuRendererTest TuningTest BoosterTest ModScannerTest ConflictPopupTest RepairGuardTest}"
 for t in $tests; do javac --release 21 -proc:none -nowarn -cp "$work/c$sep$V/*" -d "$work/t" "$base/tests/$t.java"; done
 for t in $tests; do java -ea -Djava.awt.headless="${HEADLESS:-true}" -cp "$work/t$sep$work/c$sep$base/resources$sep$IMG$sep$V/*" "$t" ${TEST_ARGS:-}; done
 echo "Launcher tests passed: $tests"

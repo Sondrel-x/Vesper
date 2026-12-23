@@ -9,6 +9,7 @@ import java.util.*;
 import java.util.List;
 
 public final class Vesper extends JFrame {
+    private final RepairGuard repairs = new RepairGuard();
     static final Color BG=new Color(14,26,30), INK=new Color(236,244,242), MUTED=new Color(150,170,172), PURPLE=new Color(115,229,194);
     final Engine e;
     final Studio studio=new Studio(this);
@@ -262,7 +263,7 @@ public final class Vesper extends JFrame {
         },this));
         if(packs)bar.add(action("Pack collection",()->{if(!editable(p))return;Packs.open(this,e,p);refresh();},this));
         if(packs)bar.add(action("From Minecraft…",()->{if(!editable(p))return;int n=MinecraftFolder.choose(this,p);if(n>0){refresh();status.setText("Copied "+n+" from your Minecraft folder.");}},this));
-        bar.add(action("Update all",()->{if(!editable(p))return;work("Checking for updates…",updates->new Catalog(e,p,packs).updateAll(updates));},this));
+        bar.add(action("Update all",()->{if(!editable(p))return;work("Checking for updates…",updates->{var catalog=new Catalog(e,p,packs);return catalog.checked(catalog.updateAll(updates));});},this));
         bar.add(action("Import…",()->importFiles(packs),this));var search=Look.search();search.setColumns(16);search.putClientProperty("JTextField.placeholderText",packs?"Find a pack…":"Find a mod…");search.getAccessibleContext().setAccessibleName("Filter installed content");
         var toolbar=studio.sheet();toolbar.add(bar);toolbar.add(search,BorderLayout.EAST);panel.add(toolbar,BorderLayout.NORTH);
         var rows=new JPanel();rows.setLayout(new BoxLayout(rows,BoxLayout.Y_AXIS));rows.setBackground(side.tint(6));
@@ -284,6 +285,7 @@ public final class Vesper extends JFrame {
                     ((JLabel)text.getComponent(1)).setText(state+(item.group().equals("shaderpacks")?"  ·  Shader":""));
                     toggle.setSelected(desired);toggle.setToolTipText((desired?"Disable ":"Enable ")+name);
                     toggle.getAccessibleContext().setAccessibleName(toggle.getToolTipText());
+                    if(item.group().equals("mods"))checkMods(p,ModManager.RunPoint.PROFILE_CHANGE,"");
                 });});
             if(item.group().equals("shaderpacks"))syncRows.add(()->{toggle.setSelected(false);((JLabel)text.getComponent(1)).setText("Disabled  ·  Shader");toggle.setToolTipText("Enable "+name);toggle.getAccessibleContext().setAccessibleName(toggle.getToolTipText());});
             var remove=new JButton("×");remove.setToolTipText("Remove "+name);remove.getAccessibleContext().setAccessibleName(remove.getToolTipText());remove.addActionListener(a->safe(()->{if(editable(p)&&JOptionPane.showConfirmDialog(this,"Remove "+name+" from "+p.name()+"?","Remove from profile",JOptionPane.OK_CANCEL_OPTION)==0){Content.change(p,item,false,true);refresh();}}));
@@ -340,6 +342,7 @@ public final class Vesper extends JFrame {
                 updates.accept("Importing "+f.getFileName());if(packs)Packs.add(e,p,f);else e.importMod(p,f);added++;
             }catch(Exception ex){errors.add(f.getFileName()+": "+message(ex));}
             String result="Imported "+added+" of "+files.size()+" into "+p.name()+".";
+            if(!packs&&added>0)result=ModManager.auto(e,p,ModManager.RunPoint.IMPORT).after(result);
             if(!errors.isEmpty())throw new IOException(result+"\n"+String.join("\n",errors));return result;
         });
     }
@@ -375,7 +378,7 @@ public final class Vesper extends JFrame {
         if(JOptionPane.showConfirmDialog(this,new Object[]{"Put "+p.name()+" back as it was. Your current state is saved first, so you can undo this too.",Look.scroll(list)},
             "Restore points",JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)!=0||list.getSelectedValue()==null)return;
         var point=list.getSelectedValue();
-        work("Restoring "+point.label()+"…",u->{String m=RestorePoints.restore(p,point);SwingUtilities.invokeLater(()->safe(this::refresh));return m;});
+        work("Restoring "+point.label()+"…",u->{String m=RestorePoints.restore(p,point);repairs.clear(p.dir());SwingUtilities.invokeLater(()->safe(this::refresh));return m;});
     }
     void editEnv(Engine.Profile p,boolean global)throws Exception{
         var launcherFile=e.base.resolve("launcher.properties");var prefs=global?Engine.read(launcherFile):personal(p);
@@ -404,8 +407,9 @@ public final class Vesper extends JFrame {
         Path archive=picker.getSelectedFile().toPath();
         work("Importing modpack…",updates->{
             var imported=Modpack.install(e,archive,updates);
+            var mods=ModManager.auto(e,imported,ModManager.RunPoint.IMPORT);
             SwingUtilities.invokeLater(()->safe(()->{model.addElement(imported);studio.openProfile(imported);}));
-            return "Imported "+imported.name()+".";
+            return mods.after("Imported "+imported.name()+".");
         });
     }
     void importInstance(){
@@ -418,8 +422,9 @@ public final class Vesper extends JFrame {
             String version=mc;
             work("Importing "+found.name()+"…",updates->{
                 var imported=InstanceImport.install(e,found,version,updates);
+                var mods=ModManager.auto(e,imported,ModManager.RunPoint.IMPORT);
                 SwingUtilities.invokeLater(()->safe(()->{model.addElement(imported);studio.openProfile(imported);}));
-                return "Imported "+imported.name()+" from "+found.source()+".";
+                return mods.after("Imported "+imported.name()+" from "+found.source()+".");
             });
         });
     }
@@ -472,7 +477,7 @@ public final class Vesper extends JFrame {
             chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Fabric mods (*.jar) or a profile folder","jar"));
             if(chooser.showOpenDialog(this)==JFileChooser.APPROVE_OPTION){List<String> errors=new ArrayList<>();int imported=0;
                 for(File f:chooser.getSelectedFiles())try{for(Path src:e.importSources(f.toPath()))try{e.importMod(p,src);imported++;}catch(Exception ex){errors.add(message(ex));}}catch(Exception ex){errors.add(message(ex));}
-                status.setText("Imported "+imported+" mod JARs.");refresh();if(!errors.isEmpty())throw new IOException(String.join("\n",errors));}return;}
+                status.setText("Imported "+imported+" mod JARs.");refresh();if(imported>0)checkMods(p,ModManager.RunPoint.IMPORT,"Imported "+imported+" mod JARs.");if(!errors.isEmpty())throw new IOException(String.join("\n",errors));}return;}
         if(!editable(p))return;
         var groups=e.extras(p);var pane=new Rows();
         var additions=new LinkedHashMap<Engine.Mod,JCheckBox>();
@@ -640,6 +645,21 @@ public final class Vesper extends JFrame {
         String appId=accounts.client();work("Opening Microsoft sign-in…",updates->{var session=accounts.connect(appId);accountSetting("player",session.name());return "Connected as "+session.name()+" for all profiles.";});
     }
     interface Job{String run(java.util.function.Consumer<String> updates)throws Exception;}
+    /**
+     * The mod check after a change made on this page. Reads jars, so it runs off the event thread; unlike work() it
+     * leaves the page (and its scroll position) alone unless the check changed something.
+     */
+    void checkMods(Engine.Profile p,ModManager.RunPoint point,String lead){
+        if(busy||running.containsKey(p.dir())&&running.get(p.dir()).isAlive())return;
+        busy=true;official.setEnabled(false);play.setEnabled(false);list.setEnabled(false);
+        new SwingWorker<ModManager.Notice,Void>(){
+            protected ModManager.Notice doInBackground(){return ModManager.auto(e,p,point);}
+            protected void done(){
+                busy=false;official.setEnabled(true);play.setEnabled(true);list.setEnabled(true);
+                safe(()->{var notice=get();if(notice.changed())refresh();if(!notice.text().isEmpty())status.setText(notice.after(lead));});
+            }
+        }.execute();
+    }
     void work(String start,Job job){work(start,job,null);}
     void work(String start,Job job,Engine.Profile launchTarget){
         if(busy)return;status.setToolTipText(null);busy=true;official.setEnabled(false);play.setEnabled(false);list.setEnabled(false);status.setText(start);
@@ -703,6 +723,7 @@ public final class Vesper extends JFrame {
                 proc.onExit().thenRun(()->SwingUtilities.invokeLater(()->{
                     if(!running.remove(p.dir(),proc)||!isDisplayable())return;
                     int code=proc.exitValue();
+                    if(code==0)repairs.clear(p.dir());
                     String result=p.name()+" closed"+(code==0?".":" with exit code "+code+".");
                     if(!busy&&p.equals(profile()))status.setText(result);
                     if(code!=0){
@@ -712,7 +733,7 @@ public final class Vesper extends JFrame {
                             safe(()->{GpuRenderer.disable(p);status.setText("Nvidium turned off for "+p.name()+". Press Play to try again.");});
                             return;
                         }
-                        if(CrashRepair.offer(this,e,p,started,result))return;
+                        if(CrashRepair.offer(repairs,this,e,p,started,result))return;
                         String detail=crash==null?"Open the Vesper launch log for startup errors.":crash.summary();
                         String[] choices=crash==null?new String[]{"Open launch log","Copy cleaned log","Close"}:new String[]{"Open crash report","Open launch log","Copy cleaned log","Close"};
                         int choice=JOptionPane.showOptionDialog(this,result+"\n"+detail,

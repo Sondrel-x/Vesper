@@ -169,6 +169,8 @@ final class Catalog {
             if(oldPack!=null){Content.setPack(profile,oldPack,true);if(!activePacks.contains("file/"+newPack))Content.setPack(profile,newPack,false);}throw ex;
         }finally{try(var paths=Files.list(stage)){for(var path:paths.toList())Files.deleteIfExists(path);}Files.deleteIfExists(stage);}
     }
+    /** The mod check after the player installed or updated mods here. Packs have nothing to check. */
+    String checked(String result){return packs?result:ModManager.auto(engine,profile,ModManager.RunPoint.PROFILE_CHANGE).after(result);}
     void open(Vesper app)throws Exception{open(app,null);}
     void open(Vesper app,Hit initial)throws Exception{
         if(!app.editable(profile))return;
@@ -199,7 +201,7 @@ final class Catalog {
         });
         Consumer<Hit> quickAdd=hit->{
             if(app.busy||installed.contains(hit.id())||!app.editable(profile))return;
-            app.work("Adding "+hit.name()+"…",updates->{var available=versions(hit.id());if(available.isEmpty())throw new IOException("No compatible version.");var chosen=available.stream().filter(v->v.channel().equals("release")).findFirst().orElse(available.get(0));String result=install(hit,chosen.id(),updates);SwingUtilities.invokeLater(()->{installed.add(hit.id());list.repaint();});return result;});
+            app.work("Adding "+hit.name()+"…",updates->{var available=versions(hit.id());if(available.isEmpty())throw new IOException("No compatible version.");var chosen=available.stream().filter(v->v.channel().equals("release")).findFirst().orElse(available.get(0));String result=checked(install(hit,chosen.id(),updates));SwingUtilities.invokeLater(()->{installed.add(hit.id());list.repaint();});return result;});
         };
         list.getInputMap().put(KeyStroke.getKeyStroke("ENTER"),"installSelected");list.getActionMap().put("installSelected",new AbstractAction(){
             public void actionPerformed(java.awt.event.ActionEvent event){var hit=list.getSelectedValue();if(hit!=null)quickAdd.accept(hit);}
@@ -228,7 +230,7 @@ final class Catalog {
         });
         add.addActionListener(a->{var hit=list.getSelectedValue();var release=(Release)releases.getSelectedItem();if(hit==null||release==null||!app.editable(profile))return;
             for(var control:List.of(list,releases,add,install,search,input))control.setEnabled(false);app.busy=true;
-            background(()->install(hit,release.id(),s->SwingUtilities.invokeLater(()->msg.setText(s))),result->{installed.add(hit.id());list.repaint();msg.setText(result);},msg,()->{
+            background(()->checked(install(hit,release.id(),s->SwingUtilities.invokeLater(()->msg.setText(s)))),result->{installed.add(hit.id());list.repaint();msg.setText(result);},msg,()->{
                 for(var control:List.of(list,releases,add,install,search,input))control.setEnabled(true);app.busy=false;app.safe(app::refresh);});
         });
         int[] revision={0};
@@ -261,7 +263,7 @@ final class Catalog {
         clientBox.addActionListener(a->{clientOnly=clientBox.isSelected();lookup.run();});
         site.addActionListener(a->app.safe(()->{if(list.getSelectedValue()!=null)Desktop.getDesktop().browse(URI.create(list.getSelectedValue().web()));}));
         install.addActionListener(a->{if(!app.editable(profile))return;var selected=List.copyOf(checked);if(selected.isEmpty()){msg.setText("Check the projects you want to install.");return;}for(var control:List.of(list,releases,add,install,search,input))control.setEnabled(false);app.busy=true;
-            background(()->{int count=0;var errors=new ArrayList<String>();for(var hit:selected)try{install(hit,null,s->SwingUtilities.invokeLater(()->msg.setText(s)));count++;SwingUtilities.invokeLater(()->{installed.add(hit.id());list.repaint();});}catch(Exception ex){errors.add(hit.name()+": "+Vesper.message(ex));}return count+" projects ready. "+String.join("\n",errors);},msg::setText,msg,()->{for(var control:List.of(list,releases,add,install,search,input))control.setEnabled(true);app.busy=false;app.safe(app::refresh);});});
+            background(()->{int count=0;var errors=new ArrayList<String>();for(var hit:selected)try{install(hit,null,s->SwingUtilities.invokeLater(()->msg.setText(s)));count++;SwingUtilities.invokeLater(()->{installed.add(hit.id());list.repaint();});}catch(Exception ex){errors.add(hit.name()+": "+Vesper.message(ex));}return checked(count+" projects ready. "+String.join("\n",errors));},msg::setText,msg,()->{for(var control:List.of(list,releases,add,install,search,input))control.setEnabled(true);app.busy=false;app.safe(app::refresh);});});
         app.studio.page="Browse";app.studio.browser=panel;app.studio.show(profile);input.requestFocusInWindow();
         if(initial==null)search.doClick();else{model.addElement(initial);ProjectIcons.load(initial,list);list.setSelectedIndex(0);}
     }
