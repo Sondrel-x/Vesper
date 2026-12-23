@@ -3,19 +3,20 @@
 
   py recheck.py <batch dir> [--dry-run]
 
-Uses each run's resources.json (sampler.py). Runs sampled before the background check existed have no verdict and are
-left as they are: check their spread in analyze.py instead. The original status is kept in "was".
+This command only marks known disturbances. On resume matrix.py also invalidates timing runs
+with missing or nonpositive sample counts or missing background verdicts. Both preserve "was".
 """
 import json, sys
+from matrix import load_state
 from pathlib import Path
 
 def main():
     batch = Path(sys.argv[1]); dry = "--dry-run" in sys.argv
-    state = json.loads((batch / "state.json").read_text(encoding="utf-8"))
+    state = load_state(batch)
     changed = unknown = 0
     for r in state["runs"]:
         if r.get("status") != "valid" or not r.get("out"): continue
-        out = Path(r["out"]) if Path(r["out"]).is_absolute() else batch.parent / r["out"]
+        out = Path(r["out"])
         try: bg = json.loads((out / "resources.json").read_text()).get("background")
         except (OSError, ValueError): bg = None
         if not bg or bg.get("disturbed") is None: unknown += 1; continue

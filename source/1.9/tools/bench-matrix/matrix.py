@@ -52,7 +52,14 @@ def runner_flags():
 
 def load_state(batch):
     p = batch / "state.json"
-    return json.loads(p.read_text()) if p.exists() else {"runs": []}
+    state = json.loads(p.read_text()) if p.exists() else {"runs": []}
+    for run in state["runs"]:
+        if run.get("out"):
+            out = Path(run["out"])
+            # Matrix attempts always live directly under runs, even after a batch moves.
+            if out.parent.name == "runs":
+                run["out"] = str(batch.resolve() / "runs" / out.name)
+    return state
 
 def save_state(batch, state):
     tmp = batch / "state.json.tmp"
@@ -402,6 +409,8 @@ def main():
            any("vesper.bench.shot=" in str(x) for x in c.get("runner_args", [])) for c in configs):
         sys.exit("Use --validation-shot instead of configuring vesper.bench.shot")
     if args.validation_shot:
+        if any(c.get("no_hud") for c in configs):
+            sys.exit("--validation-shot requires the HUD for every selected config")
         print("Validation only: vesper.bench.shot=true")
     if args.dry_run:
         print(f"{len(configs) * args.rounds} planned runs ({args.rounds} rounds)")
@@ -420,7 +429,9 @@ def main():
         sys.exit("Use a separate batch for screenshot validation")
     state["validation_shot"] = args.validation_shot
     for run in state["runs"]:
-        mark_disturbed(run)
+        if run["status"] == "valid" and mark_disturbed(run)["status"] != "valid":
+            run["was"] = "valid"
+            print(f"Resume {run['config']} r{run['round']}: valid -> {run['status']} ({run['reasons']})", flush=True)
     state.setdefault("configs", configs); state["world"] = str(args.world); save_state(batch, state)
     flags = runner_flags()
     done = {(r["config"], r["round"]) for r in state["runs"] if r["status"] in ("valid", "validated") or r["status"].startswith("skipped")}

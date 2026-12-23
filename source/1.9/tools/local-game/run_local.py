@@ -102,7 +102,7 @@ def legacy_holder(pid, written_ns):
     if pid <= 0:
         return False
     ps = (f'$ErrorActionPreference="Stop"; Get-CimInstance Win32_Process -Filter "ProcessId={pid}" | '
-          'ForEach-Object { if (!$_.CommandLine) { throw "unknown owner" }; '
+          'ForEach-Object { '
           '"$($_.CreationDate.ToUniversalTime().ToFileTimeUtc())`t$($_.CommandLine)" }')
     result = subprocess.run(["powershell", "-NoProfile", "-Command", ps],
                             capture_output=True, text=True, timeout=20, check=True)
@@ -110,8 +110,8 @@ def legacy_holder(pid, written_ns):
         return False
     ticks, cmd = result.stdout.split("\t", 1)
     started_ns = (int(ticks) - 116444736000000000) * 100
-    return started_ns <= written_ns and bool(re.search(
-        r'(?i)(?:^|[\\/"\s])run_local\.py(?=["\s]|$)', cmd))
+    return started_ns <= written_ns and (not cmd.strip() or bool(re.search(
+        r'(?i)(?:^|[\\/"\s])run_local\.py(?=["\s]|$)', cmd)))
 
 
 def take_lock(wait=1800):
@@ -141,7 +141,15 @@ def take_lock(wait=1800):
             try:
                 with LOCK.open() as owner:
                     snapshot = os.fstat(owner.fileno())
-                    old = int(owner.read().strip())
+                    raw = owner.read().strip()
+                    # Allow an older runner time to write its PID after exclusive creation.
+                    if not raw and 0 <= time.time_ns() - snapshot.st_mtime_ns < 2_000_000_000:
+                        if time.time() >= end:
+                            f.close()
+                            raise SystemExit("Legacy GPU lock is still being initialized.")
+                        time.sleep(0.1)
+                        continue
+                    old = int(raw or "0")
                 alive = legacy_holder(old, snapshot.st_mtime_ns)
                 current = LOCK.stat()
                 if not os.path.samestat(snapshot, current) or current.st_mtime_ns != snapshot.st_mtime_ns:
@@ -523,6 +531,7 @@ def sample_game(a):
         yield
         return
     script = Path(__file__).resolve().parents[1] / "bench-matrix" / "sampler.py"
+    started = time.monotonic()
     sampler = subprocess.Popen([sys.executable, str(script), "--out", str(a.sample_out),
                                 "--wait", "600", "--max", str(a.seconds + 60), "--skip", "25"],
                                stdout=subprocess.DEVNULL)
@@ -530,7 +539,8 @@ def sample_game(a):
         yield
     finally:
         try:
-            sampler.wait(120)
+            # Before the skip interval ends there can be no usable samples.
+            sampler.wait(2 if time.monotonic() - started < 25 else 15)
         except subprocess.TimeoutExpired:
             sampler.kill()
             sampler.wait()

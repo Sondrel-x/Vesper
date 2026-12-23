@@ -305,9 +305,62 @@ class Validity(unittest.TestCase):
                 return self.rl.legacy_holder(19872, 2000)
             self.assertTrue(held(r'python "C:\test folder\run_local.py" --seconds 30'))
             self.assertFalse(held("python run_local.py", 30))
+            self.assertFalse(held("", 30))
+            self.assertTrue(held(""))
             self.assertFalse(held("python other_run_local.py"))
             query.return_value.stdout = ""
             self.assertFalse(self.rl.legacy_holder(19872, 2000))
+
+    @unittest.skipUnless(os.name == "nt", "Windows byte-range lock")
+    def test_empty_legacy_lock(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.multiple(
+                self.rl, LOCK=Path(tmp)/".run.lock", GPU_LOCK=Path(tmp)/".gpu.lock"):
+            lock = self.rl.LOCK
+            lock.touch()
+            os.utime(lock, (100, 100))
+            self.rl.take_lock(wait=1)
+            try:
+                self.assertEqual(lock.read_text(), str(os.getpid()))
+            finally:
+                self.rl.release_lock()
+            self.assertFalse(lock.exists())
+
+    def test_sampler_early_exit(self):
+        from types import SimpleNamespace
+        with patch.object(self.rl.subprocess, "Popen") as launch:
+            sampler = launch.return_value
+            sampler.wait.side_effect = [self.rl.subprocess.TimeoutExpired("sampler", 2), 0]
+            with self.rl.sample_game(SimpleNamespace(sample_out="resources", seconds=100)):
+                sampler.kill.assert_not_called()
+            sampler.kill.assert_called_once()
+            self.assertEqual(sampler.wait.call_args_list[0].args, (2,))
+            sampler.wait.assert_called_with()
+
+    def test_resume_and_no_hud_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            batch = Path(tmp)
+            spec = batch / "configs.json"
+            spec.write_text(json.dumps({"configs": [{"name": "test", "no_hud": True}]}))
+            argv = ["matrix", "--configs", str(spec), "--world", "test", "--batch", tmp,
+                    "--rounds", "1", "--hud", "", "--retries", "0"]
+            with patch("sys.argv", argv + ["--validation-shot", "--dry-run"]):
+                with self.assertRaisesRegex(SystemExit, "requires the HUD"):
+                    matrix.main()
+            runs = []
+            for i, prefix in enumerate([Path("relative"), batch / "original"]):
+                out = batch / "runs" / str(i)
+                out.mkdir(parents=True)
+                (out / "resources.json").write_text(json.dumps(
+                    {"samples": i, "background": {"disturbed": False}}))
+                runs.append(dict(config="test", round=1, status="valid", out=str(prefix/"runs"/str(i))))
+            matrix.save_state(batch, {"runs": runs})
+            with patch("sys.argv", argv), patch.object(matrix, "keep_awake"), patch.object(
+                    matrix, "runner_flags"), patch("builtins.print") as log, patch.object(matrix, "run_one") as launch:
+                matrix.main()
+                launch.assert_not_called()
+                self.assertIn("valid -> invalid", str(log.call_args_list))
+            first, second = matrix.load_state(batch)["runs"]
+            self.assertEqual((first["was"], first["status"], second["status"]), ("valid", "invalid", "valid"))
 
     def row(self, path, avg, low1, low01, med):
         return f"2026-12-18T10:00:00,{avg},{low1},{low01},9000,balanced,custom,4.00,{med},20.000,60.000,3,40,900,1200,lbl,{path},render=off,0.8.12"
@@ -400,7 +453,8 @@ class Report(unittest.TestCase):
         self.assertAlmostEqual(on["comparisons"]["average_fps"]["ratio"], 112 / 102)  # medians of 110..114 vs 100..104
         self.assertEqual(on["engine"], {"runs": 5, "reports": 5, "engaged_runs": {"taskbudget": 5}})
         self.assertIsNone(rep["configs"]["far-fly-off"]["baseline"])
-        rows = list(_csv.DictReader((batch / "rows.csv").open(encoding="utf-8")))
+        with (batch / "rows.csv").open(encoding="utf-8") as stream:
+            rows = list(_csv.DictReader(stream))
         self.assertEqual(len(rows), 11)
         self.assertEqual({r["engaged_modules"] for r in rows if r["config"] == "far-fly-off"}, {"none"})
         self.assertEqual({r["engaged_modules"] for r in rows if r["status"] == "valid" and r["config"] == "far-fly-on"}, {"taskbudget"})

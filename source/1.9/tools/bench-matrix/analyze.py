@@ -21,7 +21,7 @@ import argparse, csv, json, statistics as st, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from matrix import valid_traversal, profile_errors, engine_summary, engaged_label, unsafe_player  # one definition of "engaged" for the matrix and the report
+from matrix import load_state, valid_traversal, profile_errors, engine_summary, engaged_label, unsafe_player  # one definition of "engaged" for the matrix and the report
 
 METRICS = [("average_fps", "avg FPS", +1), ("low_1_percent", "1% low", +1), ("low_0_1_percent", "0.1% low", +1),
            ("p99_ms", "p99 ms", -1), ("p999_ms", "p99.9 ms", -1), ("frame_time_spread_ms", "spread ms", -1),
@@ -66,7 +66,7 @@ def run_engine(r):
     return r.get("engine") or {"report": False, "engaged": [], "refused": {}}
 
 def collect(batch):
-    state = json.loads((batch / "state.json").read_text())
+    state = load_state(batch)
     out = {}
     configs = {c["name"]: c for c in state.get("configs", [])}
     for r in state["runs"]:
