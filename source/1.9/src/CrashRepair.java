@@ -113,6 +113,10 @@ final class CrashRepair {
             JOptionPane.ERROR_MESSAGE,null,choices,choices[0]);
         if(choice<0||choices[choice].equals("Close"))return true;
         if(choices[choice].equals("Show crash details"))return false;
+        if(!RepairGuard.session.begin(p.dir())){
+            JOptionPane.showMessageDialog(parent,"A repair was already attempted for this profile. Review the crash details or use Restore points before trying again.");
+            return false;
+        }
         try{
             // A restore point only brings back files that existed: make sure the file this fix writes is captured.
             if("RAISE_MEMORY".equals(plan.action())&&!Files.exists(p.dir().resolve("personal.properties")))Engine.save(p.dir().resolve("personal.properties"),new Properties());

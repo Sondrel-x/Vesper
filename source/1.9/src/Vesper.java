@@ -703,6 +703,7 @@ public final class Vesper extends JFrame {
                 proc.onExit().thenRun(()->SwingUtilities.invokeLater(()->{
                     if(!running.remove(p.dir(),proc)||!isDisplayable())return;
                     int code=proc.exitValue();
+                    if(code==0)RepairGuard.session.cleanExit(p.dir());
                     String result=p.name()+" closed"+(code==0?".":" with exit code "+code+".");
                     if(!busy&&p.equals(profile()))status.setText(result);
                     if(code!=0){
