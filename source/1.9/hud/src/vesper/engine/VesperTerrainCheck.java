@@ -24,11 +24,16 @@ public final class VesperTerrainCheck {
         layers();
         frustum();
         submission();
+        translucentSwitch();
+        orientation();
+        widen();
+        ordered();
+        orderedSubmission();
         System.out.println("Vesper terrain draw path verified.");
     }
 
     /** Records the GL-side calls of one submission; setup/error answers are scripted. */
-    private static final class Recorder implements VesperTerrainPlan.Gpu {
+    private static class Recorder implements VesperTerrainPlan.Gpu {
         final List<String> calls = new ArrayList<>();
         boolean refuseSetup;
         int pendingError;
@@ -235,9 +240,12 @@ public final class VesperTerrainCheck {
      * duplicated), and the single ChunkSection uniform write maps every region of every layer to its own slot.
      */
     private static void layers() {
-        check(VesperTerrainPlan.LAYERS.equals(List.of("solid", "cutout")), "solid and cutout only; translucent stays vanilla");
+        check(VesperTerrainPlan.LAYERS.equals(List.of("solid", "cutout", "translucent")), "solid, cutout, translucent; tripwire stays vanilla");
         check(VesperTerrainPlan.LAYERS.get(VesperTerrainPlan.SOLID).equals("solid")
-                && VesperTerrainPlan.LAYERS.get(VesperTerrainPlan.CUTOUT).equals("cutout"), "layer indices");
+                && VesperTerrainPlan.LAYERS.get(VesperTerrainPlan.CUTOUT).equals("cutout")
+                && VesperTerrainPlan.LAYERS.get(VesperTerrainPlan.TRANSLUCENT).equals("translucent"), "layer indices");
+        check(VesperTerrainPlan.OPAQUE_LAYERS == 2 && VesperTerrainPlan.TRANSLUCENT == VesperTerrainPlan.OPAQUE_LAYERS,
+                "translucent follows the edited-list layers");
         // Gating: nothing before the solid hook, cutout only once its own list went through the hook.
         check(VesperTerrainPlan.mayPlan(VesperTerrainPlan.SOLID, true, true, 2), "solid after its hook");
         check(!VesperTerrainPlan.mayPlan(VesperTerrainPlan.SOLID, false, false, 50), "solid before its hook");
@@ -245,7 +253,11 @@ public final class VesperTerrainCheck {
         check(!VesperTerrainPlan.mayPlan(VesperTerrainPlan.CUTOUT, false, true, 50), "cutout before the solid hook");
         check(VesperTerrainPlan.mayPlan(VesperTerrainPlan.CUTOUT, true, true, 2), "cutout after both hooks");
         check(!VesperTerrainPlan.mayPlan(VesperTerrainPlan.CUTOUT, true, true, 1), "index 0 alone stays vanilla");
-        check(!VesperTerrainPlan.mayPlan(2, true, true, 50) && !VesperTerrainPlan.mayPlan(-1, true, true, 50), "other layers refused");
+        check(!VesperTerrainPlan.mayPlan(VesperTerrainPlan.TRANSLUCENT, true, false, 50), "translucent before its own hook");
+        check(!VesperTerrainPlan.mayPlan(VesperTerrainPlan.TRANSLUCENT, false, true, 50), "translucent before the solid hook");
+        check(VesperTerrainPlan.mayPlan(VesperTerrainPlan.TRANSLUCENT, true, true, 2), "translucent after both hooks");
+        check(!VesperTerrainPlan.mayPlan(3, true, true, 50) && !VesperTerrainPlan.mayPlan(-1, true, true, 50), "other layers refused");
+        check(Arrays.equals(VesperTerrainPlan.uniformOffsets(3, 0, 5), new int[]{0, 3, 3, 8}), "uniform offsets from region counts");
 
         Object matrix = new Object(), token = new Object();
         Random random = new Random(1623);
@@ -357,6 +369,292 @@ public final class VesperTerrainCheck {
                 candidate(3, -1, 5, 0, 80, 6, 5, 6, 7, 1f, matrix)),   // y above 64: culled by low
                 both, token);
         check(r.culled() == 2 && r.regions().size() == 1 && r.taken() == 3 && r.keep().length == 1, "combined culling " + r);
+    }
+
+    // ---- translucent (stage 1c) ----
+
+    /** The translucent path has its own switch on top of the module switch, off unless exactly "true". */
+    private static void translucentSwitch() {
+        String key = VesperTerrainPlan.TRANSLUCENT_KEY;
+        check(key.equals("vesper.engine.vesperterrain.translucent"), "translucent switch key");
+        String before = System.getProperty(key);
+        try {
+            System.clearProperty(key);
+            check(!VesperTerrainPlan.translucentRequested(), "translucent off by default");
+            System.setProperty(key, "auto");
+            check(!VesperTerrainPlan.translucentRequested(), "translucent auto stays off");
+            System.setProperty(key, "true");
+            check(VesperTerrainPlan.translucentRequested(), "translucent on when requested");
+        } finally {
+            if (before == null) System.clearProperty(key); else System.setProperty(key, before);
+        }
+    }
+
+    /** The draw hook recognises vanilla's translucent list in its own order or as a reversed view, nothing else. */
+    private static void orientation() {
+        List<Object> list = new ArrayList<>();
+        for (int i = 0; i < 5; i++) list.add(new Object());
+        check(VesperTerrainPlan.orientation(list, list) == 0, "same list");
+        check(VesperTerrainPlan.orientation(new ArrayList<>(list), list) == 0, "same order, other list");
+        check(VesperTerrainPlan.orientation(list.reversed(), list) == 1, "reversed view");
+        List<Object> reversedCopy = new ArrayList<>(list);
+        Collections.reverse(reversedCopy);
+        check(VesperTerrainPlan.orientation(reversedCopy, list) == 1, "reversed copy");
+        List<Object> swapped = new ArrayList<>(list);
+        Collections.swap(swapped, 1, 2);
+        check(VesperTerrainPlan.orientation(swapped, list) == -1, "reordered list");
+        check(VesperTerrainPlan.orientation(list.subList(0, 4), list) == -1, "shorter list");
+        check(VesperTerrainPlan.orientation(new LinkedHashSet<>(list), list) == -1, "not a list");
+        List<Object> foreign = new ArrayList<>(list);
+        foreign.set(4, new Object());
+        check(VesperTerrainPlan.orientation(foreign, list) == -1, "other objects");
+    }
+
+    /** Vanilla's sorted indices (2 or 4 bytes, native order) become 4-byte indices; anything odd is refused. */
+    private static void widen() {
+        int[] quads = {0, 1, 2, 2, 3, 0, 4, 5, 6, 6, 7, 4};
+        ByteBuffer shorts = ByteBuffer.allocateDirect(4 + quads.length * 2).order(ByteOrder.nativeOrder());
+        shorts.putInt(0xDEAD); // junk before the indices: reading starts at position()
+        for (int q : quads) shorts.putShort((short) q);
+        shorts.position(4);
+        ByteBuffer dst = ByteBuffer.allocateDirect(256).order(ByteOrder.nativeOrder());
+        check(VesperTerrainPlan.widenIndices(shorts, 12, 2, 8, dst), "short indices widened");
+        check(dst.position() == 0 && dst.limit() == 48, "dst holds exactly the indices");
+        for (int i = 0; i < quads.length; i++) check(dst.getInt(i * 4) == quads[i], "index " + i);
+        check(shorts.position() == 4, "source untouched");
+        ByteBuffer ints = ByteBuffer.allocateDirect(quads.length * 4).order(ByteOrder.nativeOrder());
+        for (int q : quads) ints.putInt(q + 100);
+        ints.flip();
+        check(VesperTerrainPlan.widenIndices(ints, 12, 4, 108, dst) && dst.getInt(44) == 104, "int indices copied");
+        check(!VesperTerrainPlan.widenIndices(ints, 12, 4, 107, dst), "index past the section's vertices refused");
+        check(!VesperTerrainPlan.widenIndices(shorts, 7, 2, 8, dst), "not whole quads refused");
+        check(!VesperTerrainPlan.widenIndices(shorts, 18, 2, 8, dst), "source too short refused");
+        check(!VesperTerrainPlan.widenIndices(shorts, 12, 3, 8, dst), "unknown index size refused");
+        check(!VesperTerrainPlan.widenIndices(null, 12, 2, 8, dst), "no sorted buffer refused");
+        check(!VesperTerrainPlan.widenIndices(shorts, 12, 2, 8, ByteBuffer.allocateDirect(40).order(ByteOrder.nativeOrder())), "dst too small refused");
+        ByteBuffer foreign = ByteBuffer.allocateDirect(256).order(
+                ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN);
+        check(!VesperTerrainPlan.widenIndices(shorts, 12, 2, 8, foreign), "foreign dst order refused");
+        // Index size: the declared type when it fits the buffer exactly, else the other size if that fits exactly.
+        check(VesperTerrainPlan.indexSize(24, 12, 2) == 2 && VesperTerrainPlan.indexSize(48, 12, 4) == 4, "declared size fits");
+        check(VesperTerrainPlan.indexSize(48, 12, 2) == 4 && VesperTerrainPlan.indexSize(24, 12, 4) == 2, "exact size wins over a wrong declaration");
+        check(VesperTerrainPlan.indexSize(64, 12, 2) == 2 && VesperTerrainPlan.indexSize(30, 12, -1) == -1, "no exact fit: declared");
+        // Short indices are unsigned: 0xFFFF is vertex 65535, not -1.
+        ByteBuffer high = ByteBuffer.allocateDirect(12).order(ByteOrder.nativeOrder());
+        for (int i = 0; i < 6; i++) high.putShort((short) 0xFFFF);
+        high.flip();
+        check(VesperTerrainPlan.widenIndices(high, 6, 2, 65536, dst) && dst.getInt(0) == 65535, "unsigned short index");
+    }
+
+    private static VesperTerrainPlan.Candidate tcand(int p, int sx, int sy, int sz, float visibility, Object matrix) {
+        var c = candidate(p, sx, sy, sz, p * 100, 6 * (p + 1), 5, 6, 7, visibility, matrix);
+        return new VesperTerrainPlan.Candidate(c.index(), c.place(), c.sectionX(), c.sectionY(), c.sectionZ(), c.baseVertex(),
+                c.vertices(), c.count(), c.x(), c.y(), c.z(), c.visibility(), c.matrix(), c.atlasW(), c.atlasH(), p * 1000L);
+    }
+
+    private static List<VesperTerrainPlan.Segment> segments(int... triples) {
+        List<VesperTerrainPlan.Segment> out = new ArrayList<>();
+        for (int i = 0; i < triples.length; i += 3) out.add(new VesperTerrainPlan.Segment(triples[i], triples[i + 1], triples[i + 2]));
+        return out;
+    }
+
+    /** The A A B _ B B A A draw order of the hand-written cases (regions A = x 0..127, B = x 128..255). */
+    private static List<VesperTerrainPlan.Candidate> aabbaa(Object matrix, float fadeAt2) {
+        return List.of(tcand(1, 0, 0, 0, 1f, matrix), tcand(2, 1, 0, 0, fadeAt2, matrix), tcand(3, 8, 0, 0, 1f, matrix),
+                tcand(5, 9, 0, 0, 1f, matrix), tcand(6, 10, 0, 0, 1f, matrix), tcand(7, 2, 0, 0, 1f, matrix),
+                tcand(8, 3, 0, 0, 1f, matrix));
+    }
+
+    /**
+     * Region ordering for translucent: the submission order is vanilla's draw order, exactly. Stretches of consecutive
+     * same-region sections become one multi-draw at their place; every other section stays a vanilla call in place.
+     */
+    private static void ordered() {
+        Object matrix = new Object(), token = new Object();
+        // Hand case: positions 0..8 = vanilla, A, A, B, (no mirror), B, B, A, A.
+        var o = VesperTerrainPlan.planOrdered(9, aabbaa(matrix, 1f), null, token);
+        check(o.base().regions().size() == 2 && o.base().regions().get(0).key() == VesperTerrainPlan.place(0, 0, 0).region(), "regions A then B");
+        check(Arrays.equals(o.order(), new int[]{0, 1, 2, 3, 4, 5, 6, 7, 8}), "order is vanilla's " + Arrays.toString(o.order()));
+        check(o.segments().equals(segments(-1, 0, 1, 0, 1, 2, 1, 3, 1, -1, 4, 1, 1, 5, 2, 0, 7, 2)), "segments " + o.segments());
+        check(o.vesperSegments() == 4 && o.vanillaSegments() == 2 && o.base().taken() == 7, "segment counts");
+        check(o.counts()[0] == 0 && o.counts()[4] == 0 && o.counts()[1] == 12 && o.counts()[3] == 24, "counts aligned with order");
+        check(o.bases()[5] == 500 && o.bases()[4] == 0 && o.indexBytes()[7] == 7000 && o.indexBytes()[0] == 0, "bases/index offsets aligned");
+        // A region A section that is fading in stays a vanilla call at its own place, splitting A's stretch.
+        o = VesperTerrainPlan.planOrdered(9, aabbaa(matrix, 0.5f), null, token);
+        check(o.segments().equals(segments(-1, 0, 1, 0, 1, 1, -1, 2, 1, 1, 3, 1, -1, 4, 1, 1, 5, 2, 0, 7, 2)), "fading section in place " + o.segments());
+        check(o.base().rejectedFade() == 1 && o.base().taken() == 6, "fade counted");
+        // A culled region's sections vanish from the order; nothing else moves.
+        o = VesperTerrainPlan.planOrdered(9, aabbaa(matrix, 1f), (a, b, c, d, e, f) -> a < 128, token);
+        check(Arrays.equals(o.order(), new int[]{0, 1, 2, 4, 7, 8}), "culled B dropped " + Arrays.toString(o.order()));
+        check(o.segments().equals(segments(-1, 0, 1, 0, 1, 2, -1, 3, 1, 0, 4, 2)), "segments after culling " + o.segments());
+        check(o.base().culled() == 1 && o.base().taken() == 7 && o.base().regions().size() == 1, "culled region counted, still taken");
+        // A long same-region stretch splits at the batch limit and stays in order.
+        List<VesperTerrainPlan.Candidate> longRun = new ArrayList<>();
+        int limit = TerrainBatch.LIMIT;
+        for (int p = 1; p <= limit + 5; p++) longRun.add(tcand(p, p % 8, 0, (p / 8) % 8, 1f, matrix));
+        o = VesperTerrainPlan.planOrdered(limit + 6, longRun, null, token);
+        check(o.segments().equals(segments(-1, 0, 1, 0, 1, limit, 0, 1 + limit, 5)), "batch split " + o.segments());
+        // Nothing to take: one vanilla call for the whole list.
+        o = VesperTerrainPlan.planOrdered(4, List.of(), null, token);
+        check(o.segments().equals(segments(-1, 0, 4)) && o.base().taken() == 0, "untouched list");
+
+        // Randomised: order is a subsequence of vanilla's order with only culled sections removed; every section is
+        // drawn exactly once (vanilla call or its own region's multi-draw) at its vanilla place, positions preserved.
+        Random random = new Random(1641);
+        int culledSeen = 0, splitsSeen = 0;
+        for (int pass = 0; pass < 300; pass++) {
+            int n = 2 + random.nextInt(pass % 10 == 0 ? 1200 : 300);
+            List<VesperTerrainPlan.Candidate> list = new ArrayList<>();
+            Map<Integer, VesperTerrainPlan.Candidate> byPos = new HashMap<>();
+            // Walk the space in short coherent steps (as vanilla's traversal does) so stretches form and break; every
+            // tenth pass stays in one region with every section mirrored, so stretches pass the batch limit.
+            boolean still = pass % 10 == 0;
+            int sx = 0, sy = 0, sz = 0;
+            for (int p = 1; p < n; p++) {
+                if (!still && random.nextInt(3) == 0) { sx += random.nextInt(5) - 2; sy = Math.floorMod(sy + random.nextInt(3) - 1, 8) - 4; sz += random.nextInt(5) - 2; }
+                if (!still && random.nextInt(9) == 0) continue; // no mirror
+                float fade = !still && random.nextInt(25) == 0 ? 0.5f : 1f;
+                var c = tcand(p, sx, sy, sz, fade, matrix);
+                list.add(c);
+                byPos.put(p, c);
+            }
+            int parity = random.nextInt(2);
+            VesperTerrainPlan.Visibility test = pass % 3 == 0 ? null : (a, b, c, d, e, f) -> Math.floorMod(a >> 7, 2) != parity || Math.floorMod(c >> 7, 3) != 0;
+            o = VesperTerrainPlan.planOrdered(n, list, test, token);
+            var base = o.base();
+            boolean[] kept = new boolean[n];
+            for (int k : base.keep()) kept[k] = true;
+            check(kept[0] && o.order().length > 0 && o.order()[0] == 0 && o.segments().get(0).region() == -1, "position 0 first, vanilla");
+            for (int k = 1; k < o.order().length; k++) check(o.order()[k] > o.order()[k - 1], "vanilla order kept");
+            Set<Integer> inOrder = new HashSet<>();
+            for (int p : o.order()) inOrder.add(p);
+            Set<Long> drawnKeys = new HashSet<>();
+            for (var r : base.regions()) drawnKeys.add(r.key());
+            for (int p = 0; p < n; p++) {
+                if (inOrder.contains(p)) continue;
+                var c = byPos.get(p);
+                check(!kept[p] && c != null && !drawnKeys.contains(c.place().region()), "only culled-region sections leave the order");
+                culledSeen++;
+            }
+            int next = 0, vesper = 0, vanilla = 0;
+            VesperTerrainPlan.Segment previous = null;
+            for (var s : o.segments()) {
+                check(s.first() == next && s.length() > 0, "segments tile the order");
+                next += s.length();
+                if (previous != null)
+                    check(previous.region() != s.region() || s.region() >= 0 && previous.length() == TerrainBatch.LIMIT, "stretches maximal");
+                if (previous != null && previous.region() == s.region()) splitsSeen++;
+                if (s.region() < 0) {
+                    vanilla++;
+                    for (int k = s.first(); k < s.first() + s.length(); k++)
+                        check(kept[o.order()[k]] && o.counts()[k] == 0 && o.bases()[k] == 0 && o.indexBytes()[k] == 0, "vanilla segment holds kept sections");
+                } else {
+                    vesper++;
+                    check(s.length() <= TerrainBatch.LIMIT, "segment within the batch limit");
+                    var region = base.regions().get(s.region());
+                    for (int k = s.first(); k < s.first() + s.length(); k++) {
+                        int p = o.order()[k];
+                        var c = byPos.get(p);
+                        check(!kept[p] && c != null && c.place().region() == region.key(), "region segment holds its own taken sections");
+                        check(o.counts()[k] == c.count() && o.bases()[k] == c.baseVertex() && o.indexBytes()[k] == c.indexByte(), "draw arrays aligned");
+                        check(region.x() + c.place().dx() == c.x() && region.y() + c.place().dy() == c.y()
+                                && region.z() + c.place().dz() == c.z(), "position preserved");
+                    }
+                }
+                previous = s;
+            }
+            check(next == o.order().length && vesper == o.vesperSegments() && vanilla == o.vanillaSegments(), "segment totals");
+            check(base.keep().length + base.taken() == n, "counts add up");
+        }
+        check(culledSeen > 0 && splitsSeen > 0, "culling and batch splits exercised");
+
+        // Why regions are not re-sorted by center (evidence, plain geometry): camera at the origin, region A = x,z in
+        // [0,128), region B = x in [128,256), z in [0,128). A's center is nearer, yet A's corner section (x 112..128,
+        // z 112..128) is farther than B's near section (x 128..144, z 0..16). Back-to-front blending needs the A section
+        // first; a region-center sort would draw B (farther center) first and blend the two in the wrong order.
+        double aCenter = Math.hypot(64, 64), bCenter = Math.hypot(192, 64);
+        double aSection = Math.hypot(120, 120), bSection = Math.hypot(136, 8);
+        check(aCenter < bCenter && aSection > bSection, "region-center sort reorders interleaved sections");
+    }
+
+    /** Scripted OrderedGpu: refuse the k-th setup, report an error on the k-th check, throw on the k-th multi-draw. */
+    private static final class OrderedRecorder extends Recorder implements VesperTerrainPlan.OrderedGpu {
+        int setups, errors, draws, refuseSetupAt = -1, errorAt = -1, throwAt = -1;
+        @Override public boolean setup() { calls.add("setup"); return ++setups != refuseSetupAt; }
+        @Override public int error() { calls.add("error"); return ++errors == errorAt ? 0x502 : 0; }
+        @Override public void multiDraw(int first, int length) {
+            calls.add("draw " + first + "+" + length);
+            if (++draws == throwAt) throw new IllegalStateException("boom");
+        }
+        public void vanilla(int first, int length) { calls.add("vanilla " + first + "+" + length); }
+    }
+
+    /**
+     * Translucent submission walks the segments in order; a failing region segment and every later one are drawn by
+     * vanilla in place, so each section is drawn exactly once and the order never changes.
+     */
+    private static void orderedSubmission() {
+        Object matrix = new Object(), token = new Object();
+        var o = VesperTerrainPlan.planOrdered(9, aabbaa(matrix, 1f), null, token);
+        List<String> region0 = List.of("clear", "uniform 0", "setup", "vao", "ibo");
+        var gpu = new OrderedRecorder();
+        var drawn = VesperTerrainPlan.drawOrdered(o, gpu, true);
+        List<String> expected = new ArrayList<>(List.of("vanilla 0+1"));
+        expected.addAll(region0); expected.addAll(List.of("draw 1+2", "error"));
+        expected.addAll(List.of("clear", "uniform 1", "setup", "vao", "ibo", "draw 3+1", "error", "vanilla 4+1"));
+        expected.addAll(List.of("clear", "uniform 1", "setup", "vao", "ibo", "draw 5+2", "error"));
+        expected.addAll(region0); expected.addAll(List.of("draw 7+2", "error"));
+        check(gpu.calls.equals(expected), "ordered submission " + gpu.calls);
+        check(drawn.draws() == 4 && drawn.vanillaCalls() == 2 && drawn.failure() == null, "ordered counts " + drawn);
+        // Refused setup on the second region segment: it and every later region segment go to vanilla, in place.
+        gpu = new OrderedRecorder();
+        gpu.refuseSetupAt = 2;
+        drawn = VesperTerrainPlan.drawOrdered(o, gpu, true);
+        expected = new ArrayList<>(List.of("vanilla 0+1"));
+        expected.addAll(region0); expected.addAll(List.of("draw 1+2", "error", "clear", "uniform 1", "setup",
+                "vanilla 3+1", "vanilla 4+1", "vanilla 5+2", "vanilla 7+2"));
+        check(gpu.calls.equals(expected), "refused setup " + gpu.calls);
+        check(drawn.draws() == 1 && drawn.vanillaCalls() == 5 && drawn.failure().contains("refused"), "refused counts " + drawn);
+        // GL error after the first region draw: GL ignored that draw, so vanilla draws those sections in place.
+        gpu = new OrderedRecorder();
+        gpu.errorAt = 1;
+        drawn = VesperTerrainPlan.drawOrdered(o, gpu, true);
+        expected = new ArrayList<>(List.of("vanilla 0+1"));
+        expected.addAll(region0); expected.addAll(List.of("draw 1+2", "error",
+                "vanilla 1+2", "vanilla 3+1", "vanilla 4+1", "vanilla 5+2", "vanilla 7+2"));
+        check(gpu.calls.equals(expected), "GL error " + gpu.calls);
+        check(drawn.draws() == 0 && drawn.vanillaCalls() == 6 && drawn.failure().contains("0x502"), "GL error counts " + drawn);
+        // An exception (no GL checks after the check frames): same in-place fallback, no error queries.
+        gpu = new OrderedRecorder();
+        gpu.throwAt = 2;
+        drawn = VesperTerrainPlan.drawOrdered(o, gpu, false);
+        check(gpu.calls.equals(List.of("vanilla 0+1", "uniform 0", "setup", "vao", "ibo", "draw 1+2",
+                "uniform 1", "setup", "vao", "ibo", "draw 3+1", "vanilla 3+1", "vanilla 4+1", "vanilla 5+2", "vanilla 7+2")), "exception " + gpu.calls);
+        check(drawn.draws() == 1 && drawn.failure().contains("boom"), "exception counts " + drawn);
+        // Randomised: with a refusal at any segment, the issued draws and vanilla calls tile the order exactly once.
+        Random random = new Random(1652);
+        for (int pass = 0; pass < 200; pass++) {
+            int n = 2 + random.nextInt(400);
+            List<VesperTerrainPlan.Candidate> list = new ArrayList<>();
+            int sx = 0, sz = 0;
+            for (int p = 1; p < n; p++) {
+                if (random.nextInt(4) == 0) { sx += random.nextInt(9) - 4; sz += random.nextInt(9) - 4; }
+                if (random.nextInt(6) != 0) list.add(tcand(p, sx, 0, sz, 1f, matrix));
+            }
+            o = VesperTerrainPlan.planOrdered(n, list, null, token);
+            gpu = new OrderedRecorder();
+            gpu.refuseSetupAt = random.nextInt(o.vesperSegments() + 2);
+            drawn = VesperTerrainPlan.drawOrdered(o, gpu, random.nextBoolean());
+            int next = 0;
+            for (String c : gpu.calls) {
+                if (!c.startsWith("draw ") && !c.startsWith("vanilla ")) continue;
+                String[] range = c.substring(c.indexOf(' ') + 1).split("\\+");
+                check(Integer.parseInt(range[0]) == next, "drawn once, in order: " + c);
+                next += Integer.parseInt(range[1]);
+            }
+            check(next == o.order().length, "every ordered section drawn");
+            check((drawn.failure() == null) == (gpu.refuseSetupAt < 1 || gpu.refuseSetupAt > o.vesperSegments()), "failure iff refused");
+        }
     }
 
     public static void main(String[] args) {
