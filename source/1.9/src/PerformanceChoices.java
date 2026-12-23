@@ -378,7 +378,9 @@ final class PerformanceChoices {
      * summary: what was turned on, what was turned off, what failed, and how to undo.
      */
     static void install(Vesper app,Engine.Profile profile,List<Engine.Mod> picks,int tuning,String preset,List<String> turnedOff,List<String> notes,RestorePoints.Point point){
-        if(picks.isEmpty()&&tuning==0&&preset==null&&turnedOff.isEmpty())return;
+        // Preset options always come with a restore point; the Performance page's single mods do not.
+        var runPoint=point!=null?ModManager.RunPoint.PRESET_CHANGE:ModManager.RunPoint.PROFILE_CHANGE;
+        if(picks.isEmpty()&&tuning==0&&preset==null&&turnedOff.isEmpty()){app.checkMods(profile,runPoint,"Options saved for the next launch.");return;}
         app.work("Checking compatible performance mods…",update->{
             var issues=new ArrayList<String>();var enabled=new ArrayList<String>();
             for(var m:picks){
@@ -399,7 +401,7 @@ final class PerformanceChoices {
                 SwingUtilities.invokeLater(()->JOptionPane.showMessageDialog(app,text,preset!=null?preset:"Performance mod results",
                     issues.isEmpty()?JOptionPane.INFORMATION_MESSAGE:JOptionPane.WARNING_MESSAGE));
             }
-            return result.strip();
+            return ModManager.auto(app.e,profile,runPoint).after(result.strip());
         });
     }
     static String summary(String preset,List<String> enabled,List<String> turnedOff,List<String> issues,String rendering,List<String> notes,RestorePoints.Point point){

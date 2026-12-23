@@ -82,13 +82,13 @@ class BoosterTest {
         jar(cm.resolve("c2me-0.3.6.jar"),"c2me","0.3.6.0.0");
         jar(cm.resolve("c2me-0.4.0.jar"),"c2me","0.4.0-alpha.0.28");
         jar(cm.resolve("sodium.jar"),"sodium","0.8.12");
-        var cleaned=Compatibility.resolveDuplicates(engine,custom);
-        check(cleaned.size()==2,"two mods cleaned: "+cleaned);
+        var cleaned=ModManager.auto(engine,custom,ModManager.RunPoint.PRE_LAUNCH);
+        check(cleaned.changed()&&ModActions.history(custom).getFirst().steps()==2,"two mods cleaned: "+cleaned);
         check(Files.exists(cm.resolve("fabric-api-0.141.7.jar"))&&!Files.exists(cm.resolve("fabric-api-0.141.6.jar")),"newest fabric-api kept");
         check(Files.exists(cm.resolve("c2me-0.4.0.jar"))&&!Files.exists(cm.resolve("c2me-0.3.6.jar")),"newest c2me kept");
         check(Files.exists(cm.resolve("sodium.jar")),"single copies untouched");
-        try(var moved=Files.walk(custom.dir().resolve("duplicate-mods"))){check(moved.filter(f->f.toString().endsWith(".jar")).count()==2,"extras kept in duplicate-mods");}
-        check(Compatibility.resolveDuplicates(engine,custom).isEmpty(),"second run finds nothing");
+        try(var moved=Files.walk(custom.dir().resolve("disabled-mods"))){check(moved.filter(f->f.toString().endsWith(".jar")).count()==2,"extras kept in disabled-mods");}
+        check(ModManager.auto(engine,custom,ModManager.RunPoint.PRE_LAUNCH).equals(new ModManager.Notice("",false)),"second run finds nothing");
         // Windows' "in use" error counts as locked; a missing file does not.
         check(ModFiles.locked(new java.nio.file.FileSystemException("a.jar",null,"The process cannot access the file because it is being used by another process")),"in-use is locked");
         check(!ModFiles.locked(new java.nio.file.NoSuchFileException("a.jar")),"missing is not locked");

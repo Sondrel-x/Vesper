@@ -38,6 +38,40 @@ final class ModManager {
         var after=check(e,p,point);
         return new Report(point,after.scan(),after.plan(),receipt);
     }
+    /** What a run point tells the player. changed: files or switches were changed, so the page needs a refresh. */
+    record Notice(String text,boolean changed){
+        String after(String lead){return text.isEmpty()?lead:lead.isEmpty()?text:lead+" "+text;}
+    }
+    /**
+     * The run point as the launcher calls it (import, content switch, preset options, launch). A failed check never
+     * fails the import or change it follows; before a launch, Compatibility.inspect still stops an unusable set.
+     */
+    static Notice auto(Engine e,Engine.Profile p,RunPoint point){
+        // A crash search (Bisect) switches mods itself and must not be disturbed.
+        if(!"Fabric".equals(p.loader())||Bisect.running(p))return new Notice("",false);
+        try{return notice(run(e,p,point));}
+        catch(IOException|RuntimeException ex){return new Notice("The mod check could not finish: "+(ex.getMessage()==null?ex.toString():ex.getMessage()),true);}
+    }
+    static Notice notice(Report r){
+        var parts=new ArrayList<String>();
+        var done=r.applied()==null?List.<String>of():r.applied().done();
+        if(!done.isEmpty())parts.add("Mod clean-up, nothing deleted: "+String.join("; ",done.subList(0,Math.min(3,done.size())))+(done.size()>3?" and "+(done.size()-3)+" more":"")+".");
+        if(r.applied()!=null&&!r.applied().skipped().isEmpty())parts.add("Not changed: "+String.join("; ",r.applied().skipped())+".");
+        var confirmed=r.plan().labelled(ConflictResolver.Label.CONFIRMED);
+        // Before a launch the compatibility dialog lists these.
+        if(r.point()!=RunPoint.PRE_LAUNCH&&!confirmed.isEmpty())
+            parts.add((confirmed.size()==1?"1 mod problem":confirmed.size()+" mod problems")+" to look at: "+confirmed.getFirst().reason());
+        return new Notice(String.join(" ",parts),!done.isEmpty());
+    }
+    /** The player pressed Auto-fix: settle every duplicate, also those a run point leaves for the player. One undo entry. */
+    static List<String> resolveDuplicates(Engine e,Engine.Profile p)throws IOException{
+        var actions=check(e,p,RunPoint.PRE_LAUNCH).plan().findings().stream()
+            .filter(f->f.kind()==ConflictResolver.Kind.DUPLICATE&&f.label()==ConflictResolver.Label.CONFIRMED).flatMap(f->f.actions().stream()).toList();
+        if(actions.isEmpty())return List.of();
+        var receipt=ModActions.apply(p,actions,"Auto-fix: duplicate mods");
+        if(!receipt.skipped().isEmpty())throw new IOException("Could not turn off every duplicate mod. "+String.join("\n",receipt.skipped()));
+        return receipt.done();
+    }
     /** Apply actions the player picked in the UI (one undo entry). */
     static ModActions.Receipt apply(Engine.Profile p,List<ConflictResolver.Action> picked)throws IOException{
         return ModActions.apply(p,picked,"Mod fixes you chose");

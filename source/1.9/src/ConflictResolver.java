@@ -7,8 +7,9 @@ import net.fabricmc.loader.api.metadata.version.VersionPredicate;
  * Vesper 2.2 mod management, part 1: turns a {@link ModScanner.Scan} into findings and a reversible action plan.
  * Pure (no files, no network). Every finding is labelled CONFIRMED (Fabric will refuse to start, or the jar
  * cannot load), SUSPECTED (declared or likely trouble, the game may still start) or REDUNDANT (two mods do the
- * same job), with a reason a player can read. Actions marked safe lose nothing (a second copy of the same mod,
- * a jar for another loader) and may be applied without asking; everything else waits for the player.
+ * same job), with a reason a player can read. Actions marked safe lose nothing (a second copy of the same mod when
+ * the kept one satisfies every other mod, a jar for another loader) and may be applied without asking; everything
+ * else waits for the player.
  */
 final class ConflictResolver {
     enum Label{CONFIRMED,SUSPECTED,REDUNDANT}
@@ -60,7 +61,10 @@ final class ConflictResolver {
     static final class Index{
         final Map<String,List<Provider>> ids=new HashMap<>();
         void put(String id,String version,ModScanner.Entry from){if(id!=null&&!id.isEmpty())ids.computeIfAbsent(id,k->new ArrayList<>()).add(new Provider(version,from));}
+        /** A preset mod is not downloaded yet, so the libraries inside it (Fabric API's modules) are not known. */
+        boolean incomplete;
         void add(ModScanner.ModInfo m,ModScanner.Entry from){
+            if(from.source()==ModScanner.Source.PENDING)incomplete=true;
             put(m.id(),m.version(),from);
             for(String alias:m.provides())put(alias,m.version(),from);
             for(var n:m.nested())if(n.clientSide())add(n,from);
@@ -110,25 +114,38 @@ final class ConflictResolver {
         var all=index(live,ctx);
         var byId=new LinkedHashMap<String,List<ModScanner.Entry>>();
         for(var e:live)byId.computeIfAbsent(e.id(),k->new ArrayList<>()).add(e);
+        var groups=new LinkedHashMap<String,List<Ranked>>();
         for(var group:byId.entrySet()){
             if(group.getValue().size()<2)continue;
             var ranked=rank(group.getValue(),ctx,all,live);
-            var keep=ranked.getFirst().entry();
-            String why=why(ranked,ctx);
+            groups.put(group.getKey(),ranked);
+            for(var r:ranked.subList(1,ranked.size()))dropped.add(r.entry().file());
+        }
+        live.removeIf(e->dropped.contains(e.file()));
+        var idx=index(live,ctx);
+        // Only now is the resulting set known. An extra copy goes without asking only if the kept copy is proven to
+        // work in that set, and never when that would switch off the preset's own copy unless the player chose so.
+        for(var group:groups.entrySet()){
+            var ranked=group.getValue();var keep=ranked.getFirst().entry();
+            boolean chosen=ranked.getFirst().score()[0]==1;
+            var groupFiles=new HashSet<String>();for(var r:ranked)groupFiles.add(r.entry().file());
+            var fit=fit(keep,groupFiles,all,idx,live,true);
+            var blockers=new ArrayList<String>(fit.others());blockers.addAll(fit.own());
             var actions=new ArrayList<Action>();var files=new ArrayList<String>();var versions=new ArrayList<String>();
             for(var r:ranked){files.add(r.entry().file());versions.add(r.entry().version());}
             for(var r:ranked.subList(1,ranked.size())){
-                dropped.add(r.entry().file());
-                if(r.entry().source()!=ModScanner.Source.VESPER)actions.add(drop(r.entry(),true,"another copy of "+group.getKey()+" ("+keep.version()+" is kept)"));
+                var e=r.entry();
+                if(e.source()==ModScanner.Source.VESPER)continue;
+                if(e.vesperManaged()&&!chosen)blockers.add("it replaces the preset's "+e.file());
+                actions.add(drop(e,blockers.isEmpty(),"another copy of "+group.getKey()+" ("+keep.version()+" is kept)"));
             }
             kept.put(group.getKey(),keep.file());
             findings.add(new Finding(Kind.DUPLICATE,Label.CONFIRMED,group.getKey(),List.copyOf(files),
-                files.size()+" copies of "+group.getKey()+" ("+String.join(", ",versions)+"): Fabric will not start with more than one. Vesper keeps "
-                    +keep.version()+" ("+keep.file()+") because "+why+".",List.copyOf(actions)));
+                files.size()+" copies of "+group.getKey()+" ("+String.join(", ",versions)+"): Fabric will not start with more than one. Vesper "
+                    +(blockers.isEmpty()?"keeps ":"suggests keeping ")+keep.version()+" ("+keep.file()+") because "+why(ranked,ctx)+"."
+                    +(blockers.isEmpty()?"":" It asks first: "+String.join("; ",blockers)+"."),List.copyOf(actions)));
         }
-        live.removeIf(e->dropped.contains(e.file()));
         // A fork that provides another mod's id is also a second copy of it, but forks differ: suspected only.
-        var idx=index(live,ctx);
         var reportedPairs=new HashSet<String>();
         for(var e:live)for(String alias:e.mod().provides()){
             for(var other:live){
@@ -272,7 +289,8 @@ final class ConflictResolver {
             Boolean ok=matches(p.version(),spec);
             if(ok==null)unknown=true;else if(ok)return Need.OK;
         }
-        return !any?Need.MISSING:unknown?Need.UNKNOWN:Need.OUTDATED;
+        if(!any)return idx.incomplete?Need.UNKNOWN:Need.MISSING;
+        return unknown?Need.UNKNOWN:Need.OUTDATED;
     }
     /** Fabric's version predicate test. Null when the version or the predicate cannot be parsed (never reported as broken). */
     static Boolean matches(String version,JsonElement spec){
@@ -319,46 +337,29 @@ final class ConflictResolver {
 
     /**
      * Which copy of a mod to keep. Not simply the newest: in order, the player's per-profile choice, Vesper's own
-     * HUD, a copy that fits this Minecraft / Fabric Loader / Java, the version the preset pins, the copy that
-     * satisfies the other mods' dependency ranges (and that none of them breaks), the copy whose own dependencies
-     * are installed, then the newest version and the original (not "(1)") file name.
+     * HUD, a copy that fits this Minecraft / Fabric Loader / Java, the copy that satisfies the other mods'
+     * dependency ranges (and that none of them breaks), the copy whose own requirements are met, the version the
+     * preset pins, then the newest version and the original (not "(1)") file name. The pin comes after the
+     * requirements: a pinned copy another mod refuses would only stop Fabric from starting.
      */
     record Ranked(ModScanner.Entry entry,int[] score){}
     static final String[] WHY={"you chose it for this profile","it is Vesper's own","it is made for this Minecraft, Fabric Loader and Java",
-        "it is the version Vesper's preset pins","it is what the other mods require","its own dependencies are installed"};
+        "it is what the other mods require","its own requirements are met","it is the version Vesper's preset pins"};
     static List<Ranked> rank(List<ModScanner.Entry> group,ModScanner.Context ctx,Index idx,List<ModScanner.Entry> live){
         var groupFiles=new HashSet<String>();for(var e:group)groupFiles.add(e.file());
+        // A mod that cannot load here (made for another Minecraft) has no say in which copy is right.
+        var voters=live.stream().filter(d->fitsGame(d.mod(),idx)).toList();
         var out=new ArrayList<Ranked>();
         for(var c:group){
             var m=c.mod();int[] s=new int[6];
+            var fit=fit(c,groupFiles,idx,idx,voters,false);
+            String pin=ctx.presetPins.get(m.id());
             s[0]=c.file().equals(ctx.choices.getProperty("keep."+m.id()))?1:0;
             s[1]=c.source()==ModScanner.Source.VESPER?1:0;
-            int fits=1;
-            for(var dep:m.depends().entrySet())if(dep.getKey().equals("minecraft")||dep.getKey().equals("java")||LOADER_IDS.contains(dep.getKey()))
-                if(need(idx,dep.getKey(),dep.getValue(),groupFiles)==Need.OUTDATED)fits=0;
-            s[2]=fits;
-            String pin=ctx.presetPins.get(m.id());
-            s[3]=(pin!=null&&pin.equals(m.version()))||c.vesperManaged()?1:0;
-            int wanted=0;
-            for(var d:live){
-                if(groupFiles.contains(d.file()))continue;
-                for(var dep:d.mod().depends().entrySet())if(dep.getKey().equals(m.id())||m.provides().contains(dep.getKey())){
-                    Boolean ok=matches(m.version(),dep.getValue());if(ok!=null)wanted+=ok?1:-1;
-                }
-                var br=d.mod().breaks().get(m.id());
-                if(br!=null&&Boolean.TRUE.equals(matches(m.version(),br)))wanted-=2;
-            }
-            s[4]=wanted;
-            int missing=0;
-            for(var dep:m.depends().entrySet()){
-                Need n=need(idx,dep.getKey(),dep.getValue(),groupFiles);
-                // A dependency the copy bundles itself is satisfied by that copy.
-                if(n==Need.MISSING||n==Need.OUTDATED){
-                    boolean own=false;for(var p:idx.get(dep.getKey()))if(p.entry()==c&&Boolean.TRUE.equals(matches(p.version(),dep.getValue())))own=true;
-                    if(!own)missing++;
-                }
-            }
-            s[5]=-missing;
+            s[2]=fitsGame(m,idx)?1:0;
+            s[3]=-fit.others().size();
+            s[4]=-fit.own().size();
+            s[5]=(pin!=null&&pin.equals(m.version()))||c.vesperManaged()?1:0;
             out.add(new Ranked(c,s));
         }
         out.sort((a,b)->{
@@ -369,6 +370,41 @@ final class ConflictResolver {
             return copy!=0?copy:a.entry().file().compareTo(b.entry().file());
         });
         return out;
+    }
+    static boolean fitsGame(ModScanner.ModInfo m,Index idx){
+        for(var dep:m.depends().entrySet())if(dep.getKey().equals("minecraft")||dep.getKey().equals("java")||LOADER_IDS.contains(dep.getKey()))
+            if(need(idx,dep.getKey(),dep.getValue(),Set.of())==Need.OUTDATED)return false;
+        return true;
+    }
+    /** What would stop Fabric from starting if c were the only copy left: what other mods demand, and c's own demands. */
+    record Fit(List<String> others,List<String> own){}
+    /**
+     * groupFiles: all copies of the mod. all: an index that still includes them. idx/live: the set to test against.
+     * strict: a demand on this mod that cannot be checked counts as a problem too.
+     */
+    static Fit fit(ModScanner.Entry c,Set<String> groupFiles,Index all,Index idx,List<ModScanner.Entry> live,boolean strict){
+        var others=new ArrayList<String>();var own=new ArrayList<String>();
+        var gone=new HashSet<>(groupFiles);gone.remove(c.file());
+        for(var d:live){
+            if(groupFiles.contains(d.file()))continue;
+            for(var dep:d.mod().depends().entrySet()){
+                // Only demands one of the copies can meet (by id, alias or bundled library) depend on this choice.
+                if(all.get(dep.getKey()).stream().noneMatch(p->p.entry()!=null&&groupFiles.contains(p.entry().file())))continue;
+                Need n=need(idx,dep.getKey(),dep.getValue(),gone);
+                if(n==Need.MISSING||n==Need.OUTDATED||strict&&n==Need.UNKNOWN)others.add(d.id()+" needs "+dep.getKey()+" "+spec(dep.getValue()));
+            }
+            for(var br:d.mod().breaks().entrySet())
+                if(idx.get(br.getKey()).stream().anyMatch(p->p.entry()==c&&Boolean.TRUE.equals(matches(p.version(),br.getValue()))))
+                    others.add(d.id()+" refuses to run with "+br.getKey()+" "+spec(br.getValue()));
+        }
+        for(var dep:c.mod().depends().entrySet()){
+            Need n=need(idx,dep.getKey(),dep.getValue(),gone);
+            if(n==Need.MISSING||n==Need.OUTDATED)own.add(c.file()+" needs "+dep.getKey()+" "+spec(dep.getValue()));
+        }
+        for(var br:c.mod().breaks().entrySet())
+            if(idx.get(br.getKey()).stream().anyMatch(p->p.entry()!=c&&(p.entry()==null||!groupFiles.contains(p.entry().file()))&&Boolean.TRUE.equals(matches(p.version(),br.getValue()))))
+                own.add(c.file()+" refuses to run with "+br.getKey()+" "+spec(br.getValue()));
+        return new Fit(others,own);
     }
     static String why(List<Ranked> ranked,ModScanner.Context ctx){
         var a=ranked.get(0);var b=ranked.get(1);

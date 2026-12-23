@@ -120,61 +120,10 @@ final class Compatibility {
         }
         return new Result(issues,files,warnings);
     }
-    /**
-     * When two or more active jars are the same mod (an old version left beside a new
-     * one), keep one and move the others to duplicate-mods/<time>/ in the profile. Never
-     * deletes. Keeps the copy Vesper's current preset wants, else the newest version.
-     * Returns a line per mod that was cleaned up.
-     */
-    static List<String> resolveDuplicates(Engine engine,Engine.Profile p)throws Exception{
-        var out=new ArrayList<String>();
-        Path mods=p.game().resolve("mods");
-        if(!p.loader().equals("Fabric")||!Files.isDirectory(mods))return out;
-        var controls=Engine.read(Content.stateFile(p));
-        var groups=new TreeMap<String,List<Mod>>();
-        try(var paths=Files.list(mods)){
-            for(Path path:paths.filter(Files::isRegularFile).filter(f->f.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar")).sorted().toList()){
-                String name=path.getFileName().toString();
-                if(p.hud()&&(ProfileUpgrade.isHud(name)||!Content.active(controls,name)))continue;
-                for(var m:read(path))if(!m.nested())groups.computeIfAbsent(m.id(),k->new ArrayList<>()).add(m);
-            }
-        }
-        var wanted=new HashSet<String>();
-        if(!p.kind().equals("Custom"))try{for(var m:engine.chosen(p,engine.extras(p)))wanted.add(m.file());}catch(IOException ignored){}
-        Path backup=null;
-        var verifiedFile=p.dir().resolve("verified-mods.properties");var verified=Engine.read(verifiedFile);boolean verifiedChanged=false,controlsChanged=false;
-        for(var entry:groups.entrySet()){
-            var copies=entry.getValue();
-            if(copies.size()<2)continue;
-            Mod keep=copies.stream().filter(m->wanted.contains(m.jar().getFileName().toString())).findFirst()
-                .orElseGet(()->copies.stream().max((a,b)->compareVersions(a.version(),b.version())).orElseThrow());
-            var moved=new ArrayList<String>();
-            for(var m:copies){
-                if(m==keep||!Files.exists(m.jar()))continue;
-                if(backup==null)backup=Files.createDirectories(p.dir().resolve("duplicate-mods").resolve(java.time.LocalDateTime.now().withNano(0).toString().replace(':','-')));
-                String name=m.jar().getFileName().toString();
-                if(ModFiles.move(m.jar(),backup.resolve(name))){
-                    if(verified.remove(name)!=null)verifiedChanged=true;
-                    moved.add(m.version());
-                }else if(p.hud()){
-                    // Locked by a running game: leave it out of this launch and try again next time.
-                    controls.setProperty("mods/"+name,ModFiles.LOCKED);controlsChanged=true;
-                    moved.add(m.version()+" (left out: in use)");
-                }else throw new IOException(ModFiles.stillRunning(name));
-            }
-            if(!moved.isEmpty())out.add(entry.getKey()+": kept "+keep.version()+", moved "+String.join(", ",moved));
-        }
-        if(verifiedChanged)Engine.save(verifiedFile,verified);
-        if(controlsChanged)Engine.save(Content.stateFile(p),controls);
-        return out;
-    }
-    static int compareVersions(String a,String b){
-        try{return Version.parse(a).compareTo(Version.parse(b));}
-        catch(Exception ex){return a.compareTo(b);}
-    }
     static void check(Engine engine,Engine.Profile profile,Consumer<String> progress)throws Exception{
-        var cleaned=resolveDuplicates(engine,profile);
-        if(!cleaned.isEmpty())progress.accept("Removed "+cleaned.size()+(cleaned.size()==1?" duplicate mod":" duplicate mods")+" (kept the right version; extras moved to duplicate-mods)");
+        // Duplicates with a proven right copy and jars for other loaders go to disabled-mods (undoable); the rest is asked below.
+        var cleaned=ModManager.auto(engine,profile,ModManager.RunPoint.PRE_LAUNCH);
+        if(!cleaned.text().isEmpty())progress.accept(cleaned.text());
         var bundled=loaderMods(engine,profile);Result r=inspect(profile,bundled);if(!r.warnings.isEmpty()){
             boolean[] proceed={false};
             SwingUtilities.invokeAndWait(()->proceed[0]=PerformanceWarnings.confirm(null,r.warnings));
@@ -210,7 +159,7 @@ final class Compatibility {
     static void repair(Engine engine,Engine.Profile p,Consumer<String> progress,List<Mod> bundled)throws Exception{
         Path stage=Files.createTempDirectory(p.dir(),"repair-");
         try{
-            resolveDuplicates(engine,p);
+            ModManager.resolveDuplicates(engine,p);
             var current=snapshot(p,stage.resolve("start"));Result before=inspect(current,bundled);
             var tried=new HashSet<String>();int attempts=0;
             while(!before.issues.isEmpty()){

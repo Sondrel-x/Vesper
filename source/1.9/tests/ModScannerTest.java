@@ -58,6 +58,10 @@ class ModScannerTest {
             disabledPresetMods(root);
             updatedDependencies(root);
             overlapsAndEngine(root);
+            conflictingPin(root);
+            interruptedChanges(root);
+            undoRetry(root);
+            runPoints(root);
         }finally{
             try(var walk=Files.walk(root)){for(Path f:walk.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(f);}
         }
@@ -285,6 +289,178 @@ class ModScannerTest {
         put(mods(p),"xaeroworldmap-1.48.0.jar",mod("xaeroworldmap","1.48.0",j("'breaks':{'xaerominimap':'<26.4.0'}")));
         plan=analyze(p,ctx());
         check(plan.clean(),"after updating the library and the map, nothing is left:"+dump(plan));
+    }
+
+    static final String API7="fabric-api-0.141.7+1.21.11.jar",API9="fabric-api-0.141.9+1.21.11.jar";
+    /** The preset pins a version another mod refuses: nothing may be switched off without asking. */
+    static void conflictingPin(Path root)throws Exception{
+        var p=profile(root,"pin");
+        put(mods(p),API7,mod("fabric-api","0.141.7+1.21.11",""));
+        put(mods(p),API9,mod("fabric-api","0.141.9+1.21.11",""));
+        put(mods(p),"addon.jar",mod("addon","1.0",j("'depends':{'fabric-api':'>=0.141.8'}")));
+        var c=ctx();c.preset=true;c.presetFiles.add(API7);c.presetPins.put("fabric-api","0.141.7+1.21.11");
+        var plan=analyze(p,c);
+        check(plan.safeActions().isEmpty(),"a pin that breaks addon is never resolved automatically:"+dump(plan));
+        check(API9.equals(plan.kept().get("fabric-api")),"the copy addon can use is suggested:"+dump(plan));
+        var dup=only(plan,"DUPLICATE");
+        check(dup.reason().contains("suggests")&&dup.reason().contains("preset's "+API7),"the reason says why it asks: "+dup.reason());
+        check(dup.actions().size()==1&&dup.actions().getFirst().type()==ConflictResolver.ActionType.KEEP_OFF&&!dup.actions().getFirst().safe(),"offered with a click: "+dup);
+        // Once the player chose that copy, it is applied.
+        c.choices.setProperty("keep.fabric-api",API9);
+        check(analyze(p,c).safeActions().size()==1,"the player's compatible choice is applied:"+dump(analyze(p,c)));
+        // ... but not a choice that cannot start.
+        c.choices.setProperty("keep.fabric-api",API7);
+        plan=analyze(p,c);
+        check(plan.safeActions().isEmpty()&&only(plan,"DUPLICATE").reason().contains("addon needs fabric-api >=0.141.8"),"an incompatible choice waits:"+dump(plan));
+        c.choices.clear();
+        // Another mod that breaks the pinned version counts the same way.
+        put(mods(p),"addon.jar",mod("addon","1.0",j("'breaks':{'fabric-api':'<0.141.8'}")));
+        check(analyze(p,c).safeActions().isEmpty(),"a pin addon breaks with is not automatic either:"+dump(analyze(p,c)));
+        // The pin works for everyone: the extra copy goes by itself, as before.
+        put(mods(p),"addon.jar",mod("addon","1.0",j("'depends':{'fabric-api':'>=0.141.0'}")));
+        plan=analyze(p,c);
+        check(API7.equals(plan.kept().get("fabric-api"))&&plan.safeActions().size()==1&&plan.safeActions().getFirst().file().equals(API9),"a compatible pin is kept:"+dump(plan));
+
+        // No copy suits both mods: keep hands off.
+        var q=profile(root,"pin-none");
+        put(mods(q),API7,mod("fabric-api","0.141.7+1.21.11",""));
+        put(mods(q),API9,mod("fabric-api","0.141.9+1.21.11",""));
+        put(mods(q),"old.jar",mod("old","1.0",j("'depends':{'fabric-api':'<0.141.8'}")));
+        put(mods(q),"new.jar",mod("new","1.0",j("'depends':{'fabric-api':'>=0.141.8'}")));
+        check(analyze(q,ctx()).safeActions().isEmpty(),"no copy suits both:"+dump(analyze(q,ctx())));
+
+        // A library only the dropped copy bundles is a dependency too.
+        var n=profile(root,"pin-nested");
+        put(mods(n),"lib-1.jar",jar(meta("lib","1.0.0",j("'jars':[{'file':'m.jar'}]")),Map.of("m.jar",mod("lib-module","1.0.0",""))));
+        put(mods(n),"lib-2.jar",mod("lib","2.0.0",""));
+        put(mods(n),"user.jar",mod("user","1.0",j("'depends':{'lib-module':'*'}")));
+        plan=analyze(n,ctx());
+        check("lib-1.jar".equals(plan.kept().get("lib")),"the copy that bundles lib-module is kept, not the newest:"+dump(plan));
+
+        // A preset Fabric API that is not downloaded yet has unread modules: say nothing instead of "missing".
+        var w=profile(root,"pin-pending");
+        put(mods(w),"user.jar",mod("user","1.0",j("'depends':{'fabric-rendering-v1':'*'}")));
+        var wc=ctx();wc.preset=true;wc.presetFiles.add(API7);
+        wc.pending.put(API7,new ModScanner.ModInfo("fabric-api","0.141.7+1.21.11",Set.of(),Map.of(),Map.of(),Map.of(),"*",List.of()));
+        check(analyze(w,wc).clean(),"modules of a pending mod are not reported missing:"+dump(analyze(w,wc)));
+    }
+
+    /** Stands for the process being killed: an Error, so no clean-up code in ModActions runs. */
+    static final class Killed extends Error{}
+    static ModActions.Probe killAt(String phase,int step){return (at,i)->{if(at.equals(phase)&&i==step)throw new Killed();};}
+    static ConflictResolver.Action park(String file){return new ConflictResolver.Action(ConflictResolver.ActionType.PARK,file,"x",true,"test");}
+    static ConflictResolver.Action keepOff(String file){return new ConflictResolver.Action(ConflictResolver.ActionType.KEEP_OFF,file,"x",true,"test");}
+    static void interruptedChanges(Path root)throws Exception{
+        var actions=List.of(park("a.jar"),keepOff("b.jar"),park("c.jar"));
+        // Killed right before or right after each of the three changes: the manifest covers it, undo restores everything.
+        int n=0;
+        for(String phase:List.of("recorded","applied"))for(int step=0;step<3;step++){
+            var p=profile(root,"kill-"+n++);
+            for(String f:List.of("a.jar","b.jar","c.jar"))put(mods(p),f,mod(f.substring(0,1),"1.0",""));
+            boolean killed=false;
+            try{ModActions.apply(p,actions,"test",killAt(phase,step));}catch(Killed ex){killed=true;}
+            String where=phase+" "+step;
+            check(killed,"interrupted at "+where);
+            check(Files.exists(mods(p).resolve("a.jar"))==(phase.equals("recorded")&&step==0),"the first change is on disk or not as expected at "+where);
+            var history=ModActions.history(p);
+            check(history.size()==1&&history.getFirst().steps()==step+1,"the interrupted run is in the history at "+where+": "+history);
+            var r=ModActions.undo(p,history.getFirst().manifest());
+            check(r.pending().isEmpty()&&ModActions.history(p).isEmpty(),"undone at "+where+": "+r);
+            for(String f:List.of("a.jar","b.jar","c.jar"))check(Files.isRegularFile(mods(p).resolve(f)),f+" is back at "+where);
+            check(Engine.read(Content.stateFile(p)).isEmpty(),"switches are back at "+where);
+        }
+        // An undo that is killed halfway can be finished.
+        for(int step=0;step<3;step++){
+            var p=profile(root,"kill-undo-"+step);
+            for(String f:List.of("a.jar","b.jar","c.jar"))put(mods(p),f,mod(f.substring(0,1),"1.0",""));
+            var receipt=ModActions.apply(p,actions,"test");
+            boolean killed=false;
+            try{ModActions.undo(p,receipt.manifest(),killAt("undone",step));}catch(Killed ex){killed=true;}
+            check(killed&&ModActions.history(p).size()==1,"undo interrupted at "+step);
+            check(ModActions.undo(p,receipt.manifest()).pending().isEmpty(),"undo finished after "+step);
+            for(String f:List.of("a.jar","b.jar","c.jar"))check(Files.isRegularFile(mods(p).resolve(f)),f+" is back after undo "+step);
+            check(Engine.read(Content.stateFile(p)).isEmpty()&&ModActions.history(p).isEmpty(),"all undone after "+step);
+        }
+        // The manifest cannot be written: the file is not touched.
+        var p=profile(root,"no-manifest");
+        for(String f:List.of("a.jar","c.jar"))put(mods(p),f,mod(f.substring(0,1),"1.0",""));
+        boolean failed=false;
+        try{
+            ModActions.apply(p,List.of(park("a.jar"),park("c.jar")),"test",(phase,step)->{
+                if(!phase.equals("applied")||step!=0)return;
+                // From here on every manifest write fails: a folder that is not empty sits at its path.
+                Path manifest=ModActions.history(p).getFirst().manifest();
+                Files.move(manifest,manifest.resolveSibling("saved.txt"));
+                Files.createDirectories(manifest.resolve("x"));
+            });
+        }catch(IOException ex){failed=true;}
+        check(failed&&Files.isRegularFile(mods(p).resolve("c.jar"))&&!Files.exists(parked(p).resolve("c.jar")),"no record, no change");
+        check(!Files.exists(mods(p).resolve("a.jar")),"the recorded change before it stands");
+    }
+
+    static void undoRetry(Path root)throws Exception{
+        var p=profile(root,"retry");
+        byte[] a=mod("a","1.0","");
+        put(mods(p),"a.jar",a);put(mods(p),"b.jar",mod("b","1.0",""));
+        var receipt=ModActions.apply(p,List.of(park("a.jar"),park("b.jar")),"test");
+        put(mods(p),"a.jar",mod("a","2.0",""));
+        var r=ModActions.undo(p,receipt.manifest());
+        check(r.done().size()==1&&r.pending().size()==1&&r.pending().getFirst().startsWith("a.jar"),"b is back, a waits: "+r);
+        check(ModActions.history(p).size()==1&&ModActions.history(p).getFirst().steps()==1,"the change is still listed with one step");
+        check(Files.isRegularFile(parked(p).resolve("a.jar")),"nothing overwritten");
+        r=ModActions.undo(p,receipt.manifest());
+        check(r.done().isEmpty()&&r.pending().size()==1,"still blocked, b is not touched again: "+r);
+        Files.delete(mods(p).resolve("a.jar"));
+        r=ModActions.undo(p,receipt.manifest());
+        check(r.done().size()==1&&r.pending().isEmpty()&&Arrays.equals(Files.readAllBytes(mods(p).resolve("a.jar")),a),"retry puts a back: "+r);
+        check(ModActions.history(p).isEmpty(),"now it is finished");
+        // A change the player made since is final, not pending.
+        receipt=ModActions.apply(p,List.of(keepOff("b.jar")),"test");
+        var state=Engine.read(Content.stateFile(p));state.setProperty("mods/b.jar","disabled");Engine.save(Content.stateFile(p),state);
+        r=ModActions.undo(p,receipt.manifest());
+        check(r.skipped().size()==1&&r.pending().isEmpty()&&ModActions.history(p).isEmpty(),"the player's own switch wins: "+r);
+        // A file held open. Only Windows refuses to move it.
+        if(!System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("win"))return;
+        var q=profile(root,"locked");
+        put(mods(q),"a.jar",a);
+        receipt=ModActions.apply(q,List.of(park("a.jar")),"test");
+        try(var held=new FileInputStream(parked(q).resolve("a.jar").toFile())){
+            r=ModActions.undo(q,receipt.manifest());
+            check(r.pending().size()==1&&ModActions.history(q).size()==1,"a locked file stays pending: "+r);
+        }
+        r=ModActions.undo(q,receipt.manifest());
+        check(r.done().size()==1&&Files.isRegularFile(mods(q).resolve("a.jar")),"retry after the lock clears: "+r);
+        try(var held=new FileInputStream(mods(q).resolve("a.jar").toFile())){
+            r=ModActions.apply(q,List.of(park("a.jar")),"test");
+            check(ModFiles.LOCKED.equals(Engine.read(Content.stateFile(q)).getProperty("mods/a.jar"))&&r.done().size()==1,"a jar in use is left out of the launch: "+r);
+        }
+        ModActions.undo(q,r.manifest());
+        check(Engine.read(Content.stateFile(q)).isEmpty()&&ModActions.history(q).isEmpty(),"and undo turns it back on");
+    }
+
+    /** The calls the launcher makes, with a real Engine (its folders are inside the fixture root). */
+    static void runPoints(Path root)throws Exception{
+        var engine=new Engine(root.resolve("engine"));
+        for(var point:ModManager.RunPoint.values()){
+            var p=profile(root,"run-"+point);
+            put(mods(p),"lib-1.jar",mod("lib","1.0.0",""));put(mods(p),"lib-2.jar",mod("lib","2.0.0",""));
+            var notice=ModManager.auto(engine,p,point);
+            check(notice.changed()&&notice.text().contains("lib-1.jar")&&Files.isRegularFile(parked(p).resolve("lib-1.jar")),point+" cleans up: "+notice);
+            check(ModActions.history(p).getFirst().label().equals(ModManager.label(point)),point+" can be undone");
+            check(ModManager.auto(engine,p,point).equals(new ModManager.Notice("",false)),point+" has nothing left to do");
+        }
+        var p=profile(root,"run-blocked");
+        put(mods(p),"lib-1.jar",mod("lib","1.0.0",""));put(mods(p),"lib-2.jar",mod("lib","2.0.0",""));
+        put(mods(p),"old.jar",mod("old","1.0",j("'depends':{'lib':'<2'}")));put(mods(p),"new.jar",mod("new","1.0",j("'depends':{'lib':'>=2'}")));
+        var notice=ModManager.auto(engine,p,ModManager.RunPoint.IMPORT);
+        check(!notice.changed()&&notice.text().contains("copies of lib"),"an unclear duplicate is reported, not changed: "+notice);
+        check(Files.exists(mods(p).resolve("lib-1.jar"))&&Files.exists(mods(p).resolve("lib-2.jar"))&&ModActions.history(p).isEmpty(),"no file moved");
+        check(ModManager.resolveDuplicates(engine,p).size()==1&&ModActions.history(p).size()==1,"Auto-fix settles it, with an undo entry");
+        // While a crash search runs, its own switches are left alone.
+        var b=profile(root,"run-bisect");
+        put(mods(b),"lib-1.jar",mod("lib","1.0.0",""));put(mods(b),"lib-2.jar",mod("lib","2.0.0",""));
+        Files.writeString(Bisect.file(b),"");
+        check(!ModManager.auto(engine,b,ModManager.RunPoint.PRE_LAUNCH).changed()&&Files.exists(mods(b).resolve("lib-1.jar")),"nothing moves during a crash search");
     }
 
     static void overlapsAndEngine(Path root)throws Exception{

@@ -286,6 +286,8 @@ final class Engine {
         if(changed)save(Content.stateFile(p),controls);
         var selected=chosen(p,groups).stream().filter(m->Content.active(controls,m.file)).toList();
         var activeIds=new HashSet<String>();for(var m:selected)activeIds.add(m.id);
+        // Switched off because the player's own copy of the same mod is kept: the dependency is there, just not the preset's file.
+        for(var m:chosen(p,groups))if(ModActions.RESOLVER_OFF.equals(controls.getProperty("mods/"+m.file)))activeIds.add(m.id);
         for(var m:selected)for(String id:m.deps)if(!activeIds.contains(id)){
             String name=catalog.stream().filter(v->v.id.equals(id)).map(v->v.file).findFirst().orElse(id);
             throw new IOException(m.file+" needs "+name+". Enable the dependency or disable the dependent mod.");
