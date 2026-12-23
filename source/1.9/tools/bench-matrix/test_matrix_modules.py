@@ -241,13 +241,20 @@ class Engagement(unittest.TestCase):
 
 class Archive(unittest.TestCase):
     """run_one copies each attempt's vesper-engine.json into the attempt folder and records the engaged modules."""
-    def run_with(self, write_game, write_saved, stale=False):
+    def run_with(self, write_game, write_saved, stale=False, shot=False):
         import types
         tmp = Path(tempfile.mkdtemp()); saved = tmp / "results" / "r1"; saved.mkdir(parents=True)
-        old_cache, old_run, old_popen = matrix.CACHE, matrix.subprocess.run, matrix.subprocess.Popen
+        old_cache, old_run = matrix.CACHE, matrix.subprocess.run
         matrix.CACHE = tmp / "cache"; game = matrix.CACHE / "local-game" / "sodium"; game.mkdir(parents=True)
         doc = json.dumps({"modules": {m: {"state": "off", "reason": "explicit off"} for m in IDS}})
         def fake_run(cmd, **kw):
+            self.assertEqual("vesper.bench.shot=true" in cmd, shot)
+            if shot:
+                label = cmd[cmd.index("--label") + 1]
+                (game / "screenshots").mkdir()
+                (game / "screenshots" / f"vesper-bench-{label}.png").write_bytes(b"image")
+            resources = Path(cmd[cmd.index("--sample-out") + 1] + ".json")
+            resources.write_text(json.dumps({"samples": 10, "background": {"disturbed": False}}))
             time.sleep(0.05)  # file times are coarser than time.time() on Windows: write clearly after run_one's t0
             if write_game: (game / "vesper-engine.json").write_text(doc)
             if write_saved:
@@ -255,17 +262,18 @@ class Archive(unittest.TestCase):
                 if stale: old = time.time() - 3600; os.utime(saved / "vesper-engine.json", (old, old))
             (saved / "benchmark-rows.csv").write_text("x,creative,false,false\n")
             return types.SimpleNamespace(stdout=f"Saved results to {saved}\n", stderr="", returncode=0)
-        class Dummy:
-            def __init__(self, *a, **k): pass
-            def wait(self, t=None): return 0
-            def kill(self): pass
-        matrix.subprocess.run, matrix.subprocess.Popen = fake_run, Dummy
+        matrix.subprocess.run = fake_run
         try:
             cfg = {"name": "s-off", "setup": "sodium", "props": {f"vesper.engine.{m}": "off" for m in IDS}}
-            args = types.SimpleNamespace(tag="t", world=None, hud=None, seconds=10)
+            args = types.SimpleNamespace(tag="t", world=None, hud=None, seconds=10, validation_shot=shot)
             return matrix.run_one(cfg, 1, tmp / "batch", args, "")
         finally:
-            matrix.CACHE, matrix.subprocess.run, matrix.subprocess.Popen = old_cache, old_run, old_popen
+            matrix.CACHE, matrix.subprocess.run = old_cache, old_run
+    def test_validation_shot(self):
+        res = self.run_with(True, False, shot=True)
+        self.assertEqual(res["status"], "valid")
+        self.assertEqual((Path(res["out"]) / "validation.png").read_bytes(), b"image")
+
     def test_copied_from_game_folder(self):
         res = self.run_with(True, False)
         self.assertEqual(res["status"], "valid")
@@ -289,6 +297,18 @@ class Validity(unittest.TestCase):
         import importlib.util, sys
         spec = importlib.util.spec_from_file_location("run_local", HERE.parent / "local-game" / "run_local.py")
         cls.rl = importlib.util.module_from_spec(spec); spec.loader.exec_module(cls.rl)
+    def test_legacy_pid_reuse(self):
+        from unittest.mock import patch
+        with patch.object(self.rl.subprocess, "run") as query:
+            def held(cmd, ticks=10):
+                query.return_value.stdout = f"{116444736000000000 + ticks}\t{cmd}\n"
+                return self.rl.legacy_holder(19872, 2000)
+            self.assertTrue(held(r'python "C:\test folder\run_local.py" --seconds 30'))
+            self.assertFalse(held("python run_local.py", 30))
+            self.assertFalse(held("python other_run_local.py"))
+            query.return_value.stdout = ""
+            self.assertFalse(self.rl.legacy_holder(19872, 2000))
+
     def row(self, path, avg, low1, low01, med):
         return f"2026-12-18T10:00:00,{avg},{low1},{low01},9000,balanced,custom,4.00,{med},20.000,60.000,3,40,900,1200,lbl,{path},render=off,0.8.12"
     def test_player_guard(self):

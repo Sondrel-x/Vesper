@@ -15,6 +15,7 @@ Prints the end of latest.log, Vesper lines, vesper-render.json and new benchmark
 """
 import argparse, csv, hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request
 from pathlib import Path
+from contextlib import contextmanager
 
 HERE = Path(__file__).resolve().parent
 BASE = HERE.parent.parent                      # source/1.9
@@ -96,6 +97,23 @@ def ensure_no_test_instance(wait=900):
 GPU_LOCK = CACHE / "local-game" / ".gpu.lock"
 _lock_handle = None
 
+def legacy_holder(pid, written_ns):
+    """CIM creation time is in microseconds. Fail closed if Windows cannot identify a live process."""
+    if pid <= 0:
+        return False
+    ps = (f'$ErrorActionPreference="Stop"; Get-CimInstance Win32_Process -Filter "ProcessId={pid}" | '
+          'ForEach-Object { if (!$_.CommandLine) { throw "unknown owner" }; '
+          '"$($_.CreationDate.ToUniversalTime().ToFileTimeUtc())`t$($_.CommandLine)" }')
+    result = subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                            capture_output=True, text=True, timeout=20, check=True)
+    if not result.stdout.strip():
+        return False
+    ticks, cmd = result.stdout.split("\t", 1)
+    started_ns = (int(ticks) - 116444736000000000) * 100
+    return started_ns <= written_ns and bool(re.search(
+        r'(?i)(?:^|[\\/"\s])run_local\.py(?=["\s]|$)', cmd))
+
+
 def take_lock(wait=1800):
     """Shared GPU lock for every session: an OS byte-range lock on local-game/.gpu.lock (msvcrt), held for the whole
     run and released by Windows if the process dies, so there is no stale-lock takeover race. While a runner from
@@ -121,8 +139,15 @@ def take_lock(wait=1800):
             break
         except FileExistsError:
             try:
-                old = int(LOCK.read_text().strip() or 0)
-                alive = old > 0 and str(old) in subprocess.run(["tasklist", "/FI", f"PID eq {old}", "/NH"], capture_output=True, text=True).stdout
+                with LOCK.open() as owner:
+                    snapshot = os.fstat(owner.fileno())
+                    old = int(owner.read().strip())
+                alive = legacy_holder(old, snapshot.st_mtime_ns)
+                current = LOCK.stat()
+                if not os.path.samestat(snapshot, current) or current.st_mtime_ns != snapshot.st_mtime_ns:
+                    continue
+            except FileNotFoundError:
+                continue
             except Exception:
                 old, alive = 0, True
             if not alive:
@@ -396,6 +421,7 @@ def main():
     ap.add_argument("--collector", choices=["balanced", "low-latency", "plain", "legacy"], default="balanced",
                     help="JVM flags from the launcher's Tuning.jvm (default balanced, what players get); legacy = old -Xmx + G1")
     ap.add_argument("--jvm-arg", action="append", default=[], help="extra raw JVM flag, appended after the collector flags (repeatable)")
+    ap.add_argument("--sample-out", type=Path, help="resource sampler output prefix (matrix runs)")
     ap.add_argument("--lock-wait", type=int, default=1800, help="seconds to wait for the shared GPU lock (default 1800)")
     ap.add_argument("--repair", type=int, default=0, help="after a diagnosed crash, turn off the named mod in the TEST folder and retry, up to N times")
     ap.add_argument("--quickplay", action="store_true", help="join with --quickPlaySingleplayer instead of from the title screen")
@@ -491,6 +517,25 @@ def install_timer(run, cp):
                 jar.write(path, path.relative_to(tmp))
 
 
+@contextmanager
+def sample_game(a):
+    if not a.sample_out:
+        yield
+        return
+    script = Path(__file__).resolve().parents[1] / "bench-matrix" / "sampler.py"
+    sampler = subprocess.Popen([sys.executable, str(script), "--out", str(a.sample_out),
+                                "--wait", "600", "--max", str(a.seconds + 60), "--skip", "25"],
+                               stdout=subprocess.DEVNULL)
+    try:
+        yield
+    finally:
+        try:
+            sampler.wait(120)
+        except subprocess.TimeoutExpired:
+            sampler.kill()
+            sampler.wait()
+
+
 def _run_locked(a, spec, exclude):
     run = CACHE / "local-game" / a.setup
     (run / "mods").mkdir(parents=True, exist_ok=True)
@@ -558,8 +603,8 @@ def _run_locked(a, spec, exclude):
     before = bench.read_text(encoding="utf-8").splitlines() if bench.exists() else []
     print(f"Running {a.setup} ({len(list((run / 'mods').glob('*.jar')))} mods) in {run}", flush=True)
     status = "unknown"
-    if True:
-        ensure_no_test_instance()
+    ensure_no_test_instance()
+    with sample_game(a):
         log = open(run / "local-run.log", "w", encoding="utf-8", errors="replace")
         child = subprocess.Popen(cmd, cwd=run, stdout=log, stderr=subprocess.STDOUT)
         start = time.time(); grew = start; size = 0

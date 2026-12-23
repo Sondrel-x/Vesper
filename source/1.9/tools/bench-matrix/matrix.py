@@ -34,6 +34,7 @@ Otherwise the run is marked "failed (engine modules)" with the reasons.
 """
 import argparse, csv, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
+import uuid
 
 HERE = Path(__file__).resolve().parent
 BASE = HERE.parent.parent
@@ -189,6 +190,8 @@ def unsafe_player(out, require=False):
 
 def run_one(cfg, rnd, batch, args, flags):
     label = f"{args.tag}-{cfg['name']}"
+    if args.validation_shot:
+        label = re.sub("[^A-Za-z0-9._-]", "_", label) + "-" + uuid.uuid4().hex[:12]
     cmd = command(cfg, args.world, args.hud, args.seconds, label, flags)
     if cmd is None:
         return {"status": "skipped: runner lacks --setup-file", "exit": None, "dir": None}
@@ -197,13 +200,11 @@ def run_one(cfg, rnd, batch, args, flags):
     while (batch / "runs" / f"{cfg['name']}-r{rnd}-a{n}").exists(): n += 1
     out = batch / "runs" / f"{cfg['name']}-r{rnd}-a{n}"
     out.mkdir(parents=True)
-    sampler = subprocess.Popen([sys.executable, str(HERE / "sampler.py"), "--out", str(out / "resources"),
-                                "--wait", "600", "--max", str(args.seconds + 60), "--skip", "25"],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    cmd += ["--sample-out", str((out / "resources").resolve())]
+    if args.validation_shot:
+        cmd += ["--prop", "vesper.bench.shot=true"]
     t0 = time.time()
     proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    try: sampler.wait(120)
-    except subprocess.TimeoutExpired: sampler.kill()
     (out / "runner.txt").write_text(proc.stdout + proc.stderr, encoding="utf-8")
     m = re.search(r"Saved results to (.+)", proc.stdout)
     saved = Path(m.group(1).strip()) if m else None
@@ -212,6 +213,10 @@ def run_one(cfg, rnd, batch, args, flags):
         spec = lineup(cfg)
         setup = re.sub(r"[^a-z0-9-]+", "-", spec.get("name", "custom").lower()).strip("-") or "custom"
     run_dir = CACHE / "local-game" / setup
+    if args.validation_shot:
+        shot = run_dir / "screenshots" / f"vesper-bench-{label}.png"
+        if shot.is_file() and shot.stat().st_size:
+            shutil.copy2(shot, out / "validation.png")
     for name in EXTRA:
         src = run_dir / name
         if src.exists() and src.stat().st_mtime >= t0:  # only reports written during this attempt
@@ -229,6 +234,9 @@ def run_one(cfg, rnd, batch, args, flags):
     res = {"status": status, "exit": proc.returncode, "dir": str(saved) if saved else None, "out": str(out),
            "seconds": round(time.time() - t0), "engine": engine_summary(out / "vesper-engine.json")}
     if status == "valid":
+        if args.validation_shot and not (out / "validation.png").exists():
+            res.update(status="invalid", reasons=["missing validation screenshot"])
+            return res
         if not cfg.get("no_hud") and unsafe_player(out, require=True):
             res.update(status="invalid", reasons=["missing dry creative confirmation or player died"])
             return res
@@ -340,9 +348,18 @@ def check_modules(cfg, report_path, since=None):
 
 def mark_disturbed(res):
     """A valid run during which other work used the PC (see sampler.py) is not comparable: mark it to be rerun."""
-    try: bg = json.loads((Path(res["out"]) / "resources.json").read_text()).get("background") or {}
-    except (OSError, ValueError, KeyError, TypeError): return res
-    if res["status"] == "valid" and bg.get("disturbed"):
+    if res["status"] != "valid":
+        return res
+    try:
+        data = json.loads((Path(res["out"]) / "resources.json").read_text())
+        samples = data["samples"]
+        bg = data["background"]
+        if type(samples) is not int or samples <= 0 or not isinstance(bg["disturbed"], bool):
+            raise ValueError
+    except (OSError, ValueError, KeyError, TypeError):
+        res.update(status="invalid", reasons=["missing or invalid resource samples or disturbance verdict"])
+        return res
+    if bg["disturbed"]:
         res.update(status="disturbed", reasons=bg.get("reasons", []))
     return res
 
@@ -368,6 +385,8 @@ def main():
     ap.add_argument("--fresh-retries", action="store_true",
                     help="on resume, give every unfinished slot a new retry budget (earlier attempts stay in the batch)")
     ap.add_argument("--gap", type=float, default=12, help="seconds to wait between runs (lets other sessions take the GPU lock)"); ap.add_argument("--batch", default=""); ap.add_argument("--tag", default="mx")
+    ap.add_argument("--validation-shot", action="store_true",
+                    help="validation only: enable vesper.bench.shot=true (one-frame stall), exclude from timing results")
     ap.add_argument("--dry-run", action="store_true", help="validate and print the run plan without starting a batch")
     args = ap.parse_args()
     spec = json.loads(Path(args.configs).read_text())
@@ -379,6 +398,11 @@ def main():
         sys.exit("Batch plans 0 runs. Check --configs, --only, --rounds and --retries.")
     bad = [f"{c['name']}: {p}" for c in configs for p in validate_config(c)]
     if bad: sys.exit("Config errors (no runs started):\n  " + "\n  ".join(bad))
+    if any("vesper.bench.shot" in c.get("props", {}) or
+           any("vesper.bench.shot=" in str(x) for x in c.get("runner_args", [])) for c in configs):
+        sys.exit("Use --validation-shot instead of configuring vesper.bench.shot")
+    if args.validation_shot:
+        print("Validation only: vesper.bench.shot=true")
     if args.dry_run:
         print(f"{len(configs) * args.rounds} planned runs ({args.rounds} rounds)")
         for cfg in configs:
@@ -392,9 +416,14 @@ def main():
         shutil.copy2(args.hud, batch / "hud.jar")
     args.hud = batch / "hud.jar" if (batch / "hud.jar").exists() else None
     state = load_state(batch)
+    if state["runs"] and state.get("validation_shot", False) != args.validation_shot:
+        sys.exit("Use a separate batch for screenshot validation")
+    state["validation_shot"] = args.validation_shot
+    for run in state["runs"]:
+        mark_disturbed(run)
     state.setdefault("configs", configs); state["world"] = str(args.world); save_state(batch, state)
     flags = runner_flags()
-    done = {(r["config"], r["round"]) for r in state["runs"] if r["status"] in ("valid",) or r["status"].startswith("skipped")}
+    done = {(r["config"], r["round"]) for r in state["runs"] if r["status"] in ("valid", "validated") or r["status"].startswith("skipped")}
     tries, disturbed = {}, {}
     for r in state["runs"] if not args.fresh_retries else []:
         tries[(r["config"], r["round"])] = tries.get((r["config"], r["round"]), 0) + 1
@@ -407,6 +436,8 @@ def main():
             while key not in done and tries.get(key, 0) <= args.retries + (args.disturbed_retries if disturbed.get(key) else 0):
                 tries[key] = tries.get(key, 0) + 1
                 res = run_one(cfg, rnd, batch, args, flags)
+                if args.validation_shot and res["status"] == "valid":
+                    res["status"] = "validated"
                 res.update(config=cfg["name"], round=rnd, time=time.strftime("%Y-%m-%dT%H:%M:%S"))
                 state["runs"].append(res); save_state(batch, state)
                 print(f"  round {rnd} {cfg['name']}: {res['status']} ({res.get('seconds', 0)} s)"
@@ -414,7 +445,7 @@ def main():
                       + (f" - {'; '.join(res['reasons'])}" if res.get("reasons") else ""), flush=True)
                 if res["status"] == "disturbed": disturbed[key] = True
                 time.sleep(args.gap)  # the GPU lock is not FIFO: give other sessions' waiting runs a chance
-                if res["status"] == "valid" or res["status"].startswith("skipped"):
+                if res["status"] in ("valid", "validated") or res["status"].startswith("skipped"):
                     done.add(key)
                 elif res["status"].startswith("failed"):
                     break  # a crash is a result in itself; don't burn GPU time retrying it
