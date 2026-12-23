@@ -3,6 +3,7 @@
 "threadplan.SodiumMixin","threadplan.C2MEMixin","threadplan.VoxyMixin",
 "terrainbatch.SolidMixin","vkvisibilityprobe.SectionGraphMixin","vkvisibilityprobe.FrameMixin",
 "vesperterrain.UploadMixin","vesperterrain.UniformsMixin","vesperterrain.PlanMixin","vesperterrain.DrawMixin",
+"vesperhiz.FrameMixin","vesperhiz.ChunkMixin","vesperhiz.ProjectionMixin","vesperhiz.DepthMixin","vesperhiz.UniformsMixin",
 "terraincontract.UploadMixin","terraincontract.FrameMixin","terraincontract.DrawMixin",
 "vkprobe.WindowMixin",
 "entityocclusion.WorldRendererMixin","entityocclusion.EntityRendererMixin",

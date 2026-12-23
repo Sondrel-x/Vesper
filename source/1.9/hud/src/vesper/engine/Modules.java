@@ -25,6 +25,7 @@ public final class Modules{
         new Module(VkVisibilityProbe.ID,"VulkanMod section visibility (observe only)",Set.of(),false,Optional.empty()),
         new Module("terrainbatch","Solid terrain buffer runs (observe only)",Set.of("sodium","vulkanmod","iris","nvidium"),false,Optional.empty()),
         new Module(VesperTerrainPlan.ID,"Vesper solid terrain draw path (standalone)",VesperTerrainPlan.CONFLICTS,false,Optional.empty()),
+        new Module(VesperHizCull.ID,"Hierarchical-Z region occlusion on the Vesper terrain path (standalone)",VesperHizCull.CONFLICTS,false,Optional.empty()),
         new Module(TerrainBridge.ID,"Terrain contract and offscreen Vulkan mesh replay (standalone)",VesperTerrainPlan.CONFLICTS,false,Optional.empty()),
         new Module(VkProbe.ID,"Vulkan GPU probe before window creation (observe only)",Set.of(),false,Optional.empty()),
         new Module(Environment.ID,"Environment profile overrides (startup record)",Set.of(),false,Optional.empty()),
@@ -63,6 +64,8 @@ public final class Modules{
         if(result.on()&&m.id().equals("terrainbatch")&&!Environment.installedVersion("minecraft").orElse("").equals("1.21.11"))
             return new State(false,"requires Minecraft 1.21.11");
         if(result.on()&&m.id().equals(VesperTerrainPlan.ID)&&!Environment.installedVersion("minecraft").orElse("").equals("1.21.11"))
+            return new State(false,"requires Minecraft 1.21.11");
+        if(result.on()&&m.id().equals(VesperHizCull.ID)&&!Environment.installedVersion("minecraft").orElse("").equals("1.21.11"))
             return new State(false,"requires Minecraft 1.21.11");
         if(result.on()&&m.id().equals(TerrainBridge.ID)&&!Environment.installedVersion("minecraft").orElse("").equals("1.21.11"))
             return new State(false,"requires Minecraft 1.21.11");
@@ -103,6 +106,11 @@ public final class Modules{
         // vesperterrain replaces vanilla's solid section submission: plain vanilla renderer only.
         if(m.id().equals(VesperTerrainPlan.ID)&&!profiles(loaded,config).effective().equals(Set.of(Environment.Profile.STANDALONE)))
             return new State(false,"requires standalone terrain");
+        // vesperhiz culls through vesperterrain's region visibility callback: standalone, and only with vesperterrain on.
+        if(m.id().equals(VesperHizCull.ID)&&!profiles(loaded,config).effective().equals(Set.of(Environment.Profile.STANDALONE)))
+            return new State(false,"requires standalone terrain");
+        if(m.id().equals(VesperHizCull.ID)&&!state(module(VesperTerrainPlan.ID).orElseThrow(),loaded,config).on())
+            return new State(false,"requires vesperterrain");
         // terraincontract publishes the M16 path's meshes: same profile as vesperterrain.
         if(m.id().equals(TerrainBridge.ID)&&!profiles(loaded,config).effective().equals(Set.of(Environment.Profile.STANDALONE)))
             return new State(false,"requires standalone terrain");

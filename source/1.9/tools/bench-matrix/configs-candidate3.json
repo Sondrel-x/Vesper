@@ -1,0 +1,228 @@
+{
+ "rounds": 1,
+ "note": "STANDALONE candidate 3 (DESKTOP): Vesper terrain + MDI + HiZ against vanilla and Sodium-only. Creative fly and spin, render distance 32 via --cpu-scene (CPU-bound; needs the -rd32 world template: run_local.py --cpu-scene --make-world SEED, then pass local-game/worlds/seed-SEED-rd32 as --world). Screenshots on (vesper.bench.shot: one world screenshot halfway through the measurement; check by eye that no arm draws less). Arms add one switch at a time: vanilla -> +vesperterrain -> +MDI (vesper.engine.vesperterrain.mdi=true) -> +vesperhiz; sodium-only for the direct comparison. Every vesper.engine module is listed off unless its arm turns it on. Validation round first (rounds=1): confirm modules.vesperterrain state=on; vesperterrain.mdi.state=engaged with mdiCalls>0 and commandsReused>0; modules.vesperhiz state=on with transformVerified=true and pyramidsRead>0, and in spin regionsHizCulled>0 (fly translates the eye every frame, so HiZ guards every region there by design: falseCullGuardHits, not culls). The coordinator then schedules 5 rounds (--rounds 5). analyze.py compares every arm with its baseline c3-vanilla-<path>; compare c3-vt-mdi-hiz-<path> with c3-sodium-<path> via --baseline.",
+ "configs": [
+  {
+   "name": "c3-vanilla-fly",
+   "setup": "vanilla",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": ["../../build/vesper-engine.jar"],
+   "runner_args": ["--cpu-scene"],
+   "props": {
+    "vesper.render": "off", "vesper.render.startup": "on", "vesper.bench.lift": "true",
+    "vesper.bench.path": "fly", "vesper.bench.shot": "true",
+    "vesper.engine.videosettings": "off", "vesper.engine.threadplan": "off", "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off", "vesper.engine.taskbudget": "off", "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off", "vesper.engine.farbudget": "off", "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off", "vesper.engine.frameclock": "off", "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off", "vesper.engine.entityglow": "off", "vesper.engine.vkvisibilityprobe": "off",
+    "vesper.engine.terrainbatch": "off", "vesper.engine.vesperterrain": "off", "vesper.engine.vesperhiz": "off",
+    "vesper.engine.terraincontract": "off", "vesper.engine.vkprobe": "off", "vesper.engine.environment": "off",
+    "vesper.engine.entityocclusion": "off"
+   },
+   "note": "Vanilla renderer, standalone engine jar, every engine module off (baseline)"
+  },
+  {
+   "name": "c3-vt-fly",
+   "setup": "vanilla",
+   "baseline": "c3-vanilla-fly",
+   "expect_on": ["vesperterrain"],
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": ["../../build/vesper-engine.jar"],
+   "runner_args": ["--cpu-scene"],
+   "props": {
+    "vesper.render": "off", "vesper.render.startup": "on", "vesper.bench.lift": "true",
+    "vesper.bench.path": "fly", "vesper.bench.shot": "true",
+    "vesper.engine.videosettings": "off", "vesper.engine.threadplan": "off", "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off", "vesper.engine.taskbudget": "off", "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off", "vesper.engine.farbudget": "off", "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off", "vesper.engine.frameclock": "off", "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off", "vesper.engine.entityglow": "off", "vesper.engine.vkvisibilityprobe": "off",
+    "vesper.engine.terrainbatch": "off", "vesper.engine.vesperterrain": "on", "vesper.engine.vesperhiz": "off",
+    "vesper.engine.terraincontract": "off", "vesper.engine.vkprobe": "off", "vesper.engine.environment": "off",
+    "vesper.engine.entityocclusion": "off"
+   },
+   "note": "+ vesperterrain (stage-1 multi-draw per region)"
+  },
+  {
+   "name": "c3-vt-mdi-fly",
+   "setup": "vanilla",
+   "baseline": "c3-vanilla-fly",
+   "expect_on": ["vesperterrain"],
+   "expect_positive": ["vesperterrain.mdi.mdiCalls"],
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": ["../../build/vesper-engine.jar"],
+   "runner_args": ["--cpu-scene"],
+   "props": {
+    "vesper.render": "off", "vesper.render.startup": "on", "vesper.bench.lift": "true",
+    "vesper.bench.path": "fly", "vesper.bench.shot": "true",
+    "vesper.engine.videosettings": "off", "vesper.engine.threadplan": "off", "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off", "vesper.engine.taskbudget": "off", "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off", "vesper.engine.farbudget": "off", "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off", "vesper.engine.frameclock": "off", "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off", "vesper.engine.entityglow": "off", "vesper.engine.vkvisibilityprobe": "off",
+    "vesper.engine.terrainbatch": "off", "vesper.engine.vesperterrain": "on", "vesper.engine.vesperhiz": "off",
+    "vesper.engine.terraincontract": "off", "vesper.engine.vkprobe": "off", "vesper.engine.environment": "off",
+    "vesper.engine.entityocclusion": "off",
+    "vesper.engine.vesperterrain.mdi": "true"
+   },
+   "note": "+ MDI: one glMultiDrawElementsIndirect per region, commands reused while the layer's plan is unchanged"
+  },
+  {
+   "name": "c3-vt-mdi-hiz-fly",
+   "setup": "vanilla",
+   "baseline": "c3-vanilla-fly",
+   "expect_on": ["vesperterrain", "vesperhiz"],
+   "expect_positive": ["vesperterrain.mdi.mdiCalls", "vesperhiz.regionsTested"],
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": ["../../build/vesper-engine.jar"],
+   "runner_args": ["--cpu-scene"],
+   "props": {
+    "vesper.render": "off", "vesper.render.startup": "on", "vesper.bench.lift": "true",
+    "vesper.bench.path": "fly", "vesper.bench.shot": "true",
+    "vesper.engine.videosettings": "off", "vesper.engine.threadplan": "off", "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off", "vesper.engine.taskbudget": "off", "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off", "vesper.engine.farbudget": "off", "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off", "vesper.engine.frameclock": "off", "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off", "vesper.engine.entityglow": "off", "vesper.engine.vkvisibilityprobe": "off",
+    "vesper.engine.terrainbatch": "off", "vesper.engine.vesperterrain": "on", "vesper.engine.vesperhiz": "on",
+    "vesper.engine.terraincontract": "off", "vesper.engine.vkprobe": "off", "vesper.engine.environment": "off",
+    "vesper.engine.entityocclusion": "off",
+    "vesper.engine.vesperterrain.mdi": "true"
+   },
+   "note": "+ HiZ: hidden regions never submitted. Fly translates the eye every frame, so HiZ guards every region here by design (measures its overhead)"
+  },
+  {
+   "name": "c3-sodium-fly",
+   "baseline": "c3-vanilla-fly",
+   "setup_file": "lineups/sodium-only.json",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": ["../../build/vesper-engine.jar"],
+   "runner_args": ["--cpu-scene"],
+   "props": {
+    "vesper.render": "off", "vesper.render.startup": "on", "vesper.bench.lift": "true",
+    "vesper.bench.path": "fly", "vesper.bench.shot": "true",
+    "vesper.engine.videosettings": "off", "vesper.engine.threadplan": "off", "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off", "vesper.engine.taskbudget": "off", "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off", "vesper.engine.farbudget": "off", "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off", "vesper.engine.frameclock": "off", "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off", "vesper.engine.entityglow": "off", "vesper.engine.vkvisibilityprobe": "off",
+    "vesper.engine.terrainbatch": "off", "vesper.engine.vesperterrain": "off", "vesper.engine.vesperhiz": "off",
+    "vesper.engine.terraincontract": "off", "vesper.engine.vkprobe": "off", "vesper.engine.environment": "off",
+    "vesper.engine.entityocclusion": "off"
+   },
+   "note": "Sodium only (fabric-api + sodium), same engine jar with every module off: direct comparison"
+  },
+  {
+   "name": "c3-vanilla-spin",
+   "setup": "vanilla",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": ["../../build/vesper-engine.jar"],
+   "runner_args": ["--cpu-scene"],
+   "props": {
+    "vesper.render": "off", "vesper.render.startup": "on", "vesper.bench.lift": "true",
+    "vesper.bench.path": "spin", "vesper.bench.shot": "true",
+    "vesper.engine.videosettings": "off", "vesper.engine.threadplan": "off", "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off", "vesper.engine.taskbudget": "off", "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off", "vesper.engine.farbudget": "off", "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off", "vesper.engine.frameclock": "off", "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off", "vesper.engine.entityglow": "off", "vesper.engine.vkvisibilityprobe": "off",
+    "vesper.engine.terrainbatch": "off", "vesper.engine.vesperterrain": "off", "vesper.engine.vesperhiz": "off",
+    "vesper.engine.terraincontract": "off", "vesper.engine.vkprobe": "off", "vesper.engine.environment": "off",
+    "vesper.engine.entityocclusion": "off"
+   },
+   "note": "Vanilla renderer, spin path, every engine module off (baseline)"
+  },
+  {
+   "name": "c3-vt-spin",
+   "setup": "vanilla",
+   "baseline": "c3-vanilla-spin",
+   "expect_on": ["vesperterrain"],
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": ["../../build/vesper-engine.jar"],
+   "runner_args": ["--cpu-scene"],
+   "props": {
+    "vesper.render": "off", "vesper.render.startup": "on", "vesper.bench.lift": "true",
+    "vesper.bench.path": "spin", "vesper.bench.shot": "true",
+    "vesper.engine.videosettings": "off", "vesper.engine.threadplan": "off", "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off", "vesper.engine.taskbudget": "off", "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off", "vesper.engine.farbudget": "off", "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off", "vesper.engine.frameclock": "off", "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off", "vesper.engine.entityglow": "off", "vesper.engine.vkvisibilityprobe": "off",
+    "vesper.engine.terrainbatch": "off", "vesper.engine.vesperterrain": "on", "vesper.engine.vesperhiz": "off",
+    "vesper.engine.terraincontract": "off", "vesper.engine.vkprobe": "off", "vesper.engine.environment": "off",
+    "vesper.engine.entityocclusion": "off"
+   },
+   "note": "+ vesperterrain (stage-1 multi-draw per region), spin path"
+  },
+  {
+   "name": "c3-vt-mdi-spin",
+   "setup": "vanilla",
+   "baseline": "c3-vanilla-spin",
+   "expect_on": ["vesperterrain"],
+   "expect_positive": ["vesperterrain.mdi.mdiCalls"],
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": ["../../build/vesper-engine.jar"],
+   "runner_args": ["--cpu-scene"],
+   "props": {
+    "vesper.render": "off", "vesper.render.startup": "on", "vesper.bench.lift": "true",
+    "vesper.bench.path": "spin", "vesper.bench.shot": "true",
+    "vesper.engine.videosettings": "off", "vesper.engine.threadplan": "off", "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off", "vesper.engine.taskbudget": "off", "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off", "vesper.engine.farbudget": "off", "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off", "vesper.engine.frameclock": "off", "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off", "vesper.engine.entityglow": "off", "vesper.engine.vkvisibilityprobe": "off",
+    "vesper.engine.terrainbatch": "off", "vesper.engine.vesperterrain": "on", "vesper.engine.vesperhiz": "off",
+    "vesper.engine.terraincontract": "off", "vesper.engine.vkprobe": "off", "vesper.engine.environment": "off",
+    "vesper.engine.entityocclusion": "off",
+    "vesper.engine.vesperterrain.mdi": "true"
+   },
+   "note": "+ MDI, spin path"
+  },
+  {
+   "name": "c3-vt-mdi-hiz-spin",
+   "setup": "vanilla",
+   "baseline": "c3-vanilla-spin",
+   "expect_on": ["vesperterrain", "vesperhiz"],
+   "expect_positive": ["vesperterrain.mdi.mdiCalls", "vesperhiz.regionsTested"],
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": ["../../build/vesper-engine.jar"],
+   "runner_args": ["--cpu-scene"],
+   "props": {
+    "vesper.render": "off", "vesper.render.startup": "on", "vesper.bench.lift": "true",
+    "vesper.bench.path": "spin", "vesper.bench.shot": "true",
+    "vesper.engine.videosettings": "off", "vesper.engine.threadplan": "off", "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off", "vesper.engine.taskbudget": "off", "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off", "vesper.engine.farbudget": "off", "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off", "vesper.engine.frameclock": "off", "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off", "vesper.engine.entityglow": "off", "vesper.engine.vkvisibilityprobe": "off",
+    "vesper.engine.terrainbatch": "off", "vesper.engine.vesperterrain": "on", "vesper.engine.vesperhiz": "on",
+    "vesper.engine.terraincontract": "off", "vesper.engine.vkprobe": "off", "vesper.engine.environment": "off",
+    "vesper.engine.entityocclusion": "off",
+    "vesper.engine.vesperterrain.mdi": "true"
+   },
+   "note": "+ HiZ, spin path (rotation only: the arm where hidden regions can actually be culled)"
+  },
+  {
+   "name": "c3-sodium-spin",
+   "baseline": "c3-vanilla-spin",
+   "setup_file": "lineups/sodium-only.json",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": ["../../build/vesper-engine.jar"],
+   "runner_args": ["--cpu-scene"],
+   "props": {
+    "vesper.render": "off", "vesper.render.startup": "on", "vesper.bench.lift": "true",
+    "vesper.bench.path": "spin", "vesper.bench.shot": "true",
+    "vesper.engine.videosettings": "off", "vesper.engine.threadplan": "off", "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off", "vesper.engine.taskbudget": "off", "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off", "vesper.engine.farbudget": "off", "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off", "vesper.engine.frameclock": "off", "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off", "vesper.engine.entityglow": "off", "vesper.engine.vkvisibilityprobe": "off",
+    "vesper.engine.terrainbatch": "off", "vesper.engine.vesperterrain": "off", "vesper.engine.vesperhiz": "off",
+    "vesper.engine.terraincontract": "off", "vesper.engine.vkprobe": "off", "vesper.engine.environment": "off",
+    "vesper.engine.entityocclusion": "off"
+   },
+   "note": "Sodium only (fabric-api + sodium), spin path, same engine jar with every module off: direct comparison"
+  }
+ ]
+}

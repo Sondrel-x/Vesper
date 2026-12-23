@@ -83,3 +83,84 @@ class Profiles(unittest.TestCase):
         self.assertEqual(analyze.attempt_rows(dict(runs=[run]), {})[0]["traversal_ms_per_frame"], 0.1)
         scene.write_text(json.dumps(dict(path="fly", samples=0, frames=10, totalNs=0)))
         self.assertTrue(self.check())
+
+    def test_cpu_scene_vanilla(self):
+        """Vanilla-renderer arms at RD32: the Sodium traversal timer has nothing to hook (samples 0), frames must be > 0."""
+        spec = json.loads((matrix.HERE / "configs-candidate3.json").read_text())
+        vanilla = next(c for c in spec["configs"] if c["name"] == "c3-vanilla-fly")
+        sodium = next(c for c in spec["configs"] if c["name"] == "c3-sodium-fly")
+        self.assertFalse(matrix.sodium_renderer(vanilla))
+        self.assertTrue(matrix.sodium_renderer(sodium))
+        self.assertTrue(matrix.sodium_renderer(self.cfg))  # fps-boost
+        self.cfg = vanilla
+        self.env = dict(overridesHonoured=False, versions={"minecraft": "1.21.11"}, overlay={})
+        (self.out / "options.txt").write_text("renderDistance:32")
+        scene = self.out / "benchmark-scene.json"
+        scene.write_text(json.dumps(dict(path="fly", samples=0, frames=10, totalNs=0)))
+        self.assertFalse(self.check())
+        for bad in (dict(path="spin", samples=0, frames=10, totalNs=0), dict(path="fly", samples=0, frames=0, totalNs=0),
+                    dict(path="fly", frames=10)):
+            scene.write_text(json.dumps(bad))
+            self.assertTrue(self.check(), bad)
+        scene.write_text(json.dumps(dict(path="fly", samples=0, frames=10, totalNs=0)))
+        (self.out / "options.txt").write_text("renderDistance:12")
+        self.assertTrue(self.check())
+        # The Sodium arm keeps the strict rule: 0 traversal samples is an inactive timer.
+        self.cfg = sodium
+        self.env = dict(profile="sodium", fpsBoost=False, overridesHonoured=False, versions={"sodium": "1"}, overlay={})
+        (self.out / "options.txt").write_text("renderDistance:32")
+        self.assertTrue(self.check())
+        scene.write_text(json.dumps(dict(path="fly", samples=5, frames=10, totalNs=1000)))
+        self.assertFalse(self.check())
+
+    def test_candidate3(self):
+        spec = json.loads((matrix.HERE / "configs-candidate3.json").read_text())
+        configs = spec["configs"]
+        self.assertEqual(spec["rounds"], 1)
+        self.assertFalse([p for c in configs for p in matrix.validate_config(c)])
+        arms = ("vanilla", "vt", "vt-mdi", "vt-mdi-hiz", "sodium")
+        names = [f"c3-{a}-{p}" for p in ("fly", "spin") for a in arms]
+        self.assertEqual(sorted(c["name"] for c in configs), sorted(names))
+        by = {c["name"]: c for c in configs}
+        for p in ("fly", "spin"):
+            base = by[f"c3-vanilla-{p}"]
+            for c in (by[f"c3-{a}-{p}"] for a in arms):
+                self.assertEqual(c["props"]["vesper.bench.path"], p)
+                self.assertEqual(c["props"]["vesper.bench.shot"], "true")
+                self.assertIn("--cpu-scene", c["runner_args"])
+                self.assertEqual(c.get("baseline"), None if c is base else base["name"])
+            # Each arm adds exactly one switch to the previous one.
+            vt, mdi, hiz = by[f"c3-vt-{p}"], by[f"c3-vt-mdi-{p}"], by[f"c3-vt-mdi-hiz-{p}"]
+            self.assertEqual({k: v for k, v in vt["props"].items() if base["props"].get(k) != v},
+                             {"vesper.engine.vesperterrain": "on"})
+            self.assertEqual({k: v for k, v in mdi["props"].items() if vt["props"].get(k) != v},
+                             {"vesper.engine.vesperterrain.mdi": "true"})
+            self.assertEqual({k: v for k, v in hiz["props"].items() if mdi["props"].get(k) != v},
+                             {"vesper.engine.vesperhiz": "on"})
+            self.assertEqual(vt["expect_on"], ["vesperterrain"])
+            self.assertEqual(mdi["expect_on"], ["vesperterrain"])
+            self.assertIn("vesperterrain.mdi.mdiCalls", mdi["expect_positive"])
+            self.assertEqual(sorted(hiz["expect_on"]), ["vesperhiz", "vesperterrain"])
+            self.assertEqual(by[f"c3-sodium-{p}"]["setup_file"], "lineups/sodium-only.json")
+            self.assertEqual(by[f"c3-sodium-{p}"]["props"], base["props"])
+            self.assertNotIn("setup_file", base)
+
+    def test_candidate3_plan(self):
+        """What --dry-run validates, plus the runner command each arm would launch (nothing is started)."""
+        spec = json.loads((matrix.HERE / "configs-candidate3.json").read_text())
+        configs = matrix.apply_expectations(spec["configs"], spec.get("expectations", {}))
+        self.assertEqual(len(configs) * int(spec["rounds"]), 10)
+        for cfg in configs:
+            self.assertEqual(matrix.renderer_errors(cfg), [])
+            cmd = matrix.command(cfg, "world", None, 200, "c3", "--setup-file")
+            self.assertIsNotNone(cmd, cfg["name"])
+            props = [cmd[i + 1] for i, a in enumerate(cmd) if a == "--prop"]
+            self.assertIn("--cpu-scene", cmd)
+            self.assertIn("vesper.bench.shot=true", props)
+            self.assertIn(f"vesper.bench.path={cfg['props']['vesper.bench.path']}", props)
+            self.assertEqual(sum(a == "--mod-jar" for a in cmd), 1)
+            self.assertEqual("vesper.engine.vesperterrain.mdi=true" in props, "-mdi" in cfg["name"])
+            self.assertEqual("vesper.engine.vesperhiz=on" in props, "-hiz" in cfg["name"])
+            self.assertEqual("--setup-file" in cmd, cfg["name"].startswith("c3-sodium"))
+            # Without --setup-file support the runner would skip the Sodium arm instead of running it as vanilla.
+            if cfg.get("setup_file"): self.assertIsNone(matrix.command(cfg, "world", None, 200, "c3", ""))

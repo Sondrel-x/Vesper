@@ -113,6 +113,8 @@ public final class EngineCheck{
             System.clearProperty(master+".terrainbatch");
             TerrainBatchCheck.run();
             VesperTerrainCheck.run(plugin);
+            VesperTerrainMdiCheck.run();
+            VesperHizCheck.run(plugin);
             // terraincontract: off by default, auto stays off, forced on only in standalone, refused with any renderer mod.
             Module contract=Modules.module(vesper.engine.bridge.TerrainBridge.ID).orElseThrow();
             check(!Modules.state(contract,id->false).on());
@@ -136,7 +138,7 @@ public final class EngineCheck{
             check(Modules.ALL.stream().map(Module::id).toList().equals(List.of(
                     "videosettings","threadplan","regionscan","cullreuse","taskbudget","lightscan","lightbudget","farbudget",
                     "entityvis","renderstack","frameclock","uploadbudget","latencyprobe","entityglow","vkvisibilityprobe",
-                    "terrainbatch","vesperterrain","terraincontract","vkprobe","environment","entityocclusion")));
+                    "terrainbatch","vesperterrain","vesperhiz","terraincontract","vkprobe","environment","entityocclusion")));
             // Last because a successful start installs a process-wide plan.
             checkThreadPlan(plugin);
         }finally{EngineConfig.offlineCheck=false;System.setProperties(original);}

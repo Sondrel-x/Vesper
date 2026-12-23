@@ -103,6 +103,20 @@ def valid_traversal(scene):
         for k in ("samples", "totalNs", "frames"))
 
 
+def valid_frames(scene):
+    """Scene record of a run without Sodium (nothing for the traversal timer to hook): frames measured, samples 0."""
+    return (isinstance(scene, dict) and type(scene.get("frames")) is int and 0 < scene["frames"] <= 2**63 - 1
+            and all(type(scene.get(k)) is int and scene[k] >= 0 for k in ("samples", "totalNs")))
+
+
+def sodium_renderer(cfg):
+    """Whether the lineup draws terrain with Sodium (the --cpu-scene traversal timer then must have samples)."""
+    if boost_setup(cfg): return True
+    spec = lineup(cfg)
+    names = set(spec.get("mods", [])) | set(spec.get("slugs", []))
+    return "sodium" in names or cfg.get("setup", "vanilla") not in ("vanilla",)
+
+
 def profile_errors(cfg, out):
     """Check archived evidence too, so old mislabeled pairs cannot enter a new summary."""
     if cfg.get("no_hud"): return []
@@ -144,8 +158,10 @@ def profile_errors(cfg, out):
                     errors.append("unexpected overlay in Sodium-only lineup")
         if "--cpu-scene" in cfg.get("runner_args", []):
             scene = json.loads((out / "benchmark-scene.json").read_text())
-            if (scene["path"] != props["vesper.bench.path"] or
-                    not valid_traversal(scene)):
+            # The traversal timer hooks Sodium's culler: a vanilla-renderer arm (no Sodium) legitimately has 0 samples,
+            # but must still show the right path and a measured window.
+            timed = valid_traversal(scene) if sodium_renderer(cfg) else valid_frames(scene)
+            if scene["path"] != props["vesper.bench.path"] or not timed:
                 errors.append("wrong path or traversal timer inactive")
             if "renderDistance:32" not in (out / "options.txt").read_text(encoding="utf8").splitlines():
                 errors.append("render distance mismatch")

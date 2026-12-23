@@ -86,6 +86,7 @@ final class AutoRules {
                 f -> f.renderer().equals("VulkanMod") && !f.loaded().test("sodium"))),
         Map.entry("terrainbatch", new Rule(false, "standalone (observe only)", f -> f.profile().equals("standalone"))),
         Map.entry("vesperterrain", new Rule(false, "standalone (vanilla renderer)", f -> f.profile().equals("standalone"))),
+        Map.entry("vesperhiz", new Rule(false, "standalone + vesperterrain", f -> f.profile().equals("standalone"))),
         Map.entry("terraincontract", new Rule(false, "standalone (vanilla renderer)", f -> f.profile().equals("standalone"))),
         Map.entry("vkprobe", new Rule(false, "all GPUs (startup probe, observe only)", f -> true)),
         Map.entry("environment", new Rule(false, "all (startup record)", f -> true)),
