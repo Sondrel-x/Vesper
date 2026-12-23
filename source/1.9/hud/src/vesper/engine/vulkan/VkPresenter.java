@@ -16,11 +16,12 @@ import org.lwjgl.system.SharedLibrary;
  * releases every object in reverse order on the same thread.
  *
  * Owns every Vulkan object and calls no GLFW window function except glfwCreateWindowSurface (thread-safe by GLFW's
- * rules); window size and close requests come through PresentState from the main thread. Never throws: faults end in
- * PresentState.fail and a teardown.
+ * rules); window size and close requests come through PresentState from the main thread. Setup, each frame and teardown
+ * run under PresentState.surfaceLock with bounded waits, and stop all surface/swapchain work once the main thread has
+ * revoked the surface at exit. Never throws: faults end in PresentState.fail and a teardown.
  */
 public final class VkPresenter implements Runnable{
-    static final long WAIT_NS=1_000_000_000L, FOREVER=-1L;
+    static final long WAIT_NS=1_000_000_000L;
     static final int FRAMES=SwapchainPlan.FRAMES_IN_FLIGHT;
     static final int MAX_DEVICES=16, MAX_FAMILIES=64, MAX_FORMATS=256, MAX_MODES=16, MAX_IMAGES=16, MAX_EXTENSIONS=1024,
             MAX_LAYERS=256;
@@ -81,7 +82,13 @@ public final class VkPresenter implements Runnable{
             return;
         }
         try{
-            setup();
+            state.surfaceLock.lock();
+            try{
+                if(state.surfaceRevoked)throw new Failure("surface revoked before setup (game exiting)");
+                setup();
+            }finally{
+                state.surfaceLock.unlock();
+            }
             state.setupNs=System.nanoTime()-t0;
             state.status=PresentState.RUNNING;
             loop();
@@ -620,61 +627,83 @@ public final class VkPresenter implements Runnable{
 
     // ---------------------------------------------------------------- frames
 
+    private enum Frame{PRESENTED, IDLE, AGAIN}
+    private boolean recreate=true;
+
     private void loop(){
         long interval=SwapchainPlan.frameInterval(options.maxFps()), next=System.nanoTime();
-        boolean recreate=true;
         while(!state.shouldStop()){
             int ww=state.windowWidth, wh=state.windowHeight;
             if(ww<=0||wh<=0){LockSupport.parkNanos(IDLE_NS);continue;}   // minimised: nothing to present to
-            if(swapchain!=0&&(ww!=builtForW||wh!=builtForH))recreate=true;   // resized, even if the driver did not say so
-            if(recreate){
-                if(!rebuild()){LockSupport.parkNanos(IDLE_NS);continue;}
-                recreate=false;
+            Frame outcome;
+            // Each frame touches the surface/swapchain under the lock; sleeps and pacing happen outside it.
+            state.surfaceLock.lock();
+            try{
+                if(state.surfaceRevoked)break;
+                outcome=frame(ww,wh);
+            }finally{
+                state.surfaceLock.unlock();
             }
-            int f=ring.frame();
-            MemoryUtil.memPutLong(pFence,fences[f]);
-            int waited=c.pipiji(device,1,pFence,VK_TRUE,WAIT_NS,fnWaitForFences);
-            if(waited==TIMEOUT){state.acquireTimeouts.incrementAndGet();continue;}
-            check(waited,"vkWaitForFences");
-
-            int acquired=c.pjjjjpi(device,swapchain,WAIT_NS,acquireSemaphores[f],0,pIndex,fnAcquire);
-            SwapchainPlan.Step step=SwapchainPlan.acquired(acquired);
-            if(step==SwapchainPlan.Step.RECREATE){recreate=true;continue;}
-            if(step==SwapchainPlan.Step.RETRY){state.acquireTimeouts.incrementAndGet();continue;}
-            if(step==SwapchainPlan.Step.FAIL)throw new Failure("vkAcquireNextImageKHR returned "+SwapchainPlan.result(acquired));
-            boolean stale=step==SwapchainPlan.Step.GO_STALE;
-            int image=MemoryUtil.memGetInt(pIndex);
-            if(image<0||image>=framebuffers.length)throw new Failure("vkAcquireNextImageKHR returned image "+image+" of "+framebuffers.length);
-            int prior=ring.claim(image,f);
-            if(prior>=0){
-                // Another frame slot's submission may still be rendering into this image.
-                MemoryUtil.memPutLong(pFence,fences[prior]);
-                check(c.pipiji(device,1,pFence,VK_TRUE,FOREVER,fnWaitForFences),"vkWaitForFences (image)");
-            }
-            record(f,image);
-            // Reset only now that a submit is certain to follow: a reset fence that is never submitted would hang the next wait.
-            MemoryUtil.memPutLong(pFence,fences[f]);
-            check(c.pipi(device,1,pFence,fnResetFences),"vkResetFences");
-            MemoryUtil.memPutLong(waitSemaphore,acquireSemaphores[f]);
-            MemoryUtil.memPutAddress(commandSlot,commandBuffers[f]);
-            MemoryUtil.memPutLong(signalSemaphore,renderSemaphores[image]);
-            check(c.pipji(queue,1,submit,fences[f],fnQueueSubmit),"vkQueueSubmit");
-
-            MemoryUtil.memPutLong(swapchainSlot,swapchain);
-            int presented=c.ppi(queue,present,fnQueuePresent);
-            SwapchainPlan.Step result=SwapchainPlan.presented(presented);
-            if(result==SwapchainPlan.Step.FAIL)throw new Failure("vkQueuePresentKHR returned "+SwapchainPlan.result(presented));
-            if(result==SwapchainPlan.Step.PRESENTED||result==SwapchainPlan.Step.PRESENTED_STALE)state.framesPresented.incrementAndGet();
-            if(result!=SwapchainPlan.Step.PRESENTED||stale)recreate=true;
-            ring.advance();
-
-            if(interval>0){
-                next+=interval;
-                long now=System.nanoTime();
-                if(next>now)LockSupport.parkNanos(next-now);
-                else if(now-next>4*interval)next=now;   // fell far behind (stall): do not burst to catch up
-            }
+            if(outcome==Frame.IDLE){LockSupport.parkNanos(IDLE_NS);continue;}
+            if(outcome!=Frame.PRESENTED||interval<=0)continue;
+            next+=interval;
+            long now=System.nanoTime();
+            if(next>now)LockSupport.parkNanos(next-now);
+            else if(now-next>4*interval)next=now;   // fell far behind (stall): do not burst to catch up
         }
+    }
+
+    /** One frame under the surface lock; every wait inside is bounded (WAIT_NS) so the lock is never held for long. */
+    private Frame frame(int ww,int wh){
+        if(swapchain!=0&&(ww!=builtForW||wh!=builtForH))recreate=true;   // resized, even if the driver did not say so
+        if(recreate){
+            if(!rebuild())return Frame.IDLE;
+            recreate=false;
+        }
+        int f=ring.frame();
+        MemoryUtil.memPutLong(pFence,fences[f]);
+        int waited=c.pipiji(device,1,pFence,VK_TRUE,WAIT_NS,fnWaitForFences);
+        if(waited==TIMEOUT){state.acquireTimeouts.incrementAndGet();return Frame.AGAIN;}
+        check(waited,"vkWaitForFences");
+
+        int acquired=c.pjjjjpi(device,swapchain,WAIT_NS,acquireSemaphores[f],0,pIndex,fnAcquire);
+        SwapchainPlan.Step step=SwapchainPlan.acquired(acquired);
+        if(step==SwapchainPlan.Step.RECREATE){recreate=true;return Frame.AGAIN;}
+        if(step==SwapchainPlan.Step.RETRY){state.acquireTimeouts.incrementAndGet();return Frame.AGAIN;}
+        if(step==SwapchainPlan.Step.FAIL)throw new Failure("vkAcquireNextImageKHR returned "+SwapchainPlan.result(acquired));
+        boolean stale=step==SwapchainPlan.Step.GO_STALE;
+        int image=MemoryUtil.memGetInt(pIndex);
+        if(image<0||image>=framebuffers.length)throw new Failure("vkAcquireNextImageKHR returned image "+image+" of "+framebuffers.length);
+        int prior=ring.claim(image,f);
+        if(prior>=0){
+            // Another frame slot's submission may still be rendering into this image. Bounded waits, so a stop or
+            // revoke is seen within WAIT_NS; abandoning the acquired image at exit is fine (teardown waits idle).
+            MemoryUtil.memPutLong(pFence,fences[prior]);
+            int r;
+            while((r=c.pipiji(device,1,pFence,VK_TRUE,WAIT_NS,fnWaitForFences))==TIMEOUT){
+                state.acquireTimeouts.incrementAndGet();
+                if(state.shouldStop())return Frame.AGAIN;
+            }
+            check(r,"vkWaitForFences (image)");
+        }
+        record(f,image);
+        // Reset only now that a submit is certain to follow: a reset fence that is never submitted would hang the next wait.
+        MemoryUtil.memPutLong(pFence,fences[f]);
+        check(c.pipi(device,1,pFence,fnResetFences),"vkResetFences");
+        MemoryUtil.memPutLong(waitSemaphore,acquireSemaphores[f]);
+        MemoryUtil.memPutAddress(commandSlot,commandBuffers[f]);
+        MemoryUtil.memPutLong(signalSemaphore,renderSemaphores[image]);
+        check(c.pipji(queue,1,submit,fences[f],fnQueueSubmit),"vkQueueSubmit");
+
+        MemoryUtil.memPutLong(swapchainSlot,swapchain);
+        int presented=c.ppi(queue,present,fnQueuePresent);
+        SwapchainPlan.Step result=SwapchainPlan.presented(presented);
+        if(result==SwapchainPlan.Step.FAIL)throw new Failure("vkQueuePresentKHR returned "+SwapchainPlan.result(presented));
+        boolean shown=result==SwapchainPlan.Step.PRESENTED||result==SwapchainPlan.Step.PRESENTED_STALE;
+        if(shown)state.framesPresented.incrementAndGet();
+        if(result!=SwapchainPlan.Step.PRESENTED||stale)recreate=true;
+        ring.advance();
+        return shown?Frame.PRESENTED:Frame.AGAIN;
     }
 
     private void record(int f,int image){
@@ -709,8 +738,26 @@ public final class VkPresenter implements Runnable{
         if(handle!=0&&fn!=0&&device!=0)attempt(what,()->c.pjpv(device,handle,0,fn));
     }
 
-    /** Reverse creation order; every step is guarded so one failure cannot leak the rest. */
+    /**
+     * Reverse creation order; every step is guarded so one failure cannot leak the rest. Runs under the surface lock;
+     * if the main thread revoked the surface (game exiting, the presenter was too slow) the GLFW window may already be
+     * gone, so no Vulkan call is made at all and the objects go with the process.
+     */
     private void teardown(){
+        state.surfaceLock.lock();
+        try{
+            if(state.surfaceRevoked&&instance!=0){
+                attempt("free native memory",c::freeAll);
+                state.teardown="skipped: surface revoked at exit, Vulkan objects left to process exit";
+                return;
+            }
+            destroyAll();
+        }finally{
+            state.surfaceLock.unlock();
+        }
+    }
+
+    private void destroyAll(){
         if(device!=0&&fnDeviceWaitIdle!=0)attempt("vkDeviceWaitIdle",()->c.pi(device,fnDeviceWaitIdle));
         attempt("swapchain objects",()->{if(device!=0)destroySwapchainObjects();});
         for(int i=0;i<FRAMES;i++){

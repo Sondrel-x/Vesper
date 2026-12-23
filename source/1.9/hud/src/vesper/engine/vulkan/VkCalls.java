@@ -5,28 +5,91 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
 import org.lwjgl.system.MemoryUtil;
 
 /**
  * Native calls for VkPresenter through LWJGL core only (org.lwjgl.system.JNI), like VkNative: no lwjgl-vulkan jar.
- * Each signature is the one LWJGL's own Vulkan/GLFW bindings use (P = pointer or dispatchable handle, J = 64-bit
- * non-dispatchable handle or uint64, I = uint32/enum/VkBool32/VkResult, V = void; the last letter is the return), so
- * the game's lwjgl core jar carries the stub. On 64-bit targets J and P are the same register class, so a missing J
- * stub falls back to the P spelling. Every stub is resolved up front: a missing one fails setup, never a frame.
+ * Each Vesper signature spells the full C argument list (P = pointer or dispatchable handle, J = 64-bit
+ * non-dispatchable handle or uint64, I = uint32/enum/VkBool32/VkResult, V = void; the last letter is the return) and
+ * matches a call LWJGL's own Vulkan/GLFW bindings make, so the game's lwjgl core jar carries the stub.
+ *
+ * LWJGL 3.3 names a stub after its pointer/long arguments and its return only: int arguments are not in the name, the
+ * Java overload tells them apart (vkGetDeviceQueue P,I,I,P->V is callPPV(long,int,int,long,long), vkWaitForFences
+ * P,I,P,I,J->I is callPPJI(long,int,long,int,long,long)). jniName() derives that name; older LWJGL spellings (full
+ * signature, invoke* prefix, J written as P) are tried after it. Every stub is resolved up front: a missing one fails
+ * setup, never a frame. VkDeviceCheck resolves every SIGNATURES entry against the real LWJGL jar.
  *
  * Also a small native arena: everything allocated through alloc()/cstr() is freed by freeAll() at teardown.
  */
-final class VkCalls{
+public final class VkCalls{
+    /** Every signature VkPresenter calls, in field order. */
+    public static final List<String> SIGNATURES=List.of("PPP","PP","PI","PPI","PPPI","PPPPI","PPV","PPPV","PV","PII",
+            "PPIV","PIPI","PIIPV","PIJPI","PJPI","PJPPI","PJPV","PIPIJI","PJJJJPI","PIPJI");
+    static final String JNI_CLASS="org.lwjgl.system.JNI";
+
     final MethodHandle ppp, pp, pi, ppi, pppi, ppppi, ppv, pppv, pv, pii, ppiv, pipi, piipv, pijpi, pjpi, pjppi, pjpv,
             pipiji, pjjjjpi, pipji;
     private final ArrayDeque<Long> allocations=new ArrayDeque<>();
 
-    VkCalls() throws ReflectiveOperationException{
-        Class<?> c=Class.forName("org.lwjgl.system.JNI");
+    VkCalls() throws ReflectiveOperationException{this(jniClass());}
+
+    private VkCalls(Class<?> c) throws ReflectiveOperationException{
         ppp=find(c,"PPP"); pp=find(c,"PP"); pi=find(c,"PI"); ppi=find(c,"PPI"); pppi=find(c,"PPPI"); ppppi=find(c,"PPPPI");
         ppv=find(c,"PPV"); pppv=find(c,"PPPV"); pv=find(c,"PV"); pii=find(c,"PII"); ppiv=find(c,"PPIV"); pipi=find(c,"PIPI");
         piipv=find(c,"PIIPV"); pijpi=find(c,"PIJPI"); pjpi=find(c,"PJPI"); pjppi=find(c,"PJPPI"); pjpv=find(c,"PJPV");
         pipiji=find(c,"PIPIJI"); pjjjjpi=find(c,"PJJJJPI"); pipji=find(c,"PIPJI");
+    }
+
+    /**
+     * Loads org.lwjgl.system.JNI without initialising it (its static block loads the LWJGL natives); a static method
+     * handle initialises the class on first invoke, and in game LWJGL is long initialised by then.
+     */
+    static Class<?> jniClass() throws ClassNotFoundException{
+        return Class.forName(JNI_CLASS,false,VkCalls.class.getClassLoader());
+    }
+
+    /**
+     * Resolves every stub against the LWJGL on the classpath without loading natives or calling anything. Returns null
+     * when all resolve, else what failed. For the unit check.
+     */
+    public static String resolveProblem(){
+        try{
+            Class<?> c=jniClass();
+            List<String> missing=new ArrayList<>();
+            for(String sig:SIGNATURES){
+                try{find(c,sig);}catch(NoSuchMethodException e){missing.add(sig+" (tried "+String.join(", ",spellings(sig))+")");}
+            }
+            if(!missing.isEmpty())return "unresolved JNI stubs: "+missing;
+            new VkCalls(c);
+            return null;
+        }catch(ReflectiveOperationException|RuntimeException|LinkageError e){
+            return "JNI stubs: "+e;
+        }
+    }
+
+    /** LWJGL 3.3 stub name: pointer/long arguments, then the return letter (int arguments are only in the overload). */
+    public static String jniName(String sig){
+        StringBuilder b=new StringBuilder(sig.length());
+        for(int i=0;i<sig.length()-1;i++){
+            char ch=sig.charAt(i);
+            if(ch=='P'||ch=='J')b.append(ch);
+        }
+        return b.append(sig.charAt(sig.length()-1)).toString();
+    }
+
+    /** Method names tried for a signature, most likely first (LWJGL 3.3 call*, then older spellings). */
+    static List<String> spellings(String sig){
+        LinkedHashSet<String> bodies=new LinkedHashSet<>();
+        bodies.add(jniName(sig));
+        bodies.add(sig);
+        bodies.add(jniName(sig).replace('J','P'));
+        bodies.add(sig.replace('J','P'));
+        List<String> out=new ArrayList<>();
+        for(String prefix:new String[]{"call","invoke"})for(String body:bodies)out.add(prefix+body);
+        return out;
     }
 
     /** Java type of an LWJGL JNI signature: arguments, then the function address (long); last letter is the return. */
@@ -46,14 +109,12 @@ final class VkCalls{
         };
     }
 
-    private static MethodHandle find(Class<?> c,String sig) throws ReflectiveOperationException{
+    private static MethodHandle find(Class<?> c,String sig) throws NoSuchMethodException,IllegalAccessException{
         MethodType t=type(sig);
-        for(String spelling:sig.indexOf('J')>=0?new String[]{sig,sig.replace('J','P')}:new String[]{sig}){
-            for(String prefix:new String[]{"call","invoke"}){
-                try{return MethodHandles.publicLookup().findStatic(c,prefix+spelling,t);}catch(NoSuchMethodException next){}
-            }
+        for(String name:spellings(sig)){
+            try{return MethodHandles.publicLookup().findStatic(c,name,t);}catch(NoSuchMethodException next){}
         }
-        throw new NoSuchMethodException("org.lwjgl.system.JNI.call"+sig);
+        throw new NoSuchMethodException(JNI_CLASS+"."+spellings(sig).get(0)+t+" (signature "+sig+")");
     }
 
     // ---- typed invokers (invokeExact needs the exact static type at each call site) ----

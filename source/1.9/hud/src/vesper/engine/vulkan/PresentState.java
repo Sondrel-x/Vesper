@@ -3,7 +3,9 @@ package vesper.engine.vulkan;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -19,6 +21,15 @@ public final class PresentState{
     public final AtomicBoolean stop=new AtomicBoolean();
     public volatile boolean closeRequested;
     public volatile int windowWidth, windowHeight;
+
+    /**
+     * Held by the presenter around every piece of work that touches the window's VkSurface or its swapchain (setup,
+     * each frame, teardown). Once surfaceRevoked is set the presenter makes no further surface/swapchain call; so when
+     * the main thread has set it and then taken this lock once, the GLFW window can be destroyed safely even though the
+     * presenter thread is still alive.
+     */
+    public final ReentrantLock surfaceLock=new ReentrantLock();
+    public volatile boolean surfaceRevoked;
 
     // presenter -> report
     public final AtomicLong framesPresented=new AtomicLong();
@@ -40,7 +51,35 @@ public final class PresentState{
         status=FAILED;
     }
 
-    public boolean shouldStop(){return stop.get()||closeRequested;}
+    public boolean shouldStop(){return stop.get()||closeRequested||surfaceRevoked;}
+
+    /**
+     * Main thread, at exit, when the presenter has not finished: forbids any further surface work and waits up to
+     * timeoutMs for the presenter to be outside it. True when the window may be destroyed now; false when the presenter
+     * is stuck inside a Vulkan call on the surface (the window must then be left alone). An interrupt does not cut the
+     * wait short; the thread's interrupt status is restored afterwards.
+     */
+    public boolean revokeSurface(long timeoutMs){
+        surfaceRevoked=true;
+        long deadline=System.nanoTime()+Math.max(0,timeoutMs)*1_000_000L;
+        boolean interrupted=false;
+        try{
+            while(true){
+                long left=deadline-System.nanoTime();
+                try{
+                    if(surfaceLock.tryLock(Math.max(0,left),TimeUnit.NANOSECONDS)){
+                        surfaceLock.unlock();
+                        return true;
+                    }
+                    return false;
+                }catch(InterruptedException e){
+                    interrupted=true;
+                }
+            }
+        }finally{
+            if(interrupted)Thread.currentThread().interrupt();
+        }
+    }
 
     public void json(JsonObject o){
         o.addProperty("status",status);
@@ -62,6 +101,7 @@ public final class PresentState{
         o.addProperty("validation",validation);
         o.addProperty("setupMs",setupNs/1e6);
         o.addProperty("teardown",teardown);
+        o.addProperty("surfaceRevoked",surfaceRevoked);
         if(failure!=null)o.addProperty("failure",failure);
     }
 }

@@ -15,7 +15,8 @@ import vesper.engine.vulkan.VkPresenter;
  * (VkPresenter) that owns every Vulkan object. Each game frame (Window.swapBuffers HEAD) the main thread forwards the
  * test window's size and close button to the presenter and destroys the window once the presenter has finished; at
  * Window.close HEAD (before glfwTerminate) it stops the presenter, waits up to closeTimeoutMs for its teardown, then
- * destroys the window.
+ * destroys the window; a presenter still running by then has its surface revoked first (see stop()), so GLFW never
+ * destroys the window while the presenter can still touch its VkSurface.
  *
  * Off by default, test only. Properties: vesper.vkdevice.presentMode = fifo (default) | mailbox | immediate |
  * lowlatency (mailbox, else immediate, else fifo); vesper.vkdevice.validation = true enables VK_LAYER_KHRONOS_validation
@@ -130,23 +131,47 @@ public final class VkDevice{
         s.windowHeight=fh[0];
     }
 
-    /** Game exit (Window.close HEAD, before glfwTerminate): stop, wait for teardown, destroy the window. */
+    /**
+     * Game exit (Window.close HEAD, before glfwTerminate destroys every GLFW window): stop the presenter and wait up to
+     * joinMs for its teardown (an interrupt does not cut the wait short). If it has not finished, revoke its surface:
+     * the presenter makes no further surface/swapchain call once it sees the revoke, and the window is destroyed only
+     * after the presenter has been seen outside surface work (PresentState.surfaceLock, up to another joinMs). Only a
+     * presenter stuck inside a Vulkan call on the surface for that long leaves the window alone (glfwTerminate then
+     * races a hung driver call either way; blocking exit forever on it would be worse).
+     */
     void stop(){
         PresentState s=state;
         Thread t=thread;
         if(s!=null)s.stop.set(true);
-        if(t!=null){
-            try{t.join(joinMs);}catch(InterruptedException e){Thread.currentThread().interrupt();}
-        }
+        if(t!=null)joinUninterruptibly(t,joinMs);
         if(s!=null&&!s.done){
-            // Never destroy a window under a live surface: glfwTerminate will take it with the process.
             closeTimedOut=true;
-            windowStatus="left to glfwTerminate (presenter still running after "+joinMs+" ms)";
-            window=0;
+            if(window!=0&&s.revokeSurface(joinMs)){
+                destroyWindow();
+                windowStatus="destroyed after revoking the surface (presenter still running after "+joinMs+" ms)";
+            }else if(window!=0){
+                windowStatus="left to glfwTerminate (presenter inside a surface call for "+2*joinMs+" ms)";
+                window=0;
+            }
             return;
         }
         destroyWindow();
         if(s!=null)logOnce(s);
+    }
+
+    /** Thread.join with a deadline that an interrupt does not shorten; the interrupt status is restored afterwards. */
+    static void joinUninterruptibly(Thread t,long ms){
+        long deadline=System.nanoTime()+ms*1_000_000L;
+        boolean interrupted=false;
+        try{
+            while(t.isAlive()){
+                long left=(deadline-System.nanoTime())/1_000_000L;
+                if(left<=0)break;
+                try{t.join(left);}catch(InterruptedException e){interrupted=true;}
+            }
+        }finally{
+            if(interrupted)Thread.currentThread().interrupt();
+        }
     }
 
     private void destroyWindow(){

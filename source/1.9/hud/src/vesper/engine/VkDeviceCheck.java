@@ -9,6 +9,7 @@ import vesper.engine.vulkan.SwapchainPlan;
 import vesper.engine.vulkan.SwapchainPlan.Device;
 import vesper.engine.vulkan.SwapchainPlan.Step;
 import vesper.engine.vulkan.TestWindowHost;
+import vesper.engine.vulkan.VkCalls;
 import vesper.engine.vulkan.VkPresenterLayout;
 import vesper.engine.vulkan.VkStructs;
 
@@ -34,6 +35,7 @@ final class VkDeviceCheck{
             if(master!=null)System.setProperty("vesper.engine",master);
         }
         check(VkPresenterLayout.ok(),"struct offsets: "+VkPresenterLayout.problem());
+        jniStubs();
         presentModes();
         formats();
         extents();
@@ -65,6 +67,21 @@ final class VkDeviceCheck{
             check(!plugin.applies(mixin,Map.of(VkDevice.ID,new Modules.State(false,"off"))),mixin+" skipped when off");
         }
         check(plugin.shouldApplyMixin("net.minecraft.class_3682",VkDevice.WINDOW_MIXIN)==Modules.STARTUP.get(VkDevice.ID).on(),"startup decision");
+    }
+
+    /**
+     * Every JNI stub the presenter calls resolves against the LWJGL jar on the check classpath (the game's 3.3.3), by
+     * name and exact Java type, without initialising org.lwjgl.system.JNI (no natives). LWJGL 3.3 leaves int arguments
+     * out of the stub name; the review found PII/PIIPV/PIPIJI looked up under names that do not exist.
+     */
+    static void jniStubs(){
+        check(VkCalls.jniName("PII").equals("PI")&&VkCalls.jniName("PIIPV").equals("PPV")&&VkCalls.jniName("PIPIJI").equals("PPJI")
+                &&VkCalls.jniName("PPIV").equals("PPV")&&VkCalls.jniName("PIPI").equals("PPI")&&VkCalls.jniName("PIJPI").equals("PJPI")
+                &&VkCalls.jniName("PIPJI").equals("PPJI")&&VkCalls.jniName("PJJJJPI").equals("PJJJJPI")&&VkCalls.jniName("PPP").equals("PPP"),
+                "LWJGL 3.3 stub names");
+        check(VkCalls.SIGNATURES.size()==20&&new HashSet<>(VkCalls.SIGNATURES).size()==20,"signature list");
+        String problem=VkCalls.resolveProblem();
+        check(problem==null,"JNI stubs against the LWJGL jar: "+problem);
     }
 
     static void presentModes(){
@@ -189,7 +206,8 @@ final class VkDeviceCheck{
     /** Fake main-thread host: counts windows, reports a size and a close button. */
     static final class FakeHost implements TestWindowHost{
         long next=0x1000;
-        int created, destroyed;
+        int created;
+        volatile int destroyed;
         volatile int width=480, height=270;
         volatile boolean close;
         boolean fail;
@@ -277,7 +295,7 @@ final class VkDeviceCheck{
         dev2.stop();
         check(dev2.state.done&&host2.destroyed==1&&!dev2.closeTimedOut,"exit tears down then destroys");
 
-        // A presenter that ignores stop: the window is left to glfwTerminate, never destroyed under a live surface.
+        // A presenter that ignores stop but is outside surface work: the surface is revoked, then the window destroyed.
         var host3=new FakeHost();
         var dev3=new VkDevice(30);
         var release=new java.util.concurrent.atomic.AtomicBoolean();
@@ -289,8 +307,75 @@ final class VkDeviceCheck{
         long t0=System.nanoTime();
         dev3.stop();
         check(System.nanoTime()-t0<2_000_000_000L,"close timeout does not block");
-        check(dev3.closeTimedOut&&host3.destroyed==0&&dev3.windowStatus.startsWith("left to glfwTerminate"),"hung presenter: "+dev3.windowStatus);
+        check(dev3.closeTimedOut&&dev3.state.surfaceRevoked&&host3.destroyed==1&&dev3.windowStatus.startsWith("destroyed after revoking"),
+                "slow presenter outside surface work: "+dev3.windowStatus);
         release.set(true);
+
+        // A presenter stuck inside surface work (holds the surface lock): the window is never destroyed under it.
+        var host9=new FakeHost();
+        var dev9=new VkDevice(30);
+        var release9=new java.util.concurrent.atomic.AtomicBoolean();
+        var inside=new java.util.concurrent.atomic.AtomicBoolean();
+        dev9.start(host9,(w,h,st)->()->{
+            st.surfaceLock.lock();
+            try{
+                inside.set(true);
+                while(!release9.get()){try{Thread.sleep(1);}catch(InterruptedException ex){break;}}
+            }finally{
+                st.surfaceLock.unlock();
+            }
+            st.done=true;
+        });
+        await(inside::get,"presenter inside surface work");
+        long t9=System.nanoTime();
+        dev9.stop();
+        check(System.nanoTime()-t9<2_000_000_000L,"stuck presenter does not block exit");
+        check(dev9.closeTimedOut&&dev9.state.surfaceRevoked&&host9.destroyed==0&&dev9.windowStatus.startsWith("left to glfwTerminate"),
+                "stuck presenter: "+dev9.windowStatus);
+        release9.set(true);
+
+        // The presenter finishes surface work after the revoke: the window waits for it, then goes.
+        var host10=new FakeHost();
+        var dev10=new VkDevice(300);
+        var inside10=new java.util.concurrent.atomic.AtomicBoolean();
+        var destroyedWhileInside=new java.util.concurrent.atomic.AtomicBoolean();
+        var revokedSeen=new java.util.concurrent.atomic.AtomicBoolean();
+        dev10.start(host10,(w,h,st)->()->{
+            st.surfaceLock.lock();
+            try{
+                inside10.set(true);
+                try{Thread.sleep(450);}catch(InterruptedException ex){}   // past joinMs, well inside 2 x joinMs
+                destroyedWhileInside.set(host10.destroyed!=0);
+            }finally{
+                st.surfaceLock.unlock();
+            }
+            // Next unit of surface work: a real presenter checks the revoke under the lock and stops.
+            st.surfaceLock.lock();
+            try{revokedSeen.set(st.surfaceRevoked);}finally{st.surfaceLock.unlock();}
+            st.done=true;
+        });
+        await(inside10::get,"presenter inside surface work (revoke)");
+        dev10.stop();
+        check(dev10.closeTimedOut&&host10.destroyed==1&&dev10.windowStatus.startsWith("destroyed after revoking")&&!destroyedWhileInside.get(),
+                "window destroyed only after the presenter left surface work: "+dev10.windowStatus);
+        await(()->dev10.state.done,"revoked presenter finished");
+        check(revokedSeen.get(),"revoke visible to the presenter's next surface work");
+
+        // An interrupt on the main thread does not cut the exit wait short.
+        var host11=new FakeHost();
+        var dev11=new VkDevice(2000);
+        dev11.start(host11,(w,h,st)->()->{
+            while(!st.shouldStop()){try{Thread.sleep(1);}catch(InterruptedException ex){break;}}
+            try{Thread.sleep(50);}catch(InterruptedException ex){}   // teardown takes a while
+            st.teardown="clean";
+            st.done=true;
+        });
+        Thread.currentThread().interrupt();
+        dev11.stop();
+        boolean stillInterrupted=Thread.interrupted();   // clears the flag again for the rest of the check
+        check(stillInterrupted,"interrupt status restored");
+        check(dev11.state.done&&host11.destroyed==1&&!dev11.closeTimedOut&&dev11.windowStatus.equals("destroyed"),
+                "interrupted exit still waits for teardown: "+dev11.windowStatus);
 
         // Window creation failed.
         var host4=new FakeHost();
