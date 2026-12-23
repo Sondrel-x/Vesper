@@ -68,6 +68,8 @@ public final class EngineReport implements ClientModInitializer{
             if(id.equals("terrainbatch")&&state.on())state=TerrainBatchProbe.report(entry,state);
             // Engaged only when the draw hook ran, solid uploads were mirrored and region draws were submitted without a fallback.
             if(id.equals(VesperTerrainPlan.ID)&&state.on())state=VesperTerrain.report(entry,state);
+            // Engaged only with a read-back pyramid, a verified section transform and regionsTested>0, without a failure.
+            if(id.equals(VesperHizCull.ID)&&state.on())state=VesperHiz.report(entry,state);
             // Engaged only when SectionGraph passed the startup scan and both hooks fired (updates>0, frames>0).
             if(id.equals(VkVisibilityProbe.ID)&&state.on())state=VkVisibilityProbe.report(entry,state);
             // Engaged only when the startup record was built without a failure and with the overrides honoured.

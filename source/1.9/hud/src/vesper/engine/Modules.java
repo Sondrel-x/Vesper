@@ -22,6 +22,7 @@ public final class Modules{
         new Module(VkVisibilityProbe.ID,"VulkanMod section visibility (observe only)",Set.of(),false,Optional.empty()),
         new Module("terrainbatch","Solid terrain buffer runs (observe only)",Set.of("sodium","vulkanmod","iris","nvidium"),false,Optional.empty()),
         new Module(VesperTerrainPlan.ID,"Vesper solid terrain draw path (standalone)",VesperTerrainPlan.CONFLICTS,false,Optional.empty()),
+        new Module(VesperHizCull.ID,"Hierarchical-Z region occlusion on the Vesper terrain path (standalone)",VesperHizCull.CONFLICTS,false,Optional.empty()),
         new Module(Environment.ID,"Environment profile overrides (startup record)",Set.of(),false,Optional.empty())
     );
     public record State(boolean on,String reason){
@@ -52,6 +53,8 @@ public final class Modules{
         if(result.on()&&m.id().equals("terrainbatch")&&!Environment.installedVersion("minecraft").orElse("").equals("1.21.11"))
             return new State(false,"requires Minecraft 1.21.11");
         if(result.on()&&m.id().equals(VesperTerrainPlan.ID)&&!Environment.installedVersion("minecraft").orElse("").equals("1.21.11"))
+            return new State(false,"requires Minecraft 1.21.11");
+        if(result.on()&&m.id().equals(VesperHizCull.ID)&&!Environment.installedVersion("minecraft").orElse("").equals("1.21.11"))
             return new State(false,"requires Minecraft 1.21.11");
         if(result.on()&&m.id().equals("uploadbudget")){
             // Hooks target Sodium 0.8.12's RenderSectionManager; any other build stays off.
@@ -87,6 +90,11 @@ public final class Modules{
         // vesperterrain replaces vanilla's solid section submission: plain vanilla renderer only.
         if(m.id().equals(VesperTerrainPlan.ID)&&!profiles(loaded,config).effective().equals(Set.of(Environment.Profile.STANDALONE)))
             return new State(false,"requires standalone terrain");
+        // vesperhiz culls through vesperterrain's region visibility callback: standalone, and only with vesperterrain on.
+        if(m.id().equals(VesperHizCull.ID)&&!profiles(loaded,config).effective().equals(Set.of(Environment.Profile.STANDALONE)))
+            return new State(false,"requires standalone terrain");
+        if(m.id().equals(VesperHizCull.ID)&&!state(module(VesperTerrainPlan.ID).orElseThrow(),loaded,config).on())
+            return new State(false,"requires vesperterrain");
         // vkvisibilityprobe observes VulkanMod's own renderer: plain VulkanMod profile only, refused under Sodium.
         if(Environment.VULKANMOD_ONLY.contains(m.id())){
             State only=Environment.vulkanModOnly(m.id(),loaded,profiles(loaded,config));

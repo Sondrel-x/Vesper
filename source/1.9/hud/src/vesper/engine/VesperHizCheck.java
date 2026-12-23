@@ -1,0 +1,407 @@
+package vesper.engine;
+
+import java.util.*;
+
+/**
+ * Unit check for vesperhiz (no game, no GL). Scenes of synthetic occluders are ray-cast at pixel centers into a depth
+ * buffer exactly as the GPU rasterizes them; VesperHizCull.reduce models the compute shader's tile reduction. Checks:
+ * module gating; depth/eye math; pyramid queries cover every pixel of a rect; the in-game transform verification;
+ * hand-built occluder cases (culled behind a wall, visible in front / through a hole / off screen / at the camera);
+ * every guard; and randomized soundness: whatever is CULLED is invisible at every pixel center of the frame that will
+ * be drawn - from the same camera behind arbitrary boxes, and after camera moves up to MAX_MOVE behind a wall with holes.
+ * Real speed-up needs the game (see NEXT).
+ */
+public final class VesperHizCheck {
+    private static void check(boolean ok, String what) {
+        if (!ok) throw new AssertionError("vesperhiz: "+what);
+    }
+
+    static void run(EngineMixinPlugin plugin) {
+        modules(plugin);
+        math();
+        pyramid();
+        transform();
+        occluders();
+        guards();
+        randomStatic();
+        randomMoving();
+        System.out.println("Vesper HiZ occlusion verified.");
+    }
+
+    public static void main(String[] args) {
+        run(new EngineMixinPlugin());
+    }
+
+    // ---- gating ----
+    private static void modules(EngineMixinPlugin plugin) {
+        String master="vesper.engine", key=master+"."+VesperHizCull.ID, terrain=master+"."+VesperTerrainPlan.ID;
+        Module m=Modules.module(VesperHizCull.ID).orElseThrow();
+        check(!m.defaultOn(), "off by default");
+        System.clearProperty(key);
+        System.clearProperty(terrain);
+        check(!Modules.state(m, id -> false).on(), "off without a switch");
+        System.setProperty(key, "auto");
+        check(!Modules.state(m, id -> false).on(), "auto stays off (unverified rule)");
+        System.setProperty(key, "on");
+        check(Modules.state(m, id -> false).equals(new Modules.State(false, "requires vesperterrain")), "needs vesperterrain");
+        System.setProperty(terrain, "on");
+        check(Modules.state(m, id -> false).on(), "on with vesperterrain in standalone");
+        for (String mod : VesperHizCull.CONFLICTS)
+            check(Modules.state(m, mod::equals).equals(new Modules.State(false, "conflicts with "+mod)), "refused with "+mod);
+        System.setProperty(terrain, "off");
+        check(!Modules.state(m, id -> false).on(), "vesperterrain off");
+        System.setProperty(terrain, "on");
+        System.setProperty(master, "off");
+        check(!Modules.state(m, id -> false).on(), "master off");
+        System.clearProperty(master);
+        System.clearProperty(key);
+        System.clearProperty(terrain);
+        for (String mixin : List.of("FrameMixin", "ProjectionMixin", "DepthMixin", "UniformsMixin")) {
+            String name="vesper.engine.mixin.vesperhiz."+mixin;
+            check(plugin.applies(name, Map.of(VesperHizCull.ID, new Modules.State(true, "explicit on"))), mixin+" applies when on");
+            check(!plugin.applies(name, Map.of(VesperHizCull.ID, new Modules.State(false, "explicit off"))), mixin+" skipped when off");
+        }
+    }
+
+    // ---- synthetic view: R = identity (looking down -Z), symmetric perspective ----
+    static final int W=160, H=90;
+    static final double FOV_Y=Math.toRadians(70), NEAR=0.05, FAR=1024;
+
+    static double[] perspective() {
+        double f=1/Math.tan(FOV_Y/2), aspect=(double)W/H;
+        double[] m=new double[16];
+        m[0]=f/aspect; m[5]=f; m[10]=-(FAR+NEAR)/(FAR-NEAR); m[11]=-1; m[14]=-2*FAR*NEAR/(FAR-NEAR);
+        return m;
+    }
+    static double[] translate(double x, double y, double z) {
+        double[] m=new double[16];
+        m[0]=m[5]=m[10]=m[15]=1;
+        m[12]=x; m[13]=y; m[14]=z;
+        return m;
+    }
+
+    private static void math() {
+        double[] p=perspective();
+        double[] model=VesperHizCull.depthModel(p);
+        check(model!=null && Math.abs(model[0]-p[10])<1e-12 && Math.abs(model[1]-p[14])<1e-12, "perspective depth model");
+        for (double t : new double[]{0.5, 1, 10, 100, 500, 1000}) {
+            double d=0.5*(-p[10]+p[14]/t)+0.5;
+            check(Math.abs(VesperHizCull.wOf(model, d)-t)<1e-6*t, "depth round trip at "+t);
+        }
+        check(VesperHizCull.wOf(model, 1.0)>=FAR*0.999, "far plane");
+        check(Math.abs(VesperHizCull.impliedNear(model)-NEAR)<1e-9 && VesperHizCull.glDepthConvention(model), "GL depth convention");
+        // Zero-to-one depth (NDC z = 0 at near) implies a different near plane under the GL formula: refused.
+        double[] zeroToOne=p.clone();
+        zeroToOne[10]=-FAR/(FAR-NEAR);
+        zeroToOne[14]=-FAR*NEAR/(FAR-NEAR);
+        var zm=VesperHizCull.depthModel(zeroToOne);
+        check(zm!=null && !VesperHizCull.glDepthConvention(zm), "zero-to-one depth refused");
+        double[] ortho=new double[16];
+        ortho[0]=0.1; ortho[5]=0.1; ortho[10]=-0.01; ortho[14]=-1; ortho[15]=1;
+        check(VesperHizCull.depthModel(ortho)==null, "orthographic refused");
+        double[] eye=VesperHizCull.eyeOffset(p);
+        check(eye!=null && Math.abs(eye[0])<1e-12 && Math.abs(eye[1])<1e-12 && Math.abs(eye[2])<1e-12, "eye at the camera");
+        // View bobbing translates the eye; the depth model still holds.
+        double[] bob=VesperHizCull.mul(p, translate(0.1, -0.05, 0.02));
+        eye=VesperHizCull.eyeOffset(bob);
+        check(eye!=null && Math.abs(eye[0]+0.1)<1e-9 && Math.abs(eye[1]-0.05)<1e-9 && Math.abs(eye[2]+0.02)<1e-9, "bobbed eye");
+        check(VesperHizCull.depthModel(bob)!=null, "bobbed depth model");
+        check(VesperHizCull.tileSize(1920)==8 && VesperHizCull.tileSize(2048)==8 && VesperHizCull.tileSize(2560)==16
+                && VesperHizCull.tileSize(3840)==16 && VesperHizCull.tileSize(7680)==32, "tile sizes");
+        for (int w : new int[]{1, 640, 1920, 2560, 3840, 7680})
+            check(VesperHizCull.grid(w, VesperHizCull.tileSize(w))<=VesperHizCull.MAX_GRID, "grid bound "+w);
+    }
+
+    private static void pyramid() {
+        Random random=new Random(1717);
+        for (int pass=0; pass<20; pass++) {
+            int w=1+random.nextInt(300), h=1+random.nextInt(200), tile=8*(1+random.nextInt(3));
+            float[] depth=new float[w*h];
+            for (int i=0; i<depth.length; i++) depth[i]=random.nextFloat();
+            float[][] t=VesperHizCull.reduce(depth, w, h, tile);
+            var pyr=new VesperHizCull.Pyramid(w, h, tile, VesperHizCull.grid(w, tile), VesperHizCull.grid(h, tile), t[0], t[1]);
+            check(pyr.w[pyr.levels()-1]==1 && pyr.h[pyr.levels()-1]==1, "pyramid ends in one cell");
+            float[] out=new float[2];
+            for (int q=0; q<200; q++) {
+                int x0=random.nextInt(w), x1=x0+random.nextInt(w-x0), y0=random.nextInt(h), y1=y0+random.nextInt(h-y0);
+                float mx=0, mn=1;
+                for (int y=y0; y<=y1; y++) for (int x=x0; x<=x1; x++) { mx=Math.max(mx, depth[y*w+x]); mn=Math.min(mn, depth[y*w+x]); }
+                pyr.query(x0, y0, x1, y1, out);
+                check(out[0]>=mx && out[1]<=mn, "query covers every pixel of the rect");
+            }
+            // One pixel reads its own tile at level 0.
+            int x=random.nextInt(w), y=random.nextInt(h);
+            pyr.query(x, y, x, y, out);
+            int ti=(y/tile)*VesperHizCull.grid(w, tile)+x/tile;
+            check(out[0]==t[0][ti] && out[1]==t[1][ti], "single pixel = its tile");
+        }
+    }
+
+    private static double[] rotation(double yaw, double pitch) {
+        double cy=Math.cos(yaw), sy=Math.sin(yaw), cp=Math.cos(pitch), sp=Math.sin(pitch);
+        double[] ry={cy,0,-sy,0, 0,1,0,0, sy,0,cy,0, 0,0,0,1};
+        double[] rx={1,0,0,0, 0,cp,sp,0, 0,-sp,cp,0, 0,0,0,1};
+        return VesperHizCull.mul(rx, ry);
+    }
+
+    private static void transform() {
+        double[] r=rotation(0.52, 0.17);
+        double cx=100.3, cy=64.7, cz=-20.2;
+        long kx=100, ky=64, kz=-21;
+        double[] mv=VesperHizCull.mul(r, translate(kx-cx, ky-cy, kz-cz));
+        check(VesperHizCull.transformMatches(r, mv, cx, cy, cz, kx, ky, kz), "R*T(K-camera) verified");
+        check(!VesperHizCull.transformMatches(r, mv, cx, cy, cz, kx+1, ky, kz), "wrong camera term refused");
+        check(!VesperHizCull.transformMatches(r, r, cx, cy, cz, kx, ky, kz), "fraction dropped refused");
+        double[] scaled=mv.clone();
+        scaled[0]*=1.01;
+        check(!VesperHizCull.transformMatches(r, scaled, cx, cy, cz, kx, ky, kz), "different 3x3 refused");
+        double[] projective=mv.clone();
+        projective[3]=0.01;
+        check(!VesperHizCull.transformMatches(r, projective, cx, cy, cz, kx, ky, kz), "projective row refused");
+        // Region uniform -> camera term (vesperterrain: uniform = region origin - K).
+        long[] k=VesperHizCull.cameraTerm(144, -64, -240, 128-100, -64-64, -256+21);
+        check(k[0]==100 && k[1]==64 && k[2]==-21, "camera term "+Arrays.toString(k));
+        k=VesperHizCull.cameraTerm(-16, 32, 0, -128+5, 0-70, 0-3);
+        check(k[0]==-5 && k[1]==70 && k[2]==3, "camera term negative "+Arrays.toString(k));
+    }
+
+    // ---- synthetic scenes ----
+    @FunctionalInterface
+    interface Occluder { double hit(double ox, double oy, double oz, double dx, double dy, double dz); }
+
+    /** Solid axis-aligned box (world blocks). */
+    static Occluder box(double x0, double y0, double z0, double x1, double y1, double z1) {
+        double[] b={x0,y0,z0,x1,y1,z1};
+        return (ox, oy, oz, dx, dy, dz) -> slab(ox, oy, oz, dx, dy, dz, b);
+    }
+
+    /** Zero-thickness wall in the plane z=zp spanning [x0,x1]x[y0,y1], minus rectangular holes {x0,y0,x1,y1}. */
+    static Occluder wall(double zp, double x0, double y0, double x1, double y1, List<double[]> holes) {
+        return (ox, oy, oz, dx, dy, dz) -> {
+            if (dz==0) return Double.POSITIVE_INFINITY;
+            double t=(zp-oz)/dz;
+            if (!(t>0)) return Double.POSITIVE_INFINITY;
+            double x=ox+t*dx, y=oy+t*dy;
+            if (x<x0 || x>x1 || y<y0 || y>y1) return Double.POSITIVE_INFINITY;
+            for (double[] h : holes) if (x>h[0] && x<h[2] && y>h[1] && y<h[3]) return Double.POSITIVE_INFINITY;
+            return t;
+        };
+    }
+
+    static double slab(double ox, double oy, double oz, double dx, double dy, double dz, double[] b) {
+        double t0=0, t1=Double.POSITIVE_INFINITY;
+        double[] o={ox,oy,oz}, d={dx,dy,dz};
+        for (int a=0; a<3; a++) {
+            if (d[a]==0) {
+                if (o[a]<b[a] || o[a]>b[a+3]) return Double.POSITIVE_INFINITY;
+                continue;
+            }
+            double p=(b[a]-o[a])/d[a], q=(b[a+3]-o[a])/d[a];
+            if (p>q) { double s=p; p=q; q=s; }
+            t0=Math.max(t0, p);
+            t1=Math.min(t1, q);
+            if (t0>t1) return Double.POSITIVE_INFINITY;
+        }
+        return t0;
+    }
+
+    /** Pixel-center ray direction (R = identity): its parameter t equals clip w. */
+    static double[] ray(double[] p, int i, int j) {
+        double nx=(i+0.5)/W*2-1, ny=(j+0.5)/H*2-1;
+        return new double[]{nx/p[0], ny/p[5], -1};
+    }
+
+    /** Window depth image (row 0 = bottom) of the occluders from the camera, stored as float like a depth buffer. */
+    static float[] render(double[] p, double cx, double cy, double cz, List<Occluder> scene) {
+        float[] depth=new float[W*H];
+        for (int j=0; j<H; j++) for (int i=0; i<W; i++) {
+            double[] d=ray(p, i, j);
+            double t=Double.POSITIVE_INFINITY;
+            for (Occluder o : scene) t=Math.min(t, o.hit(cx, cy, cz, d[0], d[1], d[2]));
+            depth[j*W+i]=t<NEAR || t>=FAR ? 1f : (float)(0.5*(-p[10]+p[14]/t)+0.5);
+        }
+        return depth;
+    }
+
+    static VesperHizCull.Frame frame(double cx, double cy, double cz, List<Occluder> scene, long serial,
+                                     List<double[]> fading, boolean fadingOverflow) {
+        double[] p=perspective();
+        float[] depth=render(p, cx, cy, cz, scene);
+        int tile=VesperHizCull.tileSize(W);
+        float[][] t=VesperHizCull.reduce(depth, W, H, tile);
+        var pyr=new VesperHizCull.Pyramid(W, H, tile, VesperHizCull.grid(W, tile), VesperHizCull.grid(H, tile), t[0], t[1]);
+        return new VesperHizCull.Frame(pyr, p, cx, cy, cz, serial, fading, fadingOverflow);
+    }
+
+    /** Whether any pixel center of the frame drawn from (ex,ey,ez) shows the box in front of every occluder. */
+    static boolean visibleFrom(double ex, double ey, double ez, List<Occluder> scene, int[] b) {
+        double[] p=perspective();
+        double[] bb={b[0],b[1],b[2],b[3],b[4],b[5]};
+        for (int j=0; j<H; j++) for (int i=0; i<W; i++) {
+            double[] d=ray(p, i, j);
+            double tb=slab(ex, ey, ez, d[0], d[1], d[2], bb);
+            if (!(tb>=NEAR) || tb>=FAR) continue;
+            boolean hidden=false;
+            for (Occluder o : scene) if (o.hit(ex, ey, ez, d[0], d[1], d[2])<tb) { hidden=true; break; }
+            if (!hidden) return true;
+        }
+        return false;
+    }
+
+    static int test(VesperHizCull.Frame f, long frame, double ex, double ey, double ez, List<double[]> changed,
+                    boolean overflow, int[] b) {
+        return VesperHizCull.test(f, frame, ex, ey, ez, changed, overflow, b[0], b[1], b[2], b[3], b[4], b[5]);
+    }
+
+    static int[] rel(double cx, double cy, double cz, int x0, int y0, int z0, int x1, int y1, int z1) {
+        int bx=(int)Math.floor(cx), by=(int)Math.floor(cy), bz=(int)Math.floor(cz);
+        return new int[]{bx+x0, by+y0, bz+z0, bx+x1, by+y1, bz+z1};
+    }
+
+    // Camera far from the origin (large world coordinates), fractional position.
+    static final double CX=1000.25, CY=70.5, CZ=-500.75;
+
+    /** A wall 20 blocks ahead covering the whole screen. */
+    static List<Occluder> bigWall(List<double[]> holes) {
+        return List.of(wall(CZ-20, CX-60, CY-40, CX+60, CY+40, holes));
+    }
+
+    private static void occluders() {
+        var scene=bigWall(List.of());
+        var f=frame(CX, CY, CZ, scene, 10, List.of(), false);
+        int[] deep=rel(CX, CY, CZ, -20, -20, -210, 20, 20, -200);
+        check(test(f, 12, CX, CY, CZ, List.of(), false, deep)==VesperHizCull.CULLED, "box behind a wall is culled");
+        check(!visibleFrom(CX, CY, CZ, scene, deep), "(scene sanity: it is really hidden)");
+        int[] front=rel(CX, CY, CZ, -4, -4, -15, 4, 4, -10);
+        check(test(f, 12, CX, CY, CZ, List.of(), false, front)==VesperHizCull.VISIBLE, "box in front of the wall");
+        int[] straddle=rel(CX, CY, CZ, -4, -4, -30, 4, 4, -18);
+        check(test(f, 12, CX, CY, CZ, List.of(), false, straddle)==VesperHizCull.VISIBLE, "box reaching through the wall");
+        int[] offscreen=rel(CX, CY, CZ, 0, -20, -210, 400, 20, -200);
+        check(test(f, 12, CX, CY, CZ, List.of(), false, offscreen)==VesperHizCull.VISIBLE, "box leaving the old screen");
+        int[] around=rel(CX, CY, CZ, -8, -8, -8, 8, 8, 8);
+        check(test(f, 12, CX, CY, CZ, List.of(), false, around)==VesperHizCull.VISIBLE, "box around the camera");
+        int[] behindCam=rel(CX, CY, CZ, -8, -8, 20, 8, 8, 40);
+        check(test(f, 12, CX, CY, CZ, List.of(), false, behindCam)==VesperHizCull.VISIBLE, "box behind the camera");
+        // A hole in the wall in front of the box: sky (or the box) shows through.
+        var holed=bigWall(List.of(new double[]{CX-3, CY-3, CX+3, CY+3}));
+        var fh=frame(CX, CY, CZ, holed, 10, List.of(), false);
+        check(visibleFrom(CX, CY, CZ, holed, deep), "(scene sanity: visible through the hole)");
+        check(test(fh, 12, CX, CY, CZ, List.of(), false, deep)==VesperHizCull.VISIBLE, "box seen through a hole");
+        // Nothing drawn at all: never culled.
+        var empty=frame(CX, CY, CZ, List.of(), 10, List.of(), false);
+        check(test(empty, 12, CX, CY, CZ, List.of(), false, deep)==VesperHizCull.VISIBLE, "sky only");
+    }
+
+    private static void guards() {
+        var scene=bigWall(List.of());
+        var f=frame(CX, CY, CZ, scene, 10, List.of(), false);
+        int[] deep=rel(CX, CY, CZ, -20, -20, -210, 20, 20, -200);
+        check(test(f, 11, CX, CY, CZ, List.of(), false, deep)==VesperHizCull.CULLED, "fresh");
+        check(test(f, 10+VesperHizCull.MAX_AGE, CX, CY, CZ, List.of(), false, deep)==VesperHizCull.CULLED, "oldest usable");
+        check(test(f, 11+VesperHizCull.MAX_AGE, CX, CY, CZ, List.of(), false, deep)==VesperHizCull.GUARDED, "too old");
+        check(test(f, 9, CX, CY, CZ, List.of(), false, deep)==VesperHizCull.GUARDED, "from the future");
+        check(test(f, 12, CX+0.05, CY, CZ-0.05, List.of(), false, deep)==VesperHizCull.CULLED, "small move still culls");
+        check(test(f, 12, CX+2, CY, CZ, List.of(), false, deep)==VesperHizCull.GUARDED, "moved past MAX_MOVE");
+        check(test(f, 12, CX, CY, CZ, List.of(), true, deep)==VesperHizCull.GUARDED, "change overflow");
+        // A changed block in front of the box inside its footprint (the wall may have just lost it).
+        double[] inFront={CX, CY, CZ-20, CX+1, CY+1, CZ-19};
+        check(test(f, 12, CX, CY, CZ, List.of(inFront), false, deep)==VesperHizCull.GUARDED, "changed block in front");
+        double[] behind={CX, CY, CZ-300, CX+1, CY+1, CZ-299};
+        check(test(f, 12, CX, CY, CZ, List.of(behind), false, deep)==VesperHizCull.CULLED, "changed block behind");
+        double[] aside={CX+45, CY, CZ-100, CX+46, CY+1, CZ-99};
+        check(test(f, 12, CX, CY, CZ, List.of(aside), false, deep)==VesperHizCull.CULLED, "changed block elsewhere on screen");
+        double[] atCamera={CX-0.5, CY-0.5, CZ-0.5, CX+0.5, CY+0.5, CZ+0.5};
+        check(test(f, 12, CX, CY, CZ, List.of(atCamera), false, deep)==VesperHizCull.GUARDED, "changed block at the camera");
+        // Sections still fading in when the depth was captured.
+        var fading=frame(CX, CY, CZ, scene, 10, List.<double[]>of(new double[]{CX-8, CY-8, CZ-40, CX+8, CY+8, CZ-24}), false);
+        check(test(fading, 12, CX, CY, CZ, List.of(), false, deep)==VesperHizCull.GUARDED, "fading section in front");
+        var overflow=frame(CX, CY, CZ, scene, 10, List.of(), true);
+        check(test(overflow, 12, CX, CY, CZ, List.of(), false, deep)==VesperHizCull.GUARDED, "fading overflow");
+        // Near the camera: never culled even if behind something.
+        var close=List.of(wall(CZ-1, CX-60, CY-40, CX+60, CY+40, List.of()));
+        var fc=frame(CX, CY, CZ, close, 10, List.of(), false);
+        int[] near=rel(CX, CY, CZ, -1, -1, -3, 1, 1, -2);
+        check(VesperHizCull.test(fc, 12, CX, CY, CZ, List.of(), false, near[0], near[1], near[2], near[3], near[4], near[5])
+                !=VesperHizCull.VISIBLE, "(near box is behind the close wall)");
+        check(test(fc, 12, CX, CY, CZ, List.of(), false, near)==VesperHizCull.GUARDED, "near guard");
+        // Disocclusion: a wall 5 blocks ahead hides a far box from the old camera; 1.5 blocks to the left the box shows
+        // past the wall's edge. The pyramid alone culls it; the parallax guard keeps it.
+        var edge=List.of(wall(CZ-5, CX-5, CY-40, CX+60, CY+40, List.of()));
+        var fe=frame(CX, CY, CZ, edge, 10, List.of(), false);
+        int[] far=new int[]{(int)Math.floor(CX-232), (int)Math.floor(CY-20), (int)Math.floor(CZ-310),
+                (int)Math.floor(CX-150), (int)Math.floor(CY+20), (int)Math.floor(CZ-300)};
+        check(!visibleFrom(CX, CY, CZ, edge, far), "(scene sanity: hidden from the old camera)");
+        check(visibleFrom(CX-1.5, CY, CZ, edge, far), "(scene sanity: visible after the move)");
+        check(test(fe, 12, CX, CY, CZ, List.of(), false, far)==VesperHizCull.CULLED, "static camera culls");
+        check(test(fe, 12, CX-1.5, CY, CZ, List.of(), false, far)==VesperHizCull.GUARDED, "disocclusion guarded");
+    }
+
+    /** Same camera: random boxes of any layering; a CULLED region is hidden at every pixel center. */
+    private static void randomStatic() {
+        Random random=new Random(1777);
+        int culled=0, visible=0;
+        for (int scene=0; scene<30; scene++) {
+            double cx=CX+random.nextDouble()*100, cy=CY+random.nextDouble()*20, cz=CZ+random.nextDouble()*100;
+            List<Occluder> occ=new ArrayList<>();
+            int n=1+random.nextInt(5);
+            for (int i=0; i<n; i++) {
+                double x=cx-25+random.nextDouble()*50, y=cy-15+random.nextDouble()*30, z=cz-10-random.nextDouble()*50;
+                double sx=2+random.nextDouble()*28, sy=2+random.nextDouble()*18, sz=1+random.nextDouble()*9;
+                occ.add(box(x-sx, y-sy, Math.min(z-sz, cz-3.5), x+sx, y+sy, Math.min(z+sz, cz-3)));
+            }
+            var f=frame(cx, cy, cz, occ, 100, List.of(), false);
+            for (int k=0; k<30; k++) {
+                int x0=(int)Math.floor(cx-60+random.nextDouble()*120), y0=(int)Math.floor(cy-40+random.nextDouble()*80);
+                int z1=(int)Math.floor(cz-5-random.nextDouble()*150);
+                int[] b={x0, y0, z1-4-random.nextInt(60), x0+4+random.nextInt(60), y0+4+random.nextInt(44), z1};
+                int r=test(f, 102, cx, cy, cz, List.of(), false, b);
+                if (r==VesperHizCull.CULLED) {
+                    culled++;
+                    check(!visibleFrom(cx, cy, cz, occ, b), "static false cull: scene "+scene+" box "+Arrays.toString(b));
+                } else if (r==VesperHizCull.VISIBLE) visible++;
+            }
+        }
+        check(culled>0 && visible>0, "random static scenes exercise both outcomes ("+culled+" culled)");
+    }
+
+    /**
+     * Camera moved up to MAX_MOVE since the depth frame, one zero-thickness wall with holes (>= 3 blocks) 8..40 blocks
+     * ahead: a CULLED region is hidden at every pixel center of the frame drawn from the new eye.
+     */
+    private static void randomMoving() {
+        Random random=new Random(1789);
+        int culled=0, guarded=0;
+        for (int scene=0; scene<40; scene++) {
+            double cx=CX+random.nextDouble()*50, cy=CY+random.nextDouble()*10, cz=CZ+random.nextDouble()*50;
+            double zp=cz-8-random.nextDouble()*32;
+            double hx=10+random.nextDouble()*50, hy=8+random.nextDouble()*30;
+            double ox=cx-15+random.nextDouble()*30, oy=cy-10+random.nextDouble()*20;
+            List<double[]> holes=new ArrayList<>();
+            int nh=random.nextInt(4);
+            for (int i=0; i<nh; i++) {
+                double x=ox-hx+random.nextDouble()*2*hx, y=oy-hy+random.nextDouble()*2*hy;
+                double w=3+random.nextDouble()*8, h=3+random.nextDouble()*8;
+                holes.add(new double[]{x, y, x+w, y+h});
+            }
+            List<Occluder> occ=List.of(wall(zp, ox-hx, oy-hy, ox+hx, oy+hy, holes));
+            var f=frame(cx, cy, cz, occ, 200, List.of(), false);
+            for (int k=0; k<25; k++) {
+                double dist=zp-2-random.nextDouble()*200;
+                int z1=(int)Math.floor(dist);
+                int x0=(int)Math.floor(ox-hx*3+random.nextDouble()*hx*6), y0=(int)Math.floor(oy-hy*3+random.nextDouble()*hy*6);
+                int[] b={x0, y0, z1-2-random.nextInt(40), x0+2+random.nextInt(60), y0+2+random.nextInt(40), z1};
+                double ux=random.nextGaussian(), uy=random.nextGaussian(), uz=random.nextGaussian();
+                double len=Math.sqrt(ux*ux+uy*uy+uz*uz), move=random.nextDouble()*VesperHizCull.MAX_MOVE;
+                if (len==0) len=1;
+                double ex=cx+ux/len*move, ey=cy+uy/len*move, ez=cz+uz/len*move;
+                int r=test(f, 202, ex, ey, ez, List.of(), false, b);
+                if (r==VesperHizCull.CULLED) {
+                    culled++;
+                    check(!visibleFrom(ex, ey, ez, occ, b), "moving false cull: scene "+scene+" box "+Arrays.toString(b)
+                            +" move "+move);
+                } else if (r==VesperHizCull.GUARDED) guarded++;
+            }
+        }
+        check(culled>0 && guarded>0, "random moving scenes exercise culling and guards ("+culled+"/"+guarded+")");
+    }
+}
