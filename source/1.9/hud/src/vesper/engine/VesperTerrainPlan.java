@@ -7,7 +7,7 @@ import java.util.*;
 /**
  * Pure planning logic for the vesperterrain draw path (no Minecraft or GL types, unit-checked by VesperTerrainCheck).
  *
- * Regions are 8x4x8 sections (128x64x128 blocks). A section's solid vertices are copied into the arena with their
+ * Regions are 8x4x8 sections (128x64x128 blocks). A section's solid or cutout vertices are copied into the arena with their
  * positions rebased from the section origin to the region origin (+dx,+dy,+dz blocks), so every section of a region
  * can share one ChunkSection uniform whose integer position is the region origin (plus vanilla's per-frame camera
  * term). That makes a region one glMultiDrawElementsBaseVertex call over vanilla's shared quad index buffer.
@@ -19,6 +19,35 @@ final class VesperTerrainPlan {
     /** Mods that replace or wrap vanilla's section renderer. */
     static final Set<String> CONFLICTS=Set.of("sodium","vulkanmod","iris","nvidium","optifabric","canvas");
     static final int RX=8, RY=4, RZ=8;
+    /**
+     * Layers Vesper takes over, in vanilla's draw order inside the OPAQUE group's render pass (1.21.11 has no separate
+     * cutout-mipped layer: mipmapping is part of the CUTOUT pipeline). Translucent and tripwire stay vanilla (sorting).
+     */
+    static final List<String> LAYERS=List.of("solid","cutout");
+    static final int SOLID=0, CUTOUT=1;
+
+    /**
+     * Whether a layer may be planned this frame. Nothing is taken before the draw hook proved it runs for that layer's
+     * own list (a missed draw would drop those sections), and never before the solid hook (the first one) was seen.
+     * Index 0 stays vanilla, so a list needs at least two draws.
+     */
+    static boolean mayPlan(int layer, boolean solidHookSeen, boolean layerHookSeen, int listSize) {
+        if (layer<0||layer>=LAYERS.size()) return false;
+        return solidHookSeen&&layerHookSeen&&listSize>=2;
+    }
+
+    /**
+     * All layers' region uniforms go into one ChunkSection write per frame. Returns where each layer's regions start in
+     * that write (null result = layer not planned, zero regions); the last element is the total.
+     */
+    static int[] uniformOffsets(List<Result> perLayer) {
+        int[] at=new int[perLayer.size()+1];
+        for (int l=0; l<perLayer.size(); l++) {
+            Result r=perLayer.get(l);
+            at[l+1]=at[l]+(r==null?0:r.regions().size());
+        }
+        return at;
+    }
 
     record Placement(long region, int originX, int originY, int originZ, int dx, int dy, int dz) {}
 
@@ -55,7 +84,7 @@ final class VesperTerrainPlan {
     public interface Visibility { boolean visible(int minX, int minY, int minZ, int maxX, int maxY, int maxZ); }
 
     /**
-     * One solid draw vanilla would issue this frame, with what the arena knows about its section.
+     * One solid or cutout draw vanilla would issue this frame, with what the arena knows about its section.
      * x/y/z/visibility/matrix/atlas come from the ChunkSectionsValue vanilla wrote for it.
      */
     record Candidate(int index, Placement place, int sectionX, int sectionY, int sectionZ, int baseVertex, int vertices,

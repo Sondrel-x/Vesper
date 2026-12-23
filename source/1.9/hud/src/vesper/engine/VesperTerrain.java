@@ -35,16 +35,19 @@ import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL32C;
 
 /**
- * M16 stage 1: Vesper owns opaque (SOLID layer) section submission in the STANDALONE profile.
+ * M16 stage 1/1b: Vesper owns opaque (SOLID) and alpha-tested (CUTOUT) section submission in the STANDALONE profile.
  *
  * Vanilla still meshes off-thread and still uploads every section into its own buffers (so any failure, on any frame,
- * falls back to vanilla's list unchanged). On the render thread each SOLID upload is mirrored into one arena vertex
- * buffer managed by TerrainArena, positions rebased to an 8x4x8-section region origin. Each frame, after vanilla built
- * its SectionRenderState, fully faded-in sections that have a live mirror are taken out of vanilla's SOLID list and
- * grouped per region; inside vanilla's own SOLID drawMultipleIndexed call the remaining vanilla draws run first, then
- * one glMultiDrawElementsBaseVertex per region run, after Blaze3D's own setupRenderPass bound the pipeline and uniforms,
- * the renderer's VertexBufferManager bound the arena's vertex layout (as drawObjectWithRenderPass does for every vanilla
- * draw), and vanilla's quad index buffer was bound into that VAO. Cutout, translucent and tripwire stay vanilla.
+ * falls back to vanilla's list unchanged). On the render thread each SOLID and CUTOUT upload is mirrored into one arena
+ * vertex buffer managed by TerrainArena (both layers use the BLOCK vertex format), positions rebased to an 8x4x8-section
+ * region origin. Each frame, after vanilla built its SectionRenderState, fully faded-in sections that have a live mirror
+ * of that layer are taken out of vanilla's list for the layer and grouped per region; inside vanilla's own
+ * drawMultipleIndexed call for that list the remaining vanilla draws run first, then one glMultiDrawElementsBaseVertex
+ * per region run, after Blaze3D's own setupRenderPass bound the pipeline and uniforms, the renderer's VertexBufferManager
+ * bound the arena's vertex layout (as drawObjectWithRenderPass does for every vanilla draw), and vanilla's quad index
+ * buffer was bound into that VAO. The region draws therefore run with exactly the pipeline vanilla set for the layer
+ * (CUTOUT: vanilla's alpha-cutout shader and blend/depth state) and the block atlas and sampler vanilla bound on the pass;
+ * only vertex positions change, by whole-block offsets that are exact in float. Translucent and tripwire stay vanilla.
  * A failed submission (refused setup, GL error while checking) redraws the taken sections with vanilla the same frame.
  *
  * Region AABBs of the last frame and a visibility callback (for the later HiZ pass) are exposed below.
@@ -60,30 +63,43 @@ public final class VesperTerrain {
     // ---- counters (vesper-engine.json) ----
     static long frames, plansBuilt, plansExecuted, missedPlans, sectionsTaken, vanillaSolidDraws, regionsDrawn,
             multiDraws, regionsCulled, rejectedFade, rejectedShape, rejectedOffset, noMirror, planSkips,
-            uploads, uploadBytes, uploadsSkipped, arenaFull, offThreadUploads, frameFallbacks, glChecks, retired;
-    static int lastRegions, lastTaken, lastVanilla, peakLive, missedInRow;
+            uploads, uploadBytes, uploadsSkipped, arenaFull, offThreadUploads, frameFallbacks, glChecks, retired,
+            cutoutUploads, cutoutPlans, cutoutDraws, cutoutSectionsTaken, vanillaCutoutDraws;
+    static int lastRegions, lastTaken, lastVanilla, lastCutoutTaken, peakLive, missedInRow;
     static volatile String failure;
-    static volatile boolean drawHookSeen;
+    static volatile boolean drawHookSeen, cutoutHookSeen;
+
+    /** Index = VesperTerrainPlan.SOLID / CUTOUT. */
+    private static final class_11515[] LAYERS={class_11515.field_60923, class_11515.field_60925};
+    private static int layerIndex(class_11515 layer) {
+        return layer==LAYERS[VesperTerrainPlan.SOLID]?VesperTerrainPlan.SOLID
+                :layer==LAYERS[VesperTerrainPlan.CUTOUT]?VesperTerrainPlan.CUTOUT:-1;
+    }
 
     // ---- render-thread state ----
-    private record Entry(TerrainArena.Handle handle, VesperTerrainPlan.Placement place, int sx, int sy, int sz,
+    private record Entry(int layer, TerrainArena.Handle handle, VesperTerrainPlan.Placement place, int sx, int sy, int sz,
                          int vertices) {}
     private record Fence(long serial, GpuFence fence) {}
+    /** One layer's planning result before anything in vanilla's state is edited. */
+    private record Staged(List<Object> keep, List<Object> taken, VesperTerrainPlan.Result result,
+                          class_11282.class_12294 ref, String uniform) {}
     private static final class Plan {
+        final int layer;
         final class_11532 state;
-        final List<Object> list;        // the list now in drawsPerLayer[SOLID] (vanilla's minus taken)
+        final List<Object> list;        // the list now in drawsPerLayer[layer] (vanilla's minus taken)
         final List<Object> taken;       // vanilla's objects we took, original order (fallback)
         final VesperTerrainPlan.Result result;
         final GpuBufferSlice[] regionSlices;
         final String uniform;
         final long serial;
         boolean executed;
-        Plan(class_11532 state, List<Object> list, List<Object> taken, VesperTerrainPlan.Result result,
+        Plan(int layer, class_11532 state, List<Object> list, List<Object> taken, VesperTerrainPlan.Result result,
              GpuBufferSlice[] regionSlices, String uniform, long serial) {
-            this.state=state; this.list=list; this.taken=taken; this.result=result;
+            this.layer=layer; this.state=state; this.list=list; this.taken=taken; this.result=result;
             this.regionSlices=regionSlices; this.uniform=uniform; this.serial=serial;
         }
     }
+    private static final Plan[] plans=new Plan[LAYERS.length];
     private static final IdentityHashMap<GpuBuffer,Entry> MIRRORS=new IdentityHashMap<>();
     private static final ArrayDeque<Fence> FENCES=new ArrayDeque<>();
     private static TerrainArena arena;
@@ -97,7 +113,6 @@ public final class VesperTerrain {
     private static class_11282.class_12294[] capturedValues;
     private static GpuBufferSlice[] capturedSlices;
     private static boolean planning;
-    private static Plan plan;
     private static long serial;
     private static volatile VesperTerrainPlan.Visibility visibility;
     private static volatile List<VesperTerrainPlan.Region> lastRegionList=List.of();
@@ -151,21 +166,22 @@ public final class VesperTerrain {
         }
     }
 
-    private static RenderPipeline solidPipeline() { return class_11515.field_60923.method_72020(); }
+    private static RenderPipeline pipeline(int layer) { return LAYERS[layer].method_72020(); }
 
     // ---- uploads (ChunkRenderData.upload, render thread) ----
-    /** HEAD of ChunkRenderData.upload(layer, built, sectionPos): mirror SOLID vertices into the arena. */
+    /** HEAD of ChunkRenderData.upload(layer, built, sectionPos): mirror SOLID and CUTOUT vertices into the arena. */
     public static void beforeUpload(class_11515 layer, class_9801 built, long sectionPos) {
-        if (layer!=class_11515.field_60923||failure!=null) return;
+        int l=layerIndex(layer);
+        if (l<0||failure!=null) return;
         try {
-            // A mirror can only stay in sync if every SOLID write is seen on the render thread.
-            if (!RenderSystem.isOnRenderThread()) { offThreadUploads++; fail("off-thread solid upload"); return; }
+            // A mirror can only stay in sync if every write of a mirrored layer is seen on the render thread.
+            if (!RenderSystem.isOnRenderThread()) { offThreadUploads++; fail("off-thread "+VesperTerrainPlan.LAYERS.get(l)+" upload"); return; }
             if (pendingUpload!=null) { retire(pendingUpload); pendingUpload=null; }
             var params=built.method_60822();
             VertexFormat f=params.comp_749();
             int vertices=params.comp_750();
             if (params.comp_752()!=VertexFormat.class_5596.field_27382||vertices<=0) { uploadsSkipped++; return; }
-            if (!ensureArena(f)) { uploadsSkipped++; return; }
+            if (!ensureArena(f,l)) { uploadsSkipped++; return; }
             ByteBuffer src=built.method_60818();
             long bytes=(long)vertices*stride;
             if (bytes>Integer.MAX_VALUE||src.remaining()<bytes) { uploadsSkipped++; return; }
@@ -183,18 +199,20 @@ public final class VesperTerrain {
             data.limit((int)bytes).position(0);
             RenderSystem.getDevice().createCommandEncoder()
                     .writeToBuffer(arenaBuffer.slice(h.get().vertices().offset(),bytes),data);
-            pendingUpload=new Entry(h.get(),place,sx,sy,sz,vertices);
+            pendingUpload=new Entry(l,h.get(),place,sx,sy,sz,vertices);
             uploads++;
+            if (l==VesperTerrainPlan.CUTOUT) cutoutUploads++;
             uploadBytes+=bytes;
         } catch (RuntimeException|LinkageError e) {
-            fail("solid upload mirror failed: "+e);
+            fail(VesperTerrainPlan.LAYERS.get(l)+" upload mirror failed: "+e);
         }
     }
 
     /** RETURN of ChunkRenderData.upload: key the mirror by vanilla's vertex buffer for this layer. */
     public static void afterUpload(Object renderData, class_11515 layer) {
-        if (layer!=class_11515.field_60923||arena==null) return;
-        if (!RenderSystem.isOnRenderThread()) { fail("off-thread solid upload"); return; }
+        int l=layerIndex(layer);
+        if (l<0||arena==null) return;
+        if (!RenderSystem.isOnRenderThread()) { fail("off-thread "+VesperTerrainPlan.LAYERS.get(l)+" upload"); return; }
         Entry entry=pendingUpload;
         pendingUpload=null;
         try {
@@ -203,12 +221,12 @@ public final class VesperTerrain {
             // The buffer's contents changed in any case: drop whatever mirror it had.
             if (vb!=null) { Entry old=MIRRORS.remove(vb); if (old!=null) retire(old); }
             if (entry==null) return;
-            if (vb==null||failure!=null) { retire(entry); return; }
+            if (vb==null||failure!=null||entry.layer()!=l) { retire(entry); return; }
             MIRRORS.put(vb,entry);
             peakLive=Math.max(peakLive,MIRRORS.size());
         } catch (RuntimeException|LinkageError e) {
             if (entry!=null) retire(entry);
-            fail("solid upload key failed: "+e);
+            fail(VesperTerrainPlan.LAYERS.get(l)+" upload key failed: "+e);
         }
     }
 
@@ -223,9 +241,10 @@ public final class VesperTerrain {
         return scratch;
     }
 
-    private static boolean ensureArena(VertexFormat f) {
+    private static boolean ensureArena(VertexFormat f, int layer) {
+        // One arena for every mirrored layer: the layer's pipeline must read exactly the arena's vertex layout.
+        if (f!=pipeline(layer).getVertexFormat()) return false;
         if (arena!=null) return f==format;
-        if (f!=solidPipeline().getVertexFormat()) return false;
         if (!f.contains(VertexFormatElement.POSITION)) return false;
         VertexFormatElement pos=VertexFormatElement.POSITION;
         if (pos.type()!=VertexFormatElement.Type.FLOAT||pos.count()!=3) return false;
@@ -269,14 +288,17 @@ public final class VesperTerrain {
         frames++;
         serial++;
         try {
-            if (plan!=null) {
-                if (plan.executed) missedInRow=0;
-                else {
-                    missedPlans++;
-                    if (++missedInRow>=MISSED_PLAN_LIMIT) fail("solid draw hook skipped "+missedInRow+" planned frames in a row");
-                }
+            boolean any=false, missed=false;
+            for (int l=0; l<plans.length; l++) {
+                if (plans[l]==null) continue;
+                any=true;
+                if (!plans[l].executed) { missed=true; missedPlans++; }
+                plans[l]=null;
             }
-            plan=null;
+            if (any) {
+                if (!missed) missedInRow=0;
+                else if (++missedInRow>=MISSED_PLAN_LIMIT) fail("terrain draw hook skipped "+missedInRow+" planned frames in a row");
+            }
             if (failure!=null) { release(); return; }
             if (arena==null) return;
             pollFences();
@@ -287,75 +309,114 @@ public final class VesperTerrain {
                 return;
             }
             EnumMap map=state.comp_4402();
-            Object raw=map.get(class_11515.field_60923);
-            if (!(raw instanceof List<?> solid)||!(solid instanceof RandomAccess)||solid.size()<2) return;
             IdentityHashMap<GpuBufferSlice,Integer> index=new IdentityHashMap<>(slices.length*2);
             for (int i=0; i<slices.length; i++) index.put(slices[i],i);
-            String[] uniformName={null};
-            GpuBufferSlice[] got={null};
-            RenderPass.class_10885 capture=(n,s)->{ uniformName[0]=n; got[0]=s; };
-            List<VesperTerrainPlan.Candidate> candidates=new ArrayList<>();
-            int[] valueAt=new int[solid.size()];
-            String name=null;
-            for (int i=1; i<solid.size(); i++) {
-                var obj=(RenderPass.class_10884<Object>)solid.get(i);
-                Entry e=MIRRORS.get(obj.comp_3805());
-                if (e==null||obj.comp_3806()!=null||obj.comp_3807()!=null||obj.comp_3804()!=0||obj.comp_3808()!=0
-                        ||obj.comp_3810()==null) { noMirror++; continue; }
-                got[0]=null;
-                ((BiConsumer<Object,RenderPass.class_10885>)obj.comp_3810()).accept(slices,capture);
-                Integer at=got[0]==null?null:index.get(got[0]);
-                if (at==null||uniformName[0]==null||name!=null&&!name.equals(uniformName[0])) { planSkips++; continue; }
-                name=uniformName[0];
-                valueAt[i]=at;
-                var v=values[at];
-                candidates.add(new VesperTerrainPlan.Candidate(i,e.place(),e.sx(),e.sy(),e.sz(),
-                        (int)(e.handle().vertices().offset()/stride),e.vertices(),obj.comp_3809(),
-                        v.comp_5183(),v.comp_5184(),v.comp_5185(),v.comp_5186(),v.comp_5182(),v.comp_5187(),v.comp_5188()));
+            Staged[] staged=new Staged[LAYERS.length];
+            List<VesperTerrainPlan.Result> results=new ArrayList<>(LAYERS.length);
+            boolean anyStaged=false;
+            for (int l=0; l<LAYERS.length; l++) {
+                boolean hook=l==VesperTerrainPlan.SOLID?drawHookSeen:cutoutHookSeen;
+                staged[l]=stage(l,map.get(LAYERS[l]),hook,values,slices,index);
+                results.add(staged[l]==null?null:staged[l].result());
+                anyStaged|=staged[l]!=null;
             }
-            if (candidates.isEmpty()) return;
-            var result=VesperTerrainPlan.plan(solid.size(),candidates,visibility,arenaBuffer);
-            rejectedFade+=result.rejectedFade();
-            rejectedShape+=result.rejectedShape();
-            rejectedOffset+=result.rejectedOffset();
-            if (result.taken()==0) return;
-            List<Object> keep=new ArrayList<>(result.keep().length);
-            for (int i:result.keep()) keep.add(solid.get(i));
-            List<Object> taken=new ArrayList<>(result.taken());
-            int firstTaken=-1;
-            for (int i=0, k=0; i<solid.size(); i++) {
-                if (k<result.keep().length&&result.keep()[k]==i) { k++; continue; }
-                if (firstTaken<0) firstTaken=i;
-                taken.add(solid.get(i));
-            }
-            // Region uniforms: a taken section's own ChunkSectionsValue (the planner checked every taken section shares
-            // its matrix and atlas size) with the region origin and full visibility.
-            var ref=values[valueAt[firstTaken]];
-            List<VesperTerrainPlan.Region> regions=result.regions();
-            GpuBufferSlice[] regionSlices=new GpuBufferSlice[regions.size()];
-            if (!regions.isEmpty()) {
-                var rv=new class_11282.class_12294[regions.size()];
-                for (int r=0; r<rv.length; r++) {
-                    var region=regions.get(r);
-                    rv[r]=new class_11282.class_12294(ref.comp_5182(),region.x(),region.y(),region.z(),1.0f,
-                            ref.comp_5187(),ref.comp_5188());
+            if (!anyStaged) return;
+            // Region uniforms, one write for every layer: a taken section's own ChunkSectionsValue (the planner checked
+            // every taken section of the layer shares its matrix and atlas size) with the region origin and full
+            // visibility.
+            int[] offsets=VesperTerrainPlan.uniformOffsets(results);
+            int total=offsets[LAYERS.length];
+            GpuBufferSlice[] all=new GpuBufferSlice[0];
+            int maxDraws=0;
+            if (total>0) {
+                var rv=new class_11282.class_12294[total];
+                for (int l=0; l<LAYERS.length; l++) {
+                    if (staged[l]==null) continue;
+                    var ref=staged[l].ref();
+                    List<VesperTerrainPlan.Region> regions=staged[l].result().regions();
+                    for (int r=0; r<regions.size(); r++) {
+                        var region=regions.get(r);
+                        rv[offsets[l]+r]=new class_11282.class_12294(ref.comp_5182(),region.x(),region.y(),region.z(),1.0f,
+                                ref.comp_5187(),ref.comp_5188());
+                    }
+                    maxDraws=Math.max(maxDraws,staged[l].result().counts().length);
                 }
-                regionSlices=RenderSystem.getDynamicUniforms().method_76294(rv);
-                if (regionSlices==null||regionSlices.length!=rv.length) { planSkips++; return; }
-                ensureDrawBuffers(result.counts().length);
+                all=RenderSystem.getDynamicUniforms().method_76294(rv);
+                if (all==null||all.length!=total) { planSkips++; return; }
+                ensureDrawBuffers(maxDraws);
             }
-            map.put(class_11515.field_60923,keep); // last step: nothing above may leave vanilla's list half-edited
-            plan=new Plan(state,keep,taken,result,regionSlices,name,serial);
-            plansBuilt++;
-            lastRegions=regions.size();
-            lastTaken=result.taken();
-            lastVanilla=keep.size();
-            regionsCulled+=result.culled();
-            lastRegionList=regions;
+            // Last step: nothing above may leave vanilla's lists half-edited.
+            List<VesperTerrainPlan.Region> regionList=new ArrayList<>(total);
+            int taken=0, kept=0;
+            for (int l=0; l<LAYERS.length; l++) {
+                Staged s=staged[l];
+                if (s==null) continue;
+                map.put(LAYERS[l],s.keep());
+                plans[l]=new Plan(l,state,s.keep(),s.taken(),s.result(),
+                        Arrays.copyOfRange(all,offsets[l],offsets[l+1]),s.uniform(),serial);
+                plansBuilt++;
+                if (l==VesperTerrainPlan.CUTOUT) { cutoutPlans++; lastCutoutTaken=s.result().taken(); }
+                taken+=s.result().taken();
+                kept+=s.keep().size();
+                regionsCulled+=s.result().culled();
+                regionList.addAll(s.result().regions());
+            }
+            if (staged[VesperTerrainPlan.CUTOUT]==null) lastCutoutTaken=0;
+            lastRegions=regionList.size();
+            lastTaken=taken;
+            lastVanilla=kept;
+            lastRegionList=List.copyOf(regionList);
         } catch (Throwable t) {
-            plan=null;
+            Arrays.fill(plans,null);
             fail("planning failed: "+t);
         }
+    }
+
+    /** Plans one layer's list without touching it; null = nothing to take this frame. */
+    @SuppressWarnings({"unchecked","rawtypes"})
+    private static Staged stage(int layer, Object raw, boolean hookSeen, class_11282.class_12294[] values,
+                                GpuBufferSlice[] slices, IdentityHashMap<GpuBufferSlice,Integer> index) {
+        if (!(raw instanceof List<?> list)||!(list instanceof RandomAccess)) return null;
+        if (!VesperTerrainPlan.mayPlan(layer,drawHookSeen,hookSeen,list.size())) return null;
+        String[] uniformName={null};
+        GpuBufferSlice[] got={null};
+        RenderPass.class_10885 capture=(n,s)->{ uniformName[0]=n; got[0]=s; };
+        List<VesperTerrainPlan.Candidate> candidates=new ArrayList<>();
+        int[] valueAt=new int[list.size()];
+        String name=null;
+        for (int i=1; i<list.size(); i++) {
+            var obj=(RenderPass.class_10884<Object>)list.get(i);
+            Entry e=MIRRORS.get(obj.comp_3805());
+            if (e==null||e.layer()!=layer||obj.comp_3806()!=null||obj.comp_3807()!=null||obj.comp_3804()!=0
+                    ||obj.comp_3808()!=0||obj.comp_3810()==null) { noMirror++; continue; }
+            got[0]=null;
+            uniformName[0]=null;
+            ((BiConsumer<Object,RenderPass.class_10885>)obj.comp_3810()).accept(slices,capture);
+            Integer at=got[0]==null?null:index.get(got[0]);
+            if (at==null||uniformName[0]==null||name!=null&&!name.equals(uniformName[0])) { planSkips++; continue; }
+            name=uniformName[0];
+            valueAt[i]=at;
+            var v=values[at];
+            candidates.add(new VesperTerrainPlan.Candidate(i,e.place(),e.sx(),e.sy(),e.sz(),
+                    (int)(e.handle().vertices().offset()/stride),e.vertices(),obj.comp_3809(),
+                    v.comp_5183(),v.comp_5184(),v.comp_5185(),v.comp_5186(),v.comp_5182(),v.comp_5187(),v.comp_5188()));
+        }
+        if (candidates.isEmpty()) return null;
+        var result=VesperTerrainPlan.plan(list.size(),candidates,visibility,arenaBuffer);
+        rejectedFade+=result.rejectedFade();
+        rejectedShape+=result.rejectedShape();
+        rejectedOffset+=result.rejectedOffset();
+        if (result.taken()==0) return null;
+        List<Object> keep=new ArrayList<>(result.keep().length);
+        for (int i:result.keep()) keep.add(list.get(i));
+        List<Object> taken=new ArrayList<>(result.taken());
+        int firstTaken=-1;
+        for (int i=0, k=0; i<list.size(); i++) {
+            if (k<result.keep().length&&result.keep()[k]==i) { k++; continue; }
+            if (firstTaken<0) firstTaken=i;
+            taken.add(list.get(i));
+        }
+        return new Staged(keep,taken,result,values[valueAt[firstTaken]],name);
     }
 
     private static void ensureDrawBuffers(int n) {
@@ -408,26 +469,36 @@ public final class VesperTerrain {
     public interface Vanilla { void draw(Collection<?> objects); }
 
     /**
-     * Inside vanilla's drawMultipleIndexed for one layer list. Draws vanilla's list, then (SOLID list of the planned
-     * state only) the region runs on the same pass. On any problem the taken objects are drawn by vanilla instead.
+     * Inside vanilla's drawMultipleIndexed for one layer list. Draws vanilla's list, then (SOLID or CUTOUT list of the
+     * planned state only) that layer's region runs on the same pass, with the pipeline vanilla just set for the layer.
+     * On any problem the taken objects are drawn by vanilla instead.
      */
     public static void draw(class_11532 state, RenderPass pass, Collection<?> objects, GpuBuffer indices,
                             VertexFormat.class_5595 type, Vanilla vanilla) {
-        Plan p=plan;
-        if (p==null||p.state!=state||objects!=p.list) {
-            if (!drawHookSeen&&state!=null&&objects==state.comp_4402().get(class_11515.field_60923)) drawHookSeen=true;
+        Plan p=null;
+        for (Plan q:plans) if (q!=null&&q.state==state&&objects==q.list) { p=q; break; }
+        if (p==null) {
+            if (state!=null&&(!drawHookSeen||!cutoutHookSeen)) {
+                var map=state.comp_4402();
+                if (objects==map.get(LAYERS[VesperTerrainPlan.SOLID])) drawHookSeen=true;
+                else if (objects==map.get(LAYERS[VesperTerrainPlan.CUTOUT])) cutoutHookSeen=true;
+            }
             vanilla.draw(objects);
             return;
         }
+        Plan plan=p;
         vanilla.draw(objects);
-        p.executed=true;
+        plan.executed=true;
         // Any failure (refused setup, GL error, reflection) redraws the taken sections with vanilla this same frame.
-        if (!VesperTerrainPlan.drawOrFallback(()->p.serial==serial&&failure==null&&submit(p,pass,indices,type),
-                ()->{ frameFallbacks++; vanilla.draw(p.taken); }))
+        if (!VesperTerrainPlan.drawOrFallback(()->plan.serial==serial&&failure==null&&submit(plan,pass,indices,type),
+                ()->{ frameFallbacks++; vanilla.draw(plan.taken); }))
             return;
         plansExecuted++;
-        sectionsTaken+=p.result.taken();
-        vanillaSolidDraws+=p.list.size();
+        sectionsTaken+=plan.result.taken();
+        if (plan.layer==VesperTerrainPlan.CUTOUT) {
+            cutoutSectionsTaken+=plan.result.taken();
+            vanillaCutoutDraws+=plan.list.size();
+        } else vanillaSolidDraws+=plan.list.size();
     }
 
     private static boolean submit(Plan p, RenderPass pass, GpuBuffer indices, VertexFormat.class_5595 type) {
@@ -439,7 +510,7 @@ public final class VesperTerrain {
         try {
             var compiled=(class_10867)Gl.PIPELINE.invoke(impl);
             // Wireframe debug or another mod swapped the pipeline: leave this frame to vanilla.
-            if (compiled==null||compiled.comp_3801()!=solidPipeline()) return false;
+            if (compiled==null||compiled.comp_3801()!=pipeline(p.layer)) return false;
             if (compiled.comp_3801().getVertexFormatMode()!=VertexFormat.class_5596.field_27382) return false;
             VertexFormat vertexFormat=compiled.comp_3801().getVertexFormat();
             if (vertexFormat!=format) return false;
@@ -470,6 +541,7 @@ public final class VesperTerrain {
             if (check) glChecks++;
             // Counted only once every run was issued and (while checking) GL reported no error.
             multiDraws+=draws;
+            if (p.layer==VesperTerrainPlan.CUTOUT) cutoutDraws+=draws;
             regionsDrawn+=r.regions().size();
             return true;
         } catch (VesperTerrainPlan.SubmitFailure f) {
@@ -507,6 +579,14 @@ public final class VesperTerrain {
         entry.addProperty("drawsSubmitted",multiDraws);
         entry.addProperty("vanillaDrawsReplaced",sectionsTaken);
         entry.addProperty("vanillaSolidDrawsKept",vanillaSolidDraws);
+        // CUTOUT subset of the totals above (drawsSubmitted / vanillaDrawsReplaced / uploads include it).
+        entry.addProperty("cutoutDraws",cutoutDraws);
+        entry.addProperty("cutoutPlans",cutoutPlans);
+        entry.addProperty("cutoutDrawsReplaced",cutoutSectionsTaken);
+        entry.addProperty("vanillaCutoutDrawsKept",vanillaCutoutDraws);
+        entry.addProperty("cutoutSectionsLastFrame",lastCutoutTaken);
+        entry.addProperty("cutoutUploads",cutoutUploads);
+        entry.addProperty("cutoutHookSeen",cutoutHookSeen);
         entry.addProperty("sectionsLastFrame",lastTaken);
         entry.addProperty("vanillaLastFrame",lastVanilla);
         entry.addProperty("uploads",uploads);

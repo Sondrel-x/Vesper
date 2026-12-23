@@ -21,6 +21,7 @@ public final class VesperTerrainCheck {
         placement();
         rebase();
         planner();
+        layers();
         submission();
         System.out.println("Vesper terrain draw path verified.");
     }
@@ -225,6 +226,79 @@ public final class VesperTerrainCheck {
             }
             for (boolean s : seen) check(s, "every draw kept or drawn");
             check(drawn == r.taken() && drawn + r.keep().length == n, "counts add up");
+        }
+    }
+
+    /**
+     * Solid + cutout in one frame: each layer list is planned on its own (index 0 of each stays vanilla, nothing lost or
+     * duplicated), and the single ChunkSection uniform write maps every region of every layer to its own slot.
+     */
+    private static void layers() {
+        check(VesperTerrainPlan.LAYERS.equals(List.of("solid", "cutout")), "solid and cutout only; translucent stays vanilla");
+        check(VesperTerrainPlan.LAYERS.get(VesperTerrainPlan.SOLID).equals("solid")
+                && VesperTerrainPlan.LAYERS.get(VesperTerrainPlan.CUTOUT).equals("cutout"), "layer indices");
+        // Gating: nothing before the solid hook, cutout only once its own list went through the hook.
+        check(VesperTerrainPlan.mayPlan(VesperTerrainPlan.SOLID, true, true, 2), "solid after its hook");
+        check(!VesperTerrainPlan.mayPlan(VesperTerrainPlan.SOLID, false, false, 50), "solid before its hook");
+        check(!VesperTerrainPlan.mayPlan(VesperTerrainPlan.CUTOUT, true, false, 50), "cutout before its own hook");
+        check(!VesperTerrainPlan.mayPlan(VesperTerrainPlan.CUTOUT, false, true, 50), "cutout before the solid hook");
+        check(VesperTerrainPlan.mayPlan(VesperTerrainPlan.CUTOUT, true, true, 2), "cutout after both hooks");
+        check(!VesperTerrainPlan.mayPlan(VesperTerrainPlan.CUTOUT, true, true, 1), "index 0 alone stays vanilla");
+        check(!VesperTerrainPlan.mayPlan(2, true, true, 50) && !VesperTerrainPlan.mayPlan(-1, true, true, 50), "other layers refused");
+
+        Object matrix = new Object(), token = new Object();
+        Random random = new Random(1623);
+        for (int pass = 0; pass < 100; pass++) {
+            List<VesperTerrainPlan.Result> results = new ArrayList<>();
+            List<List<VesperTerrainPlan.Candidate>> inputs = new ArrayList<>();
+            int[] sizes = new int[VesperTerrainPlan.LAYERS.size()];
+            for (int l = 0; l < sizes.length; l++) {
+                int n = 2 + random.nextInt(600);
+                sizes[l] = n;
+                List<VesperTerrainPlan.Candidate> list = new ArrayList<>();
+                for (int i = 1; i < n; i++) {
+                    if (random.nextInt(8) == 0) continue;
+                    int sx = random.nextInt(32) - 16, sy = random.nextInt(8) - 4, sz = random.nextInt(32) - 16;
+                    // Bases are unique across layers (one arena holds both).
+                    list.add(candidate(i, sx, sy, sz, (l * 100_000 + i) * 4, 6 * (1 + random.nextInt(40)), 37, 70, -12, 1f, matrix));
+                }
+                inputs.add(list);
+                // A layer that is not planned this frame (empty list or hook not seen) contributes no uniforms.
+                results.add(pass % 7 == l ? null : VesperTerrainPlan.plan(n, list, (a, b, c, d, e, f) -> a != 64, token));
+            }
+            int[] offsets = VesperTerrainPlan.uniformOffsets(results);
+            check(offsets.length == sizes.length + 1 && offsets[0] == 0, "offset shape");
+            int total = 0;
+            for (int l = 0; l < sizes.length; l++) {
+                var r = results.get(l);
+                check(offsets[l] == total, "layer " + l + " starts after the previous layer's regions");
+                if (r == null) continue;
+                total += r.regions().size();
+                // Each layer on its own: every list index kept or drawn exactly once, positions preserved.
+                boolean[] seen = new boolean[sizes[l]];
+                for (int k : r.keep()) seen[k] = true;
+                check(seen[0], "layer " + l + " index 0 kept");
+                Map<Integer, VesperTerrainPlan.Candidate> byBase = new HashMap<>();
+                for (var cand : inputs.get(l)) byBase.put(cand.baseVertex(), cand);
+                int culledSections = 0;
+                for (var run : r.runs()) {
+                    var region = r.regions().get(run.region());
+                    // The combined uniform slot for this run is offsets[l] + run.region(), inside this layer's range.
+                    int slot = offsets[l] + run.region();
+                    check(slot >= offsets[l] && slot < offsets[l] + r.regions().size(), "uniform slot in layer range");
+                    for (int i = run.first(); i < run.first() + run.length(); i++) {
+                        var cand = byBase.get(r.bases()[i]);
+                        check(cand != null && !seen[cand.index()], "layer " + l + " drawn once");
+                        seen[cand.index()] = true;
+                        check(region.x() + cand.place().dx() == cand.x() && region.y() + cand.place().dy() == cand.y()
+                                && region.z() + cand.place().dz() == cand.z(), "layer " + l + " position preserved");
+                    }
+                }
+                for (int i = 0; i < seen.length; i++) if (!seen[i]) culledSections++;
+                check(r.culled() > 0 || culledSections == 0, "only culled regions leave sections undrawn");
+                check(r.keep().length + r.taken() == sizes[l], "layer " + l + " counts add up");
+            }
+            check(offsets[sizes.length] == total, "total uniform slots");
         }
     }
 
