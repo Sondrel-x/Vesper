@@ -1,0 +1,122 @@
+import java.io.IOException;
+import java.nio.file.*;
+import java.util.*;
+
+/**
+ * Vesper 2.2 mod management, part 1: the entry points the UI calls. A run point scans the profile
+ * ({@link ModScanner}), works out findings ({@link ConflictResolver}) and, where the policy allows, applies only the
+ * safe actions ({@link ModActions}, undoable). Everything else is returned for the player to decide.
+ *
+ * Per-profile selections live in &lt;profile&gt;/mod-choices.properties:
+ *   keep.&lt;mod id&gt;=&lt;file&gt;         the copy the player chose to keep
+ *   keep.job.&lt;job label&gt;=&lt;file&gt;  the mod the player chose for a same-job group
+ *   ignore.&lt;finding key&gt;=1         a suspected/redundant finding the player dismissed
+ *   presetFile.&lt;catalog id&gt;=&lt;file&gt; the preset file installed last (keeps a player's "off" across preset updates)
+ */
+final class ModManager {
+    enum RunPoint{IMPORT,PROFILE_CHANGE,PRESET_CHANGE,PRE_LAUNCH}
+    /** applied is null when nothing was changed. plan is the state after applying. */
+    record Report(RunPoint point,ModScanner.Scan scan,ConflictResolver.Plan plan,ModActions.Receipt applied){}
+
+    static Path choicesFile(Engine.Profile p){return p.dir().resolve("mod-choices.properties");}
+
+    /** Safe actions (second copies of the same mod, jars for another loader) run by themselves at every run point. */
+    static boolean autoApplies(RunPoint point){return true;}
+
+    /** Scan and analyse only; changes nothing. */
+    static Report check(Engine e,Engine.Profile p,RunPoint point)throws IOException{
+        var ctx=context(e,p);
+        var scan=ModScanner.scan(p.game().resolve("mods"),p.dir().resolve("disabled-mods"),ctx);
+        return new Report(point,scan,withoutIgnored(ConflictResolver.analyze(scan,ctx),ctx.choices),null);
+    }
+    /** The run point: check, apply the safe actions if the policy allows, and report what is left. */
+    static Report run(Engine e,Engine.Profile p,RunPoint point)throws IOException{
+        var first=check(e,p,point);
+        var safe=first.plan().safeActions();
+        if(!autoApplies(point)||safe.isEmpty())return first;
+        var receipt=ModActions.apply(p,safe,label(point));
+        var after=check(e,p,point);
+        return new Report(point,after.scan(),after.plan(),receipt);
+    }
+    /** Apply actions the player picked in the UI (one undo entry). */
+    static ModActions.Receipt apply(Engine.Profile p,List<ConflictResolver.Action> picked)throws IOException{
+        return ModActions.apply(p,picked,"Mod fixes you chose");
+    }
+    static ModActions.Receipt undo(Engine.Profile p,ModActions.Change change)throws IOException{return ModActions.undo(p,change.manifest());}
+
+    /** Remember which copy of a mod (or which mod of a same-job group: modId "job.&lt;label&gt;") to keep in this profile. */
+    static void keep(Engine.Profile p,String modId,String file)throws IOException{
+        var choices=Engine.read(choicesFile(p));choices.setProperty("keep."+modId,file);Engine.save(choicesFile(p),choices);
+    }
+    /** Hide a suspected or redundant finding in this profile. Confirmed findings cannot be hidden: Fabric would not start. */
+    static void ignore(Engine.Profile p,ConflictResolver.Finding f)throws IOException{
+        if(f.label()==ConflictResolver.Label.CONFIRMED)throw new IOException("Fabric will not start with this problem, so it cannot be hidden.");
+        var choices=Engine.read(choicesFile(p));choices.setProperty("ignore."+f.key(),"1");Engine.save(choicesFile(p),choices);
+    }
+    static ConflictResolver.Plan withoutIgnored(ConflictResolver.Plan plan,Properties choices){
+        var kept=plan.findings().stream().filter(f->f.label()==ConflictResolver.Label.CONFIRMED||!choices.containsKey("ignore."+f.key())).toList();
+        return kept.size()==plan.findings().size()?plan:new ConflictResolver.Plan(kept,plan.kept());
+    }
+    static String label(RunPoint point){
+        return switch(point){
+            case IMPORT->"Mod clean-up after import";
+            case PROFILE_CHANGE->"Mod clean-up after a profile change";
+            case PRESET_CHANGE->"Mod clean-up after a preset change";
+            case PRE_LAUNCH->"Mod clean-up before launch";
+        };
+    }
+
+    /** Everything ConflictResolver needs, read from the profile. Reads no network. */
+    static ModScanner.Context context(Engine e,Engine.Profile p)throws IOException{
+        var ctx=new ModScanner.Context();
+        ctx.minecraft=p.version();ctx.loader=p.loader();ctx.preset=!p.kind().equals("Custom");
+        ctx.loaderVersion=ModpackExport.loader(p);
+        try{ctx.java=Game.resource(p.resource("game")).getAsJsonObject("javaVersion").get("majorVersion").getAsString();}
+        catch(IOException|RuntimeException ex){ctx.java="21";}
+        ctx.backend=RenderBackend.read(p);
+        ctx.controls=Engine.read(Content.stateFile(p));
+        ctx.choices=Engine.read(choicesFile(p));
+        if(p.hud())ctx.hudFile=p.hudName();
+        if(ctx.preset&&e!=null){
+            var chosen=e.chosen(p,e.extras(p));
+            var depIds=new HashSet<String>();for(var m:chosen)depIds.addAll(m.deps());
+            Path mods=p.game().resolve("mods");
+            for(var m:chosen){
+                ctx.presetFiles.add(m.file());
+                if(depIds.contains(m.id()))ctx.dependencyFiles.add(m.file());
+                var meta=PresetMetadata.data.getAsJsonObject(m.slug());
+                if(meta==null||!meta.has("id"))continue;
+                String id=meta.get("id").getAsString(),version=ModScanner.text(meta,"version");
+                ctx.presetPins.put(id,version);
+                if(!Files.exists(mods.resolve(m.file())))ctx.pending.put(m.file(),new ModScanner.ModInfo(id,version,Set.of(),Map.of(),
+                    ModScanner.rules(meta,"breaks"),ModScanner.rules(meta,"conflicts"),"*",List.of()));
+            }
+        }
+        // Vesper Engine modules live in the HUD jar (hud/src/vesper/engine/Modules.ALL, empty today); the UI task passes them in once they ship.
+        return ctx;
+    }
+
+    /**
+     * Keeps a player's "off" when a preset update renames a mod's file: "mods/&lt;old file&gt;=disabled" in content.properties
+     * would not match the new file and the preset would install it again. Called from Engine.prepare before it picks
+     * the files to install. Pure: returns true when controls changed; choices records the files for next time.
+     */
+    static boolean carryPresetOffs(Properties controls,Properties choices,List<Engine.Mod> chosen){
+        boolean changed=false;
+        for(var m:chosen){
+            String key="presetFile."+m.id(),old=choices.getProperty(key);
+            if(old!=null&&!old.equals(m.file())&&!controls.containsKey("mods/"+m.file())){
+                String mode=controls.getProperty("mods/"+old);
+                if("disabled".equals(mode)||"removed".equals(mode)){controls.setProperty("mods/"+m.file(),mode);changed=true;}
+            }
+            if(!m.file().equals(old))choices.setProperty(key,m.file());
+        }
+        return changed;
+    }
+    static boolean carryPresetOffs(Engine.Profile p,Properties controls,List<Engine.Mod> chosen)throws IOException{
+        var choices=Engine.read(choicesFile(p));var before=(Properties)choices.clone();
+        boolean changed=carryPresetOffs(controls,choices,chosen);
+        if(!choices.equals(before))Engine.save(choicesFile(p),choices);
+        return changed;
+    }
+}

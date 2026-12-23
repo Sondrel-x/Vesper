@@ -148,11 +148,12 @@ jobs:
           mv base/packs stage/
           javac --release 21 -proc:none -encoding UTF-8 -cp 'vendor/*' -d classes source/1.9/src/*.java
           jar cf stage/input/Vesper.jar -C classes . -C resources .
-          javac --release 21 -proc:none -cp 'stage/input/*' -d stage/tests source/1.9/macos/MacSmoke.java source/1.9/tests/ThemeTest.java source/1.9/tests/TuningTest.java source/1.9/tests/BoosterTest.java source/1.9/tests/GpuRendererTest.java
+          javac --release 21 -proc:none -cp 'stage/input/*' -d stage/tests source/1.9/macos/MacSmoke.java source/1.9/tests/ThemeTest.java source/1.9/tests/TuningTest.java source/1.9/tests/BoosterTest.java source/1.9/tests/GpuRendererTest.java source/1.9/tests/ModScannerTest.java
           java -ea -Djava.awt.headless=true -cp 'stage/input/*:stage/tests' ThemeTest
           java -ea -Djava.awt.headless=true -cp 'stage/input/*:stage/tests' TuningTest
           java -ea -Djava.awt.headless=true -cp 'stage/input/*:stage/tests' BoosterTest
           java -ea -Djava.awt.headless=true -cp 'stage/input/*:stage/tests' GpuRendererTest
+          java -ea -Djava.awt.headless=true -cp 'stage/input/*:stage/tests' ModScannerTest
           tar cf stage.tar stage
       - uses: actions/upload-artifact@v4
         with:
