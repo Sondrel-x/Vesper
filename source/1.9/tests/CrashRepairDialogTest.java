@@ -76,11 +76,12 @@ class CrashRepairDialogTest {
         String ok=UIManager.getString("OptionPane.okButtonText");
 
         // 1. Apply: the fix button turns the crashing mod off (state only; the jar stays), after a restore point.
+        var guard=new RepairGuard();
         var p=profile(root,"Apply");crash(p);
         String button=CrashRepair.plan(CrashDoctor.diagnose(List.of(),List.of(p.game().resolve("crash-reports/crash-2026-12-16_00.19.57-server.txt"))),
                 CrashRepair.installed(p),4096,12288).button();
         seen.clear();var t=presser(button,ok);
-        check(CrashRepair.offer(null,null,p,started,"Minecraft closed with exit code 1."),"offer handled the crash");
+        check(CrashRepair.offer(guard,null,null,p,started,"Minecraft closed with exit code 1."),"offer handled the crash");
         t.join(20000);
         check(!seen.toString().contains("TIMEOUT"),"dialogs answered: "+seen);
         check(seen.get(0).contains("xaerolib")&&seen.get(0).contains("exit code 1"),"offer names the mod and the failure: "+seen.get(0));
@@ -90,17 +91,23 @@ class CrashRepairDialogTest {
         check(restorePoints(p)==1,"one restore point taken before the change");
         check(!CrashRepair.installed(p).containsKey("xaerolib"),"turned-off mod is no longer counted as installed");
 
+        Content.change(p,new Content.Item("mods","xaerolib-1.0.jar",false,true,false),true,false);
+        seen.clear();t=presser(button,ok);
+        check(!CrashRepair.offer(guard,null,null,p,started,"Minecraft closed with exit code 1."),"repeat falls back to details");
+        t.join(20000);
+        check(seen.toString().contains("already attempted")&&restorePoints(p)==1,"repeat blocked before write");
+
         // 2. Close: nothing is changed and no restore point is made.
         var q=profile(root,"Close");crash(q);
         seen.clear();t=presser("Close");
-        check(CrashRepair.offer(null,null,q,started,"Minecraft closed with exit code 1."),"Close still counts as handled");
+        check(CrashRepair.offer(guard,null,null,q,started,"Minecraft closed with exit code 1."),"Close still counts as handled");
         t.join(20000);
         check(seen.size()==1&&!seen.toString().contains("TIMEOUT"),"exactly one dialog: "+seen);
         check(!Files.exists(Content.stateFile(q))&&restorePoints(q)==0,"Close changes nothing");
 
         // 3. No evidence of a cause: no dialog at all, the launcher's generic error is used instead.
         var r=profile(root,"Nothing");
-        check(!CrashRepair.offer(null,null,r,started,"Minecraft closed with exit code 1."),"no findings: falls back to the generic dialog");
+        check(!CrashRepair.offer(guard,null,null,r,started,"Minecraft closed with exit code 1."),"no findings: falls back to the generic dialog");
 
         for(Window w:Window.getWindows())check(!w.isShowing(),"no dialog left open");
         System.out.println("Crash repair dialog verified (apply, close, no findings).");
