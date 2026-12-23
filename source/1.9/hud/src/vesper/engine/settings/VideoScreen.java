@@ -13,6 +13,7 @@ public final class VideoScreen extends class_437 {
     private final Preferences prefs;
     private int tab,page;
     private boolean error;
+    private final VideoStats stats=new VideoStats();
 
     public VideoScreen(class_437 parent,class_437 original){
         super(class_2561.method_43470("Video Settings"));
@@ -76,7 +77,7 @@ public final class VideoScreen extends class_437 {
                     ()->class_310.method_1551().method_1507(original));
         }
         button(x,y+154,100,"Done",this::method_25419);
-        VideoStats.opens++;
+        stats.built(original==null);
     }
 
     @Override public void method_25432(){class_310.method_1551().field_1690.method_1640();}

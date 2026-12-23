@@ -14,8 +14,8 @@ abstract class VideoMixin {
         class_437 previous=((class_310)(Object)this).field_1755;
         if(!(previous instanceof class_429))return next;
         try{
-            if((next.getClass()==class_446.class||next.getClass().getName().equals("net.vulkanmod.config.gui.VOptionScreen"))
-                    &&!FabricLoader.getInstance().isModLoaded("sodium"))return new VideoScreen(previous,next);
+            if(VideoAccess.replace(next.getClass()==class_446.class||next.getClass().getName().equals("net.vulkanmod.config.gui.VOptionScreen"),
+                    FabricLoader.getInstance().isModLoaded("sodium")&&VideoAccess.sodiumMenu()))return new VideoScreen(previous,next);
         }catch(RuntimeException|LinkageError e){VideoStats.failures++;}
         return next;
     }
