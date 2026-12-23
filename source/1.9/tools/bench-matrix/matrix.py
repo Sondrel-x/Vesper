@@ -187,6 +187,15 @@ def unsafe_player(out, require=False):
         and not (not require and len(row) == 29 and row[-3:] == ["creative", "true", "false"])
         for row in rows if require or len(row) >= 29)
 
+def archive_shot(run_dir, out, label, since):
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", label)
+    shot = run_dir / "screenshots" / f"vesper-bench-{safe}.png"
+    if shot.is_file() and shot.stat().st_mtime >= since:
+        shutil.copy2(shot, out / shot.name)
+    else:
+        print(f"Missing fresh validation screenshot: {shot}", flush=True)
+
+
 def run_one(cfg, rnd, batch, args, flags):
     label = f"{args.tag}-{cfg['name']}"
     cmd = command(cfg, args.world, args.hud, args.seconds, label, flags)
@@ -212,6 +221,8 @@ def run_one(cfg, rnd, batch, args, flags):
         spec = lineup(cfg)
         setup = re.sub(r"[^a-z0-9-]+", "-", spec.get("name", "custom").lower()).strip("-") or "custom"
     run_dir = CACHE / "local-game" / setup
+    if cfg.get("props", {}).get("vesper.bench.shot") == "true":
+        archive_shot(run_dir, out, label, t0)
     for name in EXTRA:
         src = run_dir / name
         if src.exists() and src.stat().st_mtime >= t0:  # only reports written during this attempt
@@ -368,11 +379,16 @@ def main():
     ap.add_argument("--fresh-retries", action="store_true",
                     help="on resume, give every unfinished slot a new retry budget (earlier attempts stay in the batch)")
     ap.add_argument("--gap", type=float, default=12, help="seconds to wait between runs (lets other sessions take the GPU lock)"); ap.add_argument("--batch", default=""); ap.add_argument("--tag", default="mx")
+    ap.add_argument("--validate-shots", action="store_true", help="one screenshot validation round in a separate batch")
     ap.add_argument("--dry-run", action="store_true", help="validate and print the run plan without starting a batch")
     args = ap.parse_args()
     spec = json.loads(Path(args.configs).read_text())
     if args.rounds is None: args.rounds = int(spec.get("rounds", 3))
     configs = apply_expectations(spec["configs"], spec.get("expectations", {}))
+    if args.validate_shots:
+        args.rounds = 1
+        for cfg in configs:
+            cfg.setdefault("props", {})["vesper.bench.shot"] = "true"
     if args.only:
         want = args.only.split(","); configs = [c for c in configs if c["name"] in want]
     if not configs or args.rounds <= 0 or args.retries < 0:
@@ -392,6 +408,13 @@ def main():
         shutil.copy2(args.hud, batch / "hud.jar")
     args.hud = batch / "hud.jar" if (batch / "hud.jar").exists() else None
     state = load_state(batch)
+    previous = {c["name"]: c for c in state.get("configs", [])}
+    def captures(cfg):
+        return str(cfg.get("props", {}).get("vesper.bench.shot", False)).lower() == "true"
+    if previous and (state.get("validate_shots", False) != args.validate_shots or any(
+            captures(previous[c["name"]]) != captures(c) for c in configs if c["name"] in previous)):
+        sys.exit("Use separate validation and measurement batches.")
+    state["validate_shots"] = args.validate_shots
     state.setdefault("configs", configs); state["world"] = str(args.world); save_state(batch, state)
     flags = runner_flags()
     done = {(r["config"], r["round"]) for r in state["runs"] if r["status"] in ("valid",) or r["status"].startswith("skipped")}

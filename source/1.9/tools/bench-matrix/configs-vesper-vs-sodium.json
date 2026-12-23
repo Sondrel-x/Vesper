@@ -1,6 +1,6 @@
 {
  "rounds": 5,
- "note": "Use separate --world batches for the standard creative fly world and a fixed real-terrain creative world. Validate each with --rounds 1 before five fresh rounds. Check STANDALONE terrain draws and archive screenshots per attempt (labels repeat). Midpoint capture can affect frame tails.",
+ "note": "Use separate --world batches for standard creative fly and fixed real-terrain creative. Run --validate-shots in a separate batch first and inspect each attempt's PNG and STANDALONE terrain draws. Measure five fresh rounds without that flag. Run analyze.py normally for Sodium and again with --alternate-baseline for same-scene vanilla.",
  "configs": [
   {
    "name": "vanilla-fly",
@@ -29,8 +29,7 @@
     "vesper.engine.vkvisibilityprobe": "off",
     "vesper.engine.terrainbatch": "off",
     "vesper.engine.environment": "off",
-    "vesper.engine.vesperterrain": "off",
-    "vesper.bench.shot": "true"
+    "vesper.engine.vesperterrain": "off"
    },
    "expect_environment": {
     "profile": "standalone"
@@ -63,8 +62,7 @@
     "vesper.engine.vkvisibilityprobe": "off",
     "vesper.engine.terrainbatch": "off",
     "vesper.engine.environment": "off",
-    "vesper.engine.vesperterrain": "off",
-    "vesper.bench.shot": "true"
+    "vesper.engine.vesperterrain": "off"
    },
    "setup_file": "lineups/sodium-only.json",
    "baseline": "vanilla-fly"
@@ -96,8 +94,7 @@
     "vesper.engine.vkvisibilityprobe": "off",
     "vesper.engine.terrainbatch": "off",
     "vesper.engine.environment": "off",
-    "vesper.engine.vesperterrain": "on",
-    "vesper.bench.shot": "true"
+    "vesper.engine.vesperterrain": "on"
    },
    "expect_on": [
     "vesperterrain"
@@ -105,7 +102,8 @@
    "baseline": "sodium-fly",
    "expect_environment": {
     "profile": "standalone"
-   }
+   },
+   "alternate_baseline": "vanilla-fly"
   },
   {
    "name": "vanilla-spin",
@@ -134,8 +132,7 @@
     "vesper.engine.vkvisibilityprobe": "off",
     "vesper.engine.terrainbatch": "off",
     "vesper.engine.environment": "off",
-    "vesper.engine.vesperterrain": "off",
-    "vesper.bench.shot": "true"
+    "vesper.engine.vesperterrain": "off"
    },
    "expect_environment": {
     "profile": "standalone"
@@ -168,8 +165,7 @@
     "vesper.engine.vkvisibilityprobe": "off",
     "vesper.engine.terrainbatch": "off",
     "vesper.engine.environment": "off",
-    "vesper.engine.vesperterrain": "off",
-    "vesper.bench.shot": "true"
+    "vesper.engine.vesperterrain": "off"
    },
    "setup_file": "lineups/sodium-only.json",
    "baseline": "vanilla-spin"
@@ -201,8 +197,7 @@
     "vesper.engine.vkvisibilityprobe": "off",
     "vesper.engine.terrainbatch": "off",
     "vesper.engine.environment": "off",
-    "vesper.engine.vesperterrain": "on",
-    "vesper.bench.shot": "true"
+    "vesper.engine.vesperterrain": "on"
    },
    "expect_on": [
     "vesperterrain"
@@ -210,7 +205,8 @@
    "baseline": "sodium-spin",
    "expect_environment": {
     "profile": "standalone"
-   }
+   },
+   "alternate_baseline": "vanilla-spin"
   }
  ]
 }

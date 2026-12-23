@@ -13,7 +13,8 @@ last "-on" token in the name replaced by "-off": far-fly-on -> far-fly-off). --b
 instead (only when X has valid runs; otherwise a warning and the per-config pairing). Off configs are baselines.
 
 Also writes <batch>/rows.csv (one line per attempt, every status, with an engaged_modules column) and
-<batch>/report.json unless --rows / --json name other files.
+<batch>/report.json unless --rows / --json name other files. With --alternate-baseline, each
+declared alternate_baseline takes precedence and defaults become rows-alternate.csv and report-alternate.json.
 """
 import re
 import itertools, math, random
@@ -130,7 +131,7 @@ def off_twin(name):
     i = len(toks) - 1 - toks[::-1].index("on"); toks[i] = "off"
     return "-".join(toks)
 
-def baselines_for(names, cfgs, available, forced=""):
+def baselines_for(names, cfgs, available, forced="", alternate=False):
     """{config: baseline name or None}. forced (when it has valid runs) wins; else the config's declared "baseline";
     else its off twin. A config is never its own baseline. Off configs (no "on" token, nothing declared) get None."""
     out = {}
@@ -139,7 +140,7 @@ def baselines_for(names, cfgs, available, forced=""):
         if forced and forced in available:
             pick = forced
         else:
-            pick = cfg.get("baseline") or off_twin(name)
+            pick = (cfg.get("alternate_baseline") if alternate else None) or cfg.get("baseline") or off_twin(name)
         out[name] = pick if pick and pick != name else None
     return out
 
@@ -301,7 +302,9 @@ def recommend(configs, baseline):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("batch")
-    ap.add_argument("--baseline", default="", help="compare every config with this one (default: per-config pairing)")
+    pairing = ap.add_mutually_exclusive_group()
+    pairing.add_argument("--alternate-baseline", action="store_true", help="prefer each config's alternate_baseline when declared")
+    pairing.add_argument("--baseline", default="", help="compare every config with this one (default: per-config pairing)")
     ap.add_argument("--json", default="", help="report file (default <batch>/report.json)")
     ap.add_argument("--rows", default="", help="per-attempt CSV (default <batch>/rows.csv)")
     ap.add_argument("--recommend", action="store_true")
@@ -313,9 +316,9 @@ def main():
     cfgs = {c["name"]: c for c in state.get("configs", [])}
     if a.baseline and a.baseline not in summ:
         print(f"Baseline '{a.baseline}' has no valid runs in this batch: comparing each config with its own baseline.")
-    baselines = baselines_for(names, cfgs, summ, a.baseline)
+    baselines = baselines_for(names, cfgs, summ, a.baseline, a.alternate_baseline)
     cols = (["config", "runs", "baseline"] + [n for _, n, _ in METRICS] + [n for _, n in RES]
-            + ["VRAM MiB", "startup s", "reload s", "menu FPS", "engaged (reports/runs: common modules)"])
+            + ["VRAM MiB (GPU-wide peak minus idle)", "startup s", "reload s", "menu FPS", "engaged (reports/runs: common modules)"])
     print("| " + " | ".join(cols) + " |"); print("|" + "---|" * len(cols))
     forced = a.baseline if a.baseline in summ else ""
     report = {"baseline": forced or "per-config", "configs": {}}
@@ -350,7 +353,9 @@ def main():
                 if result and base.get(key): s[key + "_change"] = 100 * result["difference"] / base[key]
         for key, _ in RES:
             cells.append("-" if s[key] is None else f"{s[key]:.0f}")
-        cells += ["-" if s["vram_game_mib"] is None else f"{s['vram_game_mib']:.0f}",
+        cells += ["-" if s["vram_game_mib"] is None else f"{s['vram_game_mib']:.0f}"
+                  + (f" ({format_change(s['comparisons']['vram_game_mib'], base['vram_game_mib'])})"
+                     if base and s["comparisons"].get("vram_game_mib") else ""),
                   "-" if s["startup_ms"] is None else f"{s['startup_ms'] / 1000:.1f}"
                   + (f" ({format_change(s['comparisons'].get('startup_ms'), base['startup_ms'])})"
                      if base and s["comparisons"].get("startup_ms") else ""),
@@ -377,9 +382,10 @@ def main():
         recommend(report["configs"], forced)
     rows = attempt_rows(state, {n: (report["configs"].get(n) or {}).get("baseline") or baselines.get(n) for n in
                                 set(names) | {r.get("config") for r in state.get("runs", [])}})
-    with open(a.rows or batch / "rows.csv", "w", newline="", encoding="utf-8") as f:
+    suffix = "-alternate" if a.alternate_baseline else ""
+    with open(a.rows or batch / f"rows{suffix}.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=ROW_COLS); w.writeheader(); w.writerows(rows)
-    Path(a.json or batch / "report.json").write_text(json.dumps(report, indent=1))
+    Path(a.json or batch / f"report{suffix}.json").write_text(json.dumps(report, indent=1))
 
 if __name__ == "__main__":
     main()

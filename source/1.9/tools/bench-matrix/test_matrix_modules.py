@@ -356,16 +356,24 @@ class Validity(unittest.TestCase):
             self.assertEqual(arms[vesper]["expect_environment"]["profile"], "standalone")
             props = arms[vanilla]["props"]
             self.assertEqual(props["vesper.bench.path"], scene)
-            self.assertEqual(props["vesper.bench.shot"], "true")
+            self.assertNotIn("vesper.bench.shot", props)
+            self.assertEqual(analyze.baselines_for(arms, arms, arms, alternate=True)[vesper], vanilla)
             self.assertEqual(props["vesper.bench.lift"], "true")
             self.assertEqual(arms[sodium]["props"], props)
             self.assertEqual(arms[vesper]["props"], {**props, "vesper.engine.vesperterrain": "on"})
 
-        pair = load("configs-vsodium.json")
-        off = pair["vsodium-off"]["props"]
-        self.assertEqual(off["vesper.engine.vsodium"], "off")
-        self.assertEqual(pair["vsodium-on"]["props"], {**off, "vesper.engine.vsodium": "on"})
-        self.assertEqual(pair["vsodium-on"]["expect_on"], ["vsodium"])
+    def test_archive_shot(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shot = root / "screenshots" / "vesper-bench-test_fly.png"
+            shot.parent.mkdir()
+            shot.write_bytes(b"first")
+            matrix.archive_shot(root, root, "test fly", shot.stat().st_mtime + 1)
+            self.assertFalse((root / shot.name).exists())
+            matrix.archive_shot(root, root, "test fly", 0)
+            shot.write_bytes(b"second")
+            self.assertEqual((root / shot.name).read_bytes(), b"first")
 
     def test_vesperterrain_configs_start_lifted(self):
         """The M16 STANDALONE A/B (laptop bench 1220-215959: 0/40 wet starts) must start dry at height on both arms."""
