@@ -30,16 +30,26 @@ def all_on():
 class BenchShots(unittest.TestCase):
     def test_arms(self):
         off, on = json.loads((HERE / "configs-benchshots.json").read_text())["configs"]
-        for cfg, value in ((off, "false"), (on, "true"), ({"name": "default"}, "true")):
+        for cfg, value in ((off, "false"), (on, "true"), ({"name": "default"}, "false")):
             self.assertEqual(matrix.validate_config(cfg), [])
             self.assertIn("vesper.bench.shot=" + value, matrix.command(cfg, None, None, 200, "test", ""))
         self.assertFalse(matrix.wants_shot({"no_hud": True}))
         self.assertEqual(matrix.toggled_modules(off), matrix.toggled_modules(on))
         self.assertEqual(set(matrix.toggled_modules(on).values()), {"off"})
 
+    def test_shuffle(self):
+        configs = list("abcdef")
+        def plan(seed):
+            return [matrix.round_order(configs, r, {"order_seed": seed}) for r in range(1, 8)]
+        orders = plan(42)
+        self.assertEqual(orders, plan(42))
+        self.assertNotEqual(orders, plan(43))
+        self.assertTrue(all(sorted(order) == configs for order in orders))
+        self.assertTrue(any("".join(order) not in "".join(orders[0] * 2) for order in orders))
+
     def test_rotation(self):
-        self.assertEqual([matrix.round_order("abc", r, 2) for r in range(1, 5)],
-                         ["cab", "abc", "bca", "cab"])
+        self.assertEqual([matrix.round_order(list("abc"), r, {"start_offset": 2}) for r in range(1, 5)],
+                         list(map(list, ["cab", "abc", "bca", "cab"])))
 
     def test_archive(self):
         import base64

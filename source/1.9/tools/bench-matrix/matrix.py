@@ -7,8 +7,8 @@ timeout with the game killed afterwards, and invalid-run detection (exit 3). For
 sampler.py (CPU, RAM, GPU, VRAM) and copies the engine's own reports (vesper-startup.json, vesper-render-gui.json,
 vesper-render.json) into the run's results folder.
 
-Rounds are interleaved (round 1 runs every config, then round 2 ...), and the config order rotates each round, so slow
-drift (heat, background load) spreads evenly. State is saved after every run in <batch>/state.json, so an interrupted
+Each round independently shuffles all configs. Set --seed to vary the order for repeated batches.
+Screenshots are opt-in via vesper.bench.shot=true and required when enabled. State is saved after every run in <batch>/state.json, so an interrupted
 batch resumes where it stopped:
 
   py matrix.py --configs configs.json --world <world folder> [--rounds N] [--only velocity-off,velocity-on] [--batch <dir>]
@@ -127,7 +127,8 @@ def profile_errors(cfg, out):
     try:
         no_engine = (Path(cfg.get("hud") or "").name == "vesper-hud-noengine.jar"
                      and not cfg.get("mod_jars") and not cfg.get("expect_environment")
-                     and not cfg.get("expect_on") and not any(k.startswith("vesper.engine.") for k in props))
+                     and not cfg.get("expect_on") and not any(k.startswith("vesper.engine.") and k != "vesper.engine.benchshots"
+                                                         for k in props))
         if expected and not no_engine:
             env = json.loads((out / "vesper-engine.json").read_text(encoding="utf8"))["environment"]
             for key, value in expected.items():
@@ -155,14 +156,20 @@ def profile_errors(cfg, out):
     return errors
 
 
-def round_order(configs, rnd, start):
-    offset = (start + rnd - 1) % len(configs)
-    return configs[offset:] + configs[:offset]
+def round_order(configs, rnd, state):
+    order = list(configs)
+    if "order_seed" in state:
+        random.Random(f"{state['order_seed']}:{rnd}").shuffle(order)
+        return order
+    # Preserve the original rotation when resuming a legacy batch.
+    offset = (state.get("start_offset", 0) + rnd - 1) % len(order)
+    return order[offset:] + order[:offset]
 
 def wants_shot(cfg):
     props = cfg.get("props", {})
-    return (not cfg.get("no_hud") and props.get("vesper.engine.benchshots", "on") == "on"
-            and str(props.get("vesper.bench.shot", "true")).lower() == "true")
+    legacy = props.get("vesper.engine.benchshots")
+    return (not cfg.get("no_hud") and legacy != "off"
+            and str(props.get("vesper.bench.shot", legacy == "on")).lower() == "true")
 
 def smaller_png(src):
     # Windows runners have System.Drawing. Resize only after the measured process exits.
@@ -178,7 +185,11 @@ def smaller_png(src):
         $stream = [IO.MemoryStream]::new()
         $small.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
         [Console]::Write([Convert]::ToBase64String($stream.ToArray()))
-    } finally { $img.Dispose() }
+    } finally {
+        if ($null -ne $stream) { $stream.Dispose() }
+        if ($null -ne $small) { $small.Dispose() }
+        $img.Dispose()
+    }
     """
     return base64.b64decode(subprocess.check_output(
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
@@ -280,7 +291,7 @@ def run_one(cfg, rnd, batch, args, flags):
         res["screenshot"] = archive_shot(run_dir, out, label, t0)
         if not res["screenshot"]:
             print(f"Missing, stale, incomplete or oversized screenshot for {out.name}", flush=True)
-            if status == "valid" and cfg.get("props", {}).get("vesper.engine.benchshots") == "on":
+            if status == "valid":
                 res.update(status="invalid", reasons=["missing benchmark screenshot"])
                 return res
     if status == "valid":
@@ -424,6 +435,7 @@ def main():
     ap.add_argument("--fresh-retries", action="store_true",
                     help="on resume, give every unfinished slot a new retry budget (earlier attempts stay in the batch)")
     ap.add_argument("--gap", type=float, default=12, help="seconds to wait between runs (lets other sessions take the GPU lock)"); ap.add_argument("--batch", default=""); ap.add_argument("--tag", default="mx")
+    ap.add_argument("--seed", type=int, help="shuffle seed (defaults to batch path or world for unnamed batches)")
     ap.add_argument("--dry-run", action="store_true", help="validate and print the run plan without starting a batch")
     args = ap.parse_args()
     spec = json.loads(Path(args.configs).read_text())
@@ -437,12 +449,12 @@ def main():
     if bad: sys.exit("Config errors (no runs started):\n  " + "\n  ".join(bad))
     batch = Path(args.batch) if args.batch else CACHE / "local-game" / "matrix" / time.strftime("%Y%m%d-%H%M%S")
     state = load_state(batch)
-    if "start_offset" not in state:
-        state["start_offset"] = 0 if state["runs"] else random.randrange(len(configs))
+    if "start_offset" not in state and not state["runs"] and "order_seed" not in state:
+        state["order_seed"] = args.seed if args.seed is not None else (str(batch.resolve()) if args.batch else args.world)
     if args.dry_run:
         print(f"{len(configs) * args.rounds} planned runs ({args.rounds} rounds)")
         for rnd in range(1, args.rounds + 1):
-            for cfg in round_order(configs, rnd, state["start_offset"]):
+            for cfg in round_order(configs, rnd, state):
                 print(cfg["name"], cfg.get("setup_file") or cfg.get("setup", ""), rnd, "shot", wants_shot(cfg))
         return
     keep_awake()
@@ -460,7 +472,7 @@ def main():
         if r["status"] == "disturbed": disturbed[(r["config"], r["round"])] = True
     print(f"Batch {batch}: {len(configs)} configs x {args.rounds} rounds", flush=True)
     for rnd in range(1, args.rounds + 1):
-        order = round_order(configs, rnd, state["start_offset"])
+        order = round_order(configs, rnd, state)
         for cfg in order:
             key = (cfg["name"], rnd)
             while key not in done and tries.get(key, 0) <= args.retries + (args.disturbed_retries if disturbed.get(key) else 0):

@@ -29,7 +29,7 @@
     "vesper.engine.terrainbatch": "off",
     "vesper.engine.environment": "off",
     "vesper.engine.vesperterrain": "off",
-    "vesper.engine.benchshots": "off"
+    "vesper.bench.shot": "false"
    }
   },
   {
@@ -60,7 +60,7 @@
     "vesper.engine.terrainbatch": "off",
     "vesper.engine.environment": "off",
     "vesper.engine.vesperterrain": "off",
-    "vesper.engine.benchshots": "on"
+    "vesper.bench.shot": "true"
    },
    "baseline": "benchshots-off"
   }
