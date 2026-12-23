@@ -138,15 +138,27 @@ public final class EngineCheck{
                     "entityvis","renderstack","frameclock","uploadbudget","latencyprobe","entityglow","vkvisibilityprobe",
                     "terrainbatch","vesperterrain","terraincontract","vkprobe","environment","entityocclusion")));
             // Last because a successful start installs a process-wide plan.
+            checkNoC2meMixin();
             checkThreadPlan(plugin);
         }finally{EngineConfig.offlineCheck=false;System.setProperties(original);}
         System.out.println("Vesper engine modules verified.");
+    }
+    /**
+     * Mixin checks "target already loaded" while preparing the config, before shouldApplyMixin: a mixin on a class C2ME
+     * loads early crashes the game whatever the module switch says, so none may be listed.
+     */
+    private static void checkNoC2meMixin() throws java.io.IOException {
+        try(var in=EngineCheck.class.getResourceAsStream("/vesper-engine.mixins.json")){
+            check(in!=null);
+            String config=new String(in.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+            check(config.contains("threadplan.SodiumMixin")&&!config.contains("C2ME"));
+        }
     }
     private static void checkThreadPlan(EngineMixinPlugin plugin){
         String prefix="vesper.engine.mixin.threadplan.";
         var enabled=Map.of(ThreadPlan.ID,new Modules.State(true,"on"));
         var disabled=Map.of(ThreadPlan.ID,new Modules.State(false,"off"));
-        for(String hook:List.of("SodiumMixin","C2MEMixin","VoxyMixin")){
+        for(String hook:List.of("SodiumMixin","VoxyMixin")){
             check(plugin.applies(prefix+hook,enabled));
             check(!plugin.applies(prefix+hook,disabled));
             check(!plugin.shouldApplyMixin("Target",prefix+hook));
@@ -157,7 +169,7 @@ public final class EngineCheck{
             check(!ThreadPlan.start(id->id.equals(pool)?pins.get(id):pins.get(id)+"-other"));
         check(ThreadPlan.start(pins::get));
         check(ThreadPlan.supports(prefix+"SodiumMixin"));
-        check(ThreadPlan.supports(prefix+"C2MEMixin"));
+        check(!ThreadPlan.supports(prefix+"C2MEMixin"));
         check(ThreadPlan.supports(prefix+"VoxyMixin"));
         check(!ThreadPlan.supports(prefix+"UnknownMixin"));
     }

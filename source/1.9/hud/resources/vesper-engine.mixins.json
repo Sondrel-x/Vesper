@@ -1,6 +1,6 @@
 {"required":true,"package":"vesper.engine.mixin","plugin":"vesper.engine.EngineMixinPlugin","compatibilityLevel":"JAVA_21","client":["regionscan.ArenaMixin","regionscan.ResourcesMixin","regionscan.SectionCacheMixin","lightscan.LightScanMixin","taskbudget.PacketApplyBatcherMixin","lightbudget.LightQueueMixin","farbudget.TraversalMixin","farbudget.NodeSyncMixin","entityvis.EntitySlotMixin","entityvis.RendererLookupMixin","renderstack.CuboidStackMixin","cullreuse.OcclusionCullerMixin","cullreuse.RenderSectionMixin","cullreuse.FrameMixin","frameclock.FrameMixin","frameclock.PacketApplyMixin","frameclock.LightDrainMixin","frameclock.NodeSyncMixin","frameclock.UploadMixin","uploadbudget.UploadMixin","entityglow.EntityStampMixin","entityglow.OutlineMixin","entityglow.WorldPassMixin",
 "videosettings.VideoMixin","videosettings.OptionsMixin","videosettings.ReportMixin",
-"threadplan.SodiumMixin","threadplan.C2MEMixin","threadplan.VoxyMixin",
+"threadplan.SodiumMixin","threadplan.VoxyMixin",
 "terrainbatch.SolidMixin","vkvisibilityprobe.SectionGraphMixin","vkvisibilityprobe.FrameMixin",
 "vesperterrain.UploadMixin","vesperterrain.UniformsMixin","vesperterrain.PlanMixin","vesperterrain.DrawMixin",
 "terraincontract.UploadMixin","terraincontract.FrameMixin","terraincontract.DrawMixin",

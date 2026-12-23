@@ -4,9 +4,17 @@ import com.google.gson.JsonObject;
 import java.util.*;
 import java.util.function.Function;
 
-/** Startup-only caps. Never persist settings or increase a smaller user limit. */
+/**
+ * Startup-only caps. Never persist settings or increase a smaller user limit.
+ *
+ * C2ME's pool keeps its share of the plan but is not capped: C2ME's own mixin plugins load GlobalExecutors before our
+ * config is prepared, and Mixin rejects an already loaded target before it asks shouldApplyMixin. A mixin on that class
+ * therefore stops the game at startup even with this module off (bench-1223-184225-17ad, all 18 FPS Boost attempts).
+ */
 public final class ThreadPlan {
     static final String ID="threadplan";
+    /** Pools with a share but no hook: reported as uncapped, never as applied. */
+    static final Set<String> UNCAPPED=Set.of("c2me-base");
     private static final Map<String,String> versions=Map.of(
         "sodium","0.8.12+mc1.21.11","c2me-base","0.4.0-alpha.0.28+1.21.11","voxy","0.2.16-beta");
     private static volatile ThreadPlan current;
@@ -74,7 +82,6 @@ public final class ThreadPlan {
         if(plan==null)return false;
         return plan.caps.containsKey(switch(name.substring(name.lastIndexOf('.')+1)){
             case "SodiumMixin" -> "sodium";
-            case "C2MEMixin" -> "c2me-base";
             case "VoxyMixin" -> "voxy";
             default -> "";
         });
@@ -87,7 +94,7 @@ public final class ThreadPlan {
 
     synchronized int apply(String pool,int original){
         Integer cap=caps.get(pool);
-        if(cap==null||original<=0)return original;
+        if(cap==null||original<=0||UNCAPPED.contains(pool))return original;
         int result=Math.min(cap,original);
         applied.put(pool,result);
         return result;
@@ -101,11 +108,15 @@ public final class ThreadPlan {
     synchronized boolean write(JsonObject entry){
         entry.addProperty("capacity",capacity);
         JsonObject planned=new JsonObject(),observed=new JsonObject();
+        var uncapped=new com.google.gson.JsonArray();
+        var hooked=new HashSet<>(caps.keySet());
+        for(String pool:UNCAPPED)if(hooked.remove(pool))uncapped.add(pool);
         caps.forEach(planned::addProperty);
         applied.forEach(observed::addProperty);
         entry.add("plannedThreads",planned);
         entry.add("appliedThreads",observed);
-        boolean engaged=caps.size()>=2&&applied.keySet().equals(caps.keySet());
+        entry.add("uncappedPools",uncapped);
+        boolean engaged=caps.size()>=2&&!hooked.isEmpty()&&applied.keySet().equals(hooked);
         entry.addProperty("engaged",engaged);
         return engaged;
     }

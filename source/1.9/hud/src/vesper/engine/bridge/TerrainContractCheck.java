@@ -496,6 +496,16 @@ public final class TerrainContractCheck {
         check(TerrainBridge.engagement(on,null,1,1,1)==on,"engaged");
         check(TerrainBridge.engagement(on,"x",1,1,1).equals(new Modules.State(false,"stopped: x")),"failure is not engaged");
         check(TerrainBridge.replayState(false,null,null).startsWith("off"),"replay off by default");
+        check(!TerrainBridge.replayAllowed(null,false)&&!TerrainBridge.replayAllowed("false",false)
+                &&TerrainBridge.replayAllowed("true",false),"replay needs its switch");
+        check(!TerrainBridge.replayAllowed("true",true)&&TerrainBridge.replayAllowed("bench",true),"a benchmark must name the replay");
+        String capMb=System.getProperty(TerrainBridge.REPLAY_MB_KEY);
+        try {
+            System.setProperty(TerrainBridge.REPLAY_MB_KEY,"4096");
+            check(TerrainBridge.replayMb()==TerrainBridge.MAX_REPLAY_MB,"replay memory capped");
+        } finally {
+            if (capMb==null) System.clearProperty(TerrainBridge.REPLAY_MB_KEY); else System.setProperty(TerrainBridge.REPLAY_MB_KEY,capMb);
+        }
 
         if (!TerrainBridge.active()||TerrainBridge.uploads!=0) return; // only on a fresh JVM
         String key=TerrainBridge.REPLAY_KEY, mb=TerrainBridge.REPLAY_MB_KEY;
@@ -531,7 +541,9 @@ public final class TerrainContractCheck {
             draws.put(Layer.TRANSLUCENT,List.of(tt));
             for (int i=0; i<TerrainBridge.SWEEP_FRAMES; i++) TerrainBridge.frame(draws,token->token==ta&&false);
             Frame last=TerrainBridge.lastFrame();
-            check(last!=null&&last.serial()==TerrainBridge.SWEEP_FRAMES&&last.submitter()!=null,"frames published");
+            // Identical frames keep the first Frame object and the replay's commands; the counters still count every frame.
+            check(last!=null&&last.serial()==1&&last.submitter()!=null,"frames published");
+            check(TerrainBridge.frames==TerrainBridge.SWEEP_FRAMES&&TerrainBridge.framesReused==TerrainBridge.SWEEP_FRAMES-1,"unchanged frames reused");
             check(TerrainBridge.lastSections==2&&TerrainBridge.lastUnknown==1&&TerrainBridge.lastRegions==2,"b dropped: unknown draw, not a stale mesh");
             JsonObject entry=new JsonObject();
             var state=TerrainBridge.report(entry,on);
@@ -539,7 +551,14 @@ public final class TerrainContractCheck {
             JsonObject replay=entry.getAsJsonObject("vkmeshreplay");
             check(replay.get("state").getAsString().equals("engaged"),"replay engaged: "+replay.get("state").getAsString());
             check(replay.get("commands").getAsLong()==2L*TerrainBridge.SWEEP_FRAMES&&replay.get("commandMismatches").getAsLong()==0
-                    &&replay.get("verifiedUploads").getAsLong()==3,"replay counters");
+                    &&replay.get("verifiedUploads").getAsLong()==3
+                    &&replay.get("framesRepeated").getAsLong()==TerrainBridge.SWEEP_FRAMES-1,"replay counters");
+            // Another draw order, and a list that lost a layer, are new frames.
+            var swapped=new EnumMap<Layer,List<Object>>(draws);
+            swapped.put(Layer.SOLID,Arrays.asList(tb,ta));
+            check(TerrainBridge.unchangedForCheck(draws)&&!TerrainBridge.unchangedForCheck(swapped),"draw order change seen");
+            swapped.remove(Layer.SOLID);
+            check(!TerrainBridge.unchangedForCheck(swapped),"missing layer seen");
             check(entry.get("sectionsResolved").getAsLong()==2L*TerrainBridge.SWEEP_FRAMES&&entry.get("unknownDraws").getAsLong()==TerrainBridge.SWEEP_FRAMES,"contract counters");
             // A sweep of closed tokens drops their meshes and replay slots.
             TerrainBridge.frame(draws,token->token==ta);

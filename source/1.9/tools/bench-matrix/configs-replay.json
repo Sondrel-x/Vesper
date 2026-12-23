@@ -1,0 +1,92 @@
+{
+  "name": "vanilla",
+  "note": "Splits the bench-1223-184225-17ad regression by module on vanilla fly: all off, vesperterrain alone, plus terraincontract, plus the debug replay. Each arm adds one thing to its baseline. The replay arm is a debug measurement, never a player setting.",
+  "slugs": [
+    "fabric-api"
+  ],
+  "rounds": 5,
+  "configs": [
+    {
+      "name": "split-off",
+      "setup": "vanilla",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "mod_jars": [
+        "../../build/vesper-engine.jar"
+      ],
+      "props": {
+        "vesper.render": "off",
+        "vesper.render.startup": "on",
+        "vesper.bench.lift": "true",
+        "vesper.bench.path": "fly",
+        "vesper.engine.vesperterrain": "off",
+        "vesper.engine.terraincontract": "off"
+      }
+    },
+    {
+      "name": "split-terrain-on",
+      "setup": "vanilla",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "mod_jars": [
+        "../../build/vesper-engine.jar"
+      ],
+      "props": {
+        "vesper.render": "off",
+        "vesper.render.startup": "on",
+        "vesper.bench.lift": "true",
+        "vesper.bench.path": "fly",
+        "vesper.engine.vesperterrain": "on",
+        "vesper.engine.terraincontract": "off"
+      },
+      "baseline": "split-off",
+      "expect_on": [
+        "vesperterrain"
+      ]
+    },
+    {
+      "name": "split-contract-on",
+      "setup": "vanilla",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "mod_jars": [
+        "../../build/vesper-engine.jar"
+      ],
+      "props": {
+        "vesper.render": "off",
+        "vesper.render.startup": "on",
+        "vesper.bench.lift": "true",
+        "vesper.bench.path": "fly",
+        "vesper.engine.vesperterrain": "on",
+        "vesper.engine.terraincontract": "on"
+      },
+      "baseline": "split-terrain-on",
+      "expect_on": [
+        "vesperterrain",
+        "terraincontract"
+      ]
+    },
+    {
+      "name": "split-replay-on",
+      "setup": "vanilla",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "mod_jars": [
+        "../../build/vesper-engine.jar"
+      ],
+      "props": {
+        "vesper.render": "off",
+        "vesper.render.startup": "on",
+        "vesper.bench.lift": "true",
+        "vesper.bench.path": "fly",
+        "vesper.engine.vesperterrain": "on",
+        "vesper.engine.terraincontract": "on",
+        "vesper.engine.terraincontract.replay": "bench"
+      },
+      "baseline": "split-contract-on",
+      "expect_on": [
+        "vesperterrain",
+        "terraincontract"
+      ],
+      "expect_positive": [
+        "terraincontract.vkmeshreplay.verifiedFrames"
+      ]
+    }
+  ]
+}

@@ -31,6 +31,8 @@ A config that forces a module on without listing it in expect_on or allow_off, o
 expect_on, is rejected before any run starts, so an "on" arm can never pass with the engine silently disabled.
 "expect": "<key>" copies expect_on / allow_off from the configs file's top-level "expectations" (one entry per lineup).
 Otherwise the run is marked "failed (engine modules)" with the reasons.
+
+Exit code: 0 only when every config has at least one valid run; otherwise 1, after all runs, naming the configs.
 """
 import argparse, csv, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
@@ -299,7 +301,18 @@ def validate_config(cfg):
     problems += [f"{m}: in both expect_on and allow_off" for m in sorted(expect_on & set(allow_off))]
     problems += [f"{m}: expected on but the config sets it {toggled[m]}" for m in sorted(expect_on) if toggled.get(m, "on") != "on"]
     if on and not expect_on: problems.append("forces modules on but expects none on: a disabled engine would pass")
+    # The replay is a debug tool that costs frame time and RAM: only a config that is openly about it may run it.
+    replay = cfg.get("props", {}).get(REPLAY)
+    if replay not in (None, "false") and (replay != "bench" or "replay" not in cfg.get("name", "")):
+        problems.append(f"{REPLAY}={replay}: debug only; a benchmark needs =bench and 'replay' in the config name")
     return problems
+
+REPLAY = "vesper.engine.terraincontract.replay"
+
+def configs_without_valid_runs(configs, runs):
+    """{config name: its attempt statuses} for every config of this batch that has no valid run."""
+    valid = {r["config"] for r in runs if r["status"] == "valid"}
+    return {c["name"]: [r["status"] for r in runs if r["config"] == c["name"]] for c in configs if c["name"] not in valid}
 
 def check_modules(cfg, report_path, since=None):
     """Verify the engine build actually ran the modules this config toggles, using the vesper-engine.json report written
@@ -426,7 +439,11 @@ def main():
                 elif res["status"].startswith("failed"):
                     break  # a crash is a result in itself; don't burn GPU time retrying it
     print(f"Done. Report: py {HERE / 'analyze.py'} {batch}  (pairs each config with its declared or matching -off "
-          f"baseline; writes rows.csv and report.json into the batch)")
+          f"baseline; writes rows.csv and report.json into the batch)", flush=True)
+    missing = configs_without_valid_runs(configs, state["runs"])
+    if missing:
+        sys.exit("BATCH FAILED: no valid run for:\n  " + "\n  ".join(
+            f"{name}: {', '.join(sorted(set(tried))) or 'not run'} ({len(tried)} attempts)" for name, tried in missing.items()))
 
 if __name__ == "__main__":
     main()

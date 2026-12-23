@@ -58,8 +58,27 @@ class Checks(unittest.TestCase):
                     m: "on" if cfg is on and m in ids else "off" for m in matrix.toggled_modules(off)})
             self.assertTrue(ids <= matrix.toggled_modules(off).keys())
         props = configs["smoke-vanilla-on"]["props"]
-        for key in ("vesperterrain.translucent", "terraincontract.replay"):
-            self.assertEqual(props["vesper.engine." + key], "true")
+        self.assertEqual(props["vesper.engine.vesperterrain.translucent"], "true")
+        self.assertNotIn(matrix.REPLAY, props)  # a debug tool: it cost RAM and lows in bench-1223-184225-17ad
+
+    def test_replay_must_be_named(self):
+        def problems(name, value):
+            return matrix.validate_config({"name": name, "expect_on": ["terraincontract"], "props": {
+                "vesper.engine.terraincontract": "on", matrix.REPLAY: value}})
+        self.assertEqual(problems("split-replay-on", "bench"), [])
+        self.assertEqual(problems("smoke-on", "false"), [])
+        for name, value in (("smoke-on", "true"), ("smoke-on", "bench"), ("split-replay-on", "true")):
+            self.assertTrue(any("debug only" in p for p in problems(name, value)), (name, value))
+        # No shipped config runs it by accident, and each arm of the split adds one thing to its baseline.
+        for path in HERE.glob("configs*.json"):
+            for cfg in json.loads(path.read_text(encoding="utf-8"))["configs"]:
+                self.assertFalse([p for p in matrix.validate_config(cfg) if "debug only" in p], f"{path.name}: {cfg['name']}")
+        split = {c["name"]: c for c in json.loads((HERE / "configs-replay.json").read_text())["configs"]}
+        for cfg in split.values():
+            self.assertEqual(matrix.validate_config(cfg), [])
+            if "baseline" in cfg:
+                a, b = split[cfg["baseline"]]["props"], cfg["props"]
+                self.assertEqual(sum(a.get(k) != b.get(k) for k in {*a, *b}), 1, cfg["name"])
 
     def test_vulkan_exclusions(self):
         cfg = {"setup_file": "lineups/vulkan-preset.json", "exclude": ["extra"]}
@@ -128,7 +147,7 @@ class Validation(unittest.TestCase):
                     "matrix.py", "--configs", str(path), "--world", "world", "--batch", batch,
                     "--hud", "", "--gap", "0"]), patch.object(matrix, "keep_awake"), \
                     patch.object(matrix, "runner_flags", return_value="--setup-file"), \
-                    patch.object(matrix, "run_one", side_effect=lambda *args: {"status": "skipped: plan"}) as run, \
+                    patch.object(matrix, "run_one", side_effect=lambda *args: {"status": "valid"}) as run, \
                     patch("builtins.print"):
                 matrix.main()
             self.assertCountEqual([(call.args[0]["name"], call.args[1]) for call in run.call_args_list],
@@ -163,6 +182,27 @@ class Validation(unittest.TestCase):
         states = {m: ("off", "explicit off") for m in IDS + ["uploadbudget", "latencyprobe"]}
         states["environment"] = ("off", "auto environment (all (startup record)): unverified")
         self.assertEqual(matrix.check_modules(cfg, report(states), time.time() - 60), [])
+
+    def test_config_without_valid_run_fails_batch(self):
+        # bench-1223-184225-17ad: both FPS Boost arms crashed in every attempt and the batch still ended as a success.
+        def batch(status):
+            with tempfile.TemporaryDirectory() as tmp, patch("sys.argv", [
+                    "matrix", "--configs", str(HERE / "configs-smoke.json"), "--world", "world", "--batch", tmp, "--hud", "",
+                    "--gap", "0"]), patch.object(matrix, "keep_awake"), patch.object(matrix, "runner_flags", return_value=""), \
+                    patch.object(matrix, "run_one", side_effect=lambda cfg, *a: {"status": status(cfg["name"])}) as run, \
+                    patch("builtins.print"):
+                try: matrix.main()
+                finally: self.names = [c.args[0]["name"] for c in run.call_args_list]
+        batch(lambda name: "valid")
+        for bad in ("failed (exit 1)", "invalid", "skipped: runner lacks --setup-file"):
+            with self.assertRaises(SystemExit) as stop:
+                batch(lambda name: bad if "fps-boost" in name else "valid")
+            text = str(stop.exception.code)
+            self.assertIn("BATCH FAILED", text)
+            self.assertIn(f"smoke-fps-boost-off: {bad}", text)
+            self.assertIn(f"smoke-fps-boost-on: {bad}", text)
+            self.assertNotIn("smoke-vanilla", text)
+            self.assertEqual(len(set(self.names)), 4)  # the other configs still ran
 
     def test_empty_plan_fails(self):
         for option in (["--only", "missing"], ["--rounds", "0"], ["--retries", "-1"]):
