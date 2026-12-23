@@ -85,13 +85,31 @@ public final class EngineCheck{
             System.clearProperty(master+".terrainbatch");
             TerrainBatchCheck.run();
             VesperTerrainCheck.run(plugin);
+            // terraincontract: off by default, auto stays off, forced on only in standalone, refused with any renderer mod.
+            Module contract=Modules.module(vesper.engine.bridge.TerrainBridge.ID).orElseThrow();
+            check(!Modules.state(contract,id->false).on());
+            System.setProperty(master+"."+contract.id(),"auto");
+            check(!Modules.state(contract,id->false).on());
+            System.setProperty(master+"."+contract.id(),"on");
+            check(Modules.state(contract,id->false).on());
+            for(String mod:VesperTerrainPlan.CONFLICTS)
+                check(Modules.state(contract,mod::equals).equals(new Modules.State(false,"conflicts with "+mod)));
+            System.clearProperty(master+"."+contract.id());
+            for(String cm:List.of("vesper.engine.mixin.terraincontract.UploadMixin","vesper.engine.mixin.terraincontract.FrameMixin",
+                    "vesper.engine.mixin.terraincontract.DrawMixin")){
+                check(plugin.applies(cm,Map.of(contract.id(),new Modules.State(true,"explicit on"))));
+                check(!plugin.applies(cm,Map.of(contract.id(),new Modules.State(false,"explicit off"))));
+            }
+            check(EngineReport.json(Map.of(contract.id(),new Modules.State(false,"explicit off")))
+                    .getAsJsonObject("modules").getAsJsonObject(contract.id()).get("state").getAsString().equals("off"));
+            vesper.engine.bridge.TerrainContractCheck.run();
             VkProbeCheck.run(plugin);
             VkDeviceCheck.run(plugin);
             VkTerrainCheck.run(plugin);
             check(Modules.ALL.stream().map(Module::id).toList().equals(List.of(
                     "regionscan","cullreuse","taskbudget","lightscan","lightbudget","farbudget",
                     "entityvis","renderstack","frameclock","uploadbudget","latencyprobe","entityglow","vkvisibilityprobe",
-                    "terrainbatch","vesperterrain","vkprobe","vkdevice","vkterrain","environment")));
+                    "terrainbatch","vesperterrain","terraincontract","vkprobe","vkdevice","vkterrain","environment")));
         }finally{System.setProperties(original);}
         System.out.println("Vesper engine modules verified.");
     }

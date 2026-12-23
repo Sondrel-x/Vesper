@@ -2,6 +2,7 @@ package vesper.engine;
 import java.util.*;
 import java.util.function.Predicate;
 import net.fabricmc.loader.api.FabricLoader;
+import vesper.engine.bridge.TerrainBridge;
 
 public final class Modules{
     private Modules(){}
@@ -22,6 +23,7 @@ public final class Modules{
         new Module(VkVisibilityProbe.ID,"VulkanMod section visibility (observe only)",Set.of(),false,Optional.empty()),
         new Module("terrainbatch","Solid terrain buffer runs (observe only)",Set.of("sodium","vulkanmod","iris","nvidium"),false,Optional.empty()),
         new Module(VesperTerrainPlan.ID,"Vesper solid terrain draw path (standalone)",VesperTerrainPlan.CONFLICTS,false,Optional.empty()),
+        new Module(TerrainBridge.ID,"Terrain contract and offscreen Vulkan mesh replay (standalone)",VesperTerrainPlan.CONFLICTS,false,Optional.empty()),
         new Module(VkProbe.ID,"Vulkan GPU probe before window creation (observe only)",Set.of(),false,Optional.empty()),
         new Module(VkDevice.ID,"Vulkan device, swapchain and presented frames in a separate test window (test only)",Set.of(),false,Optional.empty()),
         new Module(VkTerrain.ID,"Vulkan terrain pipeline drawing the contract meshes in a separate test window (test only)",Set.of(),false,Optional.empty()),
@@ -56,6 +58,8 @@ public final class Modules{
             return new State(false,"requires Minecraft 1.21.11");
         if(result.on()&&m.id().equals(VesperTerrainPlan.ID)&&!Environment.installedVersion("minecraft").orElse("").equals("1.21.11"))
             return new State(false,"requires Minecraft 1.21.11");
+        if(result.on()&&m.id().equals(TerrainBridge.ID)&&!Environment.installedVersion("minecraft").orElse("").equals("1.21.11"))
+            return new State(false,"requires Minecraft 1.21.11");
         if(result.on()&&m.id().equals("uploadbudget")){
             // Hooks target Sodium 0.8.12's RenderSectionManager; any other build stays off.
             String v=Environment.installedVersion("sodium").orElse("");
@@ -89,6 +93,9 @@ public final class Modules{
             return new State(false,"requires standalone terrain");
         // vesperterrain replaces vanilla's solid section submission: plain vanilla renderer only.
         if(m.id().equals(VesperTerrainPlan.ID)&&!profiles(loaded,config).effective().equals(Set.of(Environment.Profile.STANDALONE)))
+            return new State(false,"requires standalone terrain");
+        // terraincontract publishes the M16 path's meshes: same profile as vesperterrain.
+        if(m.id().equals(TerrainBridge.ID)&&!profiles(loaded,config).effective().equals(Set.of(Environment.Profile.STANDALONE)))
             return new State(false,"requires standalone terrain");
         // vkvisibilityprobe observes VulkanMod's own renderer: plain VulkanMod profile only, refused under Sodium.
         if(Environment.VULKANMOD_ONLY.contains(m.id())){

@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * vkterrain's handoff from the game's render thread (producer: terraincontract's section meshes and frame lists, the
@@ -15,6 +16,10 @@ import java.util.concurrent.atomic.AtomicLong;
  * Mesh uploads and drops are queued in order; the producer's bytes are valid only during its call, so they are copied
  * here (bounded by maxQueuedBytes: an upload past the cap is refused, counted and turned into a drop, so a stale mesh is
  * never drawn). The visible-section lists, the camera and the atlas are latest-wins snapshots.
+ *
+ * close() ends the feed for good (the consumer is gone: presenter ended, failed or the window was closed): every later
+ * producer call is a no-op and everything queued is released, so nothing accumulates without a consumer. Before the
+ * first vertex layout no upload can have been queued, so drops and re-sorts are not queued either.
  *
  * Section keys use vanilla's packed layout (TerrainContract.sectionKey: 22 bits x, 20 bits y, 22 bits z).
  */
@@ -65,12 +70,13 @@ public final class TerrainFeed{
     private volatile Layout layout;
     private volatile Camera camera;
     private volatile View view;
-    private volatile Atlas atlas;
+    private final AtomicReference<Atlas> atlas=new AtomicReference<>();
     private final AtomicLong atlasVersions=new AtomicLong();
+    private volatile boolean closed;
 
     // ---- counters (producer side) ----
     public final AtomicLong uploads=new AtomicLong(), uploadBytes=new AtomicLong(), drops=new AtomicLong(), resorts=new AtomicLong(),
-            refusedFormat=new AtomicLong(), refusedShape=new AtomicLong(), refusedQueueFull=new AtomicLong(),
+            refusedFormat=new AtomicLong(), refusedShape=new AtomicLong(), refusedQueueFull=new AtomicLong(), refusedClosed=new AtomicLong(),
             views=new AtomicLong(), cameras=new AtomicLong(), atlases=new AtomicLong();
 
     public TerrainFeed(long maxQueuedBytes){this.maxQueuedBytes=Math.max(1,maxQueuedBytes);}
@@ -85,6 +91,7 @@ public final class TerrainFeed{
      * is queued instead, so the scene stops drawing that section's old mesh).
      */
     public boolean upload(long key,int layer,int stride,int positionOffset,int vertices,int indexCount,ByteBuffer vertexBytes,ByteBuffer sortedInts){
+        if(closed){refusedClosed.incrementAndGet();return false;}
         Layout l=layout;
         if(layer<0||layer>=LAYERS){refusedShape.incrementAndGet();return false;}
         if(l==null||stride!=l.stride()||positionOffset!=l.position()){refusedFormat.incrementAndGet();drop(key,layer);return false;}
@@ -108,6 +115,7 @@ public final class TerrainFeed{
         ops.add(new Upload(key,layer,vertices,indexCount,v,i));
         uploads.incrementAndGet();
         uploadBytes.addAndGet(total);
+        if(closed)release();   // closed while this call ran: nothing may stay queued
         return true;
     }
 
@@ -116,6 +124,8 @@ public final class TerrainFeed{
      * mesh is dropped instead (an out-of-date blend order is better than none, but a refused one must not linger).
      */
     public boolean resort(long key,int indexCount,ByteBuffer sortedInts){
+        if(closed){refusedClosed.incrementAndGet();return false;}
+        if(layout==null)return false;   // no upload was ever queued: nothing to re-sort
         long bytes=(long)indexCount*4;
         if(indexCount<=0||indexCount%6!=0||sortedInts==null||sortedInts.remaining()<bytes||bytes>Integer.MAX_VALUE){
             refusedShape.incrementAndGet();
@@ -130,15 +140,33 @@ public final class TerrainFeed{
         }
         ops.add(new Resort(key,indexCount,copy(sortedInts,(int)bytes)));
         resorts.incrementAndGet();
+        if(closed)release();
         return true;
     }
 
-    /** The producer freed (or replaced with nothing) a section layer's mesh. */
+    /**
+     * The producer freed (or replaced with nothing) a section layer's mesh. Not queued once closed, nor before the first
+     * layout (no upload can have been queued then, so there is nothing to drop and the queue must not grow).
+     */
     public void drop(long key,int layer){
-        if(layer<0||layer>=LAYERS)return;
+        if(layer<0||layer>=LAYERS||closed||layout==null)return;
         ops.add(new Drop(key,layer));
         drops.incrementAndGet();
+        if(closed)release();
     }
+
+    /**
+     * The consumer is gone for good: every later producer call is a no-op, and the queued meshes, the visible lists and
+     * the atlas pixels are released now. Any thread; idempotent.
+     */
+    public void close(){
+        closed=true;
+        release();
+        view=null;
+        atlas.set(null);
+    }
+    public boolean closed(){return closed;}
+    private void release(){drain();}
 
     /** Same shape rules as the terrain contract: whole quads, indices for whole quads only. */
     public static boolean shapeOk(int vertices,int indexCount){
@@ -160,7 +188,7 @@ public final class TerrainFeed{
     /** The producer's visible lists for one frame, paired with the latest camera (no camera yet = not published). */
     public boolean view(long serial,long[] solid,long[] cutout,long[] translucent){
         Camera c=camera;
-        if(c==null)return false;
+        if(c==null||closed)return false;
         view=new View(serial,new long[][]{solid==null?null:solid.clone(),cutout==null?null:cutout.clone(),
                 translucent==null?null:translucent.clone()},c);
         views.incrementAndGet();
@@ -178,8 +206,10 @@ public final class TerrainFeed{
             at+=(long)widths[i]*heights[i];
         }
         if(pixels.remaining()<at*4)throw new IllegalArgumentException("atlas pixels: "+pixels.remaining()+" bytes for "+at+" texels");
-        atlas=new Atlas(atlasVersions.incrementAndGet(),widths.clone(),heights.clone(),offsets,pixels);
+        if(closed)return;
+        atlas.set(new Atlas(atlasVersions.incrementAndGet(),widths.clone(),heights.clone(),offsets,pixels));
         atlases.incrementAndGet();
+        if(closed)atlas.set(null);
     }
 
     // ---- consumer (presenter thread) ----
@@ -198,13 +228,19 @@ public final class TerrainFeed{
     public View latestView(){return view;}
     /** The latest atlas if newer than `have` (by version), else null. */
     public Atlas atlasNewerThan(long have){
-        Atlas a=atlas;
+        Atlas a=atlas.get();
         return a!=null&&a.version()>have?a:null;
     }
-    /** The atlas the scene has uploaded: the feed lets go of its pixels if no newer readback arrived meanwhile. */
+    /**
+     * The atlas the scene has uploaded: the feed lets go of its pixels if no newer readback arrived meanwhile. Compare
+     * and set: a readback published between the read and the release is never overwritten (it stays for the next frame).
+     */
     public void atlasTaken(long version){
-        Atlas a=atlas;
-        if(a!=null&&a.version()==version)atlas=new Atlas(version,a.widths(),a.heights(),a.offsets(),ByteBuffer.allocate(0));
+        while(true){
+            Atlas a=atlas.get();
+            if(a==null||a.version()!=version||a.pixels().capacity()==0)return;
+            if(atlas.compareAndSet(a,new Atlas(version,a.widths(),a.heights(),a.offsets(),ByteBuffer.allocate(0))))return;
+        }
     }
     public long queuedBytes(){return queuedBytes.get();}
 }

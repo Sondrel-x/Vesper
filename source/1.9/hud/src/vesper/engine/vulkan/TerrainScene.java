@@ -552,10 +552,10 @@ public final class TerrainScene implements Scene{
         if(plan!=null){
             plan.beginFrame(serial);
             apply();
-        }else{
-            // No vertex layout yet: nothing can be placed; drops are moot, uploads were refused by the feed.
-            feed.drain();
         }
+        // No plan yet: the queue is left alone. The producer sets the layout before it queues the first upload, so an
+        // upload can land between createPlan's layout check and here; it stays queued and is applied next frame. Before
+        // the layout exists the feed queues nothing (refused uploads, drops and re-sorts are not queued).
         uploadAtlas(cb);
         if(atlasView!=0&&setVersion[slot]!=atlasVersion)writeSet(slot);
         built=null;

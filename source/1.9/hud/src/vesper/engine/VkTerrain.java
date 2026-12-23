@@ -2,6 +2,7 @@ package vesper.engine;
 
 import com.google.gson.JsonObject;
 import java.nio.ByteBuffer;
+import vesper.engine.bridge.TerrainBridge;
 import vesper.engine.vulkan.GlfwHost;
 import vesper.engine.vulkan.PresentState;
 import vesper.engine.vulkan.TerrainFeed;
@@ -18,15 +19,20 @@ import vesper.engine.vulkan.VkPresenter;
  * block atlas and per-region vkCmdDrawIndexedIndirect draws (TerrainScene, TerrainPlan).
  *
  * Inputs (render thread, through TerrainFeed):
- *   meshes   the terrain contract's producer (terraincontract's TerrainBridge, M15.1) calls meshUploaded/meshDropped for
- *            every SOLID/CUTOUT/TRANSLUCENT section mesh it publishes, meshResorted for translucent re-sorts, and
- *            sectionsVisible with each frame's per-layer visible sections in draw order. This build has no
- *            terraincontract module, so until that call site exists the scene clears and reports "awaiting terrain
- *            meshes" (not engaged).
+ *   meshes   the terrain contract (terraincontract module, TerrainBridge, M15.1) is the producer: while this module's
+ *            presenter runs, SINK is registered as the bridge's MeshSink, which forwards every SOLID/CUTOUT/TRANSLUCENT
+ *            section mesh it publishes (meshUploaded), every mesh that leaves it (meshDropped), translucent re-sorts
+ *            (meshResorted) and each frame's per-layer visible sections in draw order (sectionsVisible). terraincontract
+ *            is standalone-only, so meshes arrive only with it on in the standalone profile; otherwise the scene clears
+ *            and the report says "awaiting terrain meshes" with the reason.
  *   camera   the game's culling frustum (WorldRenderer.updateCamera) and the camera position (renderBlockLayers), via
  *            this module's own mixins (VkTerrainGame).
  *   atlas    the block atlas, read back from GL with its mip chain at the first swapBuffers it exists, again when its GL
- *            texture changes (resource reload). A one-off stall of a few milliseconds per readback (test path).
+ *            texture changes (resource reload). The readback is a synchronous GL read on the render thread; its cost
+ *            has not been measured (test path only).
+ *
+ * Shutdown: when the presenter ends for any reason (window closed, failure, game exit) or this module faults, the sink
+ * is unregistered and the feed is closed, which releases everything queued; no producer call queues anything after.
  *
  * Properties: vesper.vkterrain.vertexMb (256), sortedMb (32), queueMb (64), cull (back | none), multiDraw (true); the
  * window/device options are vkdevice's (vesper.vkdevice.presentMode, validation, maxFps, gpu, closeTimeoutMs).
@@ -71,7 +77,7 @@ public final class VkTerrain{
             }
             enabled=e;
         }
-        return e&&failure==null;
+        return e&&failure==null&&!FEED.closed();
     }
 
     static void fault(String where,Throwable e){
@@ -79,7 +85,32 @@ public final class VkTerrain{
             failure="vkterrain "+where+" fault: "+e;
             System.err.println("Vesper engine: "+failure);
         }
+        stopIngest();
     }
+
+    /** No consumer any more: stop receiving meshes and release whatever is queued. Any thread; idempotent. */
+    static void stopIngest(){
+        TerrainBridge.unsink(SINK);
+        FEED.close();
+    }
+
+    /** The bridge's mesh sink: forwards to the producer API below (which copies into the feed). */
+    static final TerrainBridge.MeshSink SINK=new TerrainBridge.MeshSink(){
+        @Override public void uploaded(long key,int layer,int stride,int positionOffset,int vertices,int indexCount,
+                                       ByteBuffer vertexBytes,ByteBuffer sortedInts){
+            meshUploaded(key,layer,stride,positionOffset,vertices,indexCount,vertexBytes,sortedInts);
+        }
+        @Override public void resorted(long key,int indexCount,ByteBuffer sortedInts){meshResorted(key,indexCount,sortedInts);}
+        @Override public void dropped(long key,int layer){meshDropped(key,layer);}
+        @Override public void visible(long serial,long[] solid,long[] cutout,long[] translucent){sectionsVisible(serial,solid,cutout,translucent);}
+        @Override public void producerStopped(String why){
+            if(failure==null){
+                failure="terraincontract (the mesh producer) stopped: "+why;
+                System.err.println("Vesper engine: vkterrain: "+failure);
+            }
+            FEED.close();
+        }
+    };
 
     // ---- mixin entry points (main/render thread); never throw into Minecraft ----
     public static void afterWindow(){
@@ -88,11 +119,15 @@ public final class VkTerrain{
     public static void frame(){
         frameHooked=true;
         try{DEVICE.tick();}catch(RuntimeException|LinkageError e){fault("frame",e);}
-        if(failure!=null||DEVICE.state==null||DEVICE.state.done)return;
+        PresentState ps=DEVICE.state;
+        // The presenter never started (window creation failed) or has ended: nothing will drain the feed.
+        if(DEVICE.failure!=null||ps!=null&&ps.done){stopIngest();return;}
+        if(failure!=null||ps==null)return;
         try{VkTerrainGame.atlas(FEED);}catch(RuntimeException|LinkageError e){atlasStatus="readback failed: "+e;fault("atlas",e);}
     }
     public static void close(){
         try{DEVICE.stop();}catch(RuntimeException|LinkageError e){fault("close",e);}
+        stopIngest();
     }
     /** WorldRenderer.updateCamera HEAD (the argument is the game's Frustum). */
     public static void frustum(Object frustum){
@@ -119,13 +154,19 @@ public final class VkTerrain{
     static Runnable presenter(long window,TestWindowHost host,PresentState state){
         long extensions=host.function("glfwGetRequiredInstanceExtensions"), surface=host.function("glfwCreateWindowSurface");
         if(extensions==0||surface==0)return ()->{
+            stopIngest();
             state.fail("GLFW library has no Vulkan surface functions");
             state.teardown="nothing created";
             state.done=true;
         };
         TerrainScene s=new TerrainScene(FEED,sceneOptions());
         scene=s;
-        return new VkPresenter(window,extensions,surface,VkDevice.options(),state,s);
+        Runnable presenter=new VkPresenter(window,extensions,surface,VkDevice.options(),state,s);
+        // Meshes flow only while the presenter can consume them.
+        TerrainBridge.sink(SINK);
+        return ()->{
+            try{presenter.run();}finally{stopIngest();}
+        };
     }
 
     // ---- producer API: terraincontract's section meshes (render thread) ----
@@ -174,7 +215,10 @@ public final class VkTerrain{
         e.addProperty("camera",cameraStatus);
         e.addProperty("atlasReadback",atlasStatus);
         JsonObject f=new JsonObject();
-        f.addProperty("source","terraincontract (TerrainBridge -> VkTerrain.meshUploaded/meshResorted/meshDropped/sectionsVisible)");
+        f.addProperty("source","terraincontract (TerrainBridge mesh sink -> VkTerrain.meshUploaded/meshResorted/meshDropped/sectionsVisible)");
+        f.addProperty("producerOn",TerrainBridge.enabled());
+        f.addProperty("sinkRegistered",TerrainBridge.sink()==SINK);
+        f.addProperty("closed",feed.closed());
         TerrainFeed.Layout l=feed.layout();
         f.addProperty("vertexLayout",l==null?"none":"stride "+l.stride()+", position "+l.position()+", color "+l.color()
                 +", uv0 "+l.uv0()+", uv2 "+l.uv2());
@@ -185,6 +229,7 @@ public final class VkTerrain{
         f.addProperty("refusedFormat",feed.refusedFormat.get());
         f.addProperty("refusedShape",feed.refusedShape.get());
         f.addProperty("refusedQueueFull",feed.refusedQueueFull.get());
+        f.addProperty("refusedClosed",feed.refusedClosed.get());
         f.addProperty("visibleLists",feed.views.get());
         f.addProperty("cameras",feed.cameras.get());
         f.addProperty("atlasReadbacks",feed.atlases.get());
@@ -238,7 +283,9 @@ public final class VkTerrain{
         if(ps.framesPresented.get()==0)return new Modules.State(false,"no frame presented yet (status "+ps.status+")");
         if(s==null||!s.started)return new Modules.State(false,"terrain scene not started");
         if(l==null||feed.uploads.get()==0)
-            return new Modules.State(false,"awaiting terrain meshes (terraincontract must call VkTerrain.meshUploaded)");
+            return new Modules.State(false,"awaiting terrain meshes ("+(TerrainBridge.enabled()
+                    ?"terraincontract is on, no section mesh published yet"
+                    :"the terraincontract module is off: it is the mesh producer (standalone profile only)")+")");
         if(feed.views.get()==0)return new Modules.State(false,"awaiting visible-section lists (VkTerrain.sectionsVisible)");
         if(s.atlasUploads==0)return new Modules.State(false,"awaiting the block atlas ("+atlasStatus+")");
         if(s.drawCalls==0)return new Modules.State(false,"no terrain drawn yet ("+s.missingSections+" visible sections without a mesh)");

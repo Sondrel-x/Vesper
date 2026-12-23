@@ -189,6 +189,80 @@ final class VkTerrainCheck{
         threw=false;
         try{f.atlas(new int[]{16},new int[]{8},ByteBuffer.allocateDirect(16));}catch(IllegalArgumentException e){threw=true;}
         check(threw,"short atlas refused");
+        // Taking an older version never touches a newer readback.
+        ByteBuffer px2=ByteBuffer.allocateDirect(16*8*4);
+        f.atlas(new int[]{16},new int[]{8},px2);
+        TerrainFeed.Atlas newer=f.atlasNewerThan(at.version());
+        f.atlasTaken(at.version());
+        check(newer!=null&&f.atlasNewerThan(at.version())==newer&&newer.pixels().capacity()>0,"stale take leaves the newer atlas");
+
+        // Before any layout: refused uploads, drops and re-sorts queue nothing (no upload can be waiting).
+        TerrainFeed early=new TerrainFeed(1<<20);
+        early.upload(a,TerrainFeed.SOLID,28,0,4,6,vertices(4,28,0),null);
+        early.drop(a,TerrainFeed.CUTOUT);
+        check(!early.resort(a,6,ints(0,1,2,2,3,0)),"re-sort before a layout refused");
+        check(early.drain().isEmpty()&&early.drops.get()==0,"nothing queued before the layout");
+        // Queued operations wait for the consumer (the scene leaves them queued until its plan exists).
+        early.layout(LAYOUT);
+        check(early.upload(a,TerrainFeed.SOLID,28,0,4,6,vertices(4,28,0),null),"upload after the layout");
+        check(early.queuedBytes()==112,"waits in the queue");
+        check(early.drain().size()==1&&early.queuedBytes()==0,"handed over intact");
+
+        closing();
+        atlasRace();
+    }
+
+    /** The consumer is gone: close() releases what is queued and every later producer call queues nothing. */
+    static void closing(){
+        TerrainFeed f=new TerrainFeed(1<<20);
+        f.layout(LAYOUT);
+        long a=TerrainPlan.sectionKey(1,2,3);
+        f.camera(new TerrainFeed.Camera(ortho(10),0,0,0));
+        check(f.upload(a,TerrainFeed.SOLID,28,0,4,6,vertices(4,28,0),null)&&f.resort(a,6,ints(0,1,2,2,3,0)),"queued before close");
+        f.view(1,new long[]{a},null,null);
+        f.atlas(new int[]{4},new int[]{4},ByteBuffer.allocateDirect(64));
+        check(f.queuedBytes()>0&&f.latestView()!=null&&f.atlasNewerThan(0)!=null,"state before close");
+        f.close();
+        check(f.closed()&&f.queuedBytes()==0&&f.drain().isEmpty(),"close released the queue");
+        check(f.latestView()==null&&f.atlasNewerThan(0)==null,"close released the view and the atlas pixels");
+        long drops=f.drops.get();
+        // A full queue used to turn every refused upload into a queued drop; closed, nothing is queued at all.
+        for(int i=0;i<10_000;i++){
+            check(!f.upload(a,TerrainFeed.SOLID,28,0,4,6,vertices(4,28,0),null),"upload after close refused");
+            f.drop(a,TerrainFeed.SOLID);
+            f.resort(a,6,ints(0,1,2,2,3,0));
+        }
+        check(!f.view(2,new long[]{a},null,null),"view after close refused");
+        f.atlas(new int[]{4},new int[]{4},ByteBuffer.allocateDirect(64));
+        check(f.drain().isEmpty()&&f.queuedBytes()==0&&f.drops.get()==drops&&f.refusedClosed.get()==20_000,"nothing queued after close");
+        check(f.atlasNewerThan(0)==null&&f.latestView()==null,"no snapshot after close");
+        f.close();
+        check(f.closed(),"close is idempotent");
+    }
+
+    /**
+     * Atlas handoff under contention: the producer publishes readbacks while the consumer takes and releases them. The
+     * newest readback must always survive (a release only ever replaces the exact atlas it took), so the consumer ends
+     * on the last version with its pixels. With a read-then-write release, a readback published in between was
+     * overwritten by the older, emptied one and the consumer never saw it.
+     */
+    static void atlasRace(){
+        final int rounds=20_000;
+        TerrainFeed f=new TerrainFeed(1<<20);
+        ByteBuffer px=ByteBuffer.allocateDirect(64);
+        Thread producer=new Thread(()->{for(int i=0;i<rounds;i++)f.atlas(new int[]{4},new int[]{4},px);},"vkterrain atlas producer (check)");
+        long[] have={0};
+        Runnable takeOne=()->{
+            TerrainFeed.Atlas a=f.atlasNewerThan(have[0]);
+            if(a!=null&&a.pixels().capacity()>0){have[0]=a.version();f.atlasTaken(a.version());}
+        };
+        producer.start();
+        while(producer.isAlive())takeOne.run();
+        try{producer.join();}catch(InterruptedException e){Thread.currentThread().interrupt();}
+        takeOne.run();
+        check(have[0]==rounds,"consumer ends on the newest atlas: took "+have[0]+" of "+rounds);
+        TerrainFeed.Atlas last=f.atlasNewerThan(0);
+        check(last!=null&&last.version()==rounds&&last.pixels().capacity()==0,"newest atlas released only after it was taken");
     }
 
     /** Deferred frees: a dropped span is reused only FRAMES frames later; adjacent frees coalesce. */
@@ -417,6 +491,14 @@ final class VkTerrainCheck{
         PresentState bare=new PresentState(1,1);
         VkTerrain.presenter(0x1000,rec,bare).run();
         check(bare.done&&bare.failure!=null&&bare.failure.contains("Vulkan surface functions"),"no GLFW Vulkan: "+bare.failure);
+        // A presenter that ended stops mesh ingestion: the sink is not registered, the feed is closed and empty.
+        check(VkTerrain.FEED.closed()&&VkTerrain.FEED.queuedBytes()==0&&vesper.engine.bridge.TerrainBridge.sink()!=VkTerrain.SINK
+                &&!VkTerrain.enabled(),"ended presenter stops ingestion");
+        long refused=VkTerrain.FEED.refusedClosed.get()+VkTerrain.FEED.drops.get()+VkTerrain.FEED.uploads.get();
+        VkTerrain.SINK.uploaded(1,0,28,0,4,6,vertices(4,28,0),null);
+        VkTerrain.SINK.dropped(1,0);
+        check(VkTerrain.FEED.refusedClosed.get()+VkTerrain.FEED.drops.get()+VkTerrain.FEED.uploads.get()==refused
+                &&VkTerrain.FEED.drain().isEmpty(),"a late sink call after the presenter ended queues nothing");
 
         VkDevice dev=new VkDevice(2000);
         dev.start(new VkDeviceCheck.FakeHost(),(w,h,s)->VkDeviceCheck.presenting(s,3));
