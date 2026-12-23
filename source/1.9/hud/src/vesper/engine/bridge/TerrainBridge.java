@@ -20,8 +20,11 @@ import vesper.engine.bridge.TerrainContract.SectionMesh;
  * Producer: the section meshes the M16 path draws from. Every SOLID/CUTOUT/TRANSLUCENT upload that reaches
  * ChunkRenderData.upload on the render thread is published as a SectionMesh keyed by vanilla's vertex buffer for that
  * section and layer; each frame, the layer lists of the SectionRenderState vanilla built in renderBlockLayers are
- * resolved to visible section keys and region bounds (TerrainContract.Frame). The frame hook is ordered before the M16
- * planner (mixin priority), so the lists are vanilla's full lists, before M16 takes its sections out of them.
+ * resolved to visible section keys and region bounds (TerrainContract.Frame). The capture never depends on mixin
+ * order: the frame is armed at HEAD of renderBlockLayers and taken exactly once, by whichever runs first at RETURN -
+ * the contract's own RETURN hook or the first line of the M16 planner (VesperTerrain.plan calls the hook before it
+ * edits anything) - so the lists are vanilla's full lists, before M16 takes its sections out of them.
+ * TRANSLUCENT is published in vanilla's real draw order (TranslucentOrder), learned from the draw calls.
  * Nothing here draws or changes what vanilla or M16 draw: the on-screen submitter stays the one claimed at startup
  * ("vesperterrain" when that module is on, else "vanilla"), and no other submitter can claim the screen.
  *
@@ -44,6 +47,9 @@ public final class TerrainBridge {
 
     static final TerrainContract.Submitters SUBMITTERS=new TerrainContract.Submitters();
     static volatile String submitter;
+    /** The module's frozen startup decision (its mixins are applied only then; the M16 planner asks this). */
+    private static volatile boolean enabled;
+    public static boolean enabled() { return enabled; }
 
     static boolean replayRequested() { return Boolean.getBoolean(REPLAY_KEY); }
     static long replayMb() { return Math.max(16,Math.min(1024,Long.getLong(REPLAY_MB_KEY,256L))); }
@@ -54,6 +60,8 @@ public final class TerrainBridge {
      */
     public static void startup(Map<String,Modules.State> states) {
         if (states==null) return;
+        Modules.State self=states.get(ID);
+        enabled=self!=null&&self.on();
         Modules.State m16=states.get(M16_SUBMITTER);
         String id=m16!=null&&m16.on()?M16_SUBMITTER:VANILLA_SUBMITTER;
         submitter=SUBMITTERS.claim(id)?id:SUBMITTERS.active();
@@ -68,6 +76,8 @@ public final class TerrainBridge {
     static void replayFail(String why) {
         if (REPLAY_FAILURE.compareAndSet(null,why==null?"unknown":why)) System.err.println("Vesper engine: vkmeshreplay stopped: "+why);
     }
+    /** Stops the module from outside the package (the M16 planner's call into the hook failed). */
+    public static void stop(String why) { fail(why); }
     static void offThread() {
         OFF_THREAD.incrementAndGet();
         fail("section upload or frame off the render thread");
@@ -75,10 +85,35 @@ public final class TerrainBridge {
     public static boolean active() { return FAILURE.get()==null; }
     static boolean replayRunning() { return replay!=null&&REPLAY_FAILURE.get()==null&&FAILURE.get()==null; }
 
+    /**
+     * Render thread: once the module or the replay has stopped, the replay's buffers and the index scratch are freed
+     * (a stopped replay must not keep its vertex buffer). Failures may be recorded off the render thread, so this runs
+     * at the next render-thread entry point. The replay object stays for its counters.
+     */
+    static void releaseIfStopped() {
+        if (FAILURE.get()==null&&REPLAY_FAILURE.get()==null) return;
+        if (replay!=null&&!replay.closed()) {
+            try { replay.close(); } catch (RuntimeException e) { System.err.println("Vesper engine: vkmeshreplay close failed: "+e); }
+        }
+        if (FAILURE.get()!=null) scratch=null;
+    }
+
+    // ---- frame capture (exactly once per renderBlockLayers, whatever the mixin order) ----
+    private static boolean armed;
+    /** HEAD of renderBlockLayers. */
+    static void armFrame() { armed=true; }
+    /** At RETURN: true for the first caller of this renderBlockLayers call only. */
+    static boolean takeFrame() {
+        if (!armed) return false;
+        armed=false;
+        return true;
+    }
+
     // ---- render-thread state ----
+    static final TranslucentOrder ORDER=new TranslucentOrder();
     private static MeshStore store;
     private static VkMeshReplay replay;
-    private static VkMeshReplay.OffscreenDevice device;
+    private static VkMeshReplay.Device device;
     private static volatile Frame lastFrame;
     private static volatile TerrainContract.Visibility visibility;
     private static SectionMesh pending;
@@ -91,6 +126,9 @@ public final class TerrainBridge {
     static long uploads, uploadsSkipped, keyed, unkeyed, removed, resortsSeen, resortsReplayed, resortsDropped, frames,
             sectionsResolved, unknownDraws, regionsBuilt, swept, replayUploadsRefused;
     static int lastSections, lastRegions, lastUnknown, peakMeshes;
+
+    /** Bytes the replay's device still holds (0 once released or never built). */
+    static long deviceBytes() { return device instanceof VkMeshReplay.OffscreenDevice d?d.bytes():0; }
 
     /** The last frame published (immutable), for later consumers (HiZ, adapters). Null before the first frame. */
     public static Frame lastFrame() { return lastFrame; }
@@ -116,6 +154,7 @@ public final class TerrainBridge {
      * vertex bytes (valid only during this call); sortedInts: native int indices for TRANSLUCENT.
      */
     static void beginUpload(Layer layer, long sectionKey, SectionMesh mesh, ByteBuffer vertices, ByteBuffer sortedInts) {
+        releaseIfStopped();
         if (!active()) return;
         if (pendingLayer!=null) unkeyed++; // the previous upload never reached its RETURN
         if (pending!=null&&replay!=null) replay.drop(pending);
@@ -129,9 +168,11 @@ public final class TerrainBridge {
         if (!replayRequested()||REPLAY_FAILURE.get()!=null) return;
         try {
             if (replay==null) {
-                device=new VkMeshReplay.OffscreenDevice();
                 long mb=replayMb();
-                replay=new VkMeshReplay(device,mesh.format(),mb<<20,Math.max(4,mb/4)<<20);
+                VkMeshReplay.Device d=new VkMeshReplay.OffscreenDevice();
+                // The constructor frees its own partial allocations when it throws; only a built replay is kept.
+                replay=new VkMeshReplay(d,mesh.format(),mb<<20,Math.max(4,mb/4)<<20);
+                device=d;
             }
             if (!replay.upload(mesh,vertices,sortedInts)) {
                 replayUploadsRefused++;
@@ -140,10 +181,12 @@ public final class TerrainBridge {
         } catch (RuntimeException|OutOfMemoryError e) {
             replayFail("replay upload failed: "+e);
         }
+        releaseIfStopped();
     }
 
     /** RETURN of the producer's upload: ties the published mesh to the producer's token (vanilla's vertex buffer). */
     static void endUpload(Layer layer, Object token) {
+        releaseIfStopped();
         if (!active()) return;
         uploadActive=false;
         if (pendingLayer==null||pendingLayer!=layer) return;
@@ -178,22 +221,26 @@ public final class TerrainBridge {
         if (!replayRunning()||!replay.has(e.mesh())) return;
         int count=e.mesh().indexCount();
         ByteBuffer ints=src==null?null:widen(src,count,indexSize(src.remaining(),count,declaredSize));
-        if (ints!=null&&replay.resort(e.mesh(),ints)) resortsReplayed++;
-        else { replay.drop(e.mesh()); resortsDropped++; }
+        if (ints==null) { replay.drop(e.mesh()); resortsDropped++; } // unreadable here: the replay never saw it
+        else if (replay.resort(e.mesh(),ints)) resortsReplayed++;
+        // else the replay refused it: it dropped the slot and counted it (resortsRefused) itself.
     }
 
     // ---- producer: frames ----
     /**
      * RETURN of renderBlockLayers (before the M16 planner): per layer, the producer's draw tokens in list order.
-     * dead: whether a token was freed by the producer (vanilla closed that buffer); checked every SWEEP_FRAMES frames.
+     * TRANSLUCENT is published in vanilla's draw order (reversed if vanilla draws the list reversed; withheld while that
+     * order is unknown). dead: whether a token was freed by the producer (vanilla closed that buffer); checked every
+     * SWEEP_FRAMES frames.
      */
     static void frame(Map<Layer,? extends List<?>> draws, Predicate<Object> dead) {
+        releaseIfStopped();
         if (!active()) return;
         MeshStore s=store();
         frames++;
         uploadActive=false; // uploads never span a frame's block-layer pass
         if (frames%SWEEP_FRAMES==0) swept+=s.sweep(dead);
-        Frame f=s.frame(frames,PRODUCER,String.valueOf(submitter),draws);
+        Frame f=s.frame(frames,PRODUCER,String.valueOf(submitter),ORDER.capture(draws));
         int sections=0, unknown=0, regions=0;
         for (LayerView v:f.layers()) { sections+=v.sections().length; unknown+=v.unknown(); regions+=v.regions().size(); }
         sectionsResolved+=sections;
@@ -210,6 +257,18 @@ public final class TerrainBridge {
         } catch (RuntimeException|OutOfMemoryError e) {
             replayFail("replay frame failed: "+e);
         }
+        releaseIfStopped();
+    }
+
+    // ---- producer: translucent draw order ----
+    /** Cheap gate for the draw hook: is this frame's translucent list watched, and is token one of its sections? */
+    static boolean watchesTranslucent(Object firstToken) { return active()&&ORDER.watches(firstToken); }
+    static boolean watchingTranslucent() { return active()&&ORDER.watching(); }
+
+    /** One drawMultipleIndexed call over (part of) the translucent list: tokens in the order it draws them. */
+    static void translucentDrawn(List<?> tokens) {
+        if (!active()) return;
+        if (ORDER.drawn(tokens,frames)) replayFail("translucent draw order changed: the replayed blend order was not vanilla's");
     }
 
     // ---- indices ----
@@ -277,6 +336,10 @@ public final class TerrainBridge {
         entry.addProperty("regionsLastFrame",lastRegions);
         entry.addProperty("unknownLastFrame",lastUnknown);
         entry.addProperty("resortsSeen",resortsSeen);
+        entry.addProperty("translucentOrder",ORDER.name());
+        entry.addProperty("translucentOrderFrames",ORDER.frames);
+        entry.addProperty("translucentOrderFlips",ORDER.flips);
+        entry.addProperty("translucentWithheld",ORDER.unordered);
         entry.addProperty("offThread",OFF_THREAD.get());
         JsonObject r=new JsonObject();
         VkMeshReplay rep=replay;
@@ -304,11 +367,13 @@ public final class TerrainBridge {
             r.addProperty("commandMismatches",rep.commandMismatches);
             r.addProperty("decodedIndices",rep.decodedIndices);
             r.addProperty("resortsReplayed",resortsReplayed);
+            // Each dropped re-sort is counted once: here when unreadable, in the replay when it refused the indices.
             r.addProperty("resortsDropped",resortsDropped+rep.resortsRefused);
+            r.addProperty("released",rep.closed());
             r.addProperty("vertexBytesUsed",rep.vertexBytesUsed());
             r.addProperty("vertexBytesPeak",rep.vertexBytesPeak());
             r.addProperty("vertexBytesCapacity",rep.vertexBytesCapacity());
-            if (device!=null) r.addProperty("deviceBytes",device.bytes());
+            r.addProperty("deviceBytes",deviceBytes());
         }
         entry.add("vkmeshreplay",r);
         String f=FAILURE.get();

@@ -7,6 +7,7 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormatElement;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -124,21 +125,56 @@ public final class TerrainContractHook {
         }
     }
 
-    /** RETURN of WorldRenderer.renderBlockLayers: vanilla's per-layer draw lists, before the M16 planner edits them. */
+    /** HEAD of WorldRenderer.renderBlockLayers: this call's lists may be captured once. */
+    public static void beginFrame() {
+        TerrainBridge.armFrame(); // also when stopped: the RETURN call then releases what the replay held
+    }
+
+    /**
+     * RETURN of WorldRenderer.renderBlockLayers: vanilla's per-layer draw lists, before the M16 planner edits them.
+     * Called from the contract's RETURN hook and from the first line of VesperTerrain.plan; mixin order decides which
+     * comes first, and only that one captures (the other finds the frame already taken).
+     */
     public static void frame(class_11532 state) {
-        if (state==null||!TerrainBridge.active()||!renderThread()) return;
+        if (state==null||!TerrainBridge.enabled()||!TerrainBridge.takeFrame()) return;
+        if (!TerrainBridge.active()) {
+            // Stopped (possibly off the render thread): free the replay here, the one render-thread entry still called.
+            try { if (RenderSystem.isOnRenderThread()) TerrainBridge.releaseIfStopped(); } catch (RuntimeException|LinkageError e) { /* stopped already */ }
+            return;
+        }
+        if (!renderThread()) return;
         try {
             Map<?,?> map=state.comp_4402();
             EnumMap<Layer,List<Object>> draws=new EnumMap<>(Layer.class);
             for (int i=0; i<LAYERS.length; i++) {
                 if (!(map.get(LAYERS[i]) instanceof List<?> list)) continue;
                 List<Object> tokens=new ArrayList<>(list.size());
-                for (Object o:list) tokens.add(o instanceof RenderPass.class_10884<?> obj?obj.comp_3805():null);
+                for (Object o:list) tokens.add(token(o));
                 draws.put(CONTRACT[i],tokens);
             }
             TerrainBridge.frame(draws,token->token instanceof GpuBuffer b&&b.isClosed());
         } catch (RuntimeException|LinkageError e) {
             TerrainBridge.fail("frame capture failed: "+e);
+        }
+    }
+
+    private static Object token(Object drawObject) {
+        return drawObject instanceof RenderPass.class_10884<?> obj?obj.comp_3805():null;
+    }
+
+    /**
+     * Before SectionRenderState's drawMultipleIndexed (any layer, the whole list or a segment the M16 path hands to
+     * vanilla): if it walks this frame's translucent list, records the direction it walks it in. Read only.
+     */
+    public static void draw(Collection<?> objects) {
+        if (objects==null||objects.size()<2||!TerrainBridge.watchingTranslucent()) return;
+        try {
+            if (!TerrainBridge.watchesTranslucent(token(objects.iterator().next()))||!renderThread()) return;
+            List<Object> tokens=new ArrayList<>(objects.size());
+            for (Object o:objects) tokens.add(token(o));
+            TerrainBridge.translucentDrawn(tokens);
+        } catch (RuntimeException|LinkageError e) {
+            TerrainBridge.fail("translucent order capture failed: "+e);
         }
     }
 }

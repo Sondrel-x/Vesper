@@ -68,7 +68,9 @@ public final class TerrainContract {
 
     /**
      * One layer of a frame. sections: visible section keys in the producer's draw order (for TRANSLUCENT that order is
-     * the blend order and must be kept). regions: bounds of those sections, first-seen order. unknown: draws the
+     * the blend order and must be kept: the order the submitter really draws them in, not the order of the producer's
+     * list; a producer that does not yet know it leaves the layer out). regions: bounds of those sections, first-seen
+     * order. unknown: draws the
      * producer issued for which no mesh was published (never silently treated as empty).
      */
     public record LayerView(Layer layer, long[] sections, List<RegionBounds> regions, int unknown) {}

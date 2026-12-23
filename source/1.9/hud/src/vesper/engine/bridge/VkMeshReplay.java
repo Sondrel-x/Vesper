@@ -114,25 +114,38 @@ public final class VkMeshReplay {
         if (vertices<=0||vertices*format.stride()>Integer.MAX_VALUE) throw new IllegalArgumentException("vertex bytes "+vertexBytes);
         if (sorted<=0||(SHARED_INDICES+sorted)*4>Integer.MAX_VALUE) throw new IllegalArgumentException("index bytes "+sortedIndexBytes);
         for (Layer l:Layer.values()) slots.put(l,new HashMap<>());
-        long vb=-1, ib=-1;
+        // Any failure here (an allocation error included: direct memory throws OutOfMemoryError) destroys whatever was
+        // already created, so a refused replay holds no memory.
+        long vb=0, ib=0;
+        boolean haveVb=false, haveIb=false, ok=false;
         try {
             vb=device.create("Vesper replay vertices",vertices*format.stride(),USAGE_VERTEX|USAGE_TRANSFER_DST);
+            haveVb=true;
             ib=device.create("Vesper replay indices",(SHARED_INDICES+sorted)*4,USAGE_INDEX|USAGE_TRANSFER_DST);
-        } catch (RuntimeException e) {
-            if (vb>=0) device.destroy(vb);
-            throw e;
+            haveIb=true;
+            ByteBuffer indices=device.map(ib);
+            for (int q=0, at=0; q<MAX_QUADS; q++) {
+                int v=q*4;
+                indices.putInt(at,v); indices.putInt(at+4,v+1); indices.putInt(at+8,v+2);
+                indices.putInt(at+12,v+2); indices.putInt(at+16,v+3); indices.putInt(at+20,v);
+                at+=24;
+            }
+            ok=true;
+        } finally {
+            if (!ok) {
+                if (haveIb) destroyQuietly(device,ib);
+                if (haveVb) destroyQuietly(device,vb);
+            }
         }
         vertexBuffer=vb;
         indexBuffer=ib;
         vertexSpans=new SpanAllocator(vertices);
         indexSpans=new SpanAllocator(sorted);
-        ByteBuffer indices=device.map(indexBuffer);
-        for (int q=0, at=0; q<MAX_QUADS; q++) {
-            int v=q*4;
-            indices.putInt(at,v); indices.putInt(at+4,v+1); indices.putInt(at+8,v+2);
-            indices.putInt(at+12,v+2); indices.putInt(at+16,v+3); indices.putInt(at+20,v);
-            at+=24;
-        }
+    }
+
+    /** Cleanup after a failure: a second failure must not hide the first. */
+    private static void destroyQuietly(Device device, long buffer) {
+        try { device.destroy(buffer); } catch (RuntimeException e) { /* the original failure propagates */ }
     }
 
     public Format format() { return format; }
@@ -398,6 +411,7 @@ public final class VkMeshReplay {
     }
 
     private void open() { if (closed) throw new IllegalStateException("replay closed"); }
+    public boolean closed() { return closed; }
 
     public void close() {
         if (closed) return;

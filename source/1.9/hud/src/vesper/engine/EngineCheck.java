@@ -95,7 +95,8 @@ public final class EngineCheck{
             for(String mod:VesperTerrainPlan.CONFLICTS)
                 check(Modules.state(contract,mod::equals).equals(new Modules.State(false,"conflicts with "+mod)));
             System.clearProperty(master+"."+contract.id());
-            for(String cm:List.of("vesper.engine.mixin.terraincontract.UploadMixin","vesper.engine.mixin.terraincontract.FrameMixin")){
+            for(String cm:List.of("vesper.engine.mixin.terraincontract.UploadMixin","vesper.engine.mixin.terraincontract.FrameMixin",
+                    "vesper.engine.mixin.terraincontract.DrawMixin")){
                 check(plugin.applies(cm,Map.of(contract.id(),new Modules.State(true,"explicit on"))));
                 check(!plugin.applies(cm,Map.of(contract.id(),new Modules.State(false,"explicit off"))));
             }

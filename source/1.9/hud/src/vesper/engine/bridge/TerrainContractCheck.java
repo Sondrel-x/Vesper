@@ -38,7 +38,10 @@ public final class TerrainContractCheck {
         replay(BLOCK);
         replay(new Format(28,8)); // position not at the start: catches offset mix-ups
         replayLimits();
+        allocationFailure();
         indices();
+        combinedCapture();
+        translucentOrder();
         module();
         System.out.println("Vesper engine terraincontract verified.");
     }
@@ -308,6 +311,165 @@ public final class TerrainContractCheck {
         check(closed&&device.buffers()==0,"closed replay refuses work");
     }
 
+    /** A device that fails on request: the Nth create (as direct memory does, with OutOfMemoryError) or every map. */
+    private static final class FaultyDevice implements VkMeshReplay.Device {
+        final VkMeshReplay.OffscreenDevice inner=new VkMeshReplay.OffscreenDevice();
+        int creates, failAt=-1;
+        boolean failMap;
+        public long create(String label, long bytes, int usage) {
+            if (creates++==failAt) throw new OutOfMemoryError("Direct buffer memory (check)");
+            return inner.create(label,bytes,usage);
+        }
+        public ByteBuffer map(long buffer) {
+            if (failMap) throw new IllegalStateException("map failed (check)");
+            return inner.map(buffer);
+        }
+        public void destroy(long buffer) { inner.destroy(buffer); }
+    }
+
+    /** A replay that fails to build keeps no buffer, whichever step failed, and the device builds one afterwards. */
+    private static void allocationFailure() {
+        for (int at=0; at<2; at++) {
+            var d=new FaultyDevice();
+            d.failAt=at;
+            boolean oom=false;
+            try { new VkMeshReplay(d,BLOCK,1<<20,1<<16); } catch (OutOfMemoryError e) { oom=true; }
+            check(oom&&d.inner.buffers()==0&&d.inner.bytes()==0,"allocation failure at buffer "+at+" leaves nothing allocated");
+        }
+        var d=new FaultyDevice();
+        d.failMap=true;
+        boolean failed=false;
+        try { new VkMeshReplay(d,BLOCK,1<<20,1<<16); } catch (IllegalStateException e) { failed=true; }
+        check(failed&&d.inner.buffers()==0&&d.inner.bytes()==0,"failure after both buffers exist frees both");
+        d.failMap=false;
+        var r=new VkMeshReplay(d,BLOCK,1<<20,1<<16);
+        check(d.inner.buffers()==2&&r.upload(solid(0,0,0,1,1),vertices(4,BLOCK,1),null),"recovers after a failed build");
+        // A failed indirect-buffer growth keeps nothing new either.
+        d.failAt=d.creates;
+        EnumMap<Layer,List<Object>> draws=new EnumMap<>(Layer.class);
+        Object token=new Object();
+        MeshStore store=new MeshStore(null);
+        store.put(solid(0,0,0,1,1),token);
+        draws.put(Layer.SOLID,List.of(token));
+        boolean grown=false;
+        try { r.replay(store.frame(1,"test","vanilla",draws),null); } catch (OutOfMemoryError e) { grown=true; }
+        check(grown&&d.inner.buffers()==2,"failed indirect allocation leaks nothing");
+        r.close();
+        check(d.inner.buffers()==0&&d.inner.bytes()==0,"closed after recovery");
+    }
+
+    /**
+     * terraincontract with vesperterrain on: both RETURN handlers of renderBlockLayers call the capture, the M16 planner
+     * then replaces the SOLID/CUTOUT lists. Whichever order Mixin placed them in, exactly one capture happens and it
+     * sees vanilla's full lists.
+     */
+    private static void combinedCapture() {
+        Object s1=new Object(), s2=new Object(), s3=new Object(), c1=new Object(), c2=new Object();
+        for (boolean plannerFirst:new boolean[]{true,false}) {
+            EnumMap<Layer,List<Object>> map=new EnumMap<>(Layer.class);
+            map.put(Layer.SOLID,List.of(s1,s2,s3));
+            map.put(Layer.CUTOUT,List.of(c1,c2));
+            List<Map<Layer,List<Object>>> captured=new ArrayList<>();
+            Runnable contract=()->{
+                if (!TerrainBridge.takeFrame()) return;
+                EnumMap<Layer,List<Object>> copy=new EnumMap<>(Layer.class);
+                for (Map.Entry<Layer,List<Object>> e:map.entrySet()) copy.put(e.getKey(),new ArrayList<>(e.getValue()));
+                captured.add(copy);
+            };
+            Runnable planner=()->{
+                contract.run(); // VesperTerrain.plan's first line
+                map.put(Layer.SOLID,List.of(s3)); // the M16 planner keeps only what vanilla still draws
+                map.put(Layer.CUTOUT,List.of());
+            };
+            TerrainBridge.armFrame(); // HEAD
+            if (plannerFirst) { planner.run(); contract.run(); } else { contract.run(); planner.run(); }
+            String order=plannerFirst?"planner first":"contract first";
+            check(captured.size()==1,order+": captured once, got "+captured.size());
+            check(captured.get(0).get(Layer.SOLID).equals(List.of(s1,s2,s3))&&captured.get(0).get(Layer.CUTOUT).equals(List.of(c1,c2)),
+                    order+": vanilla's full lists");
+            check(!TerrainBridge.takeFrame(),order+": nothing more until the next HEAD");
+        }
+    }
+
+    /** Vanilla drawing the translucent list in its own order or reversed: the contract publishes the draw order. */
+    private static void translucentOrder() {
+        Object a=new Object(), b=new Object(), c=new Object();
+        var idx=TranslucentOrder.indexOf(List.of(a,b,c));
+        check(TranslucentOrder.direction(List.of(a,b,c),idx)==TranslucentOrder.LIST,"whole list in order");
+        check(TranslucentOrder.direction(List.of(c,b,a),idx)==TranslucentOrder.REVERSED,"whole list reversed");
+        check(TranslucentOrder.direction(List.of(a,c),idx)==TranslucentOrder.LIST
+                &&TranslucentOrder.direction(List.of(c,a),idx)==TranslucentOrder.REVERSED,"segments with taken sections between");
+        check(TranslucentOrder.direction(List.of(a),idx)==TranslucentOrder.UNKNOWN,"one section has no direction");
+        check(TranslucentOrder.direction(List.of(a,c,b),idx)==TranslucentOrder.UNKNOWN,"not monotonic");
+        check(TranslucentOrder.direction(List.of(a,new Object()),idx)==TranslucentOrder.UNKNOWN,"another layer's draw");
+        check(TranslucentOrder.direction(List.of(a,a),idx)==TranslucentOrder.UNKNOWN,"repeated section");
+        check(TranslucentOrder.indexOf(Arrays.asList(a,a))==null&&TranslucentOrder.indexOf(List.of(a))==null
+                &&TranslucentOrder.indexOf(Arrays.asList(a,null))==null,"no usable index");
+
+        for (int vanilla:new int[]{TranslucentOrder.LIST,TranslucentOrder.REVERSED}) {
+            String name=vanilla==TranslucentOrder.LIST?"list order":"reversed";
+            var device=new VkMeshReplay.OffscreenDevice();
+            var r=new VkMeshReplay(device,BLOCK,1<<20,1<<16);
+            MeshStore store=new MeshStore(e->r.drop(e.mesh()));
+            // Regions 0, 1, 0 in list order.
+            int[][] at={{0,0,0},{8,0,0},{1,0,0}};
+            SectionMesh[] meshes=new SectionMesh[3];
+            Object[] tokens=new Object[3];
+            for (int i=0; i<3; i++) {
+                meshes[i]=new SectionMesh(at[i][0],at[i][1],at[i][2],Layer.TRANSLUCENT,BLOCK,8,12,Indices.SORTED,i+1);
+                check(r.upload(meshes[i],vertices(8,BLOCK,i),ints(4,5,6,6,7,4,0,1,2,2,3,0)),name+": upload "+i);
+                tokens[i]=new Object();
+                store.put(meshes[i],tokens[i]);
+            }
+            List<Object> list=List.of(tokens);
+            List<Object> drawn=new ArrayList<>(list);
+            if (vanilla==TranslucentOrder.REVERSED) Collections.reverse(drawn);
+            EnumMap<Layer,List<Object>> draws=new EnumMap<>(Layer.class);
+            draws.put(Layer.TRANSLUCENT,list);
+            var o=new TranslucentOrder();
+
+            // Frame 1: the direction is unknown, so the translucent list is withheld, never replayed in a guessed order.
+            Frame f1=store.frame(1,"test","vanilla",o.capture(draws));
+            check(f1.layer(Layer.TRANSLUCENT)==null&&o.unordered==1&&o.watching(),name+": withheld until the order is seen");
+            check(r.replay(f1,null).commands()==0,name+": nothing replayed");
+            // Vanilla draws a segment (the M16 path), then the whole list: both show the direction.
+            check(!o.drawn(drawn.subList(0,2),1)&&o.order()==vanilla&&!o.drawn(drawn,1)&&o.frames==1,name+": direction learned");
+
+            // Frame 2: published, and replayed, in vanilla's draw order.
+            Frame f2=store.frame(2,"test","vanilla",o.capture(draws));
+            long[] want=new long[3];
+            for (int i=0; i<3; i++) want[i]=store.byToken(drawn.get(i)).mesh().key();
+            check(Arrays.equals(f2.layer(Layer.TRANSLUCENT).sections(),want),name+": sections in draw order");
+            var out=r.replay(f2,null);
+            check(out.commands()==3&&out.draws().size()==3&&r.commandMismatches==0,name+": three runs");
+            ByteBuffer ind=device.map(r.indirectBuffer());
+            for (int i=0; i<3; i++) {
+                SectionMesh m=store.byToken(drawn.get(i)).mesh();
+                check(ind.getInt(i*VkMeshReplay.COMMAND_BYTES+12)==r.baseVertex(m),name+": command "+i+" is draw position "+i);
+            }
+            check(!o.drawn(drawn,2)&&o.flips==0,name+": consistent draws are no flip");
+            List<Object> against=new ArrayList<>(drawn);
+            Collections.reverse(against);
+            check(o.drawn(against.subList(1,3),2)&&o.flips==1&&o.frames==2,name+": a draw against the known order is a flip");
+            r.close();
+
+            // One section: no order to know, published even before any draw.
+            var fresh=new TranslucentOrder();
+            EnumMap<Layer,List<Object>> one=new EnumMap<>(Layer.class);
+            one.put(Layer.TRANSLUCENT,List.of(tokens[0]));
+            check(fresh.capture(one)==one&&fresh.unordered==0&&!fresh.watching(),name+": single section passes");
+        }
+
+        // Verification window: after VERIFY_FRAMES observed frames the list is no longer watched.
+        var v=new TranslucentOrder();
+        EnumMap<Layer,List<Object>> draws=new EnumMap<>(Layer.class);
+        draws.put(Layer.TRANSLUCENT,List.of(a,b,c));
+        for (int i=0; i<TranslucentOrder.VERIFY_FRAMES; i++) { v.capture(draws); v.drawn(List.of(a,b),i); v.drawn(List.of(b,c),i); }
+        check(v.frames==TranslucentOrder.VERIFY_FRAMES,"one observed frame per frame, however many segments");
+        v.capture(draws);
+        check(!v.watching()&&v.order()==TranslucentOrder.LIST,"verification window ends");
+    }
+
     private static void indices() {
         check(TerrainBridge.indexSize(12,6,2)==2&&TerrainBridge.indexSize(24,6,2)==4&&TerrainBridge.indexSize(24,6,4)==4
                 &&TerrainBridge.indexSize(12,6,4)==2&&TerrainBridge.indexSize(10,6,2)==2,"index size");
@@ -384,6 +546,30 @@ public final class TerrainContractCheck {
             check(TerrainBridge.lastSections==2,"sweeps only run every SWEEP_FRAMES frames");
             for (int i=1; i<TerrainBridge.SWEEP_FRAMES; i++) TerrainBridge.frame(draws,token->token==ta);
             check(TerrainBridge.swept==1&&TerrainBridge.lastSections==1&&TerrainBridge.lastUnknown==2,"closed buffer swept");
+            check(entry.get("translucentOrder").getAsString().equals("unknown")&&entry.get("translucentWithheld").getAsLong()==0,
+                    "a one-section translucent list needs no order");
+
+            // A re-sort the replay refuses (index outside the section) is dropped and counted once, by the replay.
+            TerrainBridge.resorted(tt,t.key(),ints(0,1,2,2,3,0,4,5,6,6,7,9),4);
+            JsonObject refused=new JsonObject();
+            TerrainBridge.report(refused,on);
+            JsonObject rr=refused.getAsJsonObject("vkmeshreplay");
+            check(rr.get("resortsDropped").getAsLong()==1&&rr.get("resortsReplayed").getAsLong()==1,"refused re-sort counted once: "+rr.get("resortsDropped"));
+
+            // A stopped replay frees its buffers at the next render-thread entry; the contract keeps running.
+            check(TerrainBridge.deviceBytes()>0,"replay holds its buffers while running");
+            TerrainBridge.replayFail("check: forced stop");
+            TerrainBridge.frame(draws,token->false);
+            check(TerrainBridge.deviceBytes()==0,"stopped replay released its buffers");
+            JsonObject stopped=new JsonObject();
+            var after=TerrainBridge.report(stopped,on);
+            JsonObject sr=stopped.getAsJsonObject("vkmeshreplay");
+            check(after==on&&sr.get("state").getAsString().startsWith("stopped: check")&&sr.get("released").getAsBoolean()
+                    &&sr.get("deviceBytes").getAsLong()==0,"stopped replay reported and released");
+            long uploadsBefore=TerrainBridge.uploads;
+            TerrainBridge.beginUpload(Layer.SOLID,a.key(),a,vertices(4,BLOCK,1),null);
+            TerrainBridge.endUpload(Layer.SOLID,new Object());
+            check(TerrainBridge.uploads==uploadsBefore+1&&TerrainBridge.deviceBytes()==0,"contract publishes on, replay stays released");
         } finally {
             if (oldKey==null) System.clearProperty(key); else System.setProperty(key,oldKey);
             if (oldMb==null) System.clearProperty(mb); else System.setProperty(mb,oldMb);
