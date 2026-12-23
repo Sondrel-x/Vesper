@@ -333,6 +333,40 @@ class Validity(unittest.TestCase):
                 self.assertEqual(old[-4:], ["true", "creative", "", "false"])
                 self.assertEqual(new, next(csv.reader([current])))
 
+    def test_renderer_campaign_dry_run(self):
+        import analyze
+        def load(filename):
+            doc = json.loads((HERE / filename).read_text(encoding="utf-8"))
+            self.assertEqual(doc["rounds"], 5)
+            for cfg in doc["configs"]:
+                self.assertEqual(matrix.validate_config(cfg), [])
+                cmd = matrix.command(cfg, "creative", None, 90, "validation", "--setup-file")
+                self.assertEqual(cmd[cmd.index("--world") + 1], "creative")
+                self.assertIn("--mod-jar", cmd)
+            return {c["name"]: c for c in doc["configs"]}
+
+        arms = load("configs-vesper-vs-sodium.json")
+        self.assertEqual(len(arms), 6)
+        pairs = analyze.baselines_for(arms, arms, arms)
+        for scene in ("fly", "spin"):
+            vanilla, sodium, vesper = [arm + "-" + scene for arm in ("vanilla", "sodium", "vesper")]
+            self.assertEqual(pairs[vesper], sodium)
+            self.assertEqual(pairs[sodium], vanilla)
+            self.assertEqual(arms[sodium]["setup_file"], "lineups/sodium-only.json")
+            self.assertEqual(arms[vesper]["expect_environment"]["profile"], "standalone")
+            props = arms[vanilla]["props"]
+            self.assertEqual(props["vesper.bench.path"], scene)
+            self.assertEqual(props["vesper.bench.shot"], "true")
+            self.assertEqual(props["vesper.bench.lift"], "true")
+            self.assertEqual(arms[sodium]["props"], props)
+            self.assertEqual(arms[vesper]["props"], {**props, "vesper.engine.vesperterrain": "on"})
+
+        pair = load("configs-vsodium.json")
+        off = pair["vsodium-off"]["props"]
+        self.assertEqual(off["vesper.engine.vsodium"], "off")
+        self.assertEqual(pair["vsodium-on"]["props"], {**off, "vesper.engine.vsodium": "on"})
+        self.assertEqual(pair["vsodium-on"]["expect_on"], ["vsodium"])
+
     def test_vesperterrain_configs_start_lifted(self):
         """The M16 STANDALONE A/B (laptop bench 1220-215959: 0/40 wet starts) must start dry at height on both arms."""
         cfgs = json.loads((HERE / "configs-vesperterrain.json").read_text(encoding="utf-8"))["configs"]

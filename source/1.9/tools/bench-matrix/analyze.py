@@ -25,7 +25,7 @@ from matrix import valid_traversal, profile_errors, engine_summary, engaged_labe
 
 METRICS = [("average_fps", "avg FPS", +1), ("low_1_percent", "1% low", +1), ("low_0_1_percent", "0.1% low", +1),
            ("p99_ms", "p99 ms", -1), ("p999_ms", "p99.9 ms", -1), ("frame_time_spread_ms", "spread ms", -1),
-           ("gc_ms", "GC ms", -1)]
+           ("gc_ms", "GC ms", -1), ("median_fps", "median FPS", +1)]
 RES = [("cpu_pct", "CPU %"), ("ram_ws_mib", "RAM MiB"), ("gpu_pct", "GPU %")]
 
 def num(v):
@@ -52,7 +52,6 @@ def run_metrics(d):
     rows = [dict(zip(header, row)) for row in csv.reader(text) if row and row[0] != "time"]
     # The independent sampling unit is a run, even with multiple benchmark rows.
     run = {k: med([num(row.get(k)) for row in rows]) for k, _, _ in METRICS}
-    run["median_fps"] = med([num(row.get("median_fps")) for row in rows])
     return run if run["average_fps"] is not None else None
 
 def read_json(p):
@@ -93,7 +92,7 @@ def collect(batch):
     return state, out
 
 ROW_COLS = ["config", "round", "attempt", "status", "baseline", "average_fps", "low_1_percent", "low_0_1_percent",
-            "median_fps", "p99_ms", "frame_time_spread_ms", "startup_s", "ram_ws_mib", "engine_report", "engaged_modules",
+            "median_fps", "p99_ms", "p999_ms", "frame_time_spread_ms", "startup_s", "ram_ws_mib", "vram_game_mib", "engine_report", "engaged_modules",
             "refused_modules", "reasons", "traversal_samples", "traversal_ms_per_frame"]
 
 def attempt_rows(state, baselines):
@@ -112,9 +111,10 @@ def attempt_rows(state, baselines):
                      "attempt": d.name if d else "", "status": r.get("status", ""),
                      "baseline": baselines.get(r.get("config")) or "",
                      **{k: cell(m.get(k)) for k in ("average_fps", "low_1_percent", "low_0_1_percent", "median_fps",
-                                                     "p99_ms", "frame_time_spread_ms")},
+                                                     "p99_ms", "p999_ms", "frame_time_spread_ms")},
                      "startup_s": cell(startup / 1000 if startup is not None else None),
                      "ram_ws_mib": cell(num((res.get("ram_ws_mib") or {}).get("avg")) if isinstance(res.get("ram_ws_mib"), dict) else None),
+                     "vram_game_mib": cell(num(res.get("vram_game_mib"))),
                      "engine_report": "yes" if eng.get("report") else "no",
                      "engaged_modules": engaged_label(eng),
                      "refused_modules": "; ".join(f"{k}: {v}" for k, v in sorted((eng.get("refused") or {}).items())),
@@ -176,6 +176,9 @@ def per_run_startup(c):
 def per_run_ram(c):
     return {"rows": [{"ram_ws_mib": v} for v in (num((r.get("ram_ws_mib") or {}).get("avg")) for r in c["res"]
                                                     if isinstance(r.get("ram_ws_mib"), dict)) if v is not None]}
+
+def per_run_vram(c):
+    return {"rows": [{"vram_game_mib": num(r.get("vram_game_mib"))} for r in c["res"]]}
 
 def reload_ms(doc):
     r = (doc.get("latest") or {}).get("reloadsMs") or []
@@ -340,7 +343,8 @@ def main():
                     s[key + "_change"] = 100 * result["difference"] / base[key] if base[key] else None
             cells.append(cell)
         if base:  # startup and RAM per run (the Vulkan question), same CI / permutation test as the frame metrics
-            for key, values in (("startup_ms", per_run_startup), ("ram_ws_mib", per_run_ram)):
+            for key, values in (("startup_ms", per_run_startup), ("ram_ws_mib", per_run_ram),
+                                ("vram_game_mib", per_run_vram)):
                 result = compare(values(data[bname]), values(data[name]), key)
                 s["comparisons"][key] = result
                 if result and base.get(key): s[key + "_change"] = 100 * result["difference"] / base[key]
