@@ -68,6 +68,8 @@ public final class EngineReport implements ClientModInitializer{
             if(id.equals("terrainbatch")&&state.on())state=TerrainBatchProbe.report(entry,state);
             // Engaged only when the draw hook ran, solid uploads were mirrored and region draws were submitted without a fallback.
             if(id.equals(VesperTerrainPlan.ID)&&state.on())state=VesperTerrain.report(entry,state);
+            // Engaged only when uploads were published, frames built and visible sections resolved, with no failure.
+            if(id.equals(vesper.engine.bridge.TerrainBridge.ID)&&state.on())state=vesper.engine.bridge.TerrainBridge.report(entry,state);
             // Engaged only when SectionGraph passed the startup scan and both hooks fired (updates>0, frames>0).
             if(id.equals(VkVisibilityProbe.ID)&&state.on())state=VkVisibilityProbe.report(entry,state);
             // Engaged only when the startup record was built without a failure and with the overrides honoured.
@@ -124,6 +126,7 @@ public final class EngineReport implements ClientModInitializer{
         for(String id:List.of("regionscan","cullreuse","lightscan","entityvis","renderstack","frameclock","uploadbudget",
                 "latencyprobe","entityglow",VkVisibilityProbe.ID,"terrainbatch",VesperTerrainPlan.ID))
             counting|=states.get(id).on();
+        counting|=states.get(vesper.engine.bridge.TerrainBridge.ID).on();
         if(counting){
             TaskBudget counters=budget;
             LightBudget lightCounters=light;
