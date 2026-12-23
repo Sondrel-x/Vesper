@@ -7,9 +7,10 @@ import java.util.*;
  * buffer exactly as the GPU rasterizes them; VesperHizCull.reduce models the compute shader's tile reduction. Checks:
  * module gating; depth/eye math; pyramid queries cover every pixel of a rect; the in-game transform verification;
  * hand-built occluder cases (culled behind a wall, visible in front / through a hole / off screen / at the camera);
- * every guard; and randomized soundness: whatever is CULLED is invisible at every pixel center of the frame that will
- * be drawn - from the same camera behind arbitrary boxes, and after camera moves up to MAX_MOVE behind a wall with holes.
- * Real speed-up needs the game (see NEXT).
+ * every guard; the two-wall disocclusion regression (translated-eye rejection stays disabled); depth invalidation on
+ * world replacement and chunk unload; indexed SSBO range restore; and randomized soundness: whatever is CULLED is
+ * invisible at every pixel center of the frame that will be drawn - from the same camera behind arbitrary boxes, and
+ * nothing at all is culled after a camera move behind a wall with holes. Real speed-up needs the game (see NEXT).
  */
 public final class VesperHizCheck {
     private static void check(boolean ok, String what) {
@@ -23,6 +24,9 @@ public final class VesperHizCheck {
         transform();
         occluders();
         guards();
+        twoWalls();
+        epochs();
+        bindings();
         randomStatic();
         randomMoving();
         System.out.println("Vesper HiZ occlusion verified.");
@@ -56,7 +60,7 @@ public final class VesperHizCheck {
         System.clearProperty(master);
         System.clearProperty(key);
         System.clearProperty(terrain);
-        for (String mixin : List.of("FrameMixin", "ProjectionMixin", "DepthMixin", "UniformsMixin")) {
+        for (String mixin : List.of("FrameMixin", "ChunkMixin", "ProjectionMixin", "DepthMixin", "UniformsMixin")) {
             String name="vesper.engine.mixin.vesperhiz."+mixin;
             check(plugin.applies(name, Map.of(VesperHizCull.ID, new Modules.State(true, "explicit on"))), mixin+" applies when on");
             check(!plugin.applies(name, Map.of(VesperHizCull.ID, new Modules.State(false, "explicit off"))), mixin+" skipped when off");
@@ -225,12 +229,17 @@ public final class VesperHizCheck {
 
     static VesperHizCull.Frame frame(double cx, double cy, double cz, List<Occluder> scene, long serial,
                                      List<double[]> fading, boolean fadingOverflow) {
+        return frame(cx, cy, cz, scene, serial, 0, fading, fadingOverflow);
+    }
+
+    static VesperHizCull.Frame frame(double cx, double cy, double cz, List<Occluder> scene, long serial, long generation,
+                                     List<double[]> fading, boolean fadingOverflow) {
         double[] p=perspective();
         float[] depth=render(p, cx, cy, cz, scene);
         int tile=VesperHizCull.tileSize(W);
         float[][] t=VesperHizCull.reduce(depth, W, H, tile);
         var pyr=new VesperHizCull.Pyramid(W, H, tile, VesperHizCull.grid(W, tile), VesperHizCull.grid(H, tile), t[0], t[1]);
-        return new VesperHizCull.Frame(pyr, p, cx, cy, cz, serial, fading, fadingOverflow);
+        return new VesperHizCull.Frame(pyr, p, cx, cy, cz, serial, generation, fading, fadingOverflow);
     }
 
     /** Whether any pixel center of the frame drawn from (ex,ey,ez) shows the box in front of every occluder. */
@@ -300,8 +309,10 @@ public final class VesperHizCheck {
         check(test(f, 10+VesperHizCull.MAX_AGE, CX, CY, CZ, List.of(), false, deep)==VesperHizCull.CULLED, "oldest usable");
         check(test(f, 11+VesperHizCull.MAX_AGE, CX, CY, CZ, List.of(), false, deep)==VesperHizCull.GUARDED, "too old");
         check(test(f, 9, CX, CY, CZ, List.of(), false, deep)==VesperHizCull.GUARDED, "from the future");
-        check(test(f, 12, CX+0.05, CY, CZ-0.05, List.of(), false, deep)==VesperHizCull.CULLED, "small move still culls");
-        check(test(f, 12, CX+2, CY, CZ, List.of(), false, deep)==VesperHizCull.GUARDED, "moved past MAX_MOVE");
+        // Translated-eye rejection is disabled: any real move keeps everything; eye-extraction rounding does not.
+        check(test(f, 12, CX+1e-9, CY, CZ-1e-9, List.of(), false, deep)==VesperHizCull.CULLED, "rounding-level eye jitter culls");
+        check(test(f, 12, CX+0.05, CY, CZ-0.05, List.of(), false, deep)==VesperHizCull.GUARDED, "small move guarded");
+        check(test(f, 12, CX+2, CY, CZ, List.of(), false, deep)==VesperHizCull.GUARDED, "large move guarded");
         check(test(f, 12, CX, CY, CZ, List.of(), true, deep)==VesperHizCull.GUARDED, "change overflow");
         // A changed block in front of the box inside its footprint (the wall may have just lost it).
         double[] inFront={CX, CY, CZ-20, CX+1, CY+1, CZ-19};
@@ -336,6 +347,79 @@ public final class VesperHizCheck {
         check(test(fe, 12, CX-1.5, CY, CZ, List.of(), false, far)==VesperHizCull.GUARDED, "disocclusion guarded");
     }
 
+    /**
+     * Review regression: two overlapping walls at different depths cover the whole old view, a lateral move of 0.2
+     * blocks opens a gap between their edges through which a far box shows at a pixel center. Widening the old
+     * footprint by parallax still finds only wall depth in front of the box (the earlier algorithm culled it), so a
+     * translated eye must never cull.
+     */
+    private static void twoWalls() {
+        double[] p=perspective();
+        int column=60;
+        double tan=((column+0.5)/W*2-1)/p[0]; // pixel-center ray: x advances tan per block of depth
+        double move=0.2, gap=0.005, ex=CX+move;
+        double frontEdge=ex+tan*20-gap, backEdge=ex+tan*24+gap; // new-eye ray misses both edges by `gap`
+        var scene=List.of(wall(CZ-20, CX-60, CY-40, frontEdge, CY+40, List.of()),
+                wall(CZ-24, backEdge, CY-40, CX+60, CY+40, List.of()));
+        double bx=ex+tan*300;
+        int[] far={(int)Math.floor(bx-10), (int)Math.floor(CY-10), (int)Math.floor(CZ-310),
+                (int)Math.floor(bx+10), (int)Math.floor(CY+10), (int)Math.floor(CZ-300)};
+        check((frontEdge-CX)/20>(backEdge-CX)/24, "(two walls overlap in the old view)");
+        check(!visibleFrom(CX, CY, CZ, scene, far), "(two walls hide the box from the old camera)");
+        check(visibleFrom(ex, CY, CZ, scene, far), "(the box shows through the gap after the move)");
+        var f=frame(CX, CY, CZ, scene, 10, List.of(), false);
+        check(test(f, 12, CX, CY, CZ, List.of(), false, far)==VesperHizCull.CULLED, "two walls: static camera culls");
+        check(test(f, 12, ex, CY, CZ, List.of(), false, far)==VesperHizCull.GUARDED, "two walls: translated eye guarded");
+        // Same along the other axes and for a smaller move.
+        check(test(f, 12, CX, CY+move, CZ, List.of(), false, far)==VesperHizCull.GUARDED, "two walls: vertical move guarded");
+        check(test(f, 12, CX, CY, CZ-move, List.of(), false, far)==VesperHizCull.GUARDED, "two walls: forward move guarded");
+        check(test(f, 12, CX+0.001, CY, CZ, List.of(), false, far)==VesperHizCull.GUARDED, "two walls: tiny move guarded");
+    }
+
+    /**
+     * Depth invalidation: a world replacement or chunk unload discards the current pyramid and any readback in flight;
+     * depth captured afterwards (stale meshes may still be drawn) is guarded around the unloaded chunk's column.
+     */
+    private static void epochs() {
+        var scene=bigWall(List.of());
+        int[] deep=rel(CX, CY, CZ, -20, -20, -210, 20, 20, -200);
+        // World replacement.
+        var world=new VesperHizCull.Epoch();
+        var f=frame(CX, CY, CZ, scene, 10, world.stamp(), List.of(), false);
+        long inFlight=world.stamp();
+        check(world.usable(f) && world.accepts(inFlight), "fresh depth usable");
+        check(!world.usable(null), "no pyramid is not usable");
+        world.invalidate();
+        check(!world.usable(f), "world change discards the pyramid");
+        check(!world.accepts(inFlight), "world change rejects a readback in flight");
+        var g=frame(CX, CY, CZ, scene, 20, world.stamp(), List.of(), false);
+        check(world.usable(g), "depth from the new world usable");
+        // Chunk unload: the wall 20 blocks ahead lies in the chunk column below.
+        var chunks=new VesperHizCull.Epoch();
+        var before=frame(CX, CY, CZ, scene, 10, chunks.stamp(), List.of(), false);
+        long pending=chunks.stamp();
+        chunks.invalidate();
+        check(!chunks.usable(before) && !chunks.accepts(pending), "chunk unload discards older depth and readbacks");
+        int fx=(int)Math.floor(CX), fz=(int)Math.floor(CZ-20);
+        double[] column=VesperHizCull.chunkColumn(Math.floorDiv(fx, 16), Math.floorDiv(fz, 16));
+        check(column[0]<=fx && fx<column[3] && column[2]<=fz && fz<column[5] && column[1]<0 && column[4]>320, "chunk column box");
+        var after=frame(CX, CY, CZ, scene, 20, chunks.stamp(), List.of(), false); // meshes not cleared yet
+        check(chunks.usable(after), "depth after the unload usable");
+        check(test(after, 22, CX, CY, CZ, List.of(), false, deep)==VesperHizCull.CULLED, "(without the guard it culls)");
+        check(test(after, 22, CX, CY, CZ, List.<double[]>of(column), false, deep)==VesperHizCull.GUARDED,
+                "unloaded column in front guarded");
+        double[] aside=VesperHizCull.chunkColumn(Math.floorDiv(fx-48, 16), Math.floorDiv(fz, 16));
+        check(test(after, 22, CX, CY, CZ, List.<double[]>of(aside), false, deep)==VesperHizCull.CULLED,
+                "unloaded column off the footprint does not guard");
+    }
+
+    /** Indexed SSBO binding 0 restore: a ranged binding keeps offset and size, a whole-buffer one uses Base. */
+    private static void bindings() {
+        check(!VesperHizCull.rangedRestore(0, 0), "no buffer: Base(0)");
+        check(!VesperHizCull.rangedRestore(7, 0), "whole buffer: Base");
+        check(VesperHizCull.rangedRestore(7, 256), "range: BindBufferRange");
+    }
+
     /** Same camera: random boxes of any layering; a CULLED region is hidden at every pixel center. */
     private static void randomStatic() {
         Random random=new Random(1777);
@@ -365,12 +449,14 @@ public final class VesperHizCheck {
     }
 
     /**
-     * Camera moved up to MAX_MOVE since the depth frame, one zero-thickness wall with holes (>= 3 blocks) 8..40 blocks
-     * ahead: a CULLED region is hidden at every pixel center of the frame drawn from the new eye.
+     * Camera moved (up to 1.5 blocks) since the depth frame, one zero-thickness wall with holes (>= 3 blocks) 8..40
+     * blocks ahead: translated-eye rejection is disabled, so nothing is culled (and anything that were would have to be
+     * hidden at every pixel center of the frame drawn from the new eye).
      */
     private static void randomMoving() {
         Random random=new Random(1789);
         int culled=0, guarded=0;
+        final double maxMove=1.5;
         for (int scene=0; scene<40; scene++) {
             double cx=CX+random.nextDouble()*50, cy=CY+random.nextDouble()*10, cz=CZ+random.nextDouble()*50;
             double zp=cz-8-random.nextDouble()*32;
@@ -391,7 +477,7 @@ public final class VesperHizCheck {
                 int x0=(int)Math.floor(ox-hx*3+random.nextDouble()*hx*6), y0=(int)Math.floor(oy-hy*3+random.nextDouble()*hy*6);
                 int[] b={x0, y0, z1-2-random.nextInt(40), x0+2+random.nextInt(60), y0+2+random.nextInt(40), z1};
                 double ux=random.nextGaussian(), uy=random.nextGaussian(), uz=random.nextGaussian();
-                double len=Math.sqrt(ux*ux+uy*uy+uz*uz), move=random.nextDouble()*VesperHizCull.MAX_MOVE;
+                double len=Math.sqrt(ux*ux+uy*uy+uz*uz), move=0.01+random.nextDouble()*(maxMove-0.01);
                 if (len==0) len=1;
                 double ex=cx+ux/len*move, ey=cy+uy/len*move, ez=cz+uz/len*move;
                 int r=test(f, 202, ex, ey, ez, List.of(), false, b);
@@ -402,6 +488,6 @@ public final class VesperHizCheck {
                 } else if (r==VesperHizCull.GUARDED) guarded++;
             }
         }
-        check(culled>0 && guarded>0, "random moving scenes exercise culling and guards ("+culled+"/"+guarded+")");
+        check(culled==0 && guarded>0, "random moving scenes: translated eye never culls ("+culled+"/"+guarded+")");
     }
 }

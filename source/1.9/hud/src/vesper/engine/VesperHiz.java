@@ -10,6 +10,7 @@ import net.minecraft.class_10868;
 import net.minecraft.class_11282;
 import net.minecraft.class_11531;
 import net.minecraft.class_276;
+import net.minecraft.class_631;
 import net.minecraft.class_761;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
@@ -41,8 +42,12 @@ import org.lwjgl.opengl.GL43C;
  * vesperterrain's region uniforms carry must reproduce P*R*(p - camera) (VesperHizCull.transformMatches) before any
  * region is culled; a mismatch switches the module off for the session.
  *
+ * World replacement, renderer reload and chunk unload bump the depth Epoch: the current pyramid and every pending
+ * readback from before are discarded, and (like a block change) guards cover the keep window while stale meshes clear.
+ *
  * Every raw GL binding touched by the build/readback (program, active texture unit, its 2D texture and sampler, SSBO
- * generic and indexed binding 0) is saved and restored, so Blaze3D's cached GL state stays true. Render thread only.
+ * generic binding and indexed binding 0 including its range offset and size) is saved and restored, so Blaze3D's
+ * cached GL state stays true and another renderer's ranged binding survives. Render thread only.
  */
 public final class VesperHiz {
     private VesperHiz(){}
@@ -53,11 +58,14 @@ public final class VesperHiz {
     static final int KEEP_FRAMES=180;
     /** Marker in the merged handler name of the block-change hook (proves the guard's hook applied). */
     static final String CHANGE_HANDLER="vesperhiz$changed";
+    /** Markers of the depth invalidation hooks (world replacement, renderer reload, chunk unload). */
+    static final String WORLD_HANDLER="vesperhiz$world", RELOAD_HANDLER="vesperhiz$reload", UNLOAD_HANDLER="vesperhiz$unloaded",
+            CHUNK_DATA_HANDLER="vesperhiz$chunkdata", DISTANCE_HANDLER="vesperhiz$distance";
 
     // ---- counters (vesper-engine.json) ----
     static long frames, regionsTested, regionsHizCulled, falseCullGuardHits, regionsUntested, pyramidsBuilt, pyramidsRead,
             pyramidsDropped, buildSkips, framesWithPyramid, framesWithoutPyramid, changedBlocks, changeOverflows,
-            fadingBoxes, transformChecks, glChecks, pyramidNanos;
+            fadingBoxes, transformChecks, glChecks, pyramidNanos, invalidations, chunkUnloads, staleReadbacks;
     static int lastTile, lastGridW, lastGridH;
     static volatile String failure;
     static boolean installed, projectionSeen, depthHookSeen, transformVerified, gl43;
@@ -65,7 +73,7 @@ public final class VesperHiz {
     // ---- render-thread state ----
     private static final class Slot {
         int buffer;
-        long capacity, fence, serial;
+        long capacity, fence, serial, generation;
         boolean pending;
         int screenW, screenH, tile, gw, gh;
         double[] pv;
@@ -78,6 +86,12 @@ public final class VesperHiz {
     static { for (int i=0; i<RING; i++) ring[i]=new Slot(); }
     private static final ArrayDeque<Change> changes=new ArrayDeque<>();
     private static volatile long changeOverflowUntil;
+    /** Frame number before which everything stays guarded (world replacement / off-thread invalidation). */
+    private static long quietUntilFrame;
+    /** Set by an invalidation requested off the render thread; applied at the next frame start. */
+    private static volatile boolean invalidateRequested;
+    private static final VesperHizCull.Epoch epoch=new VesperHizCull.Epoch();
+    private static long frameGeneration;
     private static volatile Thread renderThread;
     private static int program, infoLocation, sampler;
     private static FloatBuffer readBuffer;
@@ -129,6 +143,46 @@ public final class VesperHiz {
         changes.addLast(new Change(now,frames,new double[]{x,y,z,x+1,y+1,z+1}));
     }
 
+    // ---- depth invalidation (WorldRenderer.setWorld / reload, ClientChunkManager.unload) ----
+    /** World replaced or renderer reloaded: no old depth, pending readback or recorded change applies any more. */
+    public static void worldChanged() {
+        if (failure!=null) return;
+        if (Thread.currentThread()!=renderThread) { requestInvalidate(); return; }
+        changes.clear();
+        invalidate(true);
+    }
+
+    /** A client chunk was dropped: its blocks vanish without per-block notifications. */
+    public static void chunkUnloaded(int cx, int cz) {
+        if (failure!=null) return;
+        chunkUnloads++;
+        if (Thread.currentThread()!=renderThread) { requestInvalidate(); return; }
+        invalidate(false);
+        // The unloaded sections' meshes may still be drawn (and so in newer depth) until they are cleared.
+        if (changes.size()>=MAX_CHANGES) { changeOverflowUntil=System.nanoTime()+KEEP_NS; changeOverflows++; return; }
+        changes.addLast(new Change(System.nanoTime(),frames,VesperHizCull.chunkColumn(cx,cz)));
+    }
+
+    private static void requestInvalidate() {
+        changeOverflowUntil=System.nanoTime()+KEEP_NS;
+        invalidateRequested=true;
+    }
+
+    /**
+     * Render thread: discard the pyramid and (via the generation) every readback in flight. quiet: also guard
+     * everything for the keep window (world replacement / unknown scope); a chunk unload guards only its column.
+     */
+    private static void invalidate(boolean quiet) {
+        epoch.invalidate();
+        invalidations++;
+        current=null;
+        frameReady=false;
+        if (quiet) {
+            changeOverflowUntil=System.nanoTime()+KEEP_NS;
+            quietUntilFrame=frames+KEEP_FRAMES;
+        }
+    }
+
     // ---- frame start (WorldRenderer.renderBlockLayers HEAD) ----
     public static void beginBlockLayers(Matrix4fc matrix, double x, double y, double z) {
         renderThread=Thread.currentThread();
@@ -137,6 +191,8 @@ public final class VesperHiz {
         capturing=false;
         try {
             frames++;
+            if (invalidateRequested) { invalidateRequested=false; invalidate(true); }
+            frameGeneration=epoch.stamp();
             if (!installed&&!install()) return;
             cameraX=x; cameraY=y; cameraZ=z;
             verify();
@@ -171,7 +227,7 @@ public final class VesperHiz {
             List<double[]> boxes=new ArrayList<>(changes.size());
             for (Change c:changes) boxes.add(c.box());
             changedNow=boxes;
-            changeOverflowNow=now-changeOverflowUntil<0;
+            changeOverflowNow=now-changeOverflowUntil<0||frames<quietUntilFrame;
             frameFading=new ArrayList<>();
             frameFadingOverflow=false;
             capturing=true;
@@ -189,12 +245,18 @@ public final class VesperHiz {
         if (!VesperTerrain.active()) return false;
         gl43=GL.getCapabilities().OpenGL43;
         if (!gl43) { fail("OpenGL 4.3 compute shaders unavailable (HiZ off)"); return false; }
-        boolean hooked=false;
-        for (var m:class_761.class.getDeclaredMethods()) if (m.getName().contains(CHANGE_HANDLER)) { hooked=true; break; }
-        if (!hooked) { fail("block change hook not applied (guard unavailable)"); return false; }
+        for (String handler:new String[]{CHANGE_HANDLER,WORLD_HANDLER,RELOAD_HANDLER})
+            if (!merged(class_761.class,handler)) { fail(handler+" hook not applied (guard unavailable)"); return false; }
+        for (String handler:new String[]{UNLOAD_HANDLER,CHUNK_DATA_HANDLER,DISTANCE_HANDLER})
+            if (!merged(class_631.class,handler)) { fail(handler+" hook not applied (guard unavailable)"); return false; }
         VesperTerrain.setVisibility(VesperHiz::visible);
         installed=true;
         return true;
+    }
+
+    private static boolean merged(Class<?> target, String handler) {
+        for (var m:target.getDeclaredMethods()) if (m.getName().contains(handler)) return true;
+        return false;
     }
 
     /**
@@ -241,7 +303,10 @@ public final class VesperHiz {
     // ---- region callback (vesperterrain planning, after its frustum test) ----
     static boolean visible(int x0, int y0, int z0, int x1, int y1, int z1) {
         VesperHizCull.Frame f=current;
-        if (failure!=null||f==null||!frameReady||!transformVerified) { regionsUntested++; return true; }
+        if (failure!=null||!epoch.usable(f)||!epoch.accepts(frameGeneration)||!frameReady||!transformVerified) {
+            regionsUntested++;
+            return true;
+        }
         try {
             regionsTested++;
             int r=VesperHizCull.test(f,frames,eyeX,eyeY,eyeZ,changedNow,changeOverflowNow,x0,y0,z0,x1,y1,z1);
@@ -258,7 +323,7 @@ public final class VesperHiz {
     public static void afterGroup(class_11531 group) {
         if (failure!=null||group!=class_11531.field_61022) return;
         depthHookSeen=true;
-        if (!installed||!frameReady||builtFrame==frames) return;
+        if (!installed||!frameReady||builtFrame==frames||!epoch.accepts(frameGeneration)) return;
         builtFrame=frames;
         long t0=System.nanoTime();
         try {
@@ -287,6 +352,9 @@ public final class VesperHiz {
         int prevActive=GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE);
         int prevSsbo=GL11C.glGetInteger(GL43C.GL_SHADER_STORAGE_BUFFER_BINDING);
         int prevSsbo0=GL30C.glGetIntegeri(GL43C.GL_SHADER_STORAGE_BUFFER_BINDING,0);
+        // A glBindBufferRange binding reports its offset and size; glBindBufferBase reports 0 / 0.
+        long prevSsbo0Start=GL32C.glGetInteger64i(GL43C.GL_SHADER_STORAGE_BUFFER_START,0);
+        long prevSsbo0Size=GL32C.glGetInteger64i(GL43C.GL_SHADER_STORAGE_BUFFER_SIZE,0);
         GL13C.glActiveTexture(GL13C.GL_TEXTURE0+UNIT);
         int prevTexture=GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
         int prevSampler=GL11C.glGetInteger(GL33C.GL_SAMPLER_BINDING);
@@ -311,7 +379,7 @@ public final class VesperHiz {
             GL33C.glBindSampler(UNIT,prevSampler);
             GL11C.glBindTexture(GL11C.GL_TEXTURE_2D,prevTexture);
             GL13C.glActiveTexture(prevActive);
-            GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER,0,prevSsbo0);
+            restoreIndexed(prevSsbo0,prevSsbo0Start,prevSsbo0Size);
             GL15C.glBindBuffer(GL43C.GL_SHADER_STORAGE_BUFFER,prevSsbo);
         }
         if (check) {
@@ -327,6 +395,7 @@ public final class VesperHiz {
         slot.fence=fence;
         slot.pending=true;
         slot.serial=frames;
+        slot.generation=frameGeneration;
         slot.screenW=width; slot.screenH=height; slot.tile=tile; slot.gw=gw; slot.gh=gh;
         slot.pv=framePv.clone();
         slot.camX=cameraX; slot.camY=cameraY; slot.camZ=cameraZ;
@@ -334,6 +403,13 @@ public final class VesperHiz {
         slot.fadingOverflow=frameFadingOverflow;
         pyramidsBuilt++;
         lastTile=tile; lastGridW=gw; lastGridH=gh;
+    }
+
+    /** Indexed SSBO binding 0 exactly as found: a ranged binding keeps its offset and size (VesperHizCull.rangedRestore). */
+    private static void restoreIndexed(int buffer, long start, long size) {
+        if (VesperHizCull.rangedRestore(buffer,size))
+            GL30C.glBindBufferRange(GL43C.GL_SHADER_STORAGE_BUFFER,0,buffer,start,size);
+        else GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER,0,buffer);
     }
 
     private static void clearErrors() {
@@ -352,7 +428,9 @@ public final class VesperHiz {
             boolean done=r==GL32C.GL_ALREADY_SIGNALED||r==GL32C.GL_CONDITION_SATISFIED;
             if (done) {
                 release[i]=true;
-                if (newest==null||s.serial>newest.serial) newest=s;
+                // Captured before a world change / chunk unload: never read back.
+                if (!epoch.accepts(s.generation)) staleReadbacks++;
+                else if (newest==null||s.serial>newest.serial) newest=s;
             } else if (frames-s.serial>MAX_PENDING_FRAMES) {
                 // Never signalled in time: give the slot back (GL orders the next dispatch after the old one).
                 release[i]=true;
@@ -361,7 +439,7 @@ public final class VesperHiz {
         }
         long t0=System.nanoTime();
         try {
-            if (newest!=null&&(current==null||newest.serial>current.serial)) read(newest);
+            if (newest!=null&&(!epoch.usable(current)||newest.serial>current.serial)) read(newest);
         } finally {
             for (int i=0; i<RING; i++) {
                 if (!release[i]) continue;
@@ -388,7 +466,7 @@ public final class VesperHiz {
         float[] max=new float[n], min=new float[n];
         for (int i=0; i<n; i++) { max[i]=readBuffer.get(2*i); min[i]=readBuffer.get(2*i+1); }
         var pyramid=new VesperHizCull.Pyramid(s.screenW,s.screenH,s.tile,s.gw,s.gh,max,min);
-        current=new VesperHizCull.Frame(pyramid,s.pv,s.camX,s.camY,s.camZ,s.serial,s.fading,s.fadingOverflow);
+        current=new VesperHizCull.Frame(pyramid,s.pv,s.camX,s.camY,s.camZ,s.serial,s.generation,s.fading,s.fadingOverflow);
         pyramidsRead++;
     }
 
@@ -489,6 +567,10 @@ public final class VesperHiz {
         entry.addProperty("changedBlocks",changedBlocks);
         entry.addProperty("changeOverflows",changeOverflows);
         entry.addProperty("fadingBoxes",fadingBoxes);
+        // Depth generations discarded (world change / reload / chunk unload) and readbacks dropped as stale.
+        entry.addProperty("invalidations",invalidations);
+        entry.addProperty("chunkUnloads",chunkUnloads);
+        entry.addProperty("staleReadbacks",staleReadbacks);
         entry.addProperty("transformChecks",transformChecks);
         entry.addProperty("transformVerified",transformVerified);
         entry.addProperty("projectionSeen",projectionSeen);

@@ -9,10 +9,13 @@ import java.util.*;
  * {@link Pyramid} builds the remaining levels on the CPU. A region AABB is projected with the view of the frame that
  * produced the depth (reprojection: the depth is only ever compared in the space it was rendered in) and culled only if
  * its nearest point lies behind the farthest occluder over every tile its footprint touches. Because the depth is a few
- * frames old, the camera may have moved: the footprint is widened by the worst-case parallax between the nearest
- * occluder in it and the region, the box is inflated by the travel distance, and anything near either camera, crossing
- * the old near plane, leaving the old screen, or near a block that changed (or a section that was still fading in when
- * the depth was captured) stays visible. "GUARDED" = the pyramid alone would have culled it, a guard kept it.
+ * frames old, the camera may have moved. Rotation is exact under reprojection, but translation is not: widening the
+ * old footprint cannot see a gap that opens between two overlapping occluders at different depths (both cover the old
+ * view, lateral travel separates their edges), so ANY eye translation since the depth frame keeps everything visible
+ * (EYE_EPS only absorbs rounding in the eye extraction). Anything near the camera, crossing the old near plane, leaving
+ * the old screen, near a block that changed or a chunk that unloaded (or a section that was still fading in when the
+ * depth was captured) also stays visible, and depth from before a world change or chunk unload is never used (Epoch).
+ * "GUARDED" = the pyramid alone would have culled it, a guard kept it.
  *
  * Matrices are column-major double[16] (JOML order): element (row r, column c) = m[c*4+r].
  */
@@ -28,8 +31,13 @@ final class VesperHizCull {
     static final double NEAR_W=0.1;
     /** Boxes closer than this to the old or the current camera are never culled (blocks). */
     static final double NEAR_GUARD=2.0;
-    /** Camera travel since the depth frame beyond which nothing is culled (blocks). */
-    static final double MAX_MOVE=1.5;
+    /**
+     * Eye travel since the depth frame beyond which nothing is culled (blocks). Translated-eye rejection is disabled
+     * (see the class comment, VesperHizCheck.twoWalls): this only absorbs floating-point noise of eyeOffset.
+     */
+    static final double EYE_EPS=1e-6;
+    /** Vertical extent of the guard box of an unloaded chunk column (blocks, beyond any world height). */
+    static final int COLUMN_Y=4096;
     /** Absolute depth margin and box inflation (blocks). */
     static final double SLACK=0.5;
     /** Relative depth margin (depth-buffer precision at long range). */
@@ -214,13 +222,21 @@ final class VesperHizCull {
         final double[] pv, model;
         final double camX, camY, camZ, eyeX, eyeY, eyeZ, sx, sy, s3;
         final long serial;
+        /** Epoch generation the depth was captured in (Epoch.usable). */
+        final long generation;
         /** World AABBs {x0,y0,z0,x1,y1,z1} of sections still fading in when the depth was captured. */
         final List<double[]> fading;
         final boolean fadingOverflow;
 
         Frame(Pyramid pyramid, double[] pv, double camX, double camY, double camZ, long serial,
               List<double[]> fading, boolean fadingOverflow) {
+            this(pyramid,pv,camX,camY,camZ,serial,0,fading,fadingOverflow);
+        }
+
+        Frame(Pyramid pyramid, double[] pv, double camX, double camY, double camZ, long serial, long generation,
+              List<double[]> fading, boolean fadingOverflow) {
             this.pyramid=pyramid; this.pv=pv.clone(); this.camX=camX; this.camY=camY; this.camZ=camZ; this.serial=serial;
+            this.generation=generation;
             this.model=depthModel(pv);
             if (model==null) throw new IllegalArgumentException("not a perspective view");
             double[] eye=eyeOffset(pv);
@@ -232,6 +248,29 @@ final class VesperHizCull {
             this.fading=List.copyOf(fading);
             this.fadingOverflow=fadingOverflow;
         }
+    }
+
+    /**
+     * Depth validity generation. Bumped when geometry can vanish without a per-block notification (world replacement,
+     * renderer reload, chunk unload): every pending readback and the current pyramid stamped with an older generation
+     * is discarded, never tested against. Render thread only.
+     */
+    static final class Epoch {
+        private long generation;
+        long stamp() { return generation; }
+        void invalidate() { generation++; }
+        /** A readback (or a frame's planning) stamped `stamp` may still be used. */
+        boolean accepts(long stamp) { return stamp==generation; }
+        boolean usable(Frame f) { return f!=null&&accepts(f.generation); }
+    }
+
+    /**
+     * Guard box of an unloaded chunk column (chunk coordinates): its old meshes may stay in the depth for a few frames
+     * while the sections are cleared asynchronously, so it is treated like a changed block for the same keep window.
+     */
+    static double[] chunkColumn(int cx, int cz) {
+        double x=cx*16.0, z=cz*16.0;
+        return new double[]{x,-COLUMN_Y,z,x+16,COLUMN_Y,z+16};
     }
 
     /** Old-screen footprint of a world AABB. valid=false: some corner is at or behind the old near plane. */
@@ -290,7 +329,7 @@ final class VesperHizCull {
         if (changeOverflow||f.fadingOverflow) return GUARDED;
         double ddx=eyeX-f.eyeX, ddy=eyeY-f.eyeY, ddz=eyeZ-f.eyeZ;
         double d=Math.sqrt(ddx*ddx+ddy*ddy+ddz*ddz);
-        if (!(d<=MAX_MOVE)) return GUARDED;
+        if (!(d<=EYE_EPS)) return GUARDED; // translated eye: disocclusion cannot be bounded (two-wall case)
         double e=d+SLACK;
         double x0=bx0-e, y0=by0-e, z0=bz0-e, x1=bx1+e, y1=by1+e, z1=bz1+e;
         if (pointBox(eyeX,eyeY,eyeZ,x0,y0,z0,x1,y1,z1)<NEAR_GUARD||pointBox(f.eyeX,f.eyeY,f.eyeZ,x0,y0,z0,x1,y1,z1)<NEAR_GUARD)
@@ -338,6 +377,12 @@ final class VesperHizCull {
         }
         return false;
     }
+
+    /**
+     * Whether a saved indexed buffer binding must be restored with glBindBufferRange (offset, size) rather than
+     * glBindBufferBase: GL reports size 0 for a whole-buffer (Base) binding or no buffer, the bound size otherwise.
+     */
+    static boolean rangedRestore(int buffer, long size) { return buffer!=0&&size>0; }
 
     /** Region camera term K (vesperterrain: uniform position = region origin - K), from a region's AABB and uniform. */
     static long[] cameraTerm(int minX, int minY, int minZ, int ux, int uy, int uz) {
