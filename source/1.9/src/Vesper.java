@@ -519,7 +519,7 @@ public final class Vesper extends JFrame {
         for(var t:PresetOptions.TOGGLES)if(t.tier()==PresetOptions.Tier.BASIC&&toggles.get(t.group()) instanceof JCheckBox box)pane.add(box);
         pane.add(label("Maps and far players depend on server rules and support.",12,false));
         if(p.hud()){
-            var managed=label("<html><body style='width:560px'>"+PresetOptions.managedSummary(e.catalog,groups)+"</body></html>",12,false);
+            var managed=label("",12,false);PresetOptions.bindSummary(managed,e.catalog,toggles);
             managed.setBorder(BorderFactory.createEmptyBorder(10,4,4,0));pane.add(managed);
         }
         PerformanceChoices.presetSections(e,p,advanced,installed,additions);
@@ -534,7 +534,8 @@ public final class Vesper extends JFrame {
         }
         // Earlier selections: anything outside the recommended set opens Advanced; clashes are listed, never dropped.
         var picked=new HashSet<String>();additions.forEach((m,b)->{if(b.isSelected())picked.add(m.slug());});
-        var rules=new PresetOptions.Context(e.catalog,original,blocked,hw);
+        var state=Engine.read(Content.stateFile(p));
+        var rules=new PresetOptions.Context(PresetOptions.loaded(e.catalog,state),original,blocked,hw);
         var migration=PresetOptions.migrate(rules,picked,groups);
         var drawer=button("",false);
         Runnable drawerText=()->drawer.setText(advanced.isVisible()?"Hide advanced options":"Show advanced options");
@@ -552,7 +553,6 @@ public final class Vesper extends JFrame {
         var competitive=PerformanceChoices.presetButton(additions,toggles,PerformanceChoices.Preset.COMPETITIVE,advice.preset()==PerformanceChoices.Preset.COMPETITIVE);
         var presets=List.of(optimal,distant,competitive);
         if(p.hud()&&presetChoice!=null){var chosen=presetChoice;presetChoice=null;SwingUtilities.invokeLater(()->presets.get(chosen.ordinal()).doClick());}
-        var state=Engine.read(Content.stateFile(p));
         if(p.hud()){
             var actions=new JPanel(new GridLayout(1,2,8,0));actions.setOpaque(false);
             actions.setLayout(new BorderLayout(8,0));
@@ -573,10 +573,18 @@ public final class Vesper extends JFrame {
             controls.add(PerformanceWarnings.live(e,additions,toggles,state,check));
         }
         controls.add(scroll);
-        do{
+        while(true){
             if(JOptionPane.showConfirmDialog(this,controls.toArray(),
                     "Preset options",JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)!=0)return;
-        }while(!PerformanceWarnings.confirm(this,check.preset(PerformanceWarnings.selection(e,additions,toggles,state))));
+            // Clashing picks can't be saved, earlier selections included; the other notes stay advice.
+            var clashes=PresetOptions.unresolved(rules,RenderBackend.values()[backend.getSelectedIndex()],additions,toggles,check);
+            if(!clashes.isEmpty()){
+                PerformanceWarnings.mustResolve(this,"These picks clash. Untick all but one of each, then press OK again.",clashes);
+                advanced.setVisible(true);drawerText.run();pane.revalidate();
+                continue;
+            }
+            if(PerformanceWarnings.confirm(this,check.preset(PerformanceWarnings.selection(e,additions,toggles,state))))break;
+        }
         var shown=new LinkedHashMap<String,Boolean>();toggles.forEach((k,v)->shown.put(k,v.isSelected()));
         var selected=PresetOptions.mergeGroups(groups,shown);
         if(pingItem!=null&&pingBox!=null){

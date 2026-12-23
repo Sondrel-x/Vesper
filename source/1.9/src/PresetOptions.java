@@ -158,14 +158,57 @@ final class PresetOptions {
     }
     /** The first of others that declares a Fabric break or conflict with slug (either way round, at the pinned versions), or null. */
     static String breaks(String slug,Set<String> others){
-        var mine=PresetMetadata.data.getAsJsonObject(slug);
-        if(mine==null)return null;
-        for(String other:new TreeSet<>(others)){
-            if(other.equals(slug))continue;
-            var theirs=PresetMetadata.data.getAsJsonObject(other);
-            if(theirs!=null&&(declares(mine,theirs)||declares(theirs,mine)))return other;
-        }
+        for(String other:new TreeSet<>(others))if(clash(slug,other,Map.of()))return other;
         return null;
+    }
+    /** Whether two mods declare a break or conflict, using the installed jar's metadata where there is one. */
+    private static boolean clash(String a,String b,Map<String,JsonObject> installed){
+        if(a.equals(b))return false;
+        var one=installed.getOrDefault(a,PresetMetadata.data.getAsJsonObject(a));
+        var two=installed.getOrDefault(b,PresetMetadata.data.getAsJsonObject(b));
+        return one!=null&&two!=null&&(declares(one,two)||declares(two,one));
+    }
+    /**
+     * Clashes the user must settle before the page may save, one line each; empty means it can.
+     * Only clashes a box on this page can settle are listed: mods the user added by hand
+     * (external) count, but two of those clashing with each other never lock the page. Picks
+     * VulkanMod turns off are not loaded, so they don't count until the profile is back on OpenGL.
+     */
+    static List<String> unresolved(Context c,Set<String> additionsOn,Set<String> groups,Set<String> external,Map<String,JsonObject> installed){
+        var active=new TreeSet<>(selection(c,additionsOn,groups));
+        for(String slug:external)if(c.backend()!=RenderBackend.VULKAN||!c.backendOff().containsKey(slug))active.add(slug);
+        // What the user can untick here, with the box it belongs to.
+        var boxOf=new TreeMap<String,String>();
+        for(var m:c.catalog())
+            if(withGroupDependencies(groups).contains(m.group())&&toggle(m.group()) instanceof Toggle t&&t.tier()!=Tier.AUTO)boxOf.put(m.slug(),m.group());
+        for(String slug:additionsOn)boxOf.put(slug,slug);
+        boxOf.keySet().retainAll(active);
+        var core=c.core();var out=new ArrayList<String>();
+        for(var job:JOBS.entrySet()){
+            var hits=job.getValue().stream().filter(active::contains).toList();
+            if(hits.size()<2||hits.stream().noneMatch(boxOf::containsKey))continue;
+            out.add(job.getKey()+": "+String.join(" + ",hits.stream().map(s->name(s)+(core.contains(s)?" (always included)":"")).toList())+". Keep only one.");
+        }
+        var seen=new HashSet<Set<String>>();
+        for(var pick:boxOf.entrySet())for(String other:active){
+            if(pick.getValue().equals(boxOf.get(other))||!clash(pick.getKey(),other,installed)||!seen.add(Set.of(pick.getKey(),other)))continue;
+            out.add(name(pick.getKey())+" can’t load together with "+name(other)+(core.contains(other)?" (always included)":"")+". Keep only one.");
+        }
+        return out;
+    }
+    /** {@link #unresolved} for the boxes as they are ticked right now. */
+    static List<String> unresolved(Context base,RenderBackend backend,Map<Engine.Mod,JCheckBox> additions,Map<String,JCheckBox> toggles,PresetCheck check){
+        var on=new HashSet<String>();additions.forEach((m,b)->{if(b.isSelected())on.add(m.slug());});
+        var c=new Context(base.catalog(),backend,base.backendOff(),base.hw());
+        return unresolved(c,on,ticked(toggles),check.external,check.installed);
+    }
+    static Set<String> ticked(Map<String,JCheckBox> toggles){
+        var out=new HashSet<String>();toggles.forEach((g,b)->{if(b.isSelected())out.add(g);});
+        return out;
+    }
+    /** The catalog without always-included mods the user turned off in Content: those can't clash with a pick. */
+    static List<Engine.Mod> loaded(List<Engine.Mod> catalog,Properties state){
+        return catalog.stream().filter(m->!m.group().equals("core")||Content.active(state,m.file())).toList();
     }
     private static boolean declares(JsonObject mod,JsonObject other){
         String id=Net.str(other,"id");
@@ -243,6 +286,12 @@ final class PresetOptions {
         parts.add("fixes for your operating system");
         return "Managed automatically: "+String.join(", ",parts)+". Every preset turns these on, and each mod brings the "
             +libraries(catalog).size()+" supporting libraries it may need, so there is nothing to tick for them.";
+    }
+    /** Keeps the managed line in step with the boxes, so a preset button or Undo updates it at once. */
+    static void bindSummary(JLabel line,List<Engine.Mod> catalog,Map<String,JCheckBox> toggles){
+        Runnable update=()->line.setText("<html><body style='width:560px'>"+managedSummary(catalog,ticked(toggles))+"</body></html>");
+        toggles.values().forEach(b->b.addItemListener(e->update.run()));
+        update.run();
     }
 
     // ---- Page wiring -------------------------------------------------------------

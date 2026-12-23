@@ -50,16 +50,22 @@ final class PerformanceWarnings {
         if(selected.contains("voxy-extra"))selected.add("voxy");
         return selected;
     }
-    static boolean confirm(java.awt.Component owner,List<String> issues){
-        if(issues.isEmpty())return true;
+    private static JScrollPane listing(List<String> issues){
         var text=new JTextArea(String.join("\n\n",issues),Math.min(12,issues.size()*3),48);
         text.setLineWrap(true);text.setWrapStyleWord(true);text.setEditable(false);text.setCaretPosition(0);
+        return new JScrollPane(text);
+    }
+    /** Issues with no way past them: the only button goes back to the options. */
+    static void mustResolve(java.awt.Component owner,String lead,List<String> issues){
+        JOptionPane.showMessageDialog(owner,new Object[]{lead,listing(issues)},"Performance compatibility",JOptionPane.WARNING_MESSAGE);
+    }
+    static boolean confirm(java.awt.Component owner,List<String> issues){
+        if(issues.isEmpty())return true;
         if(issues.stream().anyMatch(x->x.startsWith("Incompatible:"))){
-            JOptionPane.showMessageDialog(owner,new Object[]{"Resolve these incompatibilities before enabling the mods.",new JScrollPane(text)},
-                "Performance compatibility",JOptionPane.WARNING_MESSAGE);
+            mustResolve(owner,"Resolve these incompatibilities before enabling the mods.",issues);
             return false;
         }
-        return JOptionPane.showOptionDialog(owner,new Object[]{"Review these combinations before continuing.",new JScrollPane(text)},
+        return JOptionPane.showOptionDialog(owner,new Object[]{"Review these combinations before continuing.",listing(issues)},
             "Performance compatibility",JOptionPane.DEFAULT_OPTION,JOptionPane.WARNING_MESSAGE,null,
             new String[]{"Review options","Continue anyway"},"Review options")==1;
     }

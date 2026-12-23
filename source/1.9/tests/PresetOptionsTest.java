@@ -127,6 +127,60 @@ class PresetOptionsTest {
             assert PresetOptions.blocked(gl,slug,others)==null:"Optimal FPS picks a blocked mod: "+slug+" "+PresetOptions.blocked(gl,slug,others);
         }
         assert groups.containsAll(List.of("krypton","oneclient")):"backend optimizations are on with the preset: "+groups;
+
+        // ---- Saving: an earlier selection with clashes opens untouched, but can't be saved until they are settled
+        var saved=new LinkedHashMap<Engine.Mod,JCheckBox>();
+        var earlier=Set.of("gnetum","exordium","obe","fps-reducer","sodium-extra");
+        for(var m:e.catalog)if(PerformanceChoices.added(m))saved.put(m,new JCheckBox(m.slug(),earlier.contains(m.slug())));
+        var savedToggles=new LinkedHashMap<String,JCheckBox>();
+        for(var t:PresetOptions.TOGGLES)savedToggles.put(t.group(),new JCheckBox(t.label(),t.group().equals("extra-render")));
+        PresetOptions.wire(gl,()->RenderBackend.OPENGL,saved,savedToggles);
+        for(String slug:earlier)assert box(saved,slug).isSelected()&&box(saved,slug).isEnabled():"migration changed or locked "+slug;
+        var plainCheck=new PresetCheck();
+        java.util.function.Supplier<List<String>> gate=()->PresetOptions.unresolved(gl,RenderBackend.OPENGL,saved,savedToggles,plainCheck);
+        assert gate.get().size()==3:gate.get(); // HUD caching, block entities (feature box + mod), idle FPS against a core mod
+        box(saved,"exordium").setSelected(false);
+        assert gate.get().size()==2&&gate.get().stream().noneMatch(x->x.startsWith("HUD caching")):gate.get();
+        savedToggles.get("extra-render").setSelected(false);
+        assert gate.get().size()==1&&gate.get().get(0).contains("Dynamic FPS (always included)"):gate.get();
+        box(saved,"fps-reducer").setSelected(false);
+        assert gate.get().isEmpty():gate.get();
+        assert box(saved,"gnetum").isSelected()&&box(saved,"obe").isSelected()&&box(saved,"sodium-extra").isSelected():"settling a clash must keep the other picks";
+        assert PresetOptions.unresolved(gl,Set.of("cull-fewer-leaves"),Set.of(),Set.of(),Map.of()).size()==1; // declared break with More Culling
+        // A core mod turned off in Content doesn't clash with its replacement.
+        var state=new Properties();
+        String dynamic=e.catalog.stream().filter(m->m.slug().equals("dynamic-fps")).findFirst().orElseThrow().file();
+        assert PresetOptions.loaded(e.catalog,state).size()==e.catalog.size();
+        state.setProperty("mods/"+dynamic,"false"); // how Content records a mod that is off
+        var without=new PresetOptions.Context(PresetOptions.loaded(e.catalog,state),RenderBackend.OPENGL,off,null);
+        assert PresetOptions.unresolved(gl,Set.of("fps-reducer"),Set.of(),Set.of(),Map.of()).size()==1;
+        assert PresetOptions.unresolved(without,Set.of("fps-reducer"),Set.of(),Set.of(),Map.of()).isEmpty();
+        // Mods added by hand count, but two of them clashing can't be settled here and must not lock the page.
+        assert PresetOptions.unresolved(gl,Set.of("gnetum"),Set.of(),Set.of("exordium"),Map.of()).size()==1;
+        assert PresetOptions.unresolved(gl,Set.of(),Set.of(),Set.of("gnetum","exordium"),Map.of()).isEmpty();
+        // VulkanMod turns both of these off, and their boxes are locked: not a clash until OpenGL is back.
+        if(off.containsKey("obe")&&off.containsKey("better-block-entities"))
+            assert PresetOptions.unresolved(vk,Set.of("obe"),Set.of("extra-render"),Set.of(),Map.of()).isEmpty();
+        // Every preset can be saved as it comes, with Nvidium and with the features Competitive keeps.
+        var presetGroups=Set.of("krypton","c2me-fabric","oneclient","iris","zoom","maps","essential","fadeless");
+        var distantGroups=new HashSet<>(presetGroups);distantGroups.addAll(List.of("terrain","voxy-extra"));
+        var withNvidium=new HashSet<>(PerformanceChoices.FPS_MODS);withNvidium.add("nvidium");
+        for(var mods:List.of(PerformanceChoices.FPS_MODS,withNvidium,PerformanceChoices.COMPETITIVE_MODS))for(var set:List.of(presetGroups,distantGroups)){
+            var left=PresetOptions.unresolved(gl,mods,set,Set.of(),Map.of());
+            assert left.isEmpty():left;
+        }
+
+        // ---- The managed line follows preset buttons and Undo
+        savedToggles.get("krypton").setSelected(false);savedToggles.get("oneclient").setSelected(false);
+        var line=new JLabel();PresetOptions.bindSummary(line,e.catalog,savedToggles);
+        String before=line.getText();
+        assert before.contains("Krypton networking (off until you pick a preset)"):before;
+        var optimal=PerformanceChoices.presetButton(saved,savedToggles,PerformanceChoices.Preset.OPTIMAL,true);
+        var undo=PerformanceChoices.undoButton(optimal);
+        optimal.doClick(0);
+        assert line.getText().contains("Krypton networking (on)")&&!line.getText().contains("(off until"):line.getText();
+        undo.doClick(0);
+        assert line.getText().equals(before):line.getText();
         System.out.println("PresetOptionsTest passed");
     }
 }
