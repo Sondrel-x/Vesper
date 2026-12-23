@@ -131,4 +131,60 @@ final class VesperTerrainPlan {
         int takenCount=listSize-keepCount;
         return new Result(keep, List.copyOf(regions), counts, bases, List.copyOf(runs), takenCount, culled, fade, shape, offset);
     }
+
+    /** The GL side of one region submission (VesperTerrain wires Blaze3D + LWJGL; VesperTerrainCheck records calls). */
+    interface Gpu {
+        /** Drain stale GL errors so the check after the draws only sees ours. */
+        void clearErrors();
+        void uniform(int region);
+        /** Blaze3D's setupRenderPass: pipeline state, program, uniforms, samplers. false = refused. */
+        boolean setup();
+        /**
+         * Bind the arena's vertex layout through the renderer's VertexBufferManager (what drawObjectWithRenderPass does
+         * before every vanilla draw). Without it the multi-draw reads whatever VAO the last vanilla draw left bound.
+         */
+        void bindVertices();
+        /** Vanilla's quad index buffer, after the VAO bind (the element binding is VAO state). */
+        void bindIndices();
+        void multiDraw(int first, int length);
+        /** First pending GL error, 0 = none. */
+        int error();
+    }
+
+    /** Thrown by submit; the message becomes the module's failure reason. */
+    static final class SubmitFailure extends RuntimeException {
+        SubmitFailure(String why) { super(why,null,false,false); }
+    }
+
+    /**
+     * Issues every run of r. Returns the number of multi-draws on success; throws SubmitFailure when setup is refused
+     * or (check) a GL error follows the draws. Any failure means the caller must redraw the taken sections with
+     * vanilla in the same frame and count nothing as executed.
+     */
+    static int submit(Result r, Gpu gpu, boolean check) {
+        if (check) gpu.clearErrors();
+        int last=-1, draws=0;
+        for (Run run:r.runs()) {
+            if (run.region()!=last) { gpu.uniform(run.region()); last=run.region(); }
+            if (!gpu.setup()) throw new SubmitFailure("setupRenderPass refused the region draw");
+            gpu.bindVertices();
+            gpu.bindIndices();
+            gpu.multiDraw(run.first(),run.length());
+            draws++;
+        }
+        if (check) {
+            int error=gpu.error();
+            if (error!=0) throw new SubmitFailure("GL error 0x"+Integer.toHexString(error)+" after region draws");
+        }
+        return draws;
+    }
+
+    /** Draw-hook decision: true when the regions were submitted; otherwise fallback ran (taken sections via vanilla). */
+    static boolean drawOrFallback(java.util.function.BooleanSupplier submit, Runnable fallback) {
+        boolean ok;
+        try { ok=submit.getAsBoolean(); }
+        catch (RuntimeException e) { ok=false; }
+        if (!ok) fallback.run();
+        return ok;
+    }
 }

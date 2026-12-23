@@ -7,7 +7,9 @@ import java.util.*;
 /**
  * Unit check for vesperterrain (no game, no GL): module gating, region placement, vertex rebasing, and that the planner
  * never loses or duplicates a section: every list index is either kept for vanilla or drawn exactly once by a region run
- * whose uniform reproduces the section's vanilla position. Screen-identical output needs the game (see NEXT).
+ * whose uniform reproduces the section's vanilla position. The submission sequence binds the arena VAO before every
+ * multi-draw, and a refused setup or GL error is a failure that makes the draw hook redraw with vanilla the same frame.
+ * Screen-identical output needs the game (see NEXT).
  */
 public final class VesperTerrainCheck {
     private static void check(boolean ok, String what) {
@@ -19,7 +21,65 @@ public final class VesperTerrainCheck {
         placement();
         rebase();
         planner();
+        submission();
         System.out.println("Vesper terrain draw path verified.");
+    }
+
+    /** Records the GL-side calls of one submission; setup/error answers are scripted. */
+    private static final class Recorder implements VesperTerrainPlan.Gpu {
+        final List<String> calls = new ArrayList<>();
+        boolean refuseSetup;
+        int pendingError;
+        public void clearErrors() { calls.add("clear"); }
+        public void uniform(int region) { calls.add("uniform " + region); }
+        public boolean setup() { calls.add("setup"); return !refuseSetup; }
+        public void bindVertices() { calls.add("vao"); }
+        public void bindIndices() { calls.add("ibo"); }
+        public void multiDraw(int first, int length) { calls.add("draw " + first + "+" + length); }
+        public int error() { calls.add("error"); return pendingError; }
+    }
+
+    private static void submission() {
+        Object matrix = new Object(), token = new Object();
+        var r = VesperTerrainPlan.plan(8, List.of(
+                candidate(1, 0, 0, 0, 0, 600, 5, 6, 7, 1f, matrix),
+                candidate(6, 9, 0, 0, 416, 12, 5, 6, 7, 1f, matrix),
+                candidate(7, 5, 1, 2, 424, 18, 5, 6, 7, 1f, matrix)), null, token);
+        // Every multi-draw follows setup -> arena VAO bind (VertexBufferManager) -> index bind; never a stale VAO.
+        var gpu = new Recorder();
+        check(VesperTerrainPlan.submit(r, gpu, true) == 2, "two runs submitted");
+        check(gpu.calls.equals(List.of("clear", "uniform 0", "setup", "vao", "ibo", "draw 0+2",
+                "uniform 1", "setup", "vao", "ibo", "draw 2+1", "error")), "submission order " + gpu.calls);
+        gpu = new Recorder();
+        VesperTerrainPlan.submit(r, gpu, false);
+        check(!gpu.calls.contains("clear") && !gpu.calls.contains("error"), "no GL error queries after the check frames");
+        for (int i = 0; i < gpu.calls.size(); i++)
+            if (gpu.calls.get(i).startsWith("draw"))
+                check(gpu.calls.get(i - 1).equals("ibo") && gpu.calls.get(i - 2).equals("vao") && gpu.calls.get(i - 3).equals("setup"),
+                        "VAO bound before draw " + i);
+        // A GL error after the draws is a failure, not a success.
+        var failing = new Recorder();
+        failing.pendingError = 0x502;
+        boolean threw = false;
+        try { VesperTerrainPlan.submit(r, failing, true); }
+        catch (VesperTerrainPlan.SubmitFailure f) { threw = f.getMessage().contains("0x502"); }
+        check(threw, "GL error reported as failure");
+        var refused = new Recorder();
+        refused.refuseSetup = true;
+        threw = false;
+        try { VesperTerrainPlan.submit(r, refused, true); }
+        catch (VesperTerrainPlan.SubmitFailure f) { threw = true; }
+        check(threw && !refused.calls.contains("vao") && refused.calls.stream().noneMatch(c -> c.startsWith("draw")), "refused setup draws nothing");
+        // The draw hook redraws the taken sections with vanilla the same frame on any failure, and only then.
+        int[] fallbacks = {0};
+        check(VesperTerrainPlan.drawOrFallback(() -> true, () -> fallbacks[0]++) && fallbacks[0] == 0, "success: no fallback");
+        check(!VesperTerrainPlan.drawOrFallback(() -> false, () -> fallbacks[0]++) && fallbacks[0] == 1, "false: vanilla redraw");
+        var err = new Recorder();
+        err.pendingError = 0x500;
+        check(!VesperTerrainPlan.drawOrFallback(() -> VesperTerrainPlan.submit(r, err, true) >= 0, () -> fallbacks[0]++)
+                && fallbacks[0] == 2, "GL error: vanilla redraw");
+        check(!VesperTerrainPlan.drawOrFallback(() -> { throw new IllegalStateException("reflection"); }, () -> fallbacks[0]++)
+                && fallbacks[0] == 3, "exception: vanilla redraw");
     }
 
     private static void modules(EngineMixinPlugin plugin) {

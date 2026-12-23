@@ -42,8 +42,10 @@ import org.lwjgl.opengl.GL32C;
  * buffer managed by TerrainArena, positions rebased to an 8x4x8-section region origin. Each frame, after vanilla built
  * its SectionRenderState, fully faded-in sections that have a live mirror are taken out of vanilla's SOLID list and
  * grouped per region; inside vanilla's own SOLID drawMultipleIndexed call the remaining vanilla draws run first, then
- * one glMultiDrawElementsBaseVertex per region run, after Blaze3D's own setupRenderPass bound the pipeline, uniforms,
- * vertex layout (arena buffer) and vanilla's quad index buffer. Cutout, translucent and tripwire stay vanilla.
+ * one glMultiDrawElementsBaseVertex per region run, after Blaze3D's own setupRenderPass bound the pipeline and uniforms,
+ * the renderer's VertexBufferManager bound the arena's vertex layout (as drawObjectWithRenderPass does for every vanilla
+ * draw), and vanilla's quad index buffer was bound into that VAO. Cutout, translucent and tripwire stay vanilla.
+ * A failed submission (refused setup, GL error while checking) redraws the taken sections with vanilla the same frame.
  *
  * Region AABBs of the last frame and a visibility callback (for the later HiZ pass) are exposed below.
  * Any GL error, reflection failure or skipped draw hook switches the module to vanilla for the rest of the session.
@@ -116,13 +118,24 @@ public final class VesperTerrain {
 
     // ---- reflection into Blaze3D's GL backend (fail-open) ----
     private static final class Gl {
-        static final MethodHandle SETUP, ENCODER, PIPELINE, BUFFER_ID;
+        static final MethodHandle SETUP, ENCODER, PIPELINE, BUFFER_ID, BACKEND, VERTEX_MANAGER, SETUP_BUFFER;
         static {
             try {
                 var lookup=MethodHandles.lookup();
                 Method setup=class_10860.class.getDeclaredMethod("method_68351",class_10866.class,Collection.class);
                 setup.setAccessible(true);
                 SETUP=lookup.unreflect(setup);
+                // GlCommandEncoder.backend -> GlBackend.getVertexBufferManager() -> VertexBufferManager.setupBuffer(
+                // format, GlGpuBuffer): the VAO bind drawObjectWithRenderPass (method_68353) does before each draw.
+                Field backend=class_10860.class.getDeclaredField("field_57844");
+                backend.setAccessible(true);
+                BACKEND=lookup.unreflectGetter(backend);
+                Method manager=backend.getType().getDeclaredMethod("method_68402");
+                manager.setAccessible(true);
+                VERTEX_MANAGER=lookup.unreflect(manager);
+                Method setupBuffer=manager.getReturnType().getDeclaredMethod("method_68428",VertexFormat.class,class_10859.class);
+                setupBuffer.setAccessible(true);
+                SETUP_BUFFER=lookup.unreflect(setupBuffer); // abstract: invoke dispatches to the Default/ARB manager
                 Field encoder=class_10866.class.getDeclaredField("field_57877");
                 encoder.setAccessible(true);
                 ENCODER=lookup.unreflectGetter(encoder);
@@ -408,11 +421,10 @@ public final class VesperTerrain {
         }
         vanilla.draw(objects);
         p.executed=true;
-        if (p.serial!=serial||failure!=null||!submit(p,pass,indices,type)) {
-            frameFallbacks++;
-            vanilla.draw(p.taken);
+        // Any failure (refused setup, GL error, reflection) redraws the taken sections with vanilla this same frame.
+        if (!VesperTerrainPlan.drawOrFallback(()->p.serial==serial&&failure==null&&submit(p,pass,indices,type),
+                ()->{ frameFallbacks++; vanilla.draw(p.taken); }))
             return;
-        }
         plansExecuted++;
         sectionsTaken+=p.result.taken();
         vanillaSolidDraws+=p.list.size();
@@ -423,48 +435,63 @@ public final class VesperTerrain {
         if (r.runs().isEmpty()) return true; // everything taken was culled by the visibility callback
         if (indices==null||type==null||arenaBuffer==null||p.uniform==null) return false;
         if (!(pass instanceof class_10866 impl)) return false;
+        boolean check=plansExecuted<GL_CHECK_FRAMES;
         try {
             var compiled=(class_10867)Gl.PIPELINE.invoke(impl);
             // Wireframe debug or another mod swapped the pipeline: leave this frame to vanilla.
             if (compiled==null||compiled.comp_3801()!=solidPipeline()) return false;
             if (compiled.comp_3801().getVertexFormatMode()!=VertexFormat.class_5596.field_27382) return false;
-            Object encoder=Gl.ENCODER.invoke(impl);
+            VertexFormat vertexFormat=compiled.comp_3801().getVertexFormat();
+            if (vertexFormat!=format) return false;
+            var encoder=(class_10860)Gl.ENCODER.invoke(impl);
+            Object manager=Gl.VERTEX_MANAGER.invoke(Gl.BACKEND.invoke(encoder));
+            if (manager==null) return false;
+            var arenaGl=(class_10859)arenaBuffer;
             int glType=type==VertexFormat.class_5595.field_27372?GL11C.GL_UNSIGNED_SHORT:GL11C.GL_UNSIGNED_INT;
             int indexBuffer=(int)Gl.BUFFER_ID.invoke((class_10859)indices);
             counts.clear(); counts.put(r.counts()).flip();
             bases.clear(); bases.put(r.bases()).flip();
-            boolean check=plansExecuted<GL_CHECK_FRAMES;
-            if (check) for (int i=0; i<16&&GL11C.glGetError()!=GL11C.GL_NO_ERROR; i++) {}
             pass.setVertexBuffer(0,arenaBuffer);
             pass.setIndexBuffer(indices,type);
-            int lastRegion=-1;
-            for (var run:r.runs()) {
-                if (run.region()!=lastRegion) {
-                    pass.setUniform(p.uniform,p.regionSlices[run.region()]);
-                    lastRegion=run.region();
+            int draws=VesperTerrainPlan.submit(r,new VesperTerrainPlan.Gpu() {
+                public void clearErrors() { for (int i=0; i<16&&GL11C.glGetError()!=GL11C.GL_NO_ERROR; i++) {} }
+                public void uniform(int region) { pass.setUniform(p.uniform,p.regionSlices[region]); }
+                public boolean setup() { return invokeSetup(encoder,impl); }
+                public void bindVertices() { invokeSetupBuffer(manager,vertexFormat,arenaGl); }
+                public void bindIndices() { GL15C.glBindBuffer(GL15C.GL_ELEMENT_ARRAY_BUFFER,indexBuffer); }
+                public void multiDraw(int first, int length) {
+                    counts.limit(first+length).position(first);
+                    bases.limit(first+length).position(first);
+                    offsets.clear().limit(length);
+                    GL32C.glMultiDrawElementsBaseVertex(GL11C.GL_TRIANGLES,counts,glType,offsets,bases);
                 }
-                if (!(boolean)Gl.SETUP.invoke((class_10860)encoder,impl,(Collection<String>)List.<String>of())) {
-                    fail("setupRenderPass refused the region draw");
-                    return false;
-                }
-                GL15C.glBindBuffer(GL15C.GL_ELEMENT_ARRAY_BUFFER,indexBuffer);
-                counts.limit(run.first()+run.length()).position(run.first());
-                bases.limit(run.first()+run.length()).position(run.first());
-                offsets.clear().limit(run.length());
-                GL32C.glMultiDrawElementsBaseVertex(GL11C.GL_TRIANGLES,counts,glType,offsets,bases);
-                multiDraws++;
-            }
+                public int error() { return GL11C.glGetError(); }
+            },check);
+            if (check) glChecks++;
+            // Counted only once every run was issued and (while checking) GL reported no error.
+            multiDraws+=draws;
             regionsDrawn+=r.regions().size();
-            if (check) {
-                glChecks++;
-                int error=GL11C.glGetError();
-                if (error!=GL11C.GL_NO_ERROR) fail("GL error 0x"+Integer.toHexString(error)+" after region draws");
-            }
             return true;
+        } catch (VesperTerrainPlan.SubmitFailure f) {
+            if (check) glChecks++;
+            fail(f.getMessage());
+            return false;
         } catch (Throwable t) {
             fail("region draw failed: "+t);
             return false;
         }
+    }
+
+    private static boolean invokeSetup(class_10860 encoder, class_10866 impl) {
+        try { return (boolean)Gl.SETUP.invoke(encoder,impl,(Collection<String>)List.<String>of()); }
+        catch (RuntimeException|Error e) { throw e; }
+        catch (Throwable t) { throw new IllegalStateException(t); }
+    }
+
+    private static void invokeSetupBuffer(Object manager, VertexFormat vertexFormat, class_10859 buffer) {
+        try { Gl.SETUP_BUFFER.invoke(manager,vertexFormat,buffer); }
+        catch (RuntimeException|Error e) { throw e; }
+        catch (Throwable t) { throw new IllegalStateException(t); }
     }
 
     // ---- report ----

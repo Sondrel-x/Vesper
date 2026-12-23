@@ -58,8 +58,12 @@ public final class Benchmark{
     }
     private static final String TEST_SAVE=AUTO>=0?System.getProperty("vesper.bench.testSave"):null;
     private static boolean startedWet;
+    private static BenchmarkSetup setup;
     private static class_746 tester;
-    private static volatile boolean prepared,wet,failed;
+    private static volatile boolean prepared,spawnInWater,lifted,failed;
+    // Bench configs opt in: always start flying at Y = max(150, spawn Y + 24), so a spawn in or next to water can never
+    // give a wet start, and both arms of a pair start at the same height whatever the template's spawn looks like.
+    private static final boolean LIFT=Boolean.getBoolean("vesper.bench.lift");
     private static boolean creative(class_310 mc){
         return mc.field_1761!=null&&mc.field_1761.method_2920()==class_1934.field_9220
             &&mc.field_1724.method_31549().field_7478;
@@ -91,11 +95,13 @@ public final class Benchmark{
                 player.method_7336(class_1934.field_9220);
                 if(player.field_13974.method_14257()!=class_1934.field_9220)return;
                 // The first server tick may not have updated the entity water flags yet.
-                wet=submerged||player.method_5799()||player.method_5869()
+                spawnInWater=submerged||player.method_5799()||player.method_5869()
                     ||player.method_51469().method_8316(player.method_24515()).method_15767(class_3486.field_15517);
-                if(wet){
+                if(spawnInWater||LIFT){
                     player.method_31549().field_7479=true;
                     player.method_5859(player.method_23317(),Math.max(150,player.method_23318()+24),player.method_23321());
+                    player.method_18800(0,0,0);
+                    lifted=true;
                 }
                 player.method_7355();
                 prepared=true;
@@ -107,7 +113,8 @@ public final class Benchmark{
         cancel();
         boolean died=mc.field_1724!=null&&!mc.field_1724.method_5805();
         System.out.println("Vesper benchmark invalid: "+reason+" gamemode="
-            +(mc.field_1724!=null&&creative(mc)?"creative":"unconfirmed")+" startInWater="+wet+" died="+died);
+            +(mc.field_1724!=null&&creative(mc)?"creative":"unconfirmed")+" spawnInWater="+spawnInWater+" startInWater="+startedWet
+            +" inWater="+(mc.field_1724!=null&&water(mc.field_1724))+" died="+died);
         tester=null;
         if(Boolean.getBoolean("vesper.bench.quit"))mc.method_1592();
     }
@@ -148,22 +155,24 @@ public final class Benchmark{
         if(TEST_SAVE!=null){
             if(tester==null){
                 if(p==null)return;
-                spawn=now;
+                setup=new BenchmarkSetup(now);
                 prepare(mc,p);
             }
             if(failed||p!=tester||!local(mc)||!p.method_5805()){
                 reject(mc,"setup failed, disconnected or died");return;
             }
-            // A dry first tick can precede a fall into the ocean. Restart settling
-            // and warm-up once, never move the player during a measured sample.
-            if(prepared&&!wet&&!measuring&&creative(mc)&&water(p)){
-                if(running())cancel();
-                waiting=false;pending=true;prepared=false;spawn=now;
-                prepare(mc,p);
-                return;
+            var action=setup.check(now,prepared&&creative(mc),water(p),lifted,measuring,running()||waiting);
+            if(action==BenchmarkSetup.Action.REJECT){
+                reject(mc,"creative setup incomplete or player in water");return;
             }
-            if(!prepared||!creative(mc)||water(p)||(wet&&p.method_23318()<149)){
-                if(running()||waiting||now-spawn>15*SECOND)reject(mc,"creative or dry start lost");
+            if(action!=BenchmarkSetup.Action.READY){
+                // Cancel only the warm-up. Keep the original tester and setup deadline.
+                if(running()){cancel();tester=p;}
+                waiting=false;pending=true;
+                if(action==BenchmarkSetup.Action.LIFT){
+                    prepared=false;
+                    prepare(mc,p);
+                }
                 return;
             }
         }
@@ -274,7 +283,7 @@ public final class Benchmark{
         if(fly)System.out.println(String.format(java.util.Locale.ROOT,"Vesper benchmark fly: %.0f blocks, waited %.1f s for terrain",flyDist,flyHeld/1e9));
         String header="time,average_fps,low_1_percent,low_0_1_percent,frames,tuning,preset,frame_time_spread_ms,"
             +"median_fps,p99_ms,p999_ms,gc_count,gc_ms,heap_avg_mb,heap_max_mb,label,path,render_flags,sodium"
-            +",menu_open_ms,menu_open_max_ms,menu_close_ms,menu_close_max_ms,menu_transitions,scene,backend,gamemode,startInWater,died";
+            +",menu_open_ms,menu_open_max_ms,menu_close_ms,menu_close_max_ms,menu_transitions,scene,backend,spawnInWater,gamemode,startInWater,died";
         String line=String.format(Locale.ROOT,"%s,%.0f,%.0f,%.0f,%d,%s,%s,%.2f,%.2f,%.3f,%.3f,%d,%d,%.2f,%.2f,%s,%s,%s,%s",
             java.time.LocalDateTime.now().withNano(0),s.average(),s.low1(),s.low01(),count,
             csv(System.getProperty("vesper.tuning","unknown")),csv(System.getProperty("vesper.preset","custom")),
@@ -283,7 +292,7 @@ public final class Benchmark{
         line+=menus?","+spikes(opens)+","+spikes(closes)+","+(opens.size()+closes.size()):",,,,,";
         line+=","+csv(scene)+","+(loader.isModLoaded("vulkanmod")?"vulkan":"opengl");
         var client=Hud.game();
-        line+=","+(creative(client)?"creative":"other")+","+(TEST_SAVE!=null?wet:startedWet)+","+!client.field_1724.method_5805();
+        line+=","+(TEST_SAVE!=null?Boolean.toString(spawnInWater):"")+","+(creative(client)?"creative":"other")+","+startedWet+","+!client.field_1724.method_5805();
         try{
             Path file=loader.getGameDir().resolve("vesper-benchmarks.csv");
             try{Files.writeString(file,header+"\n",StandardOpenOption.CREATE_NEW);}

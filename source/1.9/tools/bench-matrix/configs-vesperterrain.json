@@ -1,6 +1,6 @@
 {
  "rounds": 5,
- "note": "M16 stage 1 vesperterrain on vanilla (STANDALONE: no Sodium, no VulkanMod), creative fly and spin. Run one validation round first (--rounds 1) and confirm modules.vesperterrain reports state=on with drawHookSeen=true, uploads>0, plansExecuted>0, drawsSubmitted>0 and no failure; then the 5 rounds. Every vesper.engine module is off; only vesperterrain differs between the arms of a pair.",
+ "note": "M16 stage 1 vesperterrain on vanilla (STANDALONE: no Sodium, no VulkanMod), creative fly and spin. Run one validation round first (--rounds 1) and confirm modules.vesperterrain reports state=on with drawHookSeen=true, uploads>0, plansExecuted>0, drawsSubmitted>0 and no failure; then the 5 rounds. Every vesper.engine module is off; only vesperterrain differs between the arms of a pair. vesper.bench.lift: the creative tester always starts flying at Y=max(150, spawn+24), so no arm can get a wet start (bench-1220-215959 was 0/40 for wet starts). Requeue the batch only after one validation pair passes.",
  "configs": [
   {
    "name": "vesperterrain-off",
@@ -12,6 +12,7 @@
    "props": {
     "vesper.render": "off",
     "vesper.render.startup": "on",
+    "vesper.bench.lift": "true",
     "vesper.bench.path": "fly",
     "vesper.engine.regionscan": "off",
     "vesper.engine.cullreuse": "off",
@@ -46,6 +47,7 @@
    "props": {
     "vesper.render": "off",
     "vesper.render.startup": "on",
+    "vesper.bench.lift": "true",
     "vesper.bench.path": "fly",
     "vesper.engine.regionscan": "off",
     "vesper.engine.cullreuse": "off",
@@ -76,6 +78,7 @@
    "props": {
     "vesper.render": "off",
     "vesper.render.startup": "on",
+    "vesper.bench.lift": "true",
     "vesper.bench.path": "spin",
     "vesper.engine.regionscan": "off",
     "vesper.engine.cullreuse": "off",
@@ -110,6 +113,7 @@
    "props": {
     "vesper.render": "off",
     "vesper.render.startup": "on",
+    "vesper.bench.lift": "true",
     "vesper.bench.path": "spin",
     "vesper.engine.regionscan": "off",
     "vesper.engine.cullreuse": "off",

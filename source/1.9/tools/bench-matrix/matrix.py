@@ -183,7 +183,8 @@ def unsafe_player(out, require=False):
     with path.open(encoding="utf-8") as stream:
         rows = [row for row in csv.reader(stream) if row and row[0] != "time"]
     return (require and not rows) or any(
-        row[-3:] not in (["creative", "true", "false"], ["creative", "false", "false"])
+        row[-3:] != ["creative", "false", "false"]
+        and not (not require and len(row) == 29 and row[-3:] == ["creative", "true", "false"])
         for row in rows if require or len(row) >= 29)
 
 def run_one(cfg, rnd, batch, args, flags):
@@ -229,7 +230,7 @@ def run_one(cfg, rnd, batch, args, flags):
            "seconds": round(time.time() - t0), "engine": engine_summary(out / "vesper-engine.json")}
     if status == "valid":
         if not cfg.get("no_hud") and unsafe_player(out, require=True):
-            res.update(status="invalid", reasons=["missing creative confirmation or player died"])
+            res.update(status="invalid", reasons=["missing dry creative confirmation or player died"])
             return res
         problems = check_modules(cfg, out / "vesper-engine.json", t0) + profile_errors(cfg, out)
         if problems:  # the engine build cannot produce this config's A/B: retrying would not help

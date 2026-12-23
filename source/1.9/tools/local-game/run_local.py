@@ -13,7 +13,7 @@ Setups (mods from resources/catalog.tsv, sha512-verified Modrinth downloads, cac
 The world folder is COPIED in (the original is never opened by the game).
 Prints the end of latest.log, Vesper lines, vesper-render.json and new benchmark rows.
 """
-import argparse, hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request
+import argparse, csv, hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -180,8 +180,8 @@ def validity(header, row):
     if any(v != v for v in (avg, f("low_1_percent"), low01)):
         return ["required metric missing or not a number"]
     bad = []
-    if "gamemode" in header.split(",") and not re.search(r",creative,(true|false),false$", row):
-        bad.append("missing creative confirmation or player died")
+    if "gamemode" in header.split(",") and not re.search(r",creative,false,false$", row):
+        bad.append("missing dry creative confirmation or player died")
     low1 = f("low_1_percent")
     # Throttling (inactivity limit, unfocused/minimized window) runs for seconds at 10-30 FPS, so it reaches the 1% low.
     # The "fly" path is a chunk-loading measurement: a handful of >32 ms loading hitches (Voxy LOD ingest, chunk builds)
@@ -301,14 +301,23 @@ def repair_csv(bench):
     """A benchmark CSV whose first line is not the header (left by an older runner's restore bug) would make every new
     row unreadable: put the game's own header back (taken from Benchmark.java) and keep the data rows."""
     if not bench.exists(): return
-    lines = bench.read_text(encoding="utf-8").splitlines()
-    if lines and lines[0].endswith(",gamemode,startInWater,died"): return
+    with bench.open(encoding="utf-8", newline="") as stream:
+        lines = list(csv.reader(stream))
+    if lines and lines[0][-4:] == ["spawnInWater", "gamemode", "startInWater", "died"]: return
     src = (BASE / "hud" / "src" / "vesper" / "hud" / "Benchmark.java").read_text(encoding="utf-8")
     m = re.search(r'String header="(time,[^"]*)"\s*\+"([^"]*)"\s*\+"([^"]*)"', src)
     if not m: return
     header = "".join(m.groups())
-    rows = [l for l in lines if l.strip() and not l.startswith("time,")]
-    bench.write_text("\n".join([header] + rows) + "\n", encoding="utf-8")
+    with bench.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream, lineterminator="\n")
+        writer.writerow(header.split(","))
+        for row in lines:
+            if not row or row[0] == "time": continue
+            # Mixed files can contain current rows under an old or missing header.
+            if len(row) == 29 and row[-3] in ("creative", "other"):
+                mode, spawn, died = row[-3:]
+                row[-3:] = [spawn, mode, "", died]
+            writer.writerow(row)
     print("Repaired benchmark CSV header in", bench)
 
 def crash_doctor(run, start, dest):
@@ -590,7 +599,7 @@ def _run_locked(a, spec, exclude):
     if any(p.startswith("vesper.bench.auto") for p in a.prop):
         reasons = [reason for row in (rows or [""]) for reason in validity(header, row)]
         if rows and "gamemode" not in header.split(","):
-            reasons.append("missing creative confirmation or player died")
+            reasons.append("missing dry creative confirmation or player died")
         reasons.extend(line.split("Vesper benchmark invalid: ", 1)[1] for line in text.splitlines()
                        if "Vesper benchmark invalid: " in line)
         if reasons:
