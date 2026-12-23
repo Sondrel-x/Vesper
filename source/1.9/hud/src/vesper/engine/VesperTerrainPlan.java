@@ -83,6 +83,22 @@ final class VesperTerrainPlan {
     @FunctionalInterface
     public interface Visibility { boolean visible(int minX, int minY, int minZ, int maxX, int maxY, int maxZ); }
 
+    /** A region is drawn only if every test passes; null tests are skipped (both null = draw everything). */
+    static Visibility both(Visibility a, Visibility b) {
+        if (a==null) return b;
+        if (b==null) return a;
+        return (x0,y0,z0,x1,y1,z1)->a.visible(x0,y0,z0,x1,y1,z1)&&b.visible(x0,y0,z0,x1,y1,z1);
+    }
+
+    /**
+     * Whether the frustum captured at WorldRenderer.updateCamera may cull this frame's regions: it must have been
+     * captured since the last plan (fresh) and placed at exactly the camera position renderBlockLayers draws from.
+     * A stale frustum, or vanilla's debug-captured frustum (frozen elsewhere), fails this and the frame is not culled.
+     */
+    static boolean frustumUsable(boolean fresh, double fx, double fy, double fz, double cx, double cy, double cz) {
+        return fresh&&fx==cx&&fy==cy&&fz==cz;
+    }
+
     /**
      * One solid or cutout draw vanilla would issue this frame, with what the arena knows about its section.
      * x/y/z/visibility/matrix/atlas come from the ChunkSectionsValue vanilla wrote for it.

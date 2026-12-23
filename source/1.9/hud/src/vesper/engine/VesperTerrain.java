@@ -27,7 +27,9 @@ import net.minecraft.class_11282;
 import net.minecraft.class_11515;
 import net.minecraft.class_11517;
 import net.minecraft.class_11532;
+import net.minecraft.class_238;
 import net.minecraft.class_4076;
+import net.minecraft.class_4604;
 import net.minecraft.class_9801;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.opengl.GL11C;
@@ -50,6 +52,8 @@ import org.lwjgl.opengl.GL32C;
  * only vertex positions change, by whole-block offsets that are exact in float. Translucent and tripwire stay vanilla.
  * A failed submission (refused setup, GL error while checking) redraws the taken sections with vanilla the same frame.
  *
+ * Each region's block AABB is tested against the frustum vanilla passed to WorldRenderer.updateCamera this frame (only
+ * when it is fresh and sits at the camera position renderBlockLayers draws from); a region outside it is not drawn.
  * Region AABBs of the last frame and a visibility callback (for the later HiZ pass) are exposed below.
  * Any GL error, reflection failure or skipped draw hook switches the module to vanilla for the rest of the session.
  * Render thread only; the report reads plain counters.
@@ -64,7 +68,7 @@ public final class VesperTerrain {
     static long frames, plansBuilt, plansExecuted, missedPlans, sectionsTaken, vanillaSolidDraws, regionsDrawn,
             multiDraws, regionsCulled, rejectedFade, rejectedShape, rejectedOffset, noMirror, planSkips,
             uploads, uploadBytes, uploadsSkipped, arenaFull, offThreadUploads, frameFallbacks, glChecks, retired,
-            cutoutUploads, cutoutPlans, cutoutDraws, cutoutSectionsTaken, vanillaCutoutDraws;
+            cutoutUploads, cutoutPlans, cutoutDraws, cutoutSectionsTaken, vanillaCutoutDraws, frustumPlans, frustumSkips;
     static int lastRegions, lastTaken, lastVanilla, lastCutoutTaken, peakLive, missedInRow;
     static volatile String failure;
     static volatile boolean drawHookSeen, cutoutHookSeen;
@@ -116,9 +120,21 @@ public final class VesperTerrain {
     private static long serial;
     private static volatile VesperTerrainPlan.Visibility visibility;
     private static volatile List<VesperTerrainPlan.Region> lastRegionList=List.of();
+    // Frame frustum (WorldRenderer.updateCamera) and the camera position renderBlockLayers draws from.
+    private static class_4604 frameFrustum;
+    private static double frustumX, frustumY, frustumZ, cameraX, cameraY, cameraZ;
+
+    // ---- frustum (HEAD of WorldRenderer.updateCamera, render thread) ----
+    /** The frustum vanilla culls this frame's section list with; regions are culled against it from their AABBs. */
+    public static void frustum(class_4604 frustum) {
+        if (frustum==null||failure!=null) { frameFrustum=null; return; }
+        frameFrustum=frustum;
+        // Snapshot the position now: vanilla may move a copy (or this object) back afterwards, which only widens it.
+        frustumX=frustum.method_62343(); frustumY=frustum.method_62344(); frustumZ=frustum.method_62345();
+    }
 
     // ---- public API for the HiZ pass ----
-    /** Called once per region per frame before submission; false skips the region. null = draw everything. */
+    /** Called once per region per frame before submission (after the frustum test); false skips the region. */
     public static void setVisibility(VesperTerrainPlan.Visibility callback) { visibility=callback; }
     /** Regions submitted (or culled) in the last planned frame, with block-space AABBs. Immutable snapshot. */
     public static List<VesperTerrainPlan.Region> lastRegions() { return lastRegionList; }
@@ -270,7 +286,10 @@ public final class VesperTerrain {
     }
 
     // ---- uniforms (DynamicUniforms.writeChunkSections) ----
-    public static void beginBlockLayers() { planning=true; capturedValues=null; capturedSlices=null; }
+    public static void beginBlockLayers(double x, double y, double z) {
+        planning=true; capturedValues=null; capturedSlices=null;
+        cameraX=x; cameraY=y; cameraZ=z;
+    }
     public static void chunkSections(class_11282.class_12294[] values, GpuBufferSlice[] slices) {
         if (!planning) return;
         capturedValues=values;
@@ -285,6 +304,8 @@ public final class VesperTerrain {
         GpuBufferSlice[] slices=capturedSlices;
         capturedValues=null;
         capturedSlices=null;
+        class_4604 frustum=frameFrustum;
+        frameFrustum=null; // one plan per captured frustum: never reused on a later frame
         frames++;
         serial++;
         try {
@@ -311,12 +332,20 @@ public final class VesperTerrain {
             EnumMap map=state.comp_4402();
             IdentityHashMap<GpuBufferSlice,Integer> index=new IdentityHashMap<>(slices.length*2);
             for (int i=0; i<slices.length; i++) index.put(slices[i],i);
+            // Per-region frustum culling from the region AABBs (then the HiZ callback, when one is installed).
+            VesperTerrainPlan.Visibility frustumTest=null;
+            if (VesperTerrainPlan.frustumUsable(frustum!=null,frustumX,frustumY,frustumZ,cameraX,cameraY,cameraZ)) {
+                class_4604 f=frustum;
+                frustumTest=(x0,y0,z0,x1,y1,z1)->f.method_23093(new class_238(x0,y0,z0,x1,y1,z1));
+                frustumPlans++;
+            } else frustumSkips++;
+            VesperTerrainPlan.Visibility test=VesperTerrainPlan.both(frustumTest,visibility);
             Staged[] staged=new Staged[LAYERS.length];
             List<VesperTerrainPlan.Result> results=new ArrayList<>(LAYERS.length);
             boolean anyStaged=false;
             for (int l=0; l<LAYERS.length; l++) {
                 boolean hook=l==VesperTerrainPlan.SOLID?drawHookSeen:cutoutHookSeen;
-                staged[l]=stage(l,map.get(LAYERS[l]),hook,values,slices,index);
+                staged[l]=stage(l,map.get(LAYERS[l]),hook,values,slices,index,test);
                 results.add(staged[l]==null?null:staged[l].result());
                 anyStaged|=staged[l]!=null;
             }
@@ -375,7 +404,8 @@ public final class VesperTerrain {
     /** Plans one layer's list without touching it; null = nothing to take this frame. */
     @SuppressWarnings({"unchecked","rawtypes"})
     private static Staged stage(int layer, Object raw, boolean hookSeen, class_11282.class_12294[] values,
-                                GpuBufferSlice[] slices, IdentityHashMap<GpuBufferSlice,Integer> index) {
+                                GpuBufferSlice[] slices, IdentityHashMap<GpuBufferSlice,Integer> index,
+                                VesperTerrainPlan.Visibility test) {
         if (!(raw instanceof List<?> list)||!(list instanceof RandomAccess)) return null;
         if (!VesperTerrainPlan.mayPlan(layer,drawHookSeen,hookSeen,list.size())) return null;
         String[] uniformName={null};
@@ -402,7 +432,7 @@ public final class VesperTerrain {
                     v.comp_5183(),v.comp_5184(),v.comp_5185(),v.comp_5186(),v.comp_5182(),v.comp_5187(),v.comp_5188()));
         }
         if (candidates.isEmpty()) return null;
-        var result=VesperTerrainPlan.plan(list.size(),candidates,visibility,arenaBuffer);
+        var result=VesperTerrainPlan.plan(list.size(),candidates,test,arenaBuffer);
         rejectedFade+=result.rejectedFade();
         rejectedShape+=result.rejectedShape();
         rejectedOffset+=result.rejectedOffset();
@@ -575,6 +605,9 @@ public final class VesperTerrain {
         entry.addProperty("regionsDrawn",regionsDrawn);
         entry.addProperty("regionsLastFrame",lastRegions);
         entry.addProperty("regionsCulled",regionsCulled);
+        // Planned frames that culled against the frame frustum / that had no fresh, camera-matching frustum.
+        entry.addProperty("frustumPlans",frustumPlans);
+        entry.addProperty("frustumSkips",frustumSkips);
         // Every taken section would have been one vanilla draw; drawsSubmitted is what Vesper issued instead.
         entry.addProperty("drawsSubmitted",multiDraws);
         entry.addProperty("vanillaDrawsReplaced",sectionsTaken);

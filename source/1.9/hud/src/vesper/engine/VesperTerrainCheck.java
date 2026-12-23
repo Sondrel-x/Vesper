@@ -22,6 +22,7 @@ public final class VesperTerrainCheck {
         rebase();
         planner();
         layers();
+        frustum();
         submission();
         System.out.println("Vesper terrain draw path verified.");
     }
@@ -248,9 +249,11 @@ public final class VesperTerrainCheck {
 
         Object matrix = new Object(), token = new Object();
         Random random = new Random(1623);
+        int culledTotal = 0;
         for (int pass = 0; pass < 100; pass++) {
             List<VesperTerrainPlan.Result> results = new ArrayList<>();
             List<List<VesperTerrainPlan.Candidate>> inputs = new ArrayList<>();
+            List<List<int[]>> rejected = new ArrayList<>();
             int[] sizes = new int[VesperTerrainPlan.LAYERS.size()];
             for (int l = 0; l < sizes.length; l++) {
                 int n = 2 + random.nextInt(600);
@@ -264,7 +267,14 @@ public final class VesperTerrainCheck {
                 }
                 inputs.add(list);
                 // A layer that is not planned this frame (empty list or hook not seen) contributes no uniforms.
-                results.add(pass % 7 == l ? null : VesperTerrainPlan.plan(n, list, (a, b, c, d, e, f) -> a != 64, token));
+                // Rejected region AABBs are recorded so every undrawn section can be traced to one of them.
+                List<int[]> rejectedBoxes = new ArrayList<>();
+                rejected.add(rejectedBoxes);
+                results.add(pass % 7 == l ? null : VesperTerrainPlan.plan(n, list, (a, b, c, d, e, f) -> {
+                    if (a != 64) return true;
+                    rejectedBoxes.add(new int[]{a, b, c, d, e, f});
+                    return false;
+                }, token));
             }
             int[] offsets = VesperTerrainPlan.uniformOffsets(results);
             check(offsets.length == sizes.length + 1 && offsets[0] == 0, "offset shape");
@@ -279,8 +289,10 @@ public final class VesperTerrainCheck {
                 for (int k : r.keep()) seen[k] = true;
                 check(seen[0], "layer " + l + " index 0 kept");
                 Map<Integer, VesperTerrainPlan.Candidate> byBase = new HashMap<>();
-                for (var cand : inputs.get(l)) byBase.put(cand.baseVertex(), cand);
-                int culledSections = 0;
+                Map<Integer, VesperTerrainPlan.Candidate> byIndex = new HashMap<>();
+                for (var cand : inputs.get(l)) { byBase.put(cand.baseVertex(), cand); byIndex.put(cand.index(), cand); }
+                List<int[]> boxes = rejected.get(l);
+                check(r.culled() == boxes.size(), "layer " + l + " one culled count per rejected region");
                 for (var run : r.runs()) {
                     var region = r.regions().get(run.region());
                     // The combined uniform slot for this run is offsets[l] + run.region(), inside this layer's range.
@@ -290,16 +302,61 @@ public final class VesperTerrainCheck {
                         var cand = byBase.get(r.bases()[i]);
                         check(cand != null && !seen[cand.index()], "layer " + l + " drawn once");
                         seen[cand.index()] = true;
+                        check(!inAny(boxes, cand), "layer " + l + " no drawn section inside a rejected region");
                         check(region.x() + cand.place().dx() == cand.x() && region.y() + cand.place().dy() == cand.y()
                                 && region.z() + cand.place().dz() == cand.z(), "layer " + l + " position preserved");
                     }
                 }
-                for (int i = 0; i < seen.length; i++) if (!seen[i]) culledSections++;
-                check(r.culled() > 0 || culledSections == 0, "only culled regions leave sections undrawn");
+                // Every section that is neither kept nor drawn must be a candidate inside a rejected region's AABB, and
+                // that region must be the section's own (same region key as some rejected box's sections).
+                Set<Long> rejectedRegions = new HashSet<>();
+                for (int[] b : boxes) rejectedRegions.add(VesperTerrainPlan.place(b[0] >> 4, b[1] >> 4, b[2] >> 4).region());
+                check(rejectedRegions.size() == boxes.size(), "layer " + l + " rejected boxes are distinct regions");
+                culledTotal += boxes.size();
+                for (int i = 0; i < seen.length; i++) {
+                    if (seen[i]) continue;
+                    var cand = byIndex.get(i);
+                    check(cand != null, "layer " + l + " undrawn index " + i + " was a candidate");
+                    check(inAny(boxes, cand) && rejectedRegions.contains(cand.place().region()),
+                            "layer " + l + " undrawn index " + i + " belongs to a rejected region");
+                }
                 check(r.keep().length + r.taken() == sizes[l], "layer " + l + " counts add up");
             }
             check(offsets[sizes.length] == total, "total uniform slots");
         }
+        check(culledTotal > 0, "region culling exercised");
+    }
+
+    /** Whether the candidate's section (block-space 16^3 box) lies inside one of the rejected region AABBs. */
+    private static boolean inAny(List<int[]> boxes, VesperTerrainPlan.Candidate c) {
+        int x0 = c.sectionX() * 16, y0 = c.sectionY() * 16, z0 = c.sectionZ() * 16;
+        for (int[] b : boxes)
+            if (x0 >= b[0] && y0 >= b[1] && z0 >= b[2] && x0 + 16 <= b[3] && y0 + 16 <= b[4] && z0 + 16 <= b[5]) return true;
+        return false;
+    }
+
+    /**
+     * Frame-frustum culling: the frustum is used only when fresh and at the exact camera position of the block-layer
+     * pass, and it composes with the HiZ callback (a region is drawn only if both pass).
+     */
+    private static void frustum() {
+        check(VesperTerrainPlan.frustumUsable(true, 10.5, 64.25, -3.0, 10.5, 64.25, -3.0), "fresh frustum at the camera");
+        check(!VesperTerrainPlan.frustumUsable(false, 10.5, 64.25, -3.0, 10.5, 64.25, -3.0), "stale frustum refused");
+        check(!VesperTerrainPlan.frustumUsable(true, 10.5, 64.25, -3.0, 10.5, 64.25, -2.0), "frustum elsewhere (debug capture) refused");
+        check(VesperTerrainPlan.both(null, null) == null, "no tests: draw everything");
+        VesperTerrainPlan.Visibility west = (a, b, c, d, e, f) -> d <= 0, low = (a, b, c, d, e, f) -> e <= 64;
+        check(VesperTerrainPlan.both(west, null) == west && VesperTerrainPlan.both(null, low) == low, "single test unchanged");
+        var both = VesperTerrainPlan.both(west, low);
+        check(both.visible(-16, 0, 0, 0, 16, 16), "both pass");
+        check(!both.visible(0, 0, 0, 16, 16, 16) && !both.visible(-16, 64, 0, 0, 80, 16), "either rejects");
+        // Through the planner: regions rejected by the combined test are culled, the rest drawn.
+        Object matrix = new Object(), token = new Object();
+        var r = VesperTerrainPlan.plan(4, List.of(
+                candidate(1, -1, 0, 0, 0, 6, 5, 6, 7, 1f, matrix),     // region x<0: drawn
+                candidate(2, 9, 0, 0, 40, 6, 5, 6, 7, 1f, matrix),     // region x>0: culled by west
+                candidate(3, -1, 5, 0, 80, 6, 5, 6, 7, 1f, matrix)),   // y above 64: culled by low
+                both, token);
+        check(r.culled() == 2 && r.regions().size() == 1 && r.taken() == 3 && r.keep().length == 1, "combined culling " + r);
     }
 
     public static void main(String[] args) {
