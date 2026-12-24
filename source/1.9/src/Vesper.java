@@ -208,6 +208,7 @@ public final class Vesper extends JFrame {
         java.util.function.BiFunction<String,Boolean,JCheckBox> globalSwitch=(key,value)->{var t=Setting.toggle(value);t.addActionListener(ev->safe(()->{var pr=Engine.launcherSettings(e.base);pr.setProperty(key,Boolean.toString(t.isSelected()));Engine.saveLauncher(e.base,pr);
             switch(key){case "dedicatedGpu"->Gpu.enabled=t.isSelected();case "gamemode"->LaunchOptions.gamemode=t.isSelected();case "mangohud"->LaunchOptions.mangohud=t.isSelected();default->{}}status.setText("Saved.");}));return t;};
         var game=new ArrayList<JComponent>();
+        if(p.hud())game.add(engineSwitch(p));
         game.add(Setting.row("Game memory","The most memory Minecraft may use. More is not faster: Recommend picks a limit for this PC and these mods.",ram,recommend));
         game.add(Setting.row("Java tuning","How Java cleans up memory. Balanced suits most players; ZGC trades a little FPS for the fewest pauses.",collector));
         if(System.getProperty("os.name","").startsWith("Windows"))game.add(Setting.row("Use the high-performance graphics card","On laptops with two GPUs, run Minecraft on the faster one.",globalSwitch.apply("dedicatedGpu",Gpu.enabled)));
@@ -402,6 +403,15 @@ public final class Vesper extends JFrame {
         pref.setProperty("useArt",Boolean.toString(original.isSelected()));pref.setProperty("nickname",alias.getText().strip());pref.setProperty("story",story.getText().strip());
         pref.setProperty("accent",String.format("#%06x",accent.getBackground().getRGB()&0xffffff));pref.setProperty("ram",ram.getValue().toString());personal(p,pref);refresh();
     }
+    /** The one switch for the whole engine; see {@link EngineSwitch}. */
+    JComponent engineSwitch(Engine.Profile p){
+        boolean now=true;String hint=EngineSwitch.HINT;boolean readable=true;
+        try{now=EngineSwitch.on(p);}catch(IOException ex){readable=false;hint="config/vesper-engine.properties could not be read, so this cannot be changed now: "+message(ex);}
+        var check=Setting.toggle(now);check.setEnabled(readable);check.getAccessibleContext().setAccessibleName(EngineSwitch.TITLE);
+        check.addActionListener(a->{boolean on=check.isSelected();check.setSelected(!on);safe(()->{if(!editable(p))return;
+            EngineSwitch.set(p,on);check.setSelected(on);status.setText("Vesper engine "+(on?"on":"off")+" for "+p.name()+" from the next launch.");});});
+        return Setting.row(EngineSwitch.TITLE,hint,check);
+    }
     JComponent quickSwitch(Engine.Profile p,String key,String name,String hint,Set<String> groups){
         var check=Setting.toggle(groups.contains(key));check.getAccessibleContext().setAccessibleName(name);
         check.addActionListener(a->{boolean on=check.isSelected();check.setSelected(!on);safe(()->{if(busy)return;var selected=e.extras(p);
@@ -503,8 +513,15 @@ public final class Vesper extends JFrame {
     void create()throws Exception{
         var name=new JTextField(22);var type=new JComboBox<>(new String[]{"Competitive PvP","FPS Boost","FPS + QoL","Custom"});
         var next=new JComboBox<>(new String[]{"Open profile","Browse Modrinth mods","Browse Modrinth resource packs"});
-        if(JOptionPane.showConfirmDialog(this,new Object[]{"Profile name",name,"Preset",type,"After creating",next},"New profile",JOptionPane.OK_CANCEL_OPTION)!=0)return;
-        var p=e.create(name.getText(),(String)type.getSelectedItem());model.addElement(p);studio.page="Add-ons";list.setSelectedValue(p,true);int choice=next.getSelectedIndex();tabs.setSelectedIndex(choice==2?1:0);if(choice>0)new Catalog(e,p,choice==2).open(this);
+        var setup=RenderBackend.picker(PresetOptions.DEFAULT_BACKEND);var about=label(" ",12,false);
+        Runnable explain=()->{
+            boolean own="Custom".equals(type.getSelectedItem());setup.setEnabled(!own);
+            about.setText("<html><body style='width:380px'>"+(own?"You add your own mods. "+RenderBackend.NEVER_BOTH
+                :RenderBackend.values()[setup.getSelectedIndex()].about+" The Vesper engine is on by default.")+"</body></html>");
+        };
+        type.addActionListener(ev->explain.run());setup.addActionListener(ev->explain.run());explain.run();
+        if(JOptionPane.showConfirmDialog(this,new Object[]{"Profile name",name,"Preset",type,"Setup",setup,about,"After creating",next},"New profile",JOptionPane.OK_CANCEL_OPTION)!=0)return;
+        var p=e.create(name.getText(),(String)type.getSelectedItem(),RenderBackend.values()[setup.getSelectedIndex()]);model.addElement(p);studio.page="Add-ons";list.setSelectedValue(p,true);int choice=next.getSelectedIndex();tabs.setSelectedIndex(choice==2?1:0);if(choice>0)new Catalog(e,p,choice==2).open(this);
     }
     /** Set by the Performance page so the preset dialog opens with that preset picked; you still review it and press OK. */
     PerformanceChoices.Preset presetChoice;
@@ -530,15 +547,14 @@ public final class Vesper extends JFrame {
         var original=RenderBackend.read(p);
         var hw=Hardware.now();
         var advice=PresetOptions.recommend(hw);
-        var backend=new JComboBox<>(new String[]{"OpenGL (Sodium)"+(advice.backend()==RenderBackend.OPENGL?" · Recommended":""),
-            "VulkanMod (beta)"+(advice.backend()==RenderBackend.VULKAN?" · Recommended":"")});
-        backend.setSelectedIndex(original.ordinal());
+        var backend=RenderBackend.picker(original);
         // Only what this profile would actually lose, not every OpenGL-only mod in the catalog.
         var blocked=RenderBackend.reasons(e.catalog);var unavailable=new LinkedHashMap<String,String>();
         var loads=e.chosenForOpenGL(p,new HashSet<>(groups)).stream().map(Engine.Mod::slug).collect(java.util.stream.Collectors.toSet());
         blocked.forEach((slug,reason)->{if(loads.contains(slug))unavailable.put(slug,reason);});
         if(p.hud()){
-            pane.add(Setting.row("Rendering backend","Beta: much faster on some PCs. Needs a Vulkan 1.2 driver.",backend));
+            pane.add(Setting.row("Setup","Which mod draws the game. The Vesper engine is on by default in both.",backend));
+            for(var b:RenderBackend.values()){var about=label(b.setup+": "+b.about,12,false);about.setBorder(BorderFactory.createEmptyBorder(0,4,4,0));pane.add(about);}
             var details=label("",12,false);details.setBorder(BorderFactory.createEmptyBorder(0,4,8,0));
             details.setVisible(false);
             pane.add(details);
@@ -639,7 +655,7 @@ public final class Vesper extends JFrame {
         var preset=applied==null?null:(PerformanceChoices.Preset)applied.getClientProperty("preset");
         var point=RestorePoints.create(p,"Before "+(preset==null?"Preset options":preset.label));
         var next=RenderBackend.values()[backend.getSelectedIndex()];
-        if(next!=original)RenderBackend.write(p,next);
+        if(next!=original)RenderBackend.choose(e,p,next);
         if(preset!=null)try{LauncherWardrobe.applyPerformancePreset(p.game(),preset.name());}catch(IOException ex){status.setText("Cosmetic quality not updated: "+message(ex));}
         if(preset==PerformanceChoices.Preset.COMPETITIVE)selected.remove("fps-defaults");
         else if(preset!=null){

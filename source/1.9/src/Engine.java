@@ -113,6 +113,11 @@ final class Engine {
             if(personal.getProperty("accent") instanceof String accent)java.awt.Color.decode(accent);
         }catch(NumberFormatException ex){throw new DamagedFile("personal.properties has a value that cannot be read: "+ex.getMessage(),ex);}
     }
+    /** The same check at a point of a launch where minutes may have passed since the last one. step: what is stopped. */
+    static void checkAgain(Profile p,String step)throws IOException{
+        try{checkSettings(p);}
+        catch(IOException ex){throw new IOException(step+" "+ex.getMessage()+(ex instanceof Unopened?"":"\nRepair or restore that file in the profile folder, then try again: "+p.dir()),ex);}
+    }
     /** For writes nobody asked for, which are simply left out. */
     static boolean intact(Profile p){try{checkSettings(p);return true;}catch(IOException ex){return false;}}
     /** The name line of a settings file that cannot be parsed, or the folder's name. */
@@ -216,7 +221,10 @@ final class Engine {
     Profile create(String name,String kind)throws Exception{
         return create(name,kind,MC,"Fabric");
     }
-    Profile create(String name,String kind,String version,String loader)throws Exception{
+    /** A new preset profile with one of the two setups. Custom profiles bring their own renderer. */
+    Profile create(String name,String kind,RenderBackend setup)throws Exception{return create(name,kind,MC,"Fabric",setup);}
+    Profile create(String name,String kind,String version,String loader)throws Exception{return create(name,kind,version,loader,PresetOptions.DEFAULT_BACKEND);}
+    private Profile create(String name,String kind,String version,String loader,RenderBackend setup)throws Exception{
         if(!List.of(VERSIONS).contains(version)||!List.of("Vanilla","Fabric").contains(loader))throw new IOException("Unsupported game setup.");
         if(!kind.equals("Custom")&&(!version.equals(MC)||!loader.equals("Fabric")))throw new IOException("The preset requires Fabric "+MC);
         name=name.strip();
@@ -228,6 +236,7 @@ final class Engine {
         var props=new Properties();props.setProperty("name",name);props.setProperty("kind",kind);props.setProperty("version",version);props.setProperty("loader",loader);
         if(kind.equals("FPS Boost")||kind.equals("FPS + QoL"))
             props.setProperty("extras","fps-defaults,krypton");
+        if(!kind.equals("Custom"))props.setProperty("renderBackend",setup.name().toLowerCase(Locale.ROOT));
         save(ProfileUpgrade.settings(dir,"vesper.properties"),props);return p;
     }
     Set<String> extras(Profile p)throws IOException{
@@ -412,6 +421,8 @@ final class Engine {
             }
             var ready=new LinkedHashMap<Path,Path>();
             for(var entry:tasks.entrySet())ready.put(entry.getKey(),entry.getValue().get());
+            // Everything below changes the profile, and the downloads above can take minutes.
+            checkAgain(p,"The mods of "+p.name()+" were not changed.");
             for(var entry:ready.entrySet()){Path tmp=Files.createTempFile(mods,"install",".part");
                 try{Files.copy(entry.getValue(),tmp,StandardCopyOption.REPLACE_EXISTING);commit(tmp,entry.getKey());}finally{Files.deleteIfExists(tmp);}}
         }

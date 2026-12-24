@@ -124,6 +124,10 @@ final class Compatibility {
     }
     static void check(Engine engine,Engine.Profile profile,Consumer<String> progress)throws Exception{
         if(!profile.loader().equals("Fabric"))return;
+        if(RenderBackend.settle(engine,profile,RenderBackend::ask)){
+            engine.prepare(profile,progress); // installs the chosen setup's renderer
+            if(RenderBackend.clash(profile)!=null)throw new IOException("Sodium and VulkanMod are both still on. Close Minecraft for this profile, then launch again.");
+        }
         // Include the conflict dialog in the interval guarded by the snapshot.
         Map<String,String> baseline;
         try{baseline=RepairLog.inventory(profile);}

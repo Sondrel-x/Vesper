@@ -170,18 +170,19 @@ final class ConflictResolver {
             if(vulkan!=null)for(var e:opengl)covered.add(pair(vulkan.id(),e.id()));
             if(ctx.backend==RenderBackend.VULKAN){
                 for(var e:opengl)findings.add(new Finding(Kind.RENDER_BACKEND,Label.CONFIRMED,e.id(),List.of(e.file()),
-                    e.file()+" ("+e.id()+") renders through Sodium/OpenGL; this profile renders with VulkanMod. Turn it off or switch the profile back to OpenGL.",
+                    e.file()+" ("+e.id()+") renders through Sodium/OpenGL; this profile uses the setup "+RenderBackend.VULKAN.setup+". Turn it off, or choose "+RenderBackend.OPENGL.setup+" in Preset options.",
                     List.of(drop(e,false,"needs OpenGL (Sodium)"))));
             }else if(vulkan!=null&&!opengl.isEmpty()){
                 var names=opengl.stream().map(ModScanner.Entry::file).toList();
                 var files=new ArrayList<String>();files.add(vulkan.file());files.addAll(names);
                 findings.add(new Finding(Kind.RENDER_BACKEND,Label.CONFIRMED,"vulkanmod",List.copyOf(files),
-                    "VulkanMod cannot run with "+String.join(", ",names)+" (Sodium family). This profile renders with OpenGL, so VulkanMod should go; to use VulkanMod, switch the profile's rendering backend instead.",
+                    "VulkanMod cannot run with "+String.join(", ",names)+" (Sodium family). "+(ctx.preset?"This profile uses the setup "+RenderBackend.OPENGL.setup+", so VulkanMod should go; to use VulkanMod, choose "+RenderBackend.VULKAN.setup+" in Preset options instead."
+                        :"Keep one of them; Vesper asks which one before the game starts."),
                     vulkan.source()==ModScanner.Source.VESPER?List.of():List.of(drop(vulkan,false,"profile renders with OpenGL"))));
             }else if(vulkan!=null&&ctx.preset){
                 findings.add(new Finding(Kind.RENDER_BACKEND,Label.SUSPECTED,"vulkanmod",List.of(vulkan.file()),
-                    "VulkanMod was added by hand to a profile that renders with OpenGL. Use the profile's rendering backend setting (VulkanMod beta) instead.",
-                    List.of(drop(vulkan,false,"use the rendering backend setting"))));
+                    "VulkanMod was added by hand to a profile that renders with OpenGL. Choose "+RenderBackend.VULKAN.setup+" in Preset options instead.",
+                    List.of(drop(vulkan,false,"choose the setup in Preset options"))));
             }
         }
         // 3. Dependencies, Minecraft/Loader/Java requirements, breaks and conflicts (Fabric's own rules).

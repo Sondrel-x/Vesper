@@ -74,7 +74,7 @@ class PresetOptionsTest {
         for(var hw:Arrays.asList(null,arc,rtx,small)){
             var advice=PresetOptions.recommend(hw);
             assert advice.preset()==PerformanceChoices.Preset.OPTIMAL&&advice.backend()==RenderBackend.OPENGL:advice;
-            assert advice.summary().startsWith("Recommended for this computer: Optimal FPS with OpenGL (Sodium)"):advice.summary();
+            assert advice.summary().startsWith("Recommended for this computer: Optimal FPS with Sodium + Vesper engine"):advice.summary();
         }
         var arcNotes=PresetOptions.recommend(arc).notes();
         assert arcNotes.stream().anyMatch(x->x.contains("not recommended")):arcNotes; // integrated: no distant terrain push

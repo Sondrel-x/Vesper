@@ -3,6 +3,14 @@
 A test build of the next Vesper release. It updates your existing Vesper
 install in place: profiles, accounts, worlds and settings stay where they are.
 
+## Setups and the Vesper engine
+- **Two setups to choose from**, in Preset options and when you create a profile: "Sodium + Vesper engine" (the
+  default, OpenGL) and "VulkanMod + Vesper engine" (Vulkan). Sodium and VulkanMod never load together: if a profile
+  contains both, Vesper asks which one to keep before the game starts. Nothing is deleted.
+- **One "Vesper engine" switch per profile**, in Settings. It is on by default. Off turns the whole engine off and leaves
+  your mods and other settings alone. If you already turned it off in `config/vesper-engine.properties`, it stays off.
+  On by default does not mean faster: there are no benchmark results for that yet.
+
 ## Performance
 - **OneClient 2.15's full 1.21.11 performance list.** Updated Fabric API,
   ImmediatelyFast, Entity Culling, C2ME, Gnetum, Ixeris and Voice Chat to the

@@ -90,6 +90,8 @@ class DamagedProfileTest {
             else System.out.println("Headless: the launcher window was not opened.");
             for(int i=0;i<cases.length;i++)check(bytes(broken.get(i).dir()).equals(before.get(i)),"case "+i+" files are untouched");
             damagedAfterLoading(home);
+            damagedWhilePreparing(home);
+            damagedAtStart(home);
             launcherSettings(home);
             locked(home);
         }finally{
@@ -119,8 +121,7 @@ class DamagedProfileTest {
         Path base=Files.createDirectories(home.resolve("late"));
         Files.writeString(base.resolve("launcher.properties"),"welcomed=1\n");
         var e=new Engine(base);int n=0,tried=0;
-        for(String[] damage:new String[][]{{"vesper.properties",""},{"vesper.properties","kind=FPS Boost\nname=Late\nextras=\\uZZZZ\n"},
-                {"personal.properties","ram=lots\n"},{"content.properties","mods/x.jar=\\u12\n"},{"mod-choices.properties","keep.x=\\uZZZZ\n"}}){
+        for(String[] damage:DAMAGE){
             var p=e.create("Late "+n++,"FPS Boost");
             Path mods=Files.createDirectories(p.game().resolve("mods"));
             Files.write(mods.resolve("own.jar"),new byte[]{1});Files.write(mods.resolve("extra.jar"),new byte[]{2});
@@ -163,6 +164,8 @@ class DamagedProfileTest {
             ways.put("back up worlds",()->Worlds.backup(p,s->{}));
             ways.put("restore worlds",()->Worlds.restore(p,worlds));
             ways.put("render backend",()->RenderBackend.write(p,RenderBackend.VULKAN));
+            ways.put("choose a setup",()->RenderBackend.choose(e,p,RenderBackend.VULKAN));
+            ways.put("Vesper engine switch",()->EngineSwitch.set(p,false));
             ways.put("start a backend test",()->BackendTrial.begin(p,"abcd1",RenderBackend.OPENGL));
             ways.put("mark a warm-up",()->BackendTrial.markWarmup(p,"abcd1"));
             ways.put("Vesper Render",()->GpuRenderer.setRender(p,true));
@@ -212,8 +215,89 @@ class DamagedProfileTest {
         var sound=e.create("Sound","FPS Boost");
         e.extras(sound,Set.of("iris"));Engine.personalSettings(sound,new Properties());RenderBackend.write(sound,RenderBackend.VULKAN);
         check(RenderBackend.read(sound)==RenderBackend.VULKAN&&e.extras(sound).contains("iris"),"a sound profile can still be changed");
-        inWindow(e,app->check(app.editable(sound),"and edited: "+app.status.getText()));
+        inWindow(e,app->{
+            check(app.editable(sound),"and edited: "+app.status.getText());
+            // The "Vesper engine" switch as the player uses it.
+            for(boolean on:new boolean[]{false,true}){
+                var row=app.engineSwitch(sound);
+                JCheckBox box=null;
+                var look=new ArrayDeque<Component>(List.of(row));
+                while(box==null&&!look.isEmpty()){
+                    var c=look.pop();
+                    if(c instanceof JCheckBox found)box=found;else if(c instanceof Container inner)look.addAll(List.of(inner.getComponents()));
+                }
+                check(box!=null&&box.isSelected()!=on&&box.getAccessibleContext().getAccessibleName().equals("Vesper engine"),"the row shows the current choice");
+                box.doClick();
+                check(box.isSelected()==on&&EngineSwitch.on(sound)==on,"one click changes it: "+app.status.getText());
+            }
+        });
         System.out.println("Refused on profiles damaged after loading: "+tried+" writes.");
+    }
+
+    /** The preset's mods as tiny local files, already in the download cache: prepare() runs completely without a network. */
+    static void localMods(Engine e,Engine.Profile p)throws Exception{
+        var state=Engine.read(Content.stateFile(p));
+        for(var m:e.chosenForOpenGL(p,e.extras(p))){
+            Path made=Files.writeString(e.cache.resolve("made.tmp"),"local "+m.slug());
+            String hash=Engine.hash(made);Files.move(made,e.cache.resolve(hash+".jar"),StandardCopyOption.REPLACE_EXISTING);
+            state.setProperty("override/"+m.id(),Net.JSON.toJson(new Engine.Mod(m.group(),m.slug(),m.id(),m.file(),hash,"https://localhost:1/x.jar",m.deps())));
+        }
+        Engine.save(Content.stateFile(p),state);
+    }
+    static final String[][] DAMAGE={{"vesper.properties",""},{"vesper.properties","kind=FPS Boost\nname=Late\nextras=\\uZZZZ\n"},
+        {"personal.properties","ram=lots\n"},{"content.properties","mods/x.jar=\\u12\n"},{"mod-choices.properties","keep.x=\\uZZZZ\n"}};
+
+    /** A file damaged while the mods download: prepare() is held at its first download until the damage is there. */
+    static void damagedWhilePreparing(Path home)throws Exception{
+        var e=new Engine(Files.createDirectories(home.resolve("preparing")));int n=0;
+        for(String[] damage:DAMAGE){
+            var p=e.create("Preparing "+n++,"FPS Boost");localMods(e,p);
+            var damaged=new java.util.concurrent.atomic.AtomicBoolean();var was=new Object[1];
+            String said=stopped(()->e.prepare(p,s->{
+                if(!s.startsWith("Preparing "))return;
+                // The other download threads wait here too, so every download ends after the damage.
+                synchronized(damaged){
+                    if(damaged.getAndSet(true))return;
+                    try{Files.writeString(p.dir().resolve(damage[0]),damage[1]);was[0]=bytes(p.dir());}catch(Exception ex){throw new RuntimeException(ex);}
+                }
+            }));
+            check(damaged.get(),"the downloads were reached");
+            check(said.contains(damage[0])&&said.contains("were not changed")&&said.contains("Repair or restore"),"preparing stops with a clear message: "+said);
+            check(bytes(p.dir()).equals(was[0]),"nothing was written after the damage to "+damage[0]);
+        }
+        var sound=e.create("Prepared","FPS Boost");localMods(e,sound);e.prepare(sound,s->{});
+        try(var mods=Files.list(sound.game().resolve("mods"))){check(mods.count()==e.chosen(sound,e.extras(sound)).size(),"a sound profile gets all its mods");}
+        check(Files.exists(sound.dir().resolve("verified-mods.properties")),"and their record");
+        System.out.println("Preparing stopped for "+DAMAGE.length+" kinds of damage during the downloads.");
+    }
+
+    /** Stands in for Minecraft: leaves a file behind, with a variable from the profile's own settings in it. */
+    static final class FakeGame{
+        public static void main(String[] a)throws Exception{Files.writeString(Path.of(a[0]),String.valueOf(System.getenv("VESPER_TEST")));}
+    }
+    /** The process start itself, with a stand-in for the game. */
+    static void damagedAtStart(Path home)throws Exception{
+        var e=new Engine(Files.createDirectories(home.resolve("starting")));int n=0;
+        Path ran=home.resolve("game-ran");
+        // The game runs in the profile's folder, so the class folder needs its full path.
+        String classes=Path.of(DamagedProfileTest.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();
+        var command=List.of(Path.of(System.getProperty("java.home"),"bin","java").toString(),"-cp",classes,FakeGame.class.getName(),ran.toString());
+        for(String[] damage:DAMAGE){
+            var p=e.create("Starting "+n++,"FPS Boost");
+            Files.writeString(p.dir().resolve(damage[0]),damage[1]);var was=bytes(p.dir());
+            String said=stopped(()->Game.startProcess(p,command).waitFor());
+            check(said.startsWith("Minecraft was not started.")&&said.contains(damage[0]),"the start is refused: "+said);
+            check(Files.notExists(ran)&&bytes(p.dir()).equals(was),"no process ran, nothing changed");
+        }
+        var p=e.create("Starts","FPS Boost");
+        Files.writeString(p.dir().resolve("personal.properties"),"env=VESPER_TEST=mine\n");
+        var held=hold(p.dir().resolve("personal.properties"));
+        if(held!=null){
+            String said;try(held){said=stopped(()->Game.startProcess(p,command).waitFor());}
+            check(said.contains("could not be opened")&&!said.contains("Repair")&&Files.notExists(ran),"a held file stops the start too: "+said);
+        }
+        check(Game.startProcess(p,command).waitFor()==0&&Files.readString(ran).equals("mine"),"a sound profile starts, with its own settings");
+        System.out.println("The game process was refused for "+DAMAGE.length+" kinds of damage and started once.");
     }
 
     /** A damaged launcher.properties: safe defaults, and a copy before anything is written over it. */

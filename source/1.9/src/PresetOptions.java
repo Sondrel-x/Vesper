@@ -258,16 +258,16 @@ final class PresetOptions {
     // ---- Recommendation ----------------------------------------------------------
     record Recommendation(PerformanceChoices.Preset preset,RenderBackend backend,List<String> notes){
         String summary(){
-            return "Recommended for this computer: "+preset.label+" with "+(backend==RenderBackend.VULKAN?"VulkanMod":"OpenGL (Sodium)")+". "+String.join(" ",notes);
+            return "Recommended for this computer: "+preset.label+" with "+backend.setup+". "+String.join(" ",notes);
         }
     }
-    /** OWNER DECISION OPEN (Vesper 2.2), current defaults: every computer is recommended Optimal FPS on OpenGL. */
+    /** OWNER DECISION 2026-12-24: Sodium + Vesper engine is the default setup, VulkanMod + Vesper engine the other choice. */
     static final PerformanceChoices.Preset DEFAULT_PRESET=PerformanceChoices.Preset.OPTIMAL;
     static final RenderBackend DEFAULT_BACKEND=RenderBackend.OPENGL;
     /**
      * The pick for this computer from what Hardware detected. Optimal FPS is Vesper's tested set
-     * and the presets already adjust it per computer (C2ME, Nvidium); OpenGL stays the
-     * recommendation while VulkanMod is a beta. Distant terrain is offered, never pushed: it
+     * and the presets already adjust it per computer (C2ME, Nvidium); Sodium is
+     * the default setup. Distant terrain is offered, never pushed: it
      * trades frame rate for view distance.
      */
     static Recommendation recommend(Hardware.Info hw){
