@@ -75,6 +75,7 @@ class ModScannerTest {
             repairManifestPaths(root);
             linkedFolders(root);
             lockedRepair(root);
+            tamperedBackups(root);
         }finally{
             try(var walk=Files.walk(root)){for(Path f:walk.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(f);}
         }
@@ -720,14 +721,48 @@ class ModScannerTest {
         var initial=RepairLog.inventory(q);
         var fresh=Compatibility.snapshot(q,root.resolve("locked-replace-trial"));
         put(mods(fresh),"a.jar",two);
-        var held=new FileInputStream(jar.toFile());
-        var writer=new Thread(()->{
-            try{Thread.sleep(600);Files.write(jar,new byte[]{3});held.close();}
-            catch(IOException|InterruptedException ex){throw new RuntimeException(ex);}
-        });
-        writer.start();
-        try{rejected(()->RepairLog.publish(q,fresh,initial));}finally{writer.join();held.close();}
+        // The replacement happens between a refused move and the next attempt (a virus scanner may cause extra refusals).
+        var phases=new ArrayList<String>();
+        try(var held=new FileInputStream(jar.toFile())){
+            rejected(()->RepairLog.apply(q,fresh,initial,(phase,i)->{
+                phases.add(phase);
+                if(phase.equals("locked")){Files.write(jar,new byte[]{3});held.close();}
+            }));
+        }
+        check(phases.contains("locked")&&!phases.contains("removed"),"the move was refused, then the replaced jar was noticed: "+phases);
         check(Files.exists(jar)&&Files.readAllBytes(jar)[0]==3,"a jar replaced while the repair waits for its lock stays in mods");
+    }
+    /** Undo only ever puts back bytes that match the digest recorded before the repair. */
+    static void tamperedBackups(Path root)throws Exception{
+        class Crash extends Error{}
+        byte[] one={1},two={2},evil={66};
+        for(String backup:List.of("previous","original"))for(String kind:List.of("removed","updated","interrupted")){
+            String name="tampered-"+backup+"-"+kind;
+            var p=profile(root,name);
+            Path jar=put(mods(p),"a.jar",one);
+            var initial=RepairLog.inventory(p);
+            var trial=Compatibility.snapshot(p,root.resolve(name+"-trial"));
+            if(kind.equals("removed"))Files.delete(mods(trial).resolve("a.jar"));
+            else put(mods(trial),"a.jar",two);
+            if(kind.equals("interrupted"))try{
+                RepairLog.apply(p,trial,initial,(phase,i)->{if(phase.equals("removed"))throw new Crash();});
+                throw new AssertionError("Expected crash");
+            }catch(Crash simulated){}
+            else RepairLog.publish(p,trial,initial);
+            if(kind.equals("updated"))Files.delete(jar);
+            check(Files.notExists(jar),name+": the live jar is absent");
+            Path manifest=ModActions.history(p).getFirst().manifest();
+            String id=manifest.getFileName().toString().replace(".properties","");
+            Path copy=manifest.resolveSibling(id).resolve("0."+backup);
+            check(Files.isRegularFile(copy),name+": backup exists");
+            Files.write(copy,evil);
+            var r=ModActions.undo(p,manifest);
+            // An updated jar the player deleted since is left alone; otherwise only a verified original comes back.
+            if(backup.equals("previous")&&!kind.equals("updated"))
+                check(r.pending().isEmpty()&&Arrays.equals(Files.readAllBytes(jar),one),name+": the verified original is restored: "+r);
+            else check(r.pending().size()==1&&Files.notExists(jar),name+": nothing is restored: "+r);
+            check(Arrays.equals(Files.readAllBytes(copy),evil),name+": the unverified file stays out of mods");
+        }
     }
     /** Scanner preferences survive staged repair and Undo. */
     static void stagedRepair(Path root)throws Exception{

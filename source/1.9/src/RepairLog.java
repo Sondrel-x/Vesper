@@ -130,11 +130,19 @@ final class RepairLog {
                     verify(live,old);
                     if(!old.equals("-")){
                         Path previous=data.resolve(i+".previous");
-                        if(!ModFiles.move(live,previous)){
+                        int step=i;
+                        if(!ModFiles.move(live,previous,()->probe.at("locked",step))){
                             if(name.startsWith(".minecraft/mods/")&&!after.containsKey(name))throw new LockedRemoval(name);
                             throw new IOException(ModFiles.stillRunning(name));
                         }
-                        verify(previous,old);
+                        if(!hash(previous).equals(old)){
+                            // Replaced while the move waited for a lock: this is the player's new file. Only this run
+                            // knows that, so it goes back here; Undo never restores a set-aside file it cannot verify.
+                            var replaced=new IOException("Changed file: "+live);
+                            try{if(!ModFiles.move(previous,live))replaced.addSuppressed(new IOException("Kept at "+previous));}
+                            catch(IOException ex){replaced.addSuppressed(ex);}
+                            throw replaced;
+                        }
                         probe.at("removed",i);
                     }
                     if(!after.getOrDefault(name,"-").equals("-")){
@@ -189,11 +197,7 @@ final class RepairLog {
             Path saved=data.resolve(i+".original"),retired=data.resolve(i+".withdrawn");
             ModActions.validate(p,saved);
             ModActions.validate(p,retired);
-            Path previous=data.resolve(i+".previous");
-            ModActions.validate(p,previous);
             try{
-                // Replaced while the repair waited for a lock: the set-aside jar is the player's new one. Put it back.
-                if(Files.exists(previous)&&!hash(previous).equals(old)&&hash(live).equals("-"))Files.move(previous,live);
                 String now=hash(live);
                 if(STATE.equals(name)&&book.containsKey("merge")&&!now.equals("-")&&!now.equals(old)&&!now.equals(fresh)){
                     Path post=data.resolve("state.after");

@@ -8,8 +8,11 @@ import java.nio.file.*;
  */
 final class ModFiles {
     static final String LOCKED="locked-off";
+    /** Called after a move attempt was refused by a lock, before the next one. */
+    interface Waiting{void refused()throws IOException;}
     /** True when the file was moved (or is already gone), false when it stayed locked. */
-    static boolean move(Path from,Path to)throws IOException{
+    static boolean move(Path from,Path to)throws IOException{return move(from,to,()->{});}
+    static boolean move(Path from,Path to,Waiting waiting)throws IOException{
         for(int attempt=0;;attempt++){
             try{
                 if(!Files.exists(from))return true;
@@ -18,6 +21,7 @@ final class ModFiles {
             }catch(FileSystemException ex){
                 if(!locked(ex))throw ex;
                 if(attempt>=4)return false;
+                waiting.refused();
                 pause();
             }
         }
