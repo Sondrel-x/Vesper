@@ -231,13 +231,15 @@ final class ModActions {
     static final class Redirected extends IOException{
         Redirected(Path path){super("Redirected path: "+path);}
     }
+    /** No link from the profile folder down. Links above it (Vesper moved to another drive, macOS /var) are fine. */
     static void validate(Engine.Profile p,Path path)throws IOException{
         Path root=p.dir().toAbsolutePath().normalize(),target=path.toAbsolutePath().normalize();
         if(!target.startsWith(root))throw new IOException("Outside profile");
         for(Path f=target;;f=f.getParent()){
             if(Files.exists(f,LinkOption.NOFOLLOW_LINKS)){
                 var attr=Files.readAttributes(f,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
-                if(attr.isSymbolicLink()||attr.isOther()||!f.toRealPath().equals(f))
+                Path above=root.getParent();
+                if(attr.isSymbolicLink()||attr.isOther()||!f.toRealPath().equals(above.toRealPath().resolve(above.relativize(f))))
                     throw new Redirected(f);
             }
             if(f.equals(root))break;

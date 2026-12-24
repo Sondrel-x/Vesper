@@ -72,6 +72,9 @@ class ModScannerTest {
             pathSafety(root);
             stalePlan(root);
             launcherUndo(root);
+            repairManifestPaths(root);
+            linkedFolders(root);
+            lockedRepair(root);
         }finally{
             try(var walk=Files.walk(root)){for(Path f:walk.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(f);}
         }
@@ -639,6 +642,92 @@ class ModScannerTest {
             try{Vesper.undoMods(reopened,change);}catch(IOException ex){throw new UncheckedIOException(ex);}
         }).doClick());
         check(initial.equals(RepairLog.inventory(p))&&ModActions.history(p).isEmpty(),"Mods button restores persisted transaction");
+    }
+    /** A forged repair manifest never reaches configs, worlds or anything outside the profile. */
+    static void repairManifestPaths(Path root)throws Exception{
+        int n=0;
+        for(String path:List.of(".minecraft/config/x.jar",".minecraft/saves/w/level.dat",".minecraft/mods/../saves/x.jar","../other/x.jar","vesper.properties")){
+            var p=profile(root,"repair-path-"+n++);
+            Path target=p.dir().resolve(path).normalize();
+            put(target.getParent(),target.getFileName().toString(),new byte[]{7});
+            Path dir=ModActions.undoDir(p),saved=put(dir.resolve("repair-1"),"0.original",new byte[]{9});
+            var book=new Properties();
+            for(String[] e:new String[][]{{"repair","1"},{"steps","1"},{"complete","true"},{"step.0.path",path},
+                {"step.0.old",ModScanner.sha512(saved)},{"step.0.new",ModScanner.sha512(target)}})book.setProperty(e[0],e[1]);
+            Path manifest=dir.resolve("repair-1.properties");Engine.save(manifest,book);
+            rejected(()->ModActions.undo(p,manifest));
+            check(Files.readAllBytes(target)[0]==7,"repair manifest leaves "+path);
+        }
+    }
+    static void link(Path link,Path target)throws Exception{
+        try{Files.createSymbolicLink(link,target);}
+        catch(IOException|UnsupportedOperationException ex){
+            if(File.separatorChar!='\\')throw ex;
+            var junction=new ProcessBuilder("powershell.exe","-NoProfile","-Command",
+                "New-Item -ItemType Junction -Path $env:FIXTURE_LINK -Target $env:FIXTURE_TARGET | Out-Null");
+            junction.environment().put("FIXTURE_LINK",link.toString());
+            junction.environment().put("FIXTURE_TARGET",target.toString());
+            check(junction.start().waitFor()==0&&Files.exists(link),"create fixture junction");
+        }
+    }
+    /** A link inside or at the profile is refused; Vesper's own folder may sit behind one (moved to another drive). */
+    static void linkedFolders(Path root)throws Exception{
+        Path real=Files.createDirectories(root.resolve("drive-d")),moved=root.resolve("moved-vesper");
+        byte[] m=mod("lib","1","");
+        link(moved,real);
+        try{
+            var p=profile(moved,"player");
+            put(mods(p),"a.jar",m);put(mods(p),"b.jar",m);
+            var notice=ModManager.auto(new Engine(root.resolve("moved-engine")),p,ModManager.RunPoint.IMPORT);
+            check(notice.changed()&&Files.notExists(mods(p).resolve("b.jar")),"clean-up works behind a link: "+notice);
+            check(ModActions.undo(p,ModActions.history(p).getFirst().manifest()).done().size()==1&&Files.exists(mods(p).resolve("b.jar")),"so does Undo");
+        }finally{Files.delete(moved);}
+        Path alias=root.resolve("linked-profile");
+        link(alias,real.resolve("player"));
+        try{
+            var p=profile(root,"linked-profile");
+            rejected(()->RepairLog.inventory(p));
+            rejected(()->ModActions.apply(p,List.of(park("a.jar")),"test"));
+            check(Files.exists(mods(p).resolve("a.jar")),"a linked profile folder is left alone");
+        }finally{Files.delete(alias);}
+        var q=profile(root,"linked-mods");Files.createDirectories(q.game());
+        link(mods(q),real.resolve("player/.minecraft/mods"));
+        try{
+            rejected(()->RepairLog.inventory(q));
+            rejected(()->ModActions.apply(q,List.of(park("a.jar")),"test"));
+            check(Files.exists(mods(q).resolve("a.jar")),"a linked mods folder is left alone");
+        }finally{Files.delete(mods(q));}
+    }
+    /** Only Windows refuses to move a jar that is held open. */
+    static void lockedRepair(Path root)throws Exception{
+        if(File.separatorChar!='\\')return;
+        byte[] one={1},two={2};
+        var p=profile(root,"locked-update");
+        put(mods(p),"0.jar",one);Path f=put(mods(p),"a.jar",one);
+        var before=RepairLog.inventory(p);
+        var trial=Compatibility.snapshot(p,root.resolve("locked-update-trial"));
+        put(mods(trial),"0.jar",two);put(mods(trial),"a.jar",two);
+        try(var held=new FileInputStream(f.toFile())){rejected(()->RepairLog.publish(p,trial,before));}
+        check(before.equals(RepairLog.inventory(p))&&ModActions.history(p).isEmpty(),"a locked update rolls every step back");
+        var changes=RepairLog.publish(p,trial,before);
+        try(var held=new FileInputStream(f.toFile())){rejected(changes::undo);}
+        check(ModActions.history(p).size()==1,"a locked Undo stays listed");
+        changes.undo();
+        check(before.equals(RepairLog.inventory(p))&&ModActions.history(p).isEmpty(),"and finishes on retry");
+
+        var q=profile(root,"locked-replace");
+        Path jar=put(mods(q),"a.jar",one);
+        var initial=RepairLog.inventory(q);
+        var fresh=Compatibility.snapshot(q,root.resolve("locked-replace-trial"));
+        put(mods(fresh),"a.jar",two);
+        var held=new FileInputStream(jar.toFile());
+        var writer=new Thread(()->{
+            try{Thread.sleep(600);Files.write(jar,new byte[]{3});held.close();}
+            catch(IOException|InterruptedException ex){throw new RuntimeException(ex);}
+        });
+        writer.start();
+        try{rejected(()->RepairLog.publish(q,fresh,initial));}finally{writer.join();held.close();}
+        check(Files.exists(jar)&&Files.readAllBytes(jar)[0]==3,"a jar replaced while the repair waits for its lock stays in mods");
     }
     /** Scanner preferences survive staged repair and Undo. */
     static void stagedRepair(Path root)throws Exception{

@@ -189,7 +189,11 @@ final class RepairLog {
             Path saved=data.resolve(i+".original"),retired=data.resolve(i+".withdrawn");
             ModActions.validate(p,saved);
             ModActions.validate(p,retired);
+            Path previous=data.resolve(i+".previous");
+            ModActions.validate(p,previous);
             try{
+                // Replaced while the repair waited for a lock: the set-aside jar is the player's new one. Put it back.
+                if(Files.exists(previous)&&!hash(previous).equals(old)&&hash(live).equals("-"))Files.move(previous,live);
                 String now=hash(live);
                 if(STATE.equals(name)&&book.containsKey("merge")&&!now.equals("-")&&!now.equals(old)&&!now.equals(fresh)){
                     Path post=data.resolve("state.after");
