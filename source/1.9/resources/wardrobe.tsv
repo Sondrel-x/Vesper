@@ -1,9 +1,9 @@
-seraph_wings	Seraph Wings	Wings	Celestial		wings
-fallen_wings	Fallen Wings	Wings	Fallen		wings
-phoenix_wings	Phoenix Wings	Wings	Infernal		wings
-demon_wings	Infernal Wings	Wings	Infernal		wings
-drake_wings	Drake Wings	Wings	Glacial		wings
-void_wings	Void Wings	Wings	The Void		wings
+seraph_wings	Seraph Wings	Wings	Celestial		wings	jay,v104,v108,v112,v116,v121,v126
+fallen_wings	Fallen Wings	Wings	Fallen		wings	luna,v100,v120,v124,v128,v130
+phoenix_wings	Phoenix Wings	Wings	Infernal		wings	koi,v129
+demon_wings	Infernal Wings	Wings	Infernal		wings	v101,v105,v109,v113,v117,v131,v123
+drake_wings	Drake Wings	Wings	Glacial		wings	v103,v107,v111,v115,v119
+void_wings	Void Wings	Wings	The Void		wings	prism,v102,v106,v110,v114,v118,v122,v125,v127,v132
 twilight	Moonveil	Capes	Celestial		cape
 solstice	Gilt Reliquary	Capes	Celestial		cape
 midnight	Black Chapel	Capes	Eclipse		cape
@@ -41,19 +41,19 @@ v306	Eclipse Dust	Auras	Eclipse		aura
 v310	Halo Wake	Auras	Celestial		aura
 v316	Violet Flare	Auras	The Void		aura
 v317	Garnet Rain	Auras	Fallen		aura
-celestial_halo	Celestial Halo	Halos	Celestial		halo
-broken_halo	Broken Halo	Halos	Fallen		halo
-eclipse_ring	Eclipse Ring	Halos	Eclipse		halo
-vesper_crown	Vesper Crown	Headwear	The Void		head
-demon_horns	Demon Horns	Headwear	Infernal		head
-frost_antlers	Frost Antlers	Headwear	Glacial		head
-witch_hat	Arcane Hat	Headwear	Arcane		head
+celestial_halo	Celestial Halo	Halos	Celestial		halo	v400,v402,v403,v404,v406,v407,v410,v411,v412,v413,v414,v417,v418
+broken_halo	Broken Halo	Halos	Fallen		halo	v401,v405
+eclipse_ring	Eclipse Ring	Halos	Eclipse		halo	v408,v409,v415,v416,v419
+vesper_crown	Vesper Crown	Headwear	The Void		head	v201,v203,v204,v209,v211,v217,v219,corona
+demon_horns	Demon Horns	Headwear	Infernal		head	v205,v206,v216,ember,aurora
+frost_antlers	Frost Antlers	Headwear	Glacial		head	v200,v208,v212
+witch_hat	Arcane Hat	Headwear	Arcane		head	v213,v215
 headphones	Studio Headphones	Headwear	Cyber		head
 visor	Neon Visor	Face	Cyber		face
 round_glasses	Round Glasses	Face	Minimalist		face
 phantom_mask	Phantom Mask	Face	Phantom		face
-fox_ears	Fox Ears	Ears	Minimalist		ears
-cat_ears	Cat Ears	Ears	Minimalist		ears
+fox_ears	Fox Ears	Ears	Minimalist		ears	v202,v214,v218,binary
+cat_ears	Cat Ears	Ears	Minimalist		ears	v207,v210
 fox_tail	Fox Tail	Tails	Minimalist		tail
 demon_tail	Demon Tail	Tails	Infernal		tail
 floating_crystal	Floating Crystal	Back	Arcane		back

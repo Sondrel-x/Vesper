@@ -21,7 +21,7 @@ public final class Bench {
     private static long stageStart;
     private static final long[] samples=new long[20000];
     private static int sampleCount;
-    private static long cosmeticNanos;
+    private static long cosmeticNanos, pendingNanos;   // pending: this frame's cost, counted only if the frame is sampled
     private static final List<String> rows=new ArrayList<>();
     static String status="";
     private Bench(){}
@@ -29,7 +29,7 @@ public final class Bench {
     static boolean running(){return running;}
     static void start(){
         if(running||class_310.method_1551().field_1724==null)return;
-        running=true;stage=0;stageStart=System.nanoTime();sampleCount=0;cosmeticNanos=0;rows.clear();
+        running=true;stage=0;stageStart=System.nanoTime();sampleCount=0;cosmeticNanos=pendingNanos=0;rows.clear();
         rows.add("copies,avg_fps,low1_fps,low01_fps,p50_ms,p99_ms,max_ms,cosmetic_us_per_frame,frames,heap_mb,preset,outfit");
         status="Benchmark: warming up…";
     }
@@ -39,8 +39,13 @@ public final class Bench {
         if(!running)return;
         if(class_310.method_1551().field_1724==null){stop("Benchmark stopped: left the world");return;}
         long t=now-stageStart;
+        long cost=pendingNanos;
+        pendingNanos=0;
         if(t<WARMUP){status="Benchmark: "+COUNTS[stage]+" copies, warming up";return;}
-        if(sampleCount<samples.length)samples[sampleCount++]=frameNanos;
+        if(sampleCount<samples.length){
+            samples[sampleCount++]=frameNanos;
+            cosmeticNanos+=cost;
+        }
         if(t<WARMUP+MEASURE){status="Benchmark: "+COUNTS[stage]+" copies, "+(int)((WARMUP+MEASURE-t)/1e9)+" s";return;}
         rows.add(summary());
         sampleCount=0;cosmeticNanos=0;stage++;stageStart=now;
@@ -108,6 +113,6 @@ public final class Bench {
             Cosmetics.drawOutfit(av,matrices,queue,0xF000F0,null,null,lod,bands,t0);
             matrices.method_22909();
         }
-        cosmeticNanos+=System.nanoTime()-t0;
+        pendingNanos+=System.nanoTime()-t0;
     }
 }

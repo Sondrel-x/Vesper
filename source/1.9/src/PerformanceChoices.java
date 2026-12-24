@@ -146,11 +146,19 @@ final class PerformanceChoices {
         };
     }
     static JButton presetButton(Map<Engine.Mod,JCheckBox> additions,Map<String,JCheckBox> toggles,Preset preset){
-        var button=Look.button(preset.label,preset!=Preset.COMPETITIVE);
+        return presetButton(additions,toggles,preset,preset!=Preset.COMPETITIVE,false);
+    }
+    /** The 2.2 page: only the preset recommended for this computer is the solid button, and it says so. */
+    static JButton presetButton(Map<Engine.Mod,JCheckBox> additions,Map<String,JCheckBox> toggles,Preset preset,boolean recommended){
+        return presetButton(additions,toggles,preset,recommended,recommended);
+    }
+    private static JButton presetButton(Map<Engine.Mod,JCheckBox> additions,Map<String,JCheckBox> toggles,Preset preset,boolean primary,boolean recommended){
+        var button=Look.button(preset.label+(recommended?" · Recommended":""),primary);
+        String lead=recommended?"Recommended for this computer. ":"";
         button.setToolTipText(switch(preset){
-            case DISTANT -> "Optimal FPS plus Voxy distant terrain, sized for this computer, with worker threads that adapt while you play.";
-            case COMPETITIVE -> "<html><body style='width:320px'>"+COMPETITIVE_NOTE+"</body></html>";
-            default -> "The full tested set: core mods plus Sodium Extra, ModernFix, C2ME, Gnetum, Debugify, VMP, Ixeris and more, adjusted to this computer. Other additions are switched off; Undo puts them back.";
+            case DISTANT -> lead+"Optimal FPS plus Voxy distant terrain, sized for this computer, with worker threads that adapt while you play.";
+            case COMPETITIVE -> "<html><body style='width:320px'>"+lead+COMPETITIVE_NOTE+"</body></html>";
+            default -> lead+"The full tested set: core mods plus Sodium Extra, ModernFix, C2ME, Debugify, VMP, Ixeris and more, adjusted to this computer. Other additions are switched off; Undo puts them back.";
         });
         button.putClientProperty("preset",preset);
         button.addActionListener(event->{
@@ -164,7 +172,8 @@ final class PerformanceChoices {
             var notes=new ArrayList<String>();
             boolean competitive=preset==Preset.COMPETITIVE;
             additions.forEach((mod,box)->{
-                if(!box.isEnabled())return;
+                // Boxes the page's rules disabled (PresetOptions.wire) still take the preset's pick; the rules re-check after.
+                if(!box.isEnabled()&&box.getClientProperty(PresetOptions.RULED)==null)return;
                 box.setSelected(competitive?COMPETITIVE_MODS.contains(mod.slug()):FPS_MODS.contains(mod.slug())||GpuRenderer.autoEnable(mod.slug(),preset,hw));
                 if(GpuRenderer.autoEnable(mod.slug(),preset,hw))notes.add(GpuRenderer.NOTE);
             });
@@ -244,21 +253,26 @@ final class PerformanceChoices {
         }
         return result;
     }
-    static void presetRows(Engine engine,Engine.Profile p,JPanel pane,Map<Engine.Mod,Content.Item> installed,
-                           Map<Engine.Mod,JCheckBox> checks){
+    /**
+     * Performance mod sections for the Advanced part of the Preset options page. The presets
+     * pick these, so the simple page shows none of them; each box notes the libraries it brings.
+     */
+    static final String[][] SECTIONS={
+        {"fps","Included in Optimal FPS"},
+        {"optional-performance","More performance mods"},
+        {"perf-visual","Rendering and view distance"},
+        {"perf-loading","Loading and memory"},
+        {"perf-audio","Sound and frame pacing"},
+        {"perf-alt","Alternatives · these overlap, pick one per job"},
+        {"experimental","Experimental · test one at a time"}};
+    static String tip(Engine engine,Engine.Mod m){
+        String tip=m.slug().equals("badoptimizations")?PVP_WARNING.strip():tips.get(m.slug()),brings=PresetOptions.dependencyNote(engine.catalog,m.slug());
+        return brings==null?tip:tip==null?brings:tip+(tip.matches(".*[.)]")?" ":". ")+brings;
+    }
+    static void presetSections(Engine engine,Engine.Profile p,JPanel target,Map<Engine.Mod,Content.Item> installed,
+                               Map<Engine.Mod,JCheckBox> checks){
         if(!p.hud())return;
-        var advanced=new Rows();advanced.setBorder(null);
-        var drawer=Look.button("",false);
-        boolean[] anyAdvanced={false};
-        for(String[] row:new String[][]{
-            {"fps","Recommended · part of Optimal FPS"},
-            {"optional-performance","Additional performance mods"},
-            {"perf-visual","Rendering and view distance"},
-            {"perf-loading","Loading and memory"},
-            {"perf-audio","Sound and frame pacing"},
-            {"perf-alt","Alternatives · these overlap, pick one per job"},
-            {"experimental","Experimental · test one at a time"}}){
-            var target=row[0].equals("fps")?pane:advanced;
+        for(String[] row:SECTIONS){
             var rows=new ArrayList<Engine.Mod>();
             for(var m:engine.catalog)if(added(m)){
                 String section=FPS_MODS.contains(m.slug())?"fps":m.group();
@@ -270,74 +284,117 @@ final class PerformanceChoices {
             for(var m:rows){
                 var item=installed.get(m);
                 var box=new JCheckBox(names.get(m.slug()),item!=null&&item.on());
-                box.setToolTipText(tips.get(m.slug()));checks.put(m,box);target.add(box);
-                if(target==advanced&&box.isSelected())anyAdvanced[0]=true;
+                box.setToolTipText(tip(engine,m));checks.put(m,box);target.add(box);
             }
         }
-        int count=advanced.getComponentCount();
-        Runnable label=()->drawer.setText((advanced.isVisible()?"Hide":"Show")+" advanced performance mods");
-        advanced.setVisible(anyAdvanced[0]);label.run();
-        drawer.addActionListener(e->{advanced.setVisible(!advanced.isVisible());label.run();pane.revalidate();pane.repaint();});
-        if(count>0){pane.add(drawer);pane.add(advanced);}
+    }
+    /** All sections behind one drawer, open when something outside Optimal FPS is ticked. */
+    static void presetRows(Engine engine,Engine.Profile p,JPanel pane,Map<Engine.Mod,Content.Item> installed,
+                           Map<Engine.Mod,JCheckBox> checks){
+        if(!p.hud())return;
+        var advanced=new Rows();advanced.setBorder(null);
+        presetSections(engine,p,advanced,installed,checks);
+        boolean custom=checks.entrySet().stream().anyMatch(x->x.getValue().isSelected()&&!FPS_MODS.contains(x.getKey().slug()));
+        if(advanced.getComponentCount()>0)drawer(pane,advanced,custom);
+    }
+    /** Adds the "Show advanced options" button and the part it opens. Returns the action that opens it. */
+    static Runnable drawer(JPanel pane,JPanel advanced,boolean open){
+        var button=Look.button("",false);
+        Runnable label=()->{button.setText(advanced.isVisible()?"Hide advanced options":"Show advanced options");pane.revalidate();pane.repaint();};
+        advanced.setVisible(open);label.run();
+        button.addActionListener(e->{advanced.setVisible(!advanced.isVisible());label.run();});
+        pane.add(button);pane.add(advanced);
+        return ()->{advanced.setVisible(true);label.run();};
     }
     static String selectionCount(Map<Engine.Mod,JCheckBox> boxes){
         long total=boxes.values().stream().filter(AbstractButton::isSelected).count();
         long alternatives=boxes.entrySet().stream().filter(x->x.getKey().group().equals("perf-alt")&&x.getValue().isSelected()).count();
         return total+" additional mods selected  ·  "+alternatives+" in Alternatives  ·  Click OK to apply";
     }
-    static void open(Vesper app,Engine.Profile profile)throws Exception{
-        if(!app.editable(profile))return;
-        var checks=new LinkedHashMap<Engine.Mod,JCheckBox>();
-        var current=installed(app.e,profile);
-        var body=new JPanel();
-        body.setLayout(new BoxLayout(body,BoxLayout.Y_AXIS));
-        for(int section=0;section<3;section++){
-            if(section==2&&!profile.hud())break;
-            body.add(new JLabel(switch(section){
-                case 1 -> "Additional performance mods";
-                case 2 -> "Experimental • select individually and test one at a time";
-                default -> "Standard performance mods";
-            }));
-            for(var m:app.e.catalog){
-                String name=names.get(m.slug());
-                if(name==null||(added(m)&&!profile.hud())||section!=(experimental(m)?2:tips.containsKey(m.slug())?1:0))continue;
-                var item=current.get(m);
-                var box=new JCheckBox(name,item!=null&&item.on());
-                if(box.isSelected()){box.setEnabled(false);box.setText(name+"  ·  Enabled");}
-                String hint=m.slug().equals("badoptimizations")?PVP_WARNING.strip():tips.get(m.slug());
-                checks.put(m,box);body.add(box);
-                if(hint!=null){
-                    var label=new JLabel(hint);
-                    label.setBorder(BorderFactory.createEmptyBorder(0,24,6,0));
-                    label.setFont(label.getFont().deriveFont(12f));
-                    body.add(label);
-                }
+    /**
+     * The "Choose mods" list, in the Preset options style: the Optimal FPS mods first, everything else under Advanced.
+     * It only adds: mods that are already on are shown ticked and locked (Content turns them off), and the same rules as
+     * the preset page stop a pick that clashes with them or with another pick.
+     */
+    record Chooser(Rows body,Rows advanced,Map<Engine.Mod,JCheckBox> boxes,JButton all){
+        List<Engine.Mod> picks(){return boxes.entrySet().stream().filter(x->x.getValue().isEnabled()&&x.getValue().isSelected()).map(Map.Entry::getKey).toList();}
+    }
+    /** active: the slugs of every mod that is on now, hand-added ones included ({@link PresetCheck#active}). */
+    static Chooser chooser(Engine engine,Engine.Profile profile,Map<Engine.Mod,Content.Item> current,Set<String> active,Hardware.Info hw)throws java.io.IOException{
+        var body=new Rows();var advanced=new Rows();advanced.setBorder(null);
+        var boxes=new LinkedHashMap<Engine.Mod,JCheckBox>();var open=new LinkedHashMap<Engine.Mod,JCheckBox>();
+        var on=new HashSet<String>(active);
+        var sections=new ArrayList<String[]>();
+        if(profile.hud()){sections.addAll(List.of(SECTIONS));sections.add(new String[]{"features","Core and feature mods"});}
+        else sections.add(new String[]{"features","Performance mods"});
+        for(String[] section:sections){
+            var rows=new ArrayList<Engine.Mod>();
+            for(var m:engine.catalog){
+                if(!names.containsKey(m.slug())||added(m)&&!profile.hud())continue;
+                String place=profile.hud()&&FPS_MODS.contains(m.slug())?"fps":added(m)?m.group():"features";
+                if(place.equals(section[0]))rows.add(m);
+            }
+            if(rows.isEmpty())continue;
+            rows.sort(Comparator.comparing(m->names.get(m.slug())));
+            var target=profile.hud()&&!section[0].equals("fps")?advanced:body;
+            target.add(Vesper.label(section[1],14,true));
+            for(var m:rows){
+                var item=current.get(m);boolean enabled=item!=null&&item.on();
+                var box=new JCheckBox(names.get(m.slug())+(enabled?"  ·  On":""),enabled);
+                box.setToolTipText(profile.hud()?tip(engine,m):m.slug().equals("badoptimizations")?PVP_WARNING.strip():tips.get(m.slug()));
+                box.setEnabled(!enabled);
+                boxes.put(m,box);target.add(box);
+                if(enabled)on.add(m.slug());else open.put(m,box);
             }
         }
-        var all=new JButton("Enable all standard and additional mods");
-        all.addActionListener(e->enableStandard(checks));
-        var scroll=scroll(body,app.getWidth(),app.getHeight());
+        if(profile.hud()){
+            // The metadata rules are for the pinned 1.21.11 files. Core mods count only while they are really on.
+            var backend=RenderBackend.read(profile);
+            var loaded=engine.catalog.stream().filter(m->!m.group().equals("core")||on.contains(m.slug())).toList();
+            PresetOptions.wire(new PresetOptions.Context(loaded,backend,RenderBackend.reasons(engine.catalog),hw,Set.copyOf(on)),()->backend,open,Map.of());
+        }
+        var all=Look.button(profile.hud()?"Pick the Optimal FPS mods":"Pick all",false);
+        all.setToolTipText(profile.hud()?"Ticks every Optimal FPS mod that fits this profile. Your other picks stay.":"Ticks every mod in this list.");
+        all.addActionListener(e->{
+            if(!profile.hud()){enableStandard(boxes);return;}
+            open.forEach((m,box)->{if(box.isEnabled()&&(FPS_MODS.contains(m.slug())||GpuRenderer.autoEnable(m.slug(),Preset.OPTIMAL,hw)))box.setSelected(true);});
+        });
+        return new Chooser(body,advanced,boxes,all);
+    }
+    static void open(Vesper app,Engine.Profile profile)throws Exception{
+        if(!app.editable(profile))return;
+        var chooser=chooser(app.e,profile,installed(app.e,profile),profile.hud()?PresetCheck.read(app.e,profile).active:Set.of(),Hardware.now());
         var render=new JCheckBox(GpuRenderer.RENDER_LABEL,GpuRenderer.renderOn(profile));
         String last=GpuRenderer.lastCheck(profile);
-        render.setToolTipText("<html><body style='width:320px'>Vesper's own GPU renderer, off by default. Milestone 1 checks what your GPU supports and changes nothing you see. If a launch with it on fails, Vesper turns it off and Sodium's renderer takes over."+(last==null?"":"<br><br>"+last)+"</body></html>");
-        render.setVisible(profile.hud());
+        render.setToolTipText("Off by default. Checks what your GPU supports; if a launch with it fails, Vesper turns it off."+(last==null?"":" "+last));
         // Vesper Render's individual optimizations: each maps to a switch the companion mod reads at startup.
         var f3=new JComboBox<String>(new String[]{"Every 250 ms (default)","Every 100 ms","Every 500 ms","Every second","Off (every frame)"});
         f3.setSelectedIndex(Arrays.asList(GpuRenderer.F3_CHOICES).indexOf(GpuRenderer.f3Interval(profile)));
         f3.setToolTipText("How often slow F3 lines (chunk stats, light, biome, memory) are recomputed. Coordinates, FPS and the targeted block stay live every frame.");
         var particles=new JCheckBox("Experiment: skip particles in chunk sections Sodium has hidden (no gain measured yet)",GpuRenderer.particleCulling(profile));
         particles.setToolTipText("Off by default: in our tests it skipped almost no particles, because Sodium only hides whole sections far from you.");
-        var f3Row=new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT,0,0));f3Row.setOpaque(false);f3Row.add(new JLabel("F3 slow lines refresh:  "));f3Row.add(f3);
-        var options=new JPanel();options.setOpaque(false);options.setLayout(new BoxLayout(options,BoxLayout.Y_AXIS));
-        options.setBorder(BorderFactory.createEmptyBorder(0,24,0,0));options.add(particles);options.add(f3Row);
         Runnable sync=()->{particles.setEnabled(render.isSelected());f3.setEnabled(render.isSelected());};
-        render.addActionListener(e->sync.run());sync.run();options.setVisible(profile.hud());
-        if(JOptionPane.showConfirmDialog(app,new Object[]{"Choose mods to enable in "+profile.name()+". Disable existing mods under Content.",all,scroll,render,options},
-                "Performance mods",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return;
+        render.addActionListener(e->sync.run());sync.run();
+        if(profile.hud()){
+            chooser.advanced().add(Vesper.label("Vesper Render",14,true));
+            chooser.advanced().add(render);chooser.advanced().add(particles);
+            chooser.advanced().add(Setting.row("F3 slow lines refresh","How often slow F3 lines (chunk stats, light, biome, memory) are recomputed.",f3));
+            drawer(chooser.body(),chooser.advanced(),render.isSelected());
+        }
+        var actions=Vesper.row();actions.add(chooser.all());
+        var count=Vesper.label("",13,true);
+        Runnable update=()->{int n=chooser.picks().size();count.setText(n==0?"Nothing new picked yet":n==1?"1 mod to turn on":n+" mods to turn on");};
+        chooser.boxes().values().forEach(b->b.addItemListener(e->update.run()));update.run();
+        while(true){
+            if(JOptionPane.showConfirmDialog(app,new Object[]{profile.name()+" · "+profile.loader()+" "+profile.version(),
+                    Vesper.label("Tick what you want to add. Mods that are already on are turned off under Content.",12,false),actions,count,
+                    scroll(chooser.body(),app.getWidth(),app.getHeight())},"Choose mods",JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)!=JOptionPane.OK_OPTION)return;
+            // "Review options" comes back here with the picks still ticked.
+            if(chooser.picks().isEmpty()||PerformanceWarnings.confirmAdd(app.e,profile,chooser.picks()))break;
+        }
         if(profile.hud()&&render.isSelected()!=GpuRenderer.renderOn(profile))GpuRenderer.setRender(profile,render.isSelected());
         if(profile.hud())GpuRenderer.setOptions(profile,GpuRenderer.F3_CHOICES[Math.max(0,f3.getSelectedIndex())],particles.isSelected());
-        var picks=checks.entrySet().stream().filter(x->x.getValue().isEnabled()&&x.getValue().isSelected()).map(Map.Entry::getKey).toList();
-        install(app,profile,picks);
+        install(app,profile,chooser.picks(),0);
     }
     static void install(Vesper app,Engine.Profile profile,List<Engine.Mod> picks){
         try{if(PerformanceWarnings.confirmAdd(app.e,profile,picks))install(app,profile,picks,0);}

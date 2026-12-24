@@ -55,6 +55,8 @@ echo "Built $out ($(jar tf "$out" | wc -l) entries)"
 mkdir -p "$work/tests"
 javac -proc:none --release 21 -nowarn -cp "$out$sep$cache/libs/*" -d "$work/tests" "$base/hud/tests/FitCheck.java"
 java -cp "$work/tests$sep$out$sep$cache/libs/*" vesper.cosmetics.FitCheck
+javac -proc:none --release 21 -nowarn -cp "$out$sep$cache/libs/*" -d "$work/tests" "$base/hud/tests/WardrobePrefsCheck.java"
+java -cp "$work/tests$sep$out$sep$cache/libs/*" vesper.cosmetics.WardrobePrefsCheck
 for t in "$base"/hud/tests/*Test.java; do
   n=$(basename "$t" .java)
   javac -proc:none --release 21 -nowarn -cp "$out$sep$cache/libs/*" -d "$work/tests" "$t"

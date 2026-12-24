@@ -474,11 +474,19 @@ public final class Vesper extends JFrame {
                 for(File f:chooser.getSelectedFiles())try{for(Path src:e.importSources(f.toPath()))try{e.importMod(p,src);imported++;}catch(Exception ex){errors.add(message(ex));}}catch(Exception ex){errors.add(message(ex));}
                 status.setText("Imported "+imported+" mod JARs.");refresh();if(!errors.isEmpty())throw new IOException(String.join("\n",errors));}return;}
         if(!editable(p))return;
-        var groups=e.extras(p);var pane=new Rows();
+        // Undo an interrupted backend trial first, or the page shows its temporary backend and the next Play reverts what is saved here.
+        String undone=BackendTrial.recover(p);if(undone!=null)status.setText(undone);
+        // Vesper 2.2 layout: presets with the one for this computer marked Recommended, the backend and
+        // a few features on the simple page; every individual mod and niche feature under Advanced;
+        // libraries and backend optimizations managed by PresetOptions with no box of their own.
+        var groups=e.extras(p);var pane=new Rows();var advanced=new Rows();advanced.setBorder(null);
         var additions=new LinkedHashMap<Engine.Mod,JCheckBox>();
         var installed=PerformanceChoices.installed(e,p);
         var original=RenderBackend.read(p);
-        var backend=new JComboBox<>(new String[]{"OpenGL (Sodium)","VulkanMod (beta)"});
+        var hw=Hardware.now();
+        var advice=PresetOptions.recommend(hw);
+        var backend=new JComboBox<>(new String[]{"OpenGL (Sodium)"+(advice.backend()==RenderBackend.OPENGL?" · Recommended":""),
+            "VulkanMod (beta)"+(advice.backend()==RenderBackend.VULKAN?" · Recommended":"")});
         backend.setSelectedIndex(original.ordinal());
         // Only what this profile would actually lose, not every OpenGL-only mod in the catalog.
         var blocked=RenderBackend.reasons(e.catalog);var unavailable=new LinkedHashMap<String,String>();
@@ -499,37 +507,49 @@ public final class Vesper extends JFrame {
             };
             backend.addActionListener(ev->explain.run());explain.run();
         }
-        PerformanceChoices.presetRows(e,p,pane,installed,additions);
-        pane.add(label("Preset features",15,true));
+        // Every feature group keeps a box, so presets and saving see them all; AUTO ones are never shown.
         var toggles=new LinkedHashMap<String,JCheckBox>();
-        String[][] options={{"extra-render","Better Block Entities + BadOptimizations (some PvP servers may ban you)"},{"threadtweak","ThreadTweak • thread scheduling"},{"zoom","Zoomify • adjustable in-game zoom"},{"oneclient","Extended performance set • Debugify, VMP, Particle Core, ZFastNoise and more"},{"terrain","Distant terrain • Voxy + LOD Server Support"},{"maps","Xaero’s world map and minimap (SMP) • costs about 40% of FPS in Vesper’s tests"},{"voxy-extra","Voxy Extra settings (also enables distant terrain)"},{"iris","Iris shader support • costs FPS even without a shader pack"},{"essential","Essential social features"},{"krypton","Krypton networking"},{"fast-ip-ping","Fast IP Ping"},{"fadeless","Fadeless transitions"},{"c2me-fabric","C2ME parallel chunk processing"}};
-        for(var item:options){if(e.catalog.stream().noneMatch(m->m.group().equals(item[0])))continue;var cb=new JCheckBox(item[1],groups.contains(item[0]));toggles.put(item[0],cb);pane.add(cb);}
+        for(var t:PresetOptions.TOGGLES){
+            if(e.catalog.stream().noneMatch(m->m.group().equals(t.group())))continue;
+            toggles.put(t.group(),new JCheckBox(t.label(),groups.contains(t.group())));
+        }
         var ping=e.catalog.stream().filter(m->m.slug().equals("fast-ip-ping")).findFirst().orElseThrow();
         var pingItem=installed.get(ping);
         var pingBox=toggles.get("fast-ip-ping");
-        if(pingItem!=null)pingBox.setSelected(pingItem.on());
-        var enablePerformance=button("Turn on all standard options",false);
-        enablePerformance.addActionListener(ev->{PerformanceChoices.enableStandard(additions);toggles.get("extra-render").setSelected(false);for(String group:List.of("krypton","fast-ip-ping")){
-            var box=toggles.get(group);if(box!=null)box.setSelected(true);
-        }});
-        var scroll=PerformanceChoices.scroll(pane,getWidth(),getHeight());
+        if(pingItem!=null&&pingBox!=null)pingBox.setSelected(pingItem.on());
+        pane.add(label("Features",15,true));
+        for(var t:PresetOptions.TOGGLES)if(t.tier()==PresetOptions.Tier.BASIC&&toggles.get(t.group()) instanceof JCheckBox box)pane.add(box);
         pane.add(label("Maps and far players depend on server rules and support.",12,false));
+        if(p.hud()){
+            var managed=label("",12,false);PresetOptions.bindSummary(managed,e.catalog,toggles);
+            managed.setBorder(BorderFactory.createEmptyBorder(10,4,4,0));pane.add(managed);
+        }
+        PerformanceChoices.presetSections(e,p,advanced,installed,additions);
+        advanced.add(label("Advanced features",14,true));
+        for(var t:PresetOptions.TOGGLES)if(t.tier()==PresetOptions.Tier.ADVANCED&&toggles.get(t.group()) instanceof JCheckBox box)advanced.add(box);
         boolean tuned=p.hud()&&Files.isDirectory(RenderCompatibility.backup(p));
         var tune=new JCheckBox("Tune rendering",tuned);
+        if(p.hud()){
+            tune.setToolTipText(tuned?"Uncheck to restore saved FPSFlow and Exordium settings, replacing later edits.":
+                "Reduce overlapping HUD and entity effects. Original settings are backed up.");
+            advanced.add(tune);
+        }
+        // Earlier selections: anything outside the recommended set opens Advanced; clashes are listed, never dropped.
+        var state=Engine.read(Content.stateFile(p));
+        var rules=new PresetOptions.Context(PresetOptions.loaded(e.catalog,state),original,blocked,hw);
+        var migration=PresetOptions.migrate(rules,PresetOptions.picked(additions),PresetOptions.ticked(toggles));
+        var showAdvanced=PerformanceChoices.drawer(pane,advanced,migration.openAdvanced());
+        var refreshRules=PresetOptions.wire(rules,()->RenderBackend.values()[backend.getSelectedIndex()],additions,toggles);
+        backend.addActionListener(ev->refreshRules.run());
+        var scroll=PerformanceChoices.scroll(pane,getWidth(),getHeight());
         var controls=new ArrayList<Object>();
         controls.add(p.name()+" · "+p.loader()+" "+p.version());
-        if(p.hud()){
-            controls.add(tune);
-            controls.add(label(tuned?"Uncheck to restore saved FPSFlow and Exordium settings, replacing later edits.":
-                "Reduce overlapping HUD and entity effects. Original settings are backed up.",12,false));
-        }
         var check=p.hud()?PresetCheck.read(e,p):new PresetCheck();
-        var optimal=PerformanceChoices.presetButton(additions,toggles,PerformanceChoices.Preset.OPTIMAL);
-        var distant=PerformanceChoices.presetButton(additions,toggles,PerformanceChoices.Preset.DISTANT);
-        var competitive=PerformanceChoices.presetButton(additions,toggles,PerformanceChoices.Preset.COMPETITIVE);
+        var optimal=PerformanceChoices.presetButton(additions,toggles,PerformanceChoices.Preset.OPTIMAL,advice.preset()==PerformanceChoices.Preset.OPTIMAL);
+        var distant=PerformanceChoices.presetButton(additions,toggles,PerformanceChoices.Preset.DISTANT,advice.preset()==PerformanceChoices.Preset.DISTANT);
+        var competitive=PerformanceChoices.presetButton(additions,toggles,PerformanceChoices.Preset.COMPETITIVE,advice.preset()==PerformanceChoices.Preset.COMPETITIVE);
         var presets=List.of(optimal,distant,competitive);
         if(p.hud()&&presetChoice!=null){var chosen=presetChoice;presetChoice=null;SwingUtilities.invokeLater(()->presets.get(chosen.ordinal()).doClick());}
-        var state=Engine.read(Content.stateFile(p));
         if(p.hud()){
             var actions=new JPanel(new GridLayout(1,2,8,0));actions.setOpaque(false);
             actions.setLayout(new BorderLayout(8,0));
@@ -539,26 +559,35 @@ public final class Vesper extends JFrame {
                 button.addActionListener(ev->scroll.getVerticalScrollBar().setValue(0));
             }
             actions.add(presetButtons);actions.add(PerformanceChoices.undoButton(optimal,distant,competitive),BorderLayout.EAST);
-            var hw=Hardware.now();
             if(hw!=null)controls.add(label("This computer: "+hw.tierName()+" · "+(hw.bestGpu()==null?"graphics not detected":hw.bestGpu().label())+" · "+hw.ramGb()+" GB · "+hw.cores()+" threads",12,false));
             controls.add(actions);
+            controls.add(label("<html><body style='width:480px'>"+advice.summary()+"</body></html>",12,false));
+            if(migration.note() instanceof String note)controls.add(label("<html><body style='width:480px'>"+note+"</body></html>",12,false));
             var count=label("",13,true);
             Runnable updateCount=()->count.setText(PerformanceChoices.selectionCount(additions));
             additions.values().forEach(box->box.addItemListener(ev->updateCount.run()));
             updateCount.run();controls.add(count);
             controls.add(PerformanceWarnings.live(e,additions,toggles,state,check));
         }
-        controls.add(enablePerformance);controls.add(scroll);
-        do{
+        controls.add(scroll);
+        while(true){
             if(JOptionPane.showConfirmDialog(this,controls.toArray(),
                     "Preset options",JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)!=0)return;
-        }while(!PerformanceWarnings.confirm(this,check.preset(PerformanceWarnings.selection(e,additions,toggles,state))));
-        var selected=new HashSet<String>(groups);selected.removeAll(toggles.keySet());toggles.forEach((k,v)->{if(v.isSelected())selected.add(k);});
-        if(pingItem!=null){
+            // Clashing picks can't be saved, earlier selections included; the other notes stay advice.
+            var clashes=PresetOptions.unresolved(rules,RenderBackend.values()[backend.getSelectedIndex()],additions,toggles,check);
+            if(!clashes.isEmpty()){
+                PerformanceWarnings.mustResolve(this,"These picks clash. Untick all but one of each, then press OK again.",clashes);
+                showAdvanced.run();
+                continue;
+            }
+            if(PerformanceWarnings.confirm(this,check.preset(PerformanceWarnings.selection(e,additions,toggles,state))))break;
+        }
+        var shown=new LinkedHashMap<String,Boolean>();toggles.forEach((k,v)->shown.put(k,v.isSelected()));
+        var selected=PresetOptions.mergeGroups(groups,shown);
+        if(pingItem!=null&&pingBox!=null){
             if(!pingItem.preset())selected.remove("fast-ip-ping");
             if(pingBox.isSelected()!=pingItem.on())Content.change(p,pingItem,pingBox.isSelected(),false);
         }
-        if(selected.contains("voxy-extra"))selected.add("terrain");
         JButton applied=null;for(var b:presets)if(Boolean.TRUE.equals(b.getClientProperty("fpsApplied")))applied=b;
         var preset=applied==null?null:(PerformanceChoices.Preset)applied.getClientProperty("preset");
         var point=RestorePoints.create(p,"Before "+(preset==null?"Preset options":preset.label));
@@ -692,6 +721,7 @@ public final class Vesper extends JFrame {
     record Watch(Map<String,String> bench,java.util.function.Consumer<Process> exited,java.util.function.Consumer<String> failed){}
     void runGame(Engine.Profile p,boolean demo,String server,Watch watch)throws Exception{
         if(p==null||busy){if(watch!=null)watch.failed().accept("The launcher is busy.");return;}
+        if(watch==null){String undone=BackendTrial.recover(p);if(undone!=null)status.setText(undone);} // a trial the launcher was closed during
         if(server!=null&&!Game.validServer(server))throw new IllegalArgumentException("That server address can't be joined from here.");
         if(running.containsKey(p.dir())&&running.get(p.dir()).isAlive()){status.setText("Minecraft is already running for this profile.");if(watch!=null)watch.failed().accept("Minecraft is already running for this profile.");return;}
         if(!demo&&!Files.exists(accounts.vault())&&accounts.client().isBlank()){accountSetup();if(accounts.client().isBlank()){if(watch!=null)watch.failed().accept("Sign in first.");return;}}
@@ -704,7 +734,12 @@ public final class Vesper extends JFrame {
                 updates.accept("Preparing "+p.name()+"…");if(!demo)accountSetting("player",user.name());
                 e.prepare(p,updates);Compatibility.check(e,p,updates);
                 proc=new Game(e.base,p).join(demo?null:server).bench(watch==null?Map.of():watch.bench()).launch(p,user,ram,updates);
-            }catch(Exception x){if(watch!=null)SwingUtilities.invokeLater(()->watch.failed().accept(message(x)));throw x;}
+            }catch(Exception x){
+                // A watched launch (backend trial) has one terminal error path: report to the trial, no retry dialogs.
+                if(watch==null)throw x;
+                SwingUtilities.invokeLater(()->watch.failed().accept(message(x)));
+                return "Backend test stopped: "+message(x);
+            }
             try { GamePresence.register(e.base,proc); } catch(Exception ex){updates.accept("Discord activity: "+message(ex));}
             SwingUtilities.invokeLater(()->{
                 running.put(p.dir(),proc);

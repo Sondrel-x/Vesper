@@ -8,7 +8,7 @@ class BackendTrialTest {
     static List<BenchmarkAdvisor.Row> runs(String b,double[][] v){
         var out=new ArrayList<BenchmarkAdvisor.Row>();for(var x:v)out.add(row(b,x[0],x[1],x[2],x[3]));return out;
     }
-    public static void main(String[] args){
+    public static void main(String[] args)throws Exception{
         // Plan: one warm-up, then three runs per backend, interleaved so drift hits both.
         var plan=BackendTrial.plan();
         assert plan.size()==7&&plan.get(0).warmup()&&plan.stream().filter(BackendTrial.Step::warmup).count()==1;
@@ -18,6 +18,8 @@ class BackendTrialTest {
         for(var s:plan)BackendTrial.props("abc",s).forEach((k,v)->{assert Game.validBench(k,v):k+"="+v;});
         assert !BackendTrial.label("abc",plan.get(0)).equals(BackendTrial.label("abc",plan.get(1)));
         assert BackendTrial.label("abc",plan.get(1)).equals(BackendTrial.label("abc",plan.get(2))); // same label, backend column differs
+        assert BackendTrial.props("abc12",plan.get(1)).get("vesper.bench.join").equals("vesper-backend-trial-abc12");
+        assert "vesper-backend-trial-abc12".matches("vesper-backend-trial-[a-z0-9]{4,16}")&&!"vesper-backend-trial-../x".matches("vesper-backend-trial-[a-z0-9]{4,16}");
         assert !Game.validBench("java.home","x")&&!Game.validBench("vesper.bench.label","a b")&&!Game.validBench("vesper.bench.x","-Dfoo=1;rm");
 
         var gl=runs("opengl",new double[][]{{540,220,135,1.1},{548,224,138,1.1},{552,219,133,1.2}});
@@ -47,6 +49,31 @@ class BackendTrialTest {
         assert v.best()==RenderBackend.OPENGL&&v.clear()&&v.headline().contains("did not finish"):v;
         v=BackendTrial.decide(gl,vk.subList(0,2),null);
         assert !v.clear():v;
+        // Ownership: only this trial's tokened world is deleted; user worlds and untokened folders stay.
+        var dir=java.nio.file.Files.createTempDirectory("trial").toRealPath();
+        new Engine(dir);
+        var prof=new Engine.Profile(dir,"Test","FPS Boost",Engine.MC,"Fabric");
+        var saves=prof.game().resolve("saves");java.nio.file.Files.createDirectories(saves);
+        var mine=saves.resolve(BackendTrial.worldName("abcd1"));java.nio.file.Files.createDirectories(mine.resolve("region"));
+        var user=saves.resolve("My World");java.nio.file.Files.createDirectories(user);
+        assert BackendTrial.owned(prof,"abcd1")==null; // no token yet: never deleted
+        java.nio.file.Files.writeString(mine.resolve(BackendTrial.TOKEN),"other");
+        assert BackendTrial.owned(prof,"abcd1")==null; // wrong token
+        java.nio.file.Files.writeString(mine.resolve(BackendTrial.TOKEN),"abcd1");
+        assert BackendTrial.owned(prof,"abcd1")!=null&&BackendTrial.owned(prof,"../x")==null;
+        // Recovery after a closed launcher: backend restored, world removed, record cleared.
+        RenderBackend.write(prof,RenderBackend.VULKAN);
+        var settings=ProfileUpgrade.settings(prof.dir(),"vesper.properties");
+        var props=Engine.read(settings);props.setProperty(BackendTrial.REC_ID,"abcd1");props.setProperty(BackendTrial.REC_ORIGINAL,"opengl");Engine.save(settings,props);
+        assert BackendTrial.recover(prof)!=null;
+        assert RenderBackend.read(prof)==RenderBackend.OPENGL;
+        assert java.nio.file.Files.notExists(mine)&&java.nio.file.Files.isDirectory(user);
+        assert Engine.read(settings).getProperty(BackendTrial.REC_ID)==null&&BackendTrial.recover(prof)==null;
+        // A benchmark launch never quick-plays a stale world; a normal launch still does (the choice is used once).
+        Game.quickPlayWorld="My World";
+        assert Game.takeQuickPlayWorld(true)==null&&Game.quickPlayWorld==null;
+        Game.quickPlayWorld="My World";
+        assert "My World".equals(Game.takeQuickPlayWorld(false))&&Game.quickPlayWorld==null;
         System.out.println("BackendTrialTest passed");
     }
 }

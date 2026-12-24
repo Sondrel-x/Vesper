@@ -23,14 +23,14 @@ public final class Wardrobe {
     static String account(){return String.valueOf(class_310.method_1551().method_1548().method_44717());}
 
     // ------------------------------------------------------------------ current outfit
-    private static String cacheKey;private static Look cacheLook=Look.EMPTY;
+    private static String cachedAccount,cachedRaw,cachedStyle;private static Look cacheLook=Look.EMPTY;
     static Look selected(){
         String acct=account();
         String raw=prefs.getProperty("look");
-        String key=acct+"|"+raw+"|"+prefs.getProperty("style","");
-        if(!key.equals(cacheKey)){
-            cacheKey=key;
-            cacheLook=raw!=null?Look.parse(raw,acct):Look.legacy(prefs.getProperty("style","badge"),acct);
+        String style=prefs.getProperty("style");
+        if(!acct.equals(cachedAccount)||!Objects.equals(raw,cachedRaw)||!Objects.equals(style,cachedStyle)){
+            cacheLook=WardrobePrefs.current(prefs,acct);
+            cachedAccount=acct;cachedRaw=raw;cachedStyle=style;
         }
         return cacheLook;
     }
@@ -52,9 +52,7 @@ public final class Wardrobe {
     // ------------------------------------------------------------------ outfits, favourites, recents
     static String outfitName(int i){return prefs.getProperty("outfit."+i+".name","");}
     static Look outfit(int i){
-        String v=prefs.getProperty("outfit."+i+".look");
-        if(v==null&&i<3){String old=prefs.getProperty("look"+i);if(old!=null&&!old.isEmpty())return Look.legacy(old,account());}
-        return v==null?null:Look.parse(v,account());
+        return WardrobePrefs.saved(prefs,i,account());
     }
     static void saveOutfit(int i,String name,Look look){
         prefs.setProperty("outfit."+i+".name",name);prefs.setProperty("outfit."+i+".look",look.toString());
