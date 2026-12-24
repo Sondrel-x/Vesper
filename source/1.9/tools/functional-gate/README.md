@@ -26,7 +26,9 @@ in `~/.cache/vesper-dev/local-game/gate-<step>` with a copy of a benchmark world
 template. It stops only the process it started. The collector refuses to start
 while another Minecraft game runs (an unreadable Java command line counts as
 one), refuses worlds outside the template folder, and never empties a folder
-it did not make. A step over its time ends the run.
+it did not make. A step over its time ends the run. The shared GPU lock is held
+from before the first folder is emptied until the last evidence is copied, so a
+second collector or benchmark is refused or waits.
 
 Setups come from ../bench-matrix/lineups. The engine reporter is loaded even
 for controls, with the engine disabled for empty on lists. Otherwise only the
@@ -60,7 +62,10 @@ defaults with AutoRules.java, so update both together.
 Each step has a folder with latest.log, any crash-reports files and run.json
 (integer crashReports and exitCode, boolean booted). Conflict records booted
 false, cleanExit and the refusal code, only for an explicit incompatibility.
-Launched steps add vesper-engine.json and each shot as `<scene>.png`, matching
+Every launched step must also record problem null and worldReady true (driver),
+withinTime true and runner "exited" (time), and the same origin as vanilla
+(camera). A missing field fails, so whatever the collector calls INCOMPLETE
+cannot pass Gate.ps1. Launched steps add vesper-engine.json and each shot as `<scene>.png`, matching
 vanilla's size and with at least two visible colors. Standalone needs
 vesperterrain on with positive drawsSubmitted. Standalone and restart record
 savedSettings/savedProfile and loadedSettings/loadedProfile.

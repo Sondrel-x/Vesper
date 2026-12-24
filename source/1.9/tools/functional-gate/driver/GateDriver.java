@@ -204,7 +204,7 @@ public final class GateDriver {
     }
     private static String block(int dx, int y, int dz) { return (x+dx)+" "+y+" "+(z+dz); }
     private static String box(int ax, int ay, int az, int bx, int by, int bz) { return block(ax,ay,az)+" "+block(bx,by,bz); }
-    private static String at(int dx, int y, int dz) { return (x+dx)+".5 "+y+" "+(z+dz)+".5"; }
+    private static String at(int dx, int y, int dz) { return GateCoords.at(x+dx,y,z+dz); }
 
     // ---- commands ----
     private static void run(class_310 mc, String... list) {

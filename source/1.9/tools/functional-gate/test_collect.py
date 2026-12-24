@@ -1,6 +1,12 @@
 """py -m unittest test_collect   (starts no game and downloads nothing)"""
+import contextlib
 import hashlib
+import io
+import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -64,6 +70,99 @@ class CollectTest(unittest.TestCase):
             get("https://invalid.example/a.jar", jar, "0" * 128)
             get("https://invalid.example/b.jar", Path(tmp) / "b.jar")
             self.assertEqual(len(missing), 2)
+
+    @contextlib.contextmanager
+    def sandbox(self):
+        """Own lock files and folders, and a ready --run whose preflight already passed."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "hud.jar").write_bytes(b"hud")
+            argv = ["collect.py", "--run", "--out", str(tmp / "out"), "--hud", str(tmp / "hud.jar")]
+            with mock.patch.multiple(collect.run_local, LOCK=tmp / ".run.lock", GPU_LOCK=tmp / ".gpu.lock"), \
+                    mock.patch.multiple(collect, LOCAL=tmp, preflight=lambda *_: ([], tmp / "driver.jar", [])), \
+                    mock.patch("sys.argv", argv), contextlib.redirect_stdout(io.StringIO()):
+                yield tmp
+
+    @unittest.skipUnless(os.name == "nt", "the runner lock is Windows only")
+    def test_lock_covers_the_whole_collection(self):
+        take, release = collect.run_local.take_lock, collect.run_local.release_lock
+        with self.sandbox() as tmp:
+            def collection(*_):
+                collect.run_local.take_lock(1)       # what run_local does around each game: neither blocks nor releases
+                collect.run_local.release_lock()
+                with self.assertRaises(SystemExit):  # another collector
+                    take(0)
+                return []
+            with mock.patch.object(collect, "collect", side_effect=collection) as collected:
+                self.assertEqual(collect.main(), 0)
+            collected.assert_called_once()
+            self.assertIs(collect.run_local.take_lock, take)
+            self.assertIs(collect.run_local.release_lock, release)
+            self.assertFalse((tmp / ".run.lock").exists())
+            take(0)                                  # free again
+            release()
+
+    @unittest.skipUnless(os.name == "nt", "the runner lock is Windows only")
+    def test_lock_released_after_an_error(self):
+        with self.sandbox():
+            with self.assertRaises(ValueError), collect.exclusive(0):
+                raise ValueError
+            collect.run_local.take_lock(0)
+            collect.run_local.release_lock()
+
+    def test_busy_lock_leaves_folders_alone(self):
+        with self.sandbox() as tmp:
+            evidence = collect.fresh_folder("gate-vanilla") / "evidence"
+            evidence.write_text("other run")
+            with mock.patch.object(collect.run_local, "take_lock", side_effect=SystemExit("busy")), \
+                    mock.patch.object(collect, "collect") as collected:
+                self.assertEqual(collect.main(), 1)
+            collected.assert_not_called()
+            self.assertEqual(evidence.read_text(), "other run")
+            self.assertFalse((tmp / "out").exists())
+
+    def collected(self, **changes):
+        """collect() with every game step replaced by a good record, except for the given changes."""
+        def play(step, *_):
+            return {"booted": True, "exitCode": 0, "runner": "exited", "worldReady": True, "problem": None,
+                    "origin": "-3,12", "withinTime": True, "savedSettings": "a" * 64, **changes.get(step["name"], {})}
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.multiple(collect, play=play, refuse_if_playing=lambda *_: None,
+                                    probe_conflict=lambda *_: ({"booted": False}, "log")), \
+                mock.patch.object(collect.run_local, "ensure_no_test_instance"):
+            out, work = Path(tmp, "out"), Path(tmp, "work")
+            out.mkdir()
+            work.mkdir()
+            trouble = collect.collect(self.plan, out, None, None, None, work)
+            return trouble, {p.parent.name: json.loads(p.read_text(encoding="utf-8")) for p in out.glob("*/run.json")}
+
+    def test_good_steps(self):
+        trouble, records = self.collected()
+        self.assertEqual(trouble, [])
+        self.assertEqual(set(records), set(self.step))
+
+    def test_failures_are_reported_and_recorded(self):
+        for change in ({"problem": "screenshot not saved"}, {"worldReady": False}, {"runner": "timeout"},
+                       {"origin": "-4,12"}, {"origin": None}):
+            with self.subTest(change):
+                trouble, records = self.collected(sodium=change)
+                self.assertEqual(len(trouble), 1)
+                self.assertTrue(trouble[0].startswith("sodium: "))
+                self.assertLessEqual(change.items(), records["sodium"].items())   # Gate.ps1 reads it from here
+
+    def test_timeout_ends_the_run(self):
+        trouble, records = self.collected(sodium={"withinTime": False})
+        self.assertEqual(len(trouble), 1)
+        self.assertEqual(set(records), {"vanilla", "standalone", "sodium"})
+        self.assertFalse(records["sodium"]["withinTime"])
+
+    @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "needs a JDK")
+    def test_driver_coordinates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            collect.javac([collect.HERE / "driver" / n for n in ("GateCoords.java", "CoordsCheck.java")], Path(tmp), tmp)
+            done = subprocess.run(["java", "-cp", tmp, "vesper.gatedriver.CoordsCheck"], capture_output=True, text=True,
+                                  timeout=60)
+            self.assertEqual((done.returncode, done.stdout.strip()), (0, "PASS coordinates"), done.stderr)
 
 
 if __name__ == "__main__":

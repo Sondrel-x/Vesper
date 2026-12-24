@@ -32,7 +32,8 @@ try {
         @{booted=!$step.refusal;cleanExit=$true;refusal=$step.refusal;exitCode=0;crashReports=0
           savedSettings='a'*64;loadedSettings='a'*64;savedProfile='standalone';loadedProfile='standalone'
           renderer=if ($step.reuse) {'vanilla'} else {'GL'}
-          failedRenderer='GL';worldReady=$true} | ConvertTo-Json | Set-Content "$dir/run.json"
+          failedRenderer='GL';worldReady=$true
+          problem=$null;origin='-3,12';withinTime=$true;runner='exited'} | ConvertTo-Json | Set-Content "$dir/run.json"
         if ($step.refusal) { continue }
         $modules = @{extra=@{state='off'}}
         foreach ($id in $plan.modules) { $modules[$id]=@{state='off'} }
@@ -62,6 +63,33 @@ try {
         Assert-Gate ($lines[-1] -eq 1 -and $lines -contains "FAIL $($case[0]) modules") "missing $($case[1])"
         $whole | Set-Content $path
     }
+    # What the collector reports as INCOMPLETE must fail here on its own, with everything else in order.
+    foreach ($case in @('sodium','problem','screenshot not saved','driver'),@('vanilla','worldReady',$false,'driver'),
+        @('restart','problem','left the world','driver'),@('vulkanmod','withinTime',$false,'time'),
+        @('sodium-engine','runner','timeout','time'),@('standalone','origin','-4,12','camera'),
+        @('restart','origin',$null,'camera')) {
+        $path = "$root/$($case[0])/run.json"
+        $whole = Get-Content -Raw -LiteralPath $path
+        foreach ($change in 'set','remove') {
+            $run = $whole | ConvertFrom-Json
+            if ($change -eq 'set') { $run.($case[1]) = $case[2] }
+            else { $run.psobject.Properties.Remove($case[1]) }
+            $run | ConvertTo-Json | Set-Content $path
+            $lines = @(Invoke-GateEvaluation $root)
+            Assert-Gate ($lines[-1] -eq 1 -and @($lines -match '^FAIL').Count -eq 1 -and
+                $lines -contains "FAIL $($case[0]) $($case[3])") "$change $($case[0]) $($case[1])"
+        }
+        $whole | Set-Content $path
+    }
+    # Without vanilla's camera there is nothing to compare with.
+    $path = "$root/vanilla/run.json"
+    $whole = Get-Content -Raw -LiteralPath $path
+    $run = $whole | ConvertFrom-Json
+    $run.origin = $null
+    $run | ConvertTo-Json | Set-Content $path
+    $lines = @(Invoke-GateEvaluation $root)
+    Assert-Gate ($lines[-1] -eq 1 -and @($lines -match '^FAIL \S+ camera$').Count -eq 8) 'missing vanilla camera'
+    $whole | Set-Content $path
     $img.SetPixel(0,1,[Drawing.Color]::Red)
     $img.Save("$root/standalone/hud.png",[Drawing.Imaging.ImageFormat]::Png)
     $lines = @(Invoke-GateEvaluation $root)
@@ -90,7 +118,8 @@ try {
     Assert-ExitCode 1
     $lines = @(Invoke-GateEvaluation $root)
     foreach ($failure in 'standalone renderer','boost-engine profile','sodium-engine modules','restart fallback',
-        'vanilla profile','vanilla no crash report','sodium entities','vulkanmod hud','vulkanmod-engine boot') {
+        'vanilla profile','vanilla no crash report','sodium entities','vulkanmod hud','vulkanmod-engine boot',
+        'vulkanmod-engine driver','vulkanmod-engine time','vulkanmod-engine camera') {
         Assert-Gate ($lines -contains "FAIL $failure") $failure
     }
     'Mixin apply failed' | Set-Content "$root/sodium/latest.log"

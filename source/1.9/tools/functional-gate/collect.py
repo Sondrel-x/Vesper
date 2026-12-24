@@ -113,8 +113,23 @@ def refuse_if_playing(*_):
         raise Refused("a game is already running: " + ", ".join(found))
 
 
+@contextlib.contextmanager
+def exclusive(wait=5):
+    """Hold the shared GPU lock from the first folder cleanup to the last copied evidence. run_local takes the same
+    lock for every game it starts, and a second handle would block on ours, so its own calls do nothing meanwhile."""
+    take, release = run_local.take_lock, run_local.release_lock
+    take(wait)
+    run_local.take_lock, run_local.release_lock = lambda *_: None, lambda: None
+    try:
+        yield
+    finally:
+        run_local.take_lock, run_local.release_lock = take, release
+        release()
+
+
 def fresh_folder(name):
-    """Empty one of this tool's own sandboxes. Anything without the marker, or behind a link, is left alone."""
+    """Empty one of this tool's own sandboxes. Anything without the marker, or behind a link, is left alone.
+    Call it only inside exclusive(): another collector may be using the folder."""
     path = LOCAL / name
     if path.exists():
         if path.resolve() != LOCAL.resolve() / name or not (path / MARKER).is_file():
@@ -335,7 +350,7 @@ def play(step, plan, out, world, hud, driver):
     setup_file = out / "setup.json"
     setup_file.write_text(json.dumps(setup, indent=1), encoding="utf-8")
     argv = ["run_local.py", "--setup-file", str(setup_file), "--world", str(world), "--hud", str(hud),
-            "--mod-jar", str(driver), "--label", "gate-" + step["name"], "--lock-wait", "5",
+            "--mod-jar", str(driver), "--label", "gate-" + step["name"],
             "--seconds", str(plan["timeoutSeconds"] - SHUTDOWN), "--freeze", "60"]
     for slug in exclude:
         argv += ["--exclude", slug]
@@ -353,7 +368,7 @@ def play(step, plan, out, world, hud, driver):
         finally:
             sys.argv = before
     elapsed = time.monotonic() - clock
-    ended = re.search(r"^Status .*, exit code (-?\d+) after", (out / "runner.log").read_text(encoding="utf-8"), re.M)
+    ended = re.search(r"^Status (.*), exit code (-?\d+) after",(out / "runner.log").read_text(encoding="utf-8"), re.M)
     state = read_json(run / "vesper-gate.json", started)
     keep(run / "logs/latest.log", out / "latest.log", started)
     keep(run / "vesper-engine.json", out / "vesper-engine.json", started)
@@ -362,7 +377,8 @@ def play(step, plan, out, world, hud, driver):
     for shot in ([] if step.get("reuse") else plan["shots"]):
         keep(run / "screenshots" / f"gate-{shot}.png", out / f"{shot}.png", started)
     profile = (read_json(run / "vesper-engine.json", started).get("environment") or {}).get("profile")
-    record = {"booted": state.get("joined") is True, "exitCode": int(ended.group(1)) if ended else None,
+    record = {"booted": state.get("joined") is True, "exitCode": int(ended.group(2)) if ended else None,
+              "runner": ended.group(1) if ended else None,   # "exited", or why run_local closed the game
               "crashReports": len(crashes), "worldReady": state.get("worldReady") is True,
               "savedSettings": state.get("savedSettings"), "savedProfile": profile,
               "loadedSettings": state.get("loadedSettings"), "loadedProfile": profile,
@@ -391,9 +407,11 @@ def collect(plan, out, world, hud, driver, work):
                 continue
             refuse_if_playing()
             record = play(step, plan, target, world, hud, driver)
-            if record["problem"] or not record["booted"] or record["exitCode"] != 0:
-                trouble.append(f"{name}: {record['problem'] or 'did not join and close cleanly, see runner.log'}")
-            elif record["origin"] != done.get("vanilla", record).get("origin"):
+            # Gate.ps1 fails a step for each of these too, so it cannot approve what is reported here.
+            if (record["problem"] or not record["booted"] or not record["worldReady"] or record["exitCode"] != 0
+                    or record["runner"] != "exited"):
+                trouble.append(f"{name}: {record['problem'] or 'did not finish and close cleanly, see runner.log'}")
+            elif not record["origin"] or record["origin"] != done.get("vanilla", record)["origin"]:
                 trouble.append(f"{name}: camera position differs from vanilla, its images are not comparable")
         (target / "run.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
         done[name] = record
@@ -437,11 +455,14 @@ def main():
             if not a.run:
                 print("Ready. Dry-run only, no game was started.")
                 return 0
-            out.mkdir(parents=True)
-            head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=HERE, capture_output=True, text=True).stdout.strip()
-            (out / "manifest.json").write_text(json.dumps(
-                {"commit": head, "hud": sha256(a.hud), "world": a.world.name, "checks": notes}, indent=1), encoding="utf-8")
-            trouble = collect(plan, out, a.world, a.hud, driver, work)
+            with exclusive():
+                if out.exists():
+                    raise Refused(f"evidence folder already exists: {out}")
+                out.mkdir(parents=True)
+                head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=HERE, capture_output=True, text=True).stdout.strip()
+                (out / "manifest.json").write_text(json.dumps(
+                    {"commit": head, "hud": sha256(a.hud), "world": a.world.name, "checks": notes}, indent=1), encoding="utf-8")
+                trouble = collect(plan, out, a.world, a.hud, driver, work)
     except (Refused, SystemExit) as exc:
         print("Refused:", exc)
         return 1
