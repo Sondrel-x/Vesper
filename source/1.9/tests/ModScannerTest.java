@@ -50,6 +50,7 @@ class ModScannerTest {
         Path root=Files.createTempDirectory("vesper-modscan");
         try{
             duplicateSodium(root);
+            replacedDependency(root);
             lithiumAndFabricApi(root);
             sodiumAndVulkan(root);
             missingDependencies(root);
@@ -167,6 +168,38 @@ class ModScannerTest {
         check(ModManager.restoreMissingCopies(q,controls,chosen)&&Content.active(controls,PINNED),"missing replacement restores preset");
         ModActions.undo(q,r.manifest());
         check(!Engine.read(Content.stateFile(q)).containsKey("mods/"+PINNED),"undo switches it back on");
+    }
+
+    /** Iris is on and needs Sodium; the preset's Sodium is off in favour of the player's copy. Only a live copy will do. */
+    static void replacedDependency(Path root)throws Exception{
+        var engine=new Engine(root.resolve("replaced-engine"));
+        // Fabric 1.21.11 leaves a switched-off jar in mods, the other profile moves it to disabled-mods.
+        for(String version:List.of(Engine.MC,"1.20.1")){
+            var p=new Engine.Profile(root.resolve("replaced-"+version),"Fixture replaced","FPS Boost",version,"Fabric");
+            put(mods(p),"my-sodium.jar",mod("sodium","0.8.10",""));
+            var settings=new Properties();settings.setProperty("extras","iris");Engine.save(ProfileUpgrade.settings(p.dir(),"vesper.properties"),settings);
+            var state=new Properties();state.setProperty("mods/"+PINNED,ModActions.RESOLVER_OFF);Engine.save(Content.stateFile(p),state);
+            var chosen=engine.chosen(p,engine.extras(p));
+            var iris=chosen.stream().filter(m->m.slug().equals("iris")).findFirst().orElseThrow();
+            check(iris.deps().contains("AANobbMI")&&chosen.stream().anyMatch(m->m.file().equals(PINNED)),"fixture: Iris needs the preset's Sodium");
+            engine.checkDependencies(p,Engine.read(Content.stateFile(p)),chosen);
+
+            var own=new Content.Item("mods","my-sodium.jar",true,true,false);
+            Content.change(p,own,false,false);
+            check(Files.exists((p.hud()?mods(p):parked(p)).resolve("my-sodium.jar")),version+": storage mode");
+            // The whole launch step: it must stop here, before anything is downloaded.
+            String said="";
+            try{engine.prepare(p,s->{});}catch(IOException ex){said=String.valueOf(ex.getMessage());}
+            check(said.contains(" needs "+PINNED),version+": a dependent without a live Sodium is refused: "+said);
+            check(ModActions.RESOLVER_OFF.equals(Engine.read(Content.stateFile(p)).getProperty("mods/"+PINNED)),version+": the player's off is still kept");
+
+            // Turning the dependents off as well, or the player's copy back on, settles it.
+            var off=Engine.read(Content.stateFile(p));
+            for(var m:chosen)if(m.deps().contains("AANobbMI"))off.setProperty("mods/"+m.file(),"disabled");
+            engine.checkDependencies(p,off,chosen);
+            Content.change(p,own,true,false);
+            engine.checkDependencies(p,Engine.read(Content.stateFile(p)),chosen);
+        }
     }
 
     static void lithiumAndFabricApi(Path root)throws Exception{

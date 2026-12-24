@@ -152,6 +152,24 @@ final class ModManager {
         }
         return changed;
     }
+    /**
+     * Catalog ids of the preset mods that are off because another copy of the same mod loads in their place. Unlike
+     * {@link #restoreMissingCopies}, a copy the player turned off does not count: it keeps the preset's file off, but
+     * nothing is there for the mods that need it.
+     */
+    static Set<String> liveReplacements(Engine.Profile p,Properties controls,List<Engine.Mod> chosen)throws IOException{
+        var replaced=chosen.stream().filter(m->ModActions.RESOLVER_OFF.equals(controls.getProperty("mods/"+m.file()))).toList();
+        if(replaced.isEmpty())return Set.of();
+        var ctx=new ModScanner.Context();ctx.controls=controls;
+        var live=new HashSet<String>();
+        for(var entry:ModScanner.scan(p.game().resolve("mods"),null,ctx).active())if(entry.id()!=null)live.add(entry.id());
+        var out=new HashSet<String>();
+        for(var m:replaced){
+            var meta=PresetMetadata.data.getAsJsonObject(m.slug());
+            if(meta!=null&&live.contains(ModScanner.text(meta,"id")))out.add(m.id());
+        }
+        return out;
+    }
 
     /**
      * Keeps a player's "off" when a preset update renames a mod's file: "mods/&lt;old file&gt;=disabled" in content.properties
