@@ -31,8 +31,16 @@ import org.lwjgl.system.MemoryUtil;
  * Lighting is an approximation (block/sky level, no day/night, no fog): a side-window comparison, not the GL image.
  */
 public final class TerrainScene implements Scene{
-    /** vertexBytes/sortedBytes: arena sizes; cullBack: cull back faces; multiDraw: use multiDrawIndirect when offered. */
-    public record Options(long vertexBytes,long sortedBytes,boolean cullBack,boolean multiDraw){}
+    /**
+     * vertexBytes/sortedBytes: arena sizes; cullBack: cull back faces; multiDraw: use multiDrawIndirect when offered;
+     * inFrame: the picture goes into the game's frame pixel for pixel: no letterbox, no translucent layer (OpenGL still
+     * draws water, after its entities), and the presenter brings its own shared depth images.
+     */
+    public record Options(long vertexBytes,long sortedBytes,boolean cullBack,boolean multiDraw,boolean inFrame){
+        public Options(long vertexBytes,long sortedBytes,boolean cullBack,boolean multiDraw){
+            this(vertexBytes,sortedBytes,cullBack,multiDraw,false);
+        }
+    }
 
     static final int FRAMES=SwapchainPlan.FRAMES_IN_FLIGHT, MIN_COMMANDS=4096;
     static final float[] SKY={0.47f,0.65f,1f,1f};
@@ -527,10 +535,12 @@ public final class TerrainScene implements Scene{
     @Override public long resize(long renderPass,int width,int height){
         releaseSize();
         this.renderPass=renderPass;
-        long[] img=image("depth",depthFormat,width,height,1,IMAGE_USAGE_DEPTH_ATTACHMENT);
-        depthImage=img[0];
-        depthMemory=img[1];
-        depthView=view(depthImage,depthFormat,ASPECT_DEPTH,1,"depth");
+        if(!options.inFrame()){
+            long[] img=image("depth",depthFormat,width,height,1,IMAGE_USAGE_DEPTH_ATTACHMENT);
+            depthImage=img[0];
+            depthMemory=img[1];
+            depthView=view(depthImage,depthFormat,ASPECT_DEPTH,1,"depth");
+        }
         if(renderPass!=pipelineRenderPass&&layout!=null)createPipelines(renderPass);
         return depthView;
     }
@@ -574,14 +584,20 @@ public final class TerrainScene implements Scene{
         built=null;
         TerrainFeed.View v=feed.latestView();
         if(plan!=null&&v!=null&&atlasView!=0&&opaquePipeline!=0){
-            built=plan.build(v,scratch);
+            built=plan.build(options.inFrame()?opaque(v):v,scratch);
             scratch=built.commands();
             writeCommands(slot,built);
             clip=TerrainPlan.vulkanClip(v.camera().clip());
-            float[] gl=v.camera().clip();
-            aspect=gl[0]!=0&&gl[5]!=0?Math.abs(gl[5]/gl[0]):aspect;
+            aspect=TerrainPlan.aspect(v.camera().clip(),aspect);
         }
         snapshot();
+    }
+
+    /** The view without its translucent sections. */
+    public static TerrainFeed.View opaque(TerrainFeed.View v){
+        long[][] layers=v.layers().clone();
+        if(layers.length>TerrainFeed.TRANSLUCENT)layers[TerrainFeed.TRANSLUCENT]=null;
+        return new TerrainFeed.View(v.serial(),layers,v.camera());
     }
 
     /** The vertex layout arrived: size the plan to the buffers and build the pipelines. */
@@ -767,8 +783,9 @@ public final class TerrainScene implements Scene{
             finishFrame();
             return;
         }
-        // Letterbox to the game's aspect ratio (the camera matrix carries it), so the image is not stretched.
-        float w=width, h=height, vw=w, vh=w/aspect;
+        // Letterbox to the game's aspect ratio (the camera matrix carries it), so the image is not stretched. In the game's
+        // own frame every pixel must land where OpenGL puts it: always the whole image.
+        float w=width, h=height, vw=w, vh=options.inFrame()?h:w/aspect;
         if(vh>h){vh=h;vw=h*aspect;}
         MemoryUtil.memPutFloat(viewport,(w-vw)/2f);
         MemoryUtil.memPutFloat(viewport+4,(h-vh)/2f);

@@ -6,7 +6,8 @@ import java.util.Locale;
 public enum OutputMode{
     /** Its own test window (default). */ WINDOW,
     /** The top right corner of the game's window, a third of its size. */ INSET,
-    /** All of the game's window: hides everything Vulkan does not draw yet, including menus. */ FULL;
+    /** All of the game's window: hides everything Vulkan does not draw yet, including menus. */ FULL,
+    /** Inside the game's own frame, with depth, before OpenGL draws the rest of the world into it. */ FRAME;
 
     static final int MARGIN=8;
 

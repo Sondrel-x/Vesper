@@ -498,6 +498,25 @@ final class VkTerrainCheck{
         check(!TerrainPlan.visible(planes,-1,-1,10,1,1,20),"box behind culled");
         check(!TerrainPlan.visible(planes,-1,-1,-900,1,1,-800),"box past the far plane culled");
         check(TerrainPlan.visible(planes,-1000,-1000,-1000,1000,1000,1000),"box around the camera visible");
+
+        // A turned view: the picture's shape and the view rotation must still be readable from the combined matrix.
+        float[] view=new org.joml.Matrix4f().rotateX(0.4f).rotateY(1.1f).get(new float[16]);
+        float[] turned=TerrainPlan.mul(gl,view), jomlTurned=new org.joml.Matrix4f().set(gl).mul(new org.joml.Matrix4f().set(view)).get(new float[16]);
+        boolean same=true;
+        for(int i=0;i<16;i++)same&=Math.abs(turned[i]-jomlTurned[i])<1e-5;
+        check(same,"projection * view");
+        check(Math.abs(TerrainPlan.aspect(turned,1f)-16f/9f)<1e-4&&TerrainPlan.aspect(new float[16],1.5f)==1.5f,
+                "aspect ratio does not depend on where the camera looks: "+TerrainPlan.aspect(turned,1f));
+        float[] other=new org.joml.Matrix4f().rotateX(0.4f).rotateY(1.2f).get(new float[16]);
+        float[] nan=view.clone();
+        nan[2]=Float.NaN;
+        check(TerrainPlan.sameView(turned,view)&&TerrainPlan.sameView(TerrainPlan.mul(perspective(110,1f,0.05f,900f),view),view)
+                &&!TerrainPlan.sameView(turned,other)&&!TerrainPlan.sameView(turned,nan),"a frustum's view, whatever its field of view");
+        // In the game's frame OpenGL keeps drawing the water.
+        long[][] lists={{1},{2},{3}};
+        TerrainFeed.View all=new TerrainFeed.View(5,lists,new TerrainFeed.Camera(gl,0,0,0)), solid=TerrainScene.opaque(all);
+        check(solid.layers()[TerrainFeed.TRANSLUCENT]==null&&solid.layers()[0]==lists[0]&&solid.layers()[1]==lists[1]
+                &&lists[2]!=null&&solid.serial()==5,"translucent sections left out, the published lists untouched");
     }
 
     static void options(){
@@ -506,7 +525,7 @@ final class VkTerrainCheck{
         for(String k:keys){String v=System.getProperty(k);if(v!=null)saved.put(k,v);System.clearProperty(k);}
         try{
             var d=VkTerrain.sceneOptions();
-            check(d.vertexBytes()==256L<<20&&d.sortedBytes()==32L<<20&&d.cullBack()&&d.multiDraw(),"defaults "+d);
+            check(d.vertexBytes()==256L<<20&&d.sortedBytes()==32L<<20&&d.cullBack()&&d.multiDraw()&&!d.inFrame(),"defaults "+d);
             System.setProperty(keys[0],"99999");
             System.setProperty(keys[1],"0");
             System.setProperty(keys[2],"NONE");

@@ -4,5 +4,11 @@ package vesper.engine.vulkan;
 public interface GlOutput{
     /** Copies the newest finished frame over `target` (a framebuffer of this size); false = nothing to show yet. */
     boolean show(int target,OutputMode mode,int width,int height);
+    /**
+     * Draws the frame Vulkan has just finished into the game's colour and depth textures (both of this size): only where
+     * it has terrain, and only where that is not behind what is already there. False = there is no new frame of exactly
+     * this size, nothing was drawn.
+     */
+    boolean compose(int color,int depth,int width,int height);
     void close();
 }

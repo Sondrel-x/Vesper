@@ -10,6 +10,7 @@ import org.lwjgl.opengl.GL30C;
 /**
  * Developer tool, never called by the game: runs the whole Vulkan-to-OpenGL hand-over on this machine's real drivers,
  * without Minecraft, and checks the pixels OpenGL ends up with. Opens one hidden window for an OpenGL 3.3 core context.
+ * SharedFrameProbe, called from here, does the same for terrain drawn into the game's frame with depth.
  *
  *   java -cp <engine classes>;<libs with the LWJGL natives> vesper.engine.vulkan.SharedProbe [validation]
  *
@@ -21,7 +22,7 @@ public final class SharedProbe{
     private static final int SIZE=256;
     private static int target, texture;
 
-    private static void check(boolean ok,String what){
+    static void check(boolean ok,String what){
         if(!ok)throw new AssertionError(what);
         System.out.println("ok   "+what);
     }
@@ -52,6 +53,7 @@ public final class SharedProbe{
                 refusedSync(validation,false,5);
                 refusedSync(validation,true,3);
                 wrongGpu(validation);
+                SharedFrameProbe.run(validation);
                 check(GL11C.glGetError()==GL11C.GL_NO_ERROR,"no OpenGL error left behind");
                 System.out.println("Vesper shared image probe passed.");
             }
@@ -206,7 +208,7 @@ public final class SharedProbe{
     }
 
     /** Real semaphore calls, but call number `failAt` also leaves a real OpenGL error behind (an invalid enum). */
-    private static final class Failing implements SharedSync.Driver{
+    static final class Failing implements SharedSync.Driver{
         final SharedSync.Driver live;
         final boolean signal;
         int left;

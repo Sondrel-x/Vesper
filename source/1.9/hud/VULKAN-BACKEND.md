@@ -1,7 +1,8 @@
 # Vesper's Vulkan path: what it does, what it cannot do
 
 Everything here is off by default and test only. OpenGL still draws every game frame. Vesper's Vulkan path draws terrain
-only, into a separate test window or, when asked, as a picture copied over the finished frame in the game's window.
+only: into a separate test window or, when asked, as a picture copied over the finished frame, or into the game's world
+with depth.
 
 ## The switch
 
@@ -25,6 +26,7 @@ why.
 | `window` (default) | The separate test window. |
 | `inset` | The top right corner of the game's window, a third of its size. |
 | `full` | All of the game's window. Hides everything Vulkan does not draw yet, menus included. |
+| `frame` | Experimental. Solid and cutout terrain inside the game's own frame, sorted by depth. Never run in a real game yet. |
 
 How `inset` and `full` work:
 
@@ -41,9 +43,28 @@ How `inset` and `full` work:
 - Vulkan has to run on the GPU the game's OpenGL context uses. It is matched by device and driver UUID, and
   `vesper.vkdevice.gpu` is ignored.
 
-It needs Windows and those extensions. If they are missing, the GPU does not match, or anything fails later, nothing is
-copied and the game's own frame stays on screen. The `vkterrain` entry of `vesper-engine.json` gives the reason. No test
-window opens instead.
+How `frame` differs:
+
+- Each of the three images also has a shared D32_SFLOAT depth image. The same two semaphores cover both.
+- Vulkan draws on demand. When the game has drawn the sky and published its visible sections, the render thread asks for
+  a frame (`FrameDemand`) and waits until the GPU has finished it. A new window size applies to the frame that asks for it.
+- The camera is the one the game draws that frame with: the projection from the game's own uniform buffer times the
+  model-view matrix. The culling frustum used by the other outputs leaves out view bobbing and field of view changes.
+- `GlCompose` draws the picture into the game's colour and depth textures, only where Vulkan has terrain and only where
+  nothing nearer is there. Everything OpenGL draws later is sorted against it.
+- The game still draws its own terrain. Vulkan's depth is moved four steps of a 24 bit depth buffer towards the camera so
+  that it wins against the same surface. So the visible terrain has Vulkan's approximate light and no fog, and all of it
+  is drawn twice.
+- Water and other translucent terrain stay with OpenGL.
+
+The wait is limited to `vesper.vkterrain.waitMs` (50, from 1 to 1000). A late frame is left out and the game's frame stays as it
+is. After 30 late frames in a row the module stops. While a session is starting or recovering nothing is waited for. The
+`frameInWorld` section of the `vkterrain` entry counts frames asked for, late, unusable or not asked for, and gives the
+average and longest wait. What the wait, the matrix readback and the state queries cost has not been measured.
+
+All three need Windows and those extensions. If they are missing, the GPU does not match, or anything fails later, nothing
+is copied or drawn and the game's own frame stays on screen. The `vkterrain` entry of `vesper-engine.json` gives the reason.
+No test window opens instead.
 
 ## Provider matrix (`BackendPlan`, checked by `BackendCheck`)
 
@@ -73,7 +94,7 @@ window opens instead.
    is an OpenGL object today.
 2. Vulkan versions of the game's shader pipelines.
 3. Everything that is not terrain: entities, block entities, particles, sky, clouds, weather, hand, GUI, text.
-4. The real lightmap, fog, chunk fade and animated textures. The test window approximates light and freezes animations.
+4. The real lightmap, fog, chunk fade and animated textures. Every output approximates light and freezes animations.
 5. The main window without an OpenGL context, with a swapchain on it.
 6. The block atlas from somewhere other than an OpenGL readback.
 7. An answer for mods that draw with OpenGL directly.
@@ -83,10 +104,18 @@ window opens instead.
 **First: Vulkan terrain inside the real frame, OpenGL for the rest.** The shared images make this possible without items
 1, 2, 3, 5 and 7:
 
-1. Share a depth image as well, so OpenGL's entities, particles and water sort correctly against Vulkan's terrain.
-2. Draw on demand with the current frame's camera and wait for that frame, instead of running at a separate rate.
-3. The real lightmap, fog, chunk fade and animated textures (item 4 above).
-4. Hand the image over where the game draws terrain, and skip the game's own terrain only when a finished image is there.
+1. Written, checked only by `SharedProbe`: a shared depth image, so OpenGL's entities, particles and water sort correctly
+   against Vulkan's terrain (`frame`).
+2. Written, checked only by `SharedProbe`: drawing on demand with the current frame's camera, with a bounded wait (`frame`).
+3. Missing, in this order:
+   - Lightmap: sample the game's 16x16 light texture instead of approximating it. It changes with time of day, night
+     vision and darkness, so it has to be shared or copied every frame.
+   - Fog: the game's fog colour and distances for this frame, applied as its terrain shader does.
+   - Chunk fade: the fade-in value the game keeps for each section.
+   - Animated textures: the block atlas is read once, so water, lava and fire on solid or cutout blocks stand still. The
+     changed parts have to be copied as the game updates them.
+4. Missing: skip the game's own terrain draw, only in a frame where a finished Vulkan image is really there. Until then
+   `frame` can only cost time. That needs a hook in the terrain draw of vanilla, and of Sodium.
 
 **Then: Vulkan as the only renderer.** That is all seven items above. Items 1 and 2 are a complete graphics backend for the
 game and by far the largest part.
@@ -127,8 +156,13 @@ acceptable has not been reviewed, and it should be before this is ever more than
 - `VkTerrainOutputCheck` (part of `EngineCheck`) covers the hand-over rules without a driver.
 - `vesper.engine.vulkan.SharedProbe` runs the hand-over on the machine's real drivers without the game, in a hidden window,
   and checks the pixels OpenGL gets: orientation, inset, restored state, 300 frames, a resize, a simulated device loss and
-  the refusal of another GPU. Passed on 2026-12-24 on an RTX 5060 (driver 621.47, Windows 11). Run it on AMD and Intel
-  before relying on `inset` or `full` there. The validation layer was not installed, so API misuse that this driver
-  tolerates would not have been noticed.
-- Not yet run anywhere: `inset` and `full` in a real game, the test window with Sodium in a real game, the mixins applied
-  by a real launch, and a real device loss.
+  the refusal of another GPU. For `frame` it compares every pixel's depth and coverage with OpenGL drawing the same
+  geometry, for 200 frames of a turning camera, and checks sorting against nearer and farther surfaces, resizing, restored
+  state, a late frame, a simulated device loss while waiting, refused semaphores and an unusable framebuffer. Passed on
+  2026-12-24 on an RTX 5060 (driver 621.47, Windows 11). Run it on AMD and Intel before relying on `inset`, `full` or
+  `frame` there. The validation layer was not installed, so API misuse that this driver tolerates would not have been
+  noticed.
+- Not yet run anywhere: `inset`, `full` and `frame` in a real game, the test window with Sodium in a real game, the mixins
+  applied by a real launch, and a real device loss.
+- To look at first when `frame` runs in a real game: that terrain lines up while walking (view bobbing) and sprinting, that
+  block outlines, cracks and shadows are not hidden by the depth step, and Fabulous graphics.

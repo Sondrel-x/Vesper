@@ -22,6 +22,10 @@ import org.lwjgl.system.MemoryUtil;
  * A frame is published only after its fence has signalled, so OpenGL never waits for Vulkan work that could still fail.
  * That costs up to one frame of delay. In the other direction Vulkan waits (bounded by STUCK_NS) for OpenGL's "released".
  *
+ * With a FrameDemand it draws only when the render thread asks, at the size it asks for, and every image comes with a
+ * shared D32_SFLOAT depth image: terrain inside the game's own frame (OutputMode.FRAME). Without one it runs at its own
+ * rate and keeps its depth to itself.
+ *
  * One instance is one session, like VkPresenter: session() never throws, and RecoveringPresenter starts a new one after a
  * loss. Everything here runs on the presenter thread; PresentState.surfaceLock is not needed because there is no surface.
  */
@@ -29,6 +33,9 @@ public final class SharedPresenter{
     static final int FRAMES=SwapchainPlan.FRAMES_IN_FLIGHT, SLOTS=SharedRing.SLOTS, FORMAT=TerrainStructs.FORMAT_R8G8B8A8_UNORM;
     static final int USAGE=IMAGE_USAGE_COLOR_ATTACHMENT|IMAGE_USAGE_TRANSFER_SRC|TerrainStructs.IMAGE_USAGE_TRANSFER_DST
             |TerrainStructs.IMAGE_USAGE_SAMPLED;
+    static final int DEPTH_FORMAT=TerrainStructs.FORMAT_D32_SFLOAT,
+            DEPTH_USAGE=TerrainStructs.IMAGE_USAGE_DEPTH_ATTACHMENT|TerrainStructs.IMAGE_USAGE_SAMPLED;
+    static final int DEPTH_STAGES=TerrainStructs.STAGE_EARLY_FRAGMENT_TESTS|TerrainStructs.STAGE_LATE_FRAGMENT_TESTS;
     static final int API=GpuInfo.makeVersion(1,1,0);
     static final long SLICE_NS=100_000_000L, STUCK_NS=5_000_000_000L, RETRY_NS=1_000_000L;
 
@@ -50,6 +57,8 @@ public final class SharedPresenter{
     private final Scene scene;
     private final GlDevice gl;
     private final SharedImages.Exchange exchange;
+    /** Null = draw at our own rate, without sharing depth. */
+    private final FrameDemand demand;
     private VkCalls c;
     private TerrainCalls barriers;
 
@@ -67,13 +76,19 @@ public final class SharedPresenter{
     private int frame;
     // Rebuilt for every size
     private final long[] images=new long[SLOTS], memories=new long[SLOTS], views=new long[SLOTS], framebuffers=new long[SLOTS],
-            ready=new long[SLOTS], released=new long[SLOTS];
+            ready=new long[SLOTS], released=new long[SLOTS], depthImages=new long[SLOTS], depthMemories=new long[SLOTS],
+            depthViews=new long[SLOTS];
     private SharedImages shared;
     private int maxW, maxH, builtW=-1, builtH=-1;
     // Scratch, allocated once
     private long pU32, pHandle, pFence, waitSlot, waitStage, commandSlot, signalSlot, submit, beginInfo, passBegin, clear, barrier;
 
     public SharedPresenter(VkPresenter.Options options,PresentState state,Scene scene,GlDevice gl,SharedImages.Exchange exchange){
+        this(options,state,scene,gl,exchange,null);
+    }
+    public SharedPresenter(VkPresenter.Options options,PresentState state,Scene scene,GlDevice gl,SharedImages.Exchange exchange,
+                           FrameDemand demand){
+        this.demand=demand;
         this.options=options;
         this.state=state;
         this.scene=scene;
@@ -93,7 +108,8 @@ public final class SharedPresenter{
             state.setupNs=System.nanoTime()-t0;
             state.running();
             ran=true;
-            loop();
+            if(demand!=null)onDemand();
+            else loop();
             if(state.failure==null)state.status=PresentState.STOPPED;
         }catch(VkLost lost){
             out=new RecoveringPresenter.Outcome(RecoveringPresenter.Kind.LOST,lost.getMessage(),ran);
@@ -102,6 +118,7 @@ public final class SharedPresenter{
         }catch(ReflectiveOperationException|RuntimeException|LinkageError e){
             out=new RecoveringPresenter.Outcome(RecoveringPresenter.Kind.FAILED,"shared presenter fault: "+e,ran);
         }finally{
+            if(demand!=null)demand.close();   // first: the render thread must not wait for the teardown
             teardown();
         }
         return out;
@@ -154,8 +171,9 @@ public final class SharedPresenter{
         pickDevice();
         createDevice();
         createFrameObjects();
-        renderPass=VkPresenter.renderPass(c,device,fnCreatePass,FORMAT,LAYOUT_COLOR_ATTACHMENT,depthFormat);
-        state.presentMode="shared with OpenGL";
+        if(demand!=null&&depthFormat!=DEPTH_FORMAT)throw new Failure(state.gpu+" does not draw with the depth format that is shared (D32_SFLOAT)");
+        renderPass=VkPresenter.renderPass(c,device,fnCreatePass,FORMAT,LAYOUT_COLOR_ATTACHMENT,depthFormat,demand!=null);
+        state.presentMode=demand!=null?"shared with OpenGL, on demand, with depth":"shared with OpenGL";
         state.presentModeRequested=state.presentMode;
         state.format=SwapchainPlan.formatName(FORMAT);
     }
@@ -272,21 +290,28 @@ public final class SharedPresenter{
     }
 
     private void requireExportable(){
-        long format=struct(IFI_SIZE,ST_IMAGE_FORMAT_INFO_2);
-        MemoryUtil.memPutAddress(format+PNEXT,handleType(ST_EXTERNAL_IMAGE_FORMAT_INFO,0));
-        MemoryUtil.memPutInt(format+IFI_FORMAT,FORMAT);
-        MemoryUtil.memPutInt(format+IFI_TYPE,TerrainStructs.IMAGE_TYPE_2D);
-        MemoryUtil.memPutInt(format+IFI_TILING,TerrainStructs.TILING_OPTIMAL);
-        MemoryUtil.memPutInt(format+IFI_USAGE,USAGE);
-        long result=struct(IFP_SIZE,ST_IMAGE_FORMAT_PROPERTIES_2), external=struct(EIFP_SIZE,ST_EXTERNAL_IMAGE_FORMAT_PROPERTIES);
-        MemoryUtil.memPutAddress(result+PNEXT,external);
-        check(c.pppi(physical,format,result,need("vkGetPhysicalDeviceImageFormatProperties2")),"vkGetPhysicalDeviceImageFormatProperties2");
-        if((MemoryUtil.memGetInt(external+EIFP_FEATURES)&MEMORY_EXPORTABLE)==0)throw new Failure(state.gpu+" cannot export images");
-        maxW=MemoryUtil.memGetInt(result+IFP_MAX_W);
-        maxH=MemoryUtil.memGetInt(result+IFP_MAX_H);
+        maxW=maxH=Integer.MAX_VALUE;
+        requireExportable(FORMAT,USAGE,"images");
+        if(demand!=null)requireExportable(DEPTH_FORMAT,DEPTH_USAGE,"depth images");
         long semaphore=struct(ESP_SIZE,ST_EXTERNAL_SEMAPHORE_PROPERTIES);
         c.pppv(physical,handleType(ST_EXTERNAL_SEMAPHORE_INFO,0),semaphore,need("vkGetPhysicalDeviceExternalSemaphoreProperties"));
         if((MemoryUtil.memGetInt(semaphore+ESP_FEATURES)&SEMAPHORE_EXPORTABLE)==0)throw new Failure(state.gpu+" cannot export semaphores");
+    }
+
+    private void requireExportable(int vkFormat,int usage,String what){
+        long format=struct(IFI_SIZE,ST_IMAGE_FORMAT_INFO_2);
+        MemoryUtil.memPutAddress(format+PNEXT,handleType(ST_EXTERNAL_IMAGE_FORMAT_INFO,0));
+        MemoryUtil.memPutInt(format+IFI_FORMAT,vkFormat);
+        MemoryUtil.memPutInt(format+IFI_TYPE,TerrainStructs.IMAGE_TYPE_2D);
+        MemoryUtil.memPutInt(format+IFI_TILING,TerrainStructs.TILING_OPTIMAL);
+        MemoryUtil.memPutInt(format+IFI_USAGE,usage);
+        long result=struct(IFP_SIZE,ST_IMAGE_FORMAT_PROPERTIES_2), external=struct(EIFP_SIZE,ST_EXTERNAL_IMAGE_FORMAT_PROPERTIES);
+        MemoryUtil.memPutAddress(result+PNEXT,external);
+        check(c.pppi(physical,format,result,need("vkGetPhysicalDeviceImageFormatProperties2")),
+                "vkGetPhysicalDeviceImageFormatProperties2 (shared "+what+")");
+        if((MemoryUtil.memGetInt(external+EIFP_FEATURES)&MEMORY_EXPORTABLE)==0)throw new Failure(state.gpu+" cannot export "+what);
+        maxW=Math.min(maxW,MemoryUtil.memGetInt(result+IFP_MAX_W));
+        maxH=Math.min(maxH,MemoryUtil.memGetInt(result+IFP_MAX_H));
     }
 
     private void createDevice(){
@@ -347,7 +372,7 @@ public final class SharedPresenter{
             fences[i]=MemoryUtil.memGetLong(pHandle);
         }
         waitSlot=c.alloc(8); waitStage=c.alloc(4); commandSlot=c.alloc(8); signalSlot=c.alloc(8);
-        MemoryUtil.memPutInt(waitStage,STAGE_COLOR_ATTACHMENT_OUTPUT);
+        MemoryUtil.memPutInt(waitStage,STAGE_COLOR_ATTACHMENT_OUTPUT|(demand!=null?DEPTH_STAGES:0));
         submit=struct(SUBMIT_SIZE,ST_SUBMIT_INFO);
         MemoryUtil.memPutAddress(submit+SUBMIT_WAITS,waitSlot);
         MemoryUtil.memPutAddress(submit+SUBMIT_WAIT_STAGES,waitStage);
@@ -362,16 +387,22 @@ public final class SharedPresenter{
         passBegin=struct(RPBI_SIZE,ST_RENDER_PASS_BEGIN_INFO);
         MemoryUtil.memPutInt(passBegin+RPBI_CLEAR_COUNT,depthFormat!=0?2:1);
         MemoryUtil.memPutAddress(passBegin+RPBI_CLEARS,clear);
-        // Layout change to TRANSFER_SRC and hand-over to the other API; the next use discards the contents (UNDEFINED).
-        barrier=struct(TerrainStructs.IMB_SIZE,TerrainStructs.ST_IMAGE_MEMORY_BARRIER);
-        MemoryUtil.memPutInt(barrier+TerrainStructs.IMB_SRC_ACCESS,ACCESS_COLOR_ATTACHMENT_WRITE);
-        MemoryUtil.memPutInt(barrier+TerrainStructs.IMB_OLD,LAYOUT_COLOR_ATTACHMENT);
-        MemoryUtil.memPutInt(barrier+TerrainStructs.IMB_NEW,LAYOUT_TRANSFER_SRC);
-        MemoryUtil.memPutInt(barrier+TerrainStructs.IMB_SRC_QF,family);
-        MemoryUtil.memPutInt(barrier+TerrainStructs.IMB_DST_QF,QUEUE_FAMILY_EXTERNAL);
-        MemoryUtil.memPutInt(barrier+TerrainStructs.IMB_ASPECT,ASPECT_COLOR);
-        MemoryUtil.memPutInt(barrier+TerrainStructs.IMB_LEVELS,1);
-        MemoryUtil.memPutInt(barrier+TerrainStructs.IMB_LAYERS,1);
+        // Layout changes and hand-over to the other API; the next use discards the contents (UNDEFINED). Colour, then depth.
+        barrier=c.alloc(2L*TerrainStructs.IMB_SIZE);
+        handOver(barrier,ACCESS_COLOR_ATTACHMENT_WRITE,LAYOUT_COLOR_ATTACHMENT,LAYOUT_TRANSFER_SRC,ASPECT_COLOR);
+        handOver(barrier+TerrainStructs.IMB_SIZE,TerrainStructs.ACCESS_DEPTH_WRITE,TerrainStructs.LAYOUT_DEPTH_ATTACHMENT,
+                LAYOUT_DEPTH_READ_ONLY,TerrainStructs.ASPECT_DEPTH);
+    }
+    private void handOver(long b,int access,int from,int to,int aspect){
+        MemoryUtil.memPutInt(b,TerrainStructs.ST_IMAGE_MEMORY_BARRIER);
+        MemoryUtil.memPutInt(b+TerrainStructs.IMB_SRC_ACCESS,access);
+        MemoryUtil.memPutInt(b+TerrainStructs.IMB_OLD,from);
+        MemoryUtil.memPutInt(b+TerrainStructs.IMB_NEW,to);
+        MemoryUtil.memPutInt(b+TerrainStructs.IMB_SRC_QF,family);
+        MemoryUtil.memPutInt(b+TerrainStructs.IMB_DST_QF,QUEUE_FAMILY_EXTERNAL);
+        MemoryUtil.memPutInt(b+TerrainStructs.IMB_ASPECT,aspect);
+        MemoryUtil.memPutInt(b+TerrainStructs.IMB_LEVELS,1);
+        MemoryUtil.memPutInt(b+TerrainStructs.IMB_LAYERS,1);
     }
 
     // ---------------------------------------------------------------- images for one size
@@ -379,12 +410,17 @@ public final class SharedPresenter{
     private void build(int w,int h){
         if(w>maxW||h>maxH)throw new Failure("window "+w+"x"+h+" is larger than a shared image can be ("+maxW+"x"+maxH+")");
         long depthView=scene.resize(renderPass,w,h);
-        if(depthFormat!=0&&depthView==0)throw new Failure("scene has a depth format but returned no depth view");
-        SharedImages s=new SharedImages(w,h);
+        if(demand==null&&depthFormat!=0&&depthView==0)throw new Failure("scene has a depth format but returned no depth view");
+        SharedImages s=new SharedImages(w,h,demand!=null);
         shared=s;   // set first: teardown closes the handles made so far if a step below fails
         for(int i=0;i<SLOTS;i++){
-            createImage(s,i);
-            createFramebuffer(i,w,h,depthView);
+            createImage(s,i,FORMAT,USAGE,images,memories,s.bytes,s.memory);
+            views[i]=createView(images[i],FORMAT,ASPECT_COLOR);
+            if(s.depth){
+                createImage(s,i,DEPTH_FORMAT,DEPTH_USAGE,depthImages,depthMemories,s.depthBytes,s.depthMemory);
+                depthViews[i]=createView(depthImages[i],DEPTH_FORMAT,TerrainStructs.ASPECT_DEPTH);
+            }
+            createFramebuffer(i,w,h,s.depth?depthViews[i]:depthView);
             ready[i]=exportedSemaphore();
             s.ready[i]=handle(ready[i],ST_SEMAPHORE_GET_WIN32,fnSemaphoreHandle,"vkGetSemaphoreWin32HandleKHR");
             released[i]=exportedSemaphore();
@@ -398,7 +434,8 @@ public final class SharedPresenter{
         exchange.offer(s);
     }
 
-    private void createImage(SharedImages s,int i){
+    /** Image i with exported memory of its own; every object is stored as soon as it exists, so teardown finds it. */
+    private void createImage(SharedImages s,int i,int format,int usage,long[] image,long[] memory,long[] bytes,long[] handles){
         long next=handleType(ST_EXTERNAL_MEMORY_IMAGE,0), info=struct(TerrainStructs.IMCI_SIZE,TerrainStructs.ST_IMAGE_CREATE_INFO),
                 req=c.alloc(TerrainStructs.MEMREQ_SIZE), dedicated=struct(DED_SIZE,ST_DEDICATED_ALLOCATE),
                 export=handleType(ST_EXPORT_MEMORY,dedicated), alloc=struct(TerrainStructs.MAI_SIZE,TerrainStructs.ST_MEMORY_ALLOCATE_INFO),
@@ -406,7 +443,7 @@ public final class SharedPresenter{
         try{
             MemoryUtil.memPutAddress(info+PNEXT,next);
             MemoryUtil.memPutInt(info+TerrainStructs.IMCI_TYPE,TerrainStructs.IMAGE_TYPE_2D);
-            MemoryUtil.memPutInt(info+TerrainStructs.IMCI_FORMAT,FORMAT);
+            MemoryUtil.memPutInt(info+TerrainStructs.IMCI_FORMAT,format);
             MemoryUtil.memPutInt(info+TerrainStructs.IMCI_W,s.width);
             MemoryUtil.memPutInt(info+TerrainStructs.IMCI_H,s.height);
             MemoryUtil.memPutInt(info+TerrainStructs.IMCI_D,1);
@@ -414,13 +451,13 @@ public final class SharedPresenter{
             MemoryUtil.memPutInt(info+TerrainStructs.IMCI_LAYERS,1);
             MemoryUtil.memPutInt(info+TerrainStructs.IMCI_SAMPLES,SAMPLES_1);
             MemoryUtil.memPutInt(info+TerrainStructs.IMCI_TILING,TerrainStructs.TILING_OPTIMAL);
-            MemoryUtil.memPutInt(info+TerrainStructs.IMCI_USAGE,USAGE);
+            MemoryUtil.memPutInt(info+TerrainStructs.IMCI_USAGE,usage);
             MemoryUtil.memPutInt(info+TerrainStructs.IMCI_SHARING,SHARING_EXCLUSIVE);
             MemoryUtil.memPutInt(info+TerrainStructs.IMCI_INITIAL,LAYOUT_UNDEFINED);
             check(c.ppppi(device,info,0,pHandle,fnCreateImage),"vkCreateImage (shared "+s.width+"x"+s.height+")");
-            images[i]=MemoryUtil.memGetLong(pHandle);
-            barriers.pjpv(device,images[i],req,fnImageReq);
-            s.bytes[i]=MemoryUtil.memGetLong(req+TerrainStructs.MEMREQ_BYTES);
+            image[i]=MemoryUtil.memGetLong(pHandle);
+            barriers.pjpv(device,image[i],req,fnImageReq);
+            bytes[i]=MemoryUtil.memGetLong(req+TerrainStructs.MEMREQ_BYTES);
             int bits=MemoryUtil.memGetInt(req+TerrainStructs.MEMREQ_TYPE_BITS), type=-1;
             c.ppv(physical,memProps,fnMemProps);
             int types=bounded(memProps+TerrainStructs.MEMPROPS_TYPE_COUNT,32);
@@ -429,30 +466,38 @@ public final class SharedPresenter{
                 if((bits&(1<<t))!=0&&(flags&TerrainStructs.MEMORY_DEVICE_LOCAL)!=0)type=t;
             }
             if(type<0)throw new Failure("no device-local memory type for shared images");
-            MemoryUtil.memPutLong(dedicated+DED_IMAGE,images[i]);
+            MemoryUtil.memPutLong(dedicated+DED_IMAGE,image[i]);
             MemoryUtil.memPutAddress(alloc+PNEXT,export);
-            MemoryUtil.memPutLong(alloc+TerrainStructs.MAI_BYTES,s.bytes[i]);
+            MemoryUtil.memPutLong(alloc+TerrainStructs.MAI_BYTES,bytes[i]);
             MemoryUtil.memPutInt(alloc+TerrainStructs.MAI_TYPE,type);
             check(c.ppppi(device,alloc,0,pHandle,fnAllocate),"vkAllocateMemory (shared image)");
-            memories[i]=MemoryUtil.memGetLong(pHandle);
-            check(barriers.pjjji(device,images[i],memories[i],0,fnBindImage),"vkBindImageMemory (shared image)");
-            s.memory[i]=handle(memories[i],ST_MEMORY_GET_WIN32,fnMemoryHandle,"vkGetMemoryWin32HandleKHR");
+            memory[i]=MemoryUtil.memGetLong(pHandle);
+            check(barriers.pjjji(device,image[i],memory[i],0,fnBindImage),"vkBindImageMemory (shared image)");
+            handles[i]=handle(memory[i],ST_MEMORY_GET_WIN32,fnMemoryHandle,"vkGetMemoryWin32HandleKHR");
         }finally{
             for(long p:new long[]{memProps,alloc,export,dedicated,req,info,next})c.release(p);
         }
     }
 
-    private void createFramebuffer(int i,int w,int h,long depthView){
-        long view=struct(IVCI_SIZE,ST_IMAGE_VIEW_CREATE_INFO), info=struct(FBCI_SIZE,ST_FRAMEBUFFER_CREATE_INFO), attachments=c.alloc(16);
+    private long createView(long image,int format,int aspect){
+        long view=struct(IVCI_SIZE,ST_IMAGE_VIEW_CREATE_INFO);
         try{
-            MemoryUtil.memPutLong(view+IVCI_IMAGE,images[i]);
+            MemoryUtil.memPutLong(view+IVCI_IMAGE,image);
             MemoryUtil.memPutInt(view+IVCI_TYPE,IMAGE_VIEW_2D);
-            MemoryUtil.memPutInt(view+IVCI_FORMAT,FORMAT);
-            MemoryUtil.memPutInt(view+IVCI_ASPECT,ASPECT_COLOR);
+            MemoryUtil.memPutInt(view+IVCI_FORMAT,format);
+            MemoryUtil.memPutInt(view+IVCI_ASPECT,aspect);
             MemoryUtil.memPutInt(view+IVCI_LEVELS,1);
             MemoryUtil.memPutInt(view+IVCI_LAYER_COUNT,1);
             check(c.ppppi(device,view,0,pHandle,fnCreateView),"vkCreateImageView (shared image)");
-            views[i]=MemoryUtil.memGetLong(pHandle);
+            return MemoryUtil.memGetLong(pHandle);
+        }finally{
+            c.release(view);
+        }
+    }
+
+    private void createFramebuffer(int i,int w,int h,long depthView){
+        long info=struct(FBCI_SIZE,ST_FRAMEBUFFER_CREATE_INFO), attachments=c.alloc(16);
+        try{
             MemoryUtil.memPutLong(attachments,views[i]);
             MemoryUtil.memPutLong(attachments+8,depthView);
             MemoryUtil.memPutLong(info+FBCI_RENDER_PASS,renderPass);
@@ -464,7 +509,7 @@ public final class SharedPresenter{
             check(c.ppppi(device,info,0,pHandle,fnCreateFramebuffer),"vkCreateFramebuffer (shared image)");
             framebuffers[i]=MemoryUtil.memGetLong(pHandle);
         }finally{
-            c.release(attachments);c.release(info);c.release(view);
+            c.release(attachments);c.release(info);
         }
     }
 
@@ -507,6 +552,9 @@ public final class SharedPresenter{
             views[i]=destroy(views[i],fnDestroyView);
             images[i]=destroy(images[i],fnDestroyImage);
             memories[i]=destroy(memories[i],fnFree);
+            depthViews[i]=destroy(depthViews[i],fnDestroyView);
+            depthImages[i]=destroy(depthImages[i],fnDestroyImage);
+            depthMemories[i]=destroy(depthMemories[i],fnFree);
             ready[i]=destroy(ready[i],fnDestroySemaphore);
             released[i]=destroy(released[i],fnDestroySemaphore);
         }
@@ -528,24 +576,52 @@ public final class SharedPresenter{
                 LockSupport.parkNanos(VkPresenter.IDLE_NS);
                 continue;
             }
-            if(w!=builtW||h!=builtH){
-                boolean had=shared!=null;
-                check(c.pi(device,fnWaitIdle),"vkDeviceWaitIdle");
-                destroyImages();
-                build(w,h);
-                if(had)state.swapchainRecreates.incrementAndGet();
-            }
+            fit(w,h);
             int slot=shared.ring.beginWrite();
             if(slot<0){LockSupport.parkNanos(RETRY_NS);continue;}
             draw(slot);
-            if(options.simulateLoss()>0&&state.losses.get()==0&&state.framesPresented.get()>=options.simulateLoss())
-                throw new VkLost("simulated device loss after "+state.framesPresented.get()+" frames");
+            simulateLoss();
             if(interval<=0)continue;
             next+=interval;
             long now=System.nanoTime();
             if(next>now)LockSupport.parkNanos(next-now);
             else if(now-next>4*interval)next=now;
         }
+    }
+
+    /**
+     * One frame per request. In between (menus, a paused or minimised game) queued meshes are still taken, so the feed does
+     * not fill up; that is safe because every submission has completed when draw() returns.
+     */
+    private void onDemand(){
+        demand.open();
+        while(!state.shouldStop()){
+            FrameDemand.Request r=demand.next(VkPresenter.IDLE_NS);
+            if(r==null){scene.idle();continue;}
+            fit(r.width(),r.height());
+            int slot;
+            while((slot=shared.ring.beginWrite())<0){
+                if(state.shouldStop())return;
+                LockSupport.parkNanos(RETRY_NS);
+            }
+            draw(slot);
+            simulateLoss();
+            demand.finish(r);
+        }
+    }
+
+    /** Shared images of this size, rebuilt when it changed. */
+    private void fit(int w,int h){
+        if(w==builtW&&h==builtH)return;
+        boolean had=shared!=null;
+        check(c.pi(device,fnWaitIdle),"vkDeviceWaitIdle");
+        destroyImages();
+        build(w,h);
+        if(had)state.swapchainRecreates.incrementAndGet();
+    }
+    private void simulateLoss(){
+        if(options.simulateLoss()>0&&state.losses.get()==0&&state.framesPresented.get()>=options.simulateLoss())
+            throw new VkLost("simulated device loss after "+state.framesPresented.get()+" frames");
     }
 
     private void draw(int slot){
@@ -565,7 +641,10 @@ public final class SharedPresenter{
         scene.draw(cb,f,builtW,builtH);
         c.pv(cb,fnEndPass);
         MemoryUtil.memPutLong(barrier+TerrainStructs.IMB_IMAGE,images[slot]);
-        barriers.piiiipipipv(cb,STAGE_COLOR_ATTACHMENT_OUTPUT,STAGE_BOTTOM_OF_PIPE,0,0,0,0,0,1,barrier,fnBarrier);
+        MemoryUtil.memPutLong(barrier+TerrainStructs.IMB_SIZE+TerrainStructs.IMB_IMAGE,depthImages[slot]);
+        boolean depth=shared.depth;
+        barriers.piiiipipipv(cb,STAGE_COLOR_ATTACHMENT_OUTPUT|(depth?DEPTH_STAGES:0),STAGE_BOTTOM_OF_PIPE,0,0,0,0,0,depth?2:1,
+                barrier,fnBarrier);
         check(c.pi(cb,fnEnd),"vkEndCommandBuffer");
 
         SharedRing.Wait wait=shared.ring.takeWait(slot);

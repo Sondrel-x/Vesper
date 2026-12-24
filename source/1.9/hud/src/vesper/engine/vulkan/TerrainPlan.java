@@ -223,6 +223,35 @@ public final class TerrainPlan{
         return out;
     }
 
+    /** a * b, column-major. */
+    public static float[] mul(float[] a,float[] b){
+        float[] out=new float[16];
+        for(int col=0;col<4;col++)for(int row=0;row<4;row++){
+            double sum=0;
+            for(int k=0;k<4;k++)sum+=(double)a[k*4+row]*b[col*4+k];
+            out[col*4+row]=(float)sum;
+        }
+        return out;
+    }
+    /**
+     * Whether a culling frustum's clip matrix was made with this view rotation. A perspective projection's w is the
+     * distance along the view direction (-z), whatever its field of view, so the two rows must be opposite.
+     */
+    public static boolean sameView(float[] frustumClip,float[] modelView){
+        for(int col=0;col<4;col++)if(!(Math.abs(frustumClip[col*4+3]+modelView[col*4+2])<=1e-3f))return false;
+        return true;
+    }
+
+    /**
+     * Width over height of the image a clip matrix (projection * rotation) is made for: how much stronger its y row scales
+     * than its x row. Single elements say nothing, because the rotation mixes the columns. `last` when it has no scale.
+     */
+    public static float aspect(float[] m,float last){
+        double x=Math.sqrt(m[0]*m[0]+m[4]*m[4]+m[8]*m[8]), y=Math.sqrt(m[1]*m[1]+m[5]*m[5]+m[9]*m[9]);
+        double a=y/x;
+        return x>0&&y>0&&a>1e-3&&a<1e3?(float)a:last;
+    }
+
     // ---------------------------------------------------------------- commands
     /** A frame's indirect commands (INTS_PER_COMMAND ints each) and the draws over them. */
     public record Built(int[] commands,int commandCount,List<Draw> draws){}

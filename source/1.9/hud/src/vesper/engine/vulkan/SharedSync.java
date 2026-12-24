@@ -33,10 +33,12 @@ public final class SharedSync{
      * may be shown until reset() and a new set of images.
      *
      * Asking for errors can stall the driver. This does so once per new Vulkan frame, not once per game frame.
+     *
+     * True when there was a newer image, which is then the one shown.
      */
-    public void advance(SharedRing ring){
+    public boolean advance(SharedRing ring){
         int next=ring.take();
-        if(next<0)return;
+        if(next<0)return false;
         int old=shown;
         shown=-1;
         drainErrors();
@@ -49,6 +51,7 @@ public final class SharedSync{
         requireNoError("waiting for a shared image");
         if(old>=0)ring.release(old);
         shown=next;
+        return true;
     }
 
     /** Errors from before are not ours. Bounded: a lost context reports errors forever. */

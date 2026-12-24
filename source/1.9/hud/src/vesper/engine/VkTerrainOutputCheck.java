@@ -3,6 +3,7 @@ package vesper.engine;
 import com.google.gson.JsonObject;
 import java.util.Arrays;
 import java.util.List;
+import vesper.engine.vulkan.FrameDemand;
 import vesper.engine.vulkan.GlOutput;
 import vesper.engine.vulkan.OutputMode;
 import vesper.engine.vulkan.SharedImages;
@@ -29,6 +30,8 @@ final class VkTerrainOutputCheck{
         gpu();
         modes();
         lifecycle();
+        demand();
+        inWorld();
         // A refusal closes the live feed for good: checked in a JVM of its own.
         try{EngineCheck.isolated(VkTerrainCheck.class.getName(),"output");}catch(java.io.IOException e){throw new java.io.UncheckedIOException(e);}
     }
@@ -186,9 +189,15 @@ final class VkTerrainOutputCheck{
         x.retire(imported,h->{});
         check(x.current()==newer,"retiring old images keeps the new ones");
         x.retire(null,h->{throw new AssertionError("nothing to close");});
+        SharedImages deep=new SharedImages(4,4,true);
+        for(long[] h:new long[][]{deep.memory,deep.depthMemory,deep.ready,deep.released})Arrays.fill(h,7);
+        closed[0]=0;
+        x.offer(deep);
+        x.retire(deep,h->closed[0]++);
+        check(closed[0]==12,"with depth: twelve handles closed");
     }
     private static SharedImages images(){
-        SharedImages s=new SharedImages(4,4);
+        SharedImages s=new SharedImages(4,4,false);
         for(long[] h:new long[][]{s.memory,s.ready,s.released})Arrays.fill(h,7);
         return s;
     }
@@ -207,7 +216,10 @@ final class VkTerrainOutputCheck{
     private static void modes(){
         check(OutputMode.of(null)==OutputMode.WINDOW&&OutputMode.of("nonsense")==OutputMode.WINDOW&&OutputMode.of(" Inset ")==OutputMode.INSET
                 &&OutputMode.of("full")==OutputMode.FULL&&!OutputMode.WINDOW.inGame()&&OutputMode.FULL.inGame(),"names, default window");
+        check(OutputMode.of("frame")==OutputMode.FRAME&&OutputMode.FRAME.inGame(),"frame");
         int[] box=new int[4];
+        OutputMode.FRAME.box(1920,1080,box);
+        check(Arrays.equals(box,new int[]{0,0,1920,1080}),"frame covers the window");
         OutputMode.FULL.box(1920,1080,box);
         check(Arrays.equals(box,new int[]{0,0,1920,1080}),"full");
         OutputMode.INSET.box(1920,1080,box);
@@ -222,7 +234,122 @@ final class VkTerrainOutputCheck{
         boolean ready;
         int shows, closes, target=-1;
         @Override public boolean show(int target,OutputMode mode,int width,int height){this.target=target;shows++;return ready;}
+        int composes;
+        @Override public boolean compose(int color,int depth,int width,int height){composes++;return ready;}
         @Override public void close(){closes++;}
+    }
+
+    private static final long SECOND=1_000_000_000L;
+    /** A presenter thread for one FrameDemand: `serve` runs for each request before it is finished; false = never finish it. */
+    private static final class Server extends Thread{
+        final FrameDemand demand;
+        final java.util.function.Predicate<FrameDemand.Request> serve;
+        volatile boolean stop;
+        Server(FrameDemand demand,java.util.function.Predicate<FrameDemand.Request> serve){
+            super("vkterrain demand server (check)");
+            this.demand=demand;
+            this.serve=serve;
+            setDaemon(true);
+        }
+        @Override public void run(){
+            while(!stop){
+                FrameDemand.Request r=demand.next(SECOND/100);
+                if(r!=null&&serve.test(r))demand.finish(r);
+            }
+        }
+    }
+    private static Server serving(FrameDemand d,java.util.function.Predicate<FrameDemand.Request> serve){
+        Server s=new Server(d,serve);
+        s.start();
+        return s;
+    }
+    private static void end(Server s){
+        s.stop=true;
+        try{s.join(5000);}catch(InterruptedException e){Thread.currentThread().interrupt();}
+        check(!s.isAlive(),"test server ended");
+    }
+    private static void sleep(long ms){try{Thread.sleep(ms);}catch(InterruptedException e){Thread.currentThread().interrupt();}}
+
+    /** Asking for a frame: only its own answer counts, the wait is bounded, and an ending session frees the waiter. */
+    private static void demand(){
+        FrameDemand d=new FrameDemand();
+        long t0=System.nanoTime();
+        check(d.draw(4,4,10*SECOND)==FrameDemand.Result.NOT_READY&&System.nanoTime()-t0<SECOND&&d.next(0)==null,
+                "no session: nothing asked, no waiting");
+        d.open();
+        t0=System.nanoTime();
+        check(d.draw(4,4,SECOND/50)==FrameDemand.Result.TIMEOUT&&System.nanoTime()-t0>=SECOND/50&&d.next(0)==null,
+                "nobody answers: timeout, request withdrawn");
+
+        var last=new java.util.concurrent.atomic.AtomicReference<FrameDemand.Request>();
+        Server server=serving(d,r->{last.set(r);return true;});
+        boolean own=true;
+        for(int i=1;i<=2000&&own;i++)own=d.draw(i,2*i,10*SECOND)==FrameDemand.Result.DONE&&last.get().width()==i&&last.get().height()==2*i;
+        check(own,"2000 frames, each the one asked for");
+        Thread.currentThread().interrupt();
+        check(d.draw(1,1,10*SECOND)==FrameDemand.Result.DONE&&Thread.interrupted(),"an interrupt neither shortens the wait nor gets lost");
+        end(server);
+
+        // The first request is taken but answered too late: the second must not be satisfied by it.
+        var gate=new java.util.concurrent.CountDownLatch(1);
+        var count=new java.util.concurrent.atomic.AtomicInteger();
+        Server slow=serving(d,r->{
+            if(count.incrementAndGet()==1)try{gate.await();}catch(InterruptedException e){return false;}
+            return r.width()!=2;
+        });
+        check(d.draw(1,1,SECOND/20)==FrameDemand.Result.TIMEOUT,"late frame: timeout");
+        gate.countDown();
+        check(d.draw(2,2,SECOND/5)==FrameDemand.Result.TIMEOUT,"a late frame never answers a newer request");
+        check(d.draw(3,3,10*SECOND)==FrameDemand.Result.DONE,"and the next one works again");
+        end(slow);
+
+        Thread closer=new Thread(()->{sleep(50);d.close();},"vkterrain demand closer (check)");
+        closer.start();
+        t0=System.nanoTime();
+        check(d.draw(1,1,20*SECOND)==FrameDemand.Result.STOPPED&&System.nanoTime()-t0<10*SECOND,"session ends: the waiter is freed");
+        check(d.draw(1,1,20*SECOND)==FrameDemand.Result.NOT_READY,"closed");
+    }
+
+    /** Output frame without a driver: what is drawn, counted and given up on. */
+    private static void inWorld(){
+        FakeGl gl=new FakeGl();
+        FrameDemand d=new FrameDemand();
+        VkTerrainOutput o=new VkTerrainOutput(OutputMode.FRAME,gl,(w,h)->{w[0]=64;h[0]=32;},d,SECOND/200);
+        gl.ready=true;
+        o.compose(1,2,64,32);
+        check(gl.composes==0&&o.framesNotReady==1&&o.framesAsked==0,"no session yet: frame untouched");
+        d.open();
+        o.compose(1,2,0,32);
+        check(o.framesAsked==0,"no size, nothing asked");
+        o.compose(1,2,64,32);
+        check(gl.composes==0&&o.framesLate==1&&o.framesShown==0,"late: frame untouched and counted");
+        o.show();
+        check(gl.shows==0,"nothing is copied over the finished frame");
+        var on=new Modules.State(true,"explicit on");
+        check(!VkTerrain.shown(o,on).on(),"not engaged before terrain is in a frame");
+
+        FakeGl drawn=new FakeGl();
+        VkTerrainOutput live=new VkTerrainOutput(OutputMode.FRAME,drawn,(w,h)->{w[0]=64;h[0]=32;},d,10*SECOND);
+        Server server=serving(d,r->true);
+        live.compose(1,2,64,32);
+        check(drawn.composes==1&&live.framesShown==0&&live.framesUnusable==1,"finished but not usable: counted, not shown");
+        drawn.ready=true;
+        live.compose(1,2,64,32);
+        JsonObject e=new JsonObject();
+        live.json(e);
+        JsonObject f=e.getAsJsonObject("frameInWorld");
+        check(VkTerrain.shown(live,on).equals(on)&&e.get("framesShownInGameWindow").getAsLong()==1&&f.get("asked").getAsLong()==2
+                &&f.get("late").getAsLong()==0&&f.get("waitLimitMs").getAsDouble()==10000&&f.has("waitMsMax"),"engaged and reported: "+e);
+        end(server);
+
+        String gaveUp=null;
+        int tries=0;
+        while(gaveUp==null&&tries<100)try{tries++;o.compose(1,2,64,32);}catch(IllegalStateException x){gaveUp=x.getMessage();}
+        check(gaveUp!=null&&gaveUp.contains("in a row")&&tries==VkTerrainOutput.MAX_TIMEOUTS-1&&gl.composes==0,
+                "gives up after "+VkTerrainOutput.MAX_TIMEOUTS+" late frames in a row: "+gaveUp+" ("+tries+")");
+        o.destroy(1);
+        o.compose(1,2,64,32);
+        check(gl.closes==1&&o.framesLate==VkTerrainOutput.MAX_TIMEOUTS,"closed: nothing asked any more");
     }
 
     private static void lifecycle(){

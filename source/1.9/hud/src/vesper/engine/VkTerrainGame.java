@@ -1,5 +1,7 @@
 package vesper.engine;
 
+import com.mojang.blaze3d.buffers.GpuBufferSlice;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormatElement;
@@ -8,7 +10,9 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import net.minecraft.class_1044;
 import net.minecraft.class_1059;
+import net.minecraft.class_10859;
 import net.minecraft.class_10868;
+import net.minecraft.class_276;
 import net.minecraft.class_290;
 import net.minecraft.class_310;
 import net.minecraft.class_4604;
@@ -18,11 +22,14 @@ import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL21C;
+import org.lwjgl.opengl.GL31C;
+import vesper.engine.vulkan.FrameDemand;
 import vesper.engine.vulkan.GlShare;
 import vesper.engine.vulkan.OutputMode;
 import vesper.engine.vulkan.SharedImages;
 import vesper.engine.vulkan.SharedPresenter;
 import vesper.engine.vulkan.TerrainFeed;
+import vesper.engine.vulkan.TerrainPlan;
 
 /**
  * vkterrain's game-side inputs (Minecraft 1.21.11, render thread only): the culling frustum's camera-relative clip
@@ -59,12 +66,74 @@ final class VkTerrainGame{
         }
     }
 
-    /** WorldRenderer.renderBlockLayers HEAD: the camera position the sections are drawn relative to. */
-    static void camera(double x,double y,double z){
+    /**
+     * WorldRenderer.renderBlockLayers HEAD: the camera position the sections are drawn relative to. False when there is no
+     * camera, or (output frame) none that is exactly the one the game draws this frame with.
+     */
+    static boolean camera(double x,double y,double z){
         float[] clip=pendingClip;
-        if(clip==null)return;
+        if(clip!=null&&VkTerrain.OUTPUT==OutputMode.FRAME)clip=drawnWith(clip);
+        if(clip==null)return false;
         VkTerrain.FEED.camera(new TerrainFeed.Camera(clip,x,y,z));
         VkTerrain.cameraStatus="ok";
+        return true;
+    }
+
+    /**
+     * projection * view as this frame's OpenGL terrain uses them. The frustum's own matrix will not do: it is made without
+     * view bobbing and with at least the field of view from the options, so its picture would not line up. The projection
+     * exists only in a uniform buffer; reading it back costs a synchronous GL call per frame (not measured).
+     * Null when the view is not the frustum's (a frozen debug frustum, a screen without a world camera): that frame is left out.
+     */
+    private static float[] drawnWith(float[] frustum){
+        float[] view=new float[16];
+        RenderSystem.getModelViewMatrix().get(view);
+        if(!TerrainPlan.sameView(frustum,view)){
+            VkTerrain.cameraStatus="the frustum belongs to another view: frame left out";
+            return null;
+        }
+        float[] clip=TerrainPlan.mul(projection(),view);
+        double[] wide=new double[16];
+        for(int i=0;i<16;i++)wide[i]=clip[i];
+        double[] depth=VesperHizCull.depthModel(wide);
+        if(depth==null||!VesperHizCull.glDepthConvention(depth))
+            throw new IllegalStateException("the game's projection is not a perspective with OpenGL's depth range");
+        return clip;
+    }
+
+    private static Field bufferId;
+    private static float[] projection(){
+        GpuBufferSlice slice=RenderSystem.getProjectionMatrixBuffer();
+        if(slice==null||!(slice.buffer() instanceof class_10859 buffer)||slice.length()<64)
+            throw new IllegalStateException("the game's projection buffer is not readable");
+        int id;
+        try{
+            if(bufferId==null){
+                Field f=class_10859.class.getDeclaredField("field_57842");
+                f.setAccessible(true);
+                bufferId=f;
+            }
+            id=bufferId.getInt(buffer);
+        }catch(ReflectiveOperationException e){
+            throw new IllegalStateException("the game's projection buffer has no OpenGL name: "+e);
+        }
+        float[] p=new float[16];
+        int bound=GL11C.glGetInteger(GL31C.GL_COPY_READ_BUFFER);
+        try{
+            GL15C.glBindBuffer(GL31C.GL_COPY_READ_BUFFER,id);
+            GL15C.glGetBufferSubData(GL31C.GL_COPY_READ_BUFFER,slice.offset(),p);
+        }finally{
+            GL15C.glBindBuffer(GL31C.GL_COPY_READ_BUFFER,bound);
+        }
+        return p;   // a refused read leaves zeros, which the depth check above does not accept
+    }
+
+    /** Output frame: into the framebuffer the game is drawing its world into. */
+    static void compose(VkTerrainOutput output){
+        class_276 frame=class_310.method_1551().method_1522();
+        if(frame==null||!(frame.method_30277() instanceof class_10868 color)||!(frame.method_30278() instanceof class_10868 depth))
+            throw new IllegalStateException("the game's framebuffer has no OpenGL colour and depth textures");
+        output.compose(color.method_68427(),depth.method_68427(),color.getWidth(0),color.getHeight(0));
     }
 
     // ---- output in the game's window ----
@@ -75,8 +144,10 @@ final class VkTerrainGame{
         SharedPresenter.GlDevice gpu=GlShare.device();
         SharedImages.Exchange exchange=new SharedImages.Exchange();
         long window=GLFW.glfwGetCurrentContext();
-        VkTerrain.startOutput(new VkTerrainOutput(mode,new GlShare(exchange),(w,h)->GLFW.glfwGetFramebufferSize(window,w,h)),
-                (state,scene)->new SharedPresenter(VkDevice.options(),state,scene,gpu,exchange)::session);
+        FrameDemand demand=mode==OutputMode.FRAME?new FrameDemand():null;
+        VkTerrain.startOutput(new VkTerrainOutput(mode,new GlShare(exchange),(w,h)->GLFW.glfwGetFramebufferSize(window,w,h),
+                        demand,VkTerrain.waitNs()),
+                (state,scene)->new SharedPresenter(VkDevice.options(),state,scene,gpu,exchange,demand)::session);
     }
 
     // ---- vertex format ----

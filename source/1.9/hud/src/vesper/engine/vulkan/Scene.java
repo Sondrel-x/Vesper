@@ -17,7 +17,10 @@ public interface Scene{
     void start(long physical,long device,long queue,int family,Procs instanceProcs,Procs deviceProcs);
     /** Depth attachment format for the render pass (VkFormat), 0 for none. Valid after start. */
     int depthFormat();
-    /** Swapchain (re)built with this render pass and extent: returns the depth attachment view (0 when depthFormat is 0). */
+    /**
+     * Swapchain (re)built with this render pass and extent: returns the depth attachment view (0 when depthFormat is 0, or
+     * when the presenter brings its own depth images).
+     */
     long resize(long renderPass,int width,int height);
     /** The device is idle and the swapchain's objects are about to be destroyed. */
     void releaseSize();

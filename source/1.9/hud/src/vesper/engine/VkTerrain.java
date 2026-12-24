@@ -45,10 +45,16 @@ import vesper.engine.vulkan.VkPresenter;
  * second copy of the meshes, so once that scene is up the render thread empties the feed, reads the atlas again and has
  * the game rebuild its chunks (WorldRenderer.reload), which publishes every mesh again. Scene counters start over.
  *
- * Output: vesper.vkterrain.output = window (default, the test window) | inset | full. The last two show the picture in the
+ * Output: vesper.vkterrain.output = window (default, the test window) | inset | full | frame. inset and full show the picture in the
  * game's own window: SharedPresenter draws into images shared with OpenGL and GlShare copies the newest one over the
  * finished OpenGL frame right before the buffer swap (VkTerrainOutput). Windows only; when the driver or GPU cannot share
  * images, or anything fails later, the copy stops and the game's own frame is what stays on screen.
+ *
+ * Output frame (experimental): terrain inside the game's own frame. Every game frame, once its visible sections are
+ * published (inside WorldRenderer.renderBlockLayers or, with Sodium, before its first layer; the sky is drawn, terrain and
+ * entities are not), the render thread asks for a Vulkan frame with this frame's own projection and view, waits for it at
+ * most vesper.vkterrain.waitMs (50), and draws it with depth into the game's framebuffer. OpenGL then sorts everything it
+ * draws later against it. The game still draws its own terrain and all water. A late frame is simply left out.
  *
  * Properties: vesper.vkterrain.vertexMb (256), sortedMb (32), queueMb (64), cull (back | none), multiDraw (true); the
  * window/device options are vkdevice's (vesper.vkdevice.presentMode, validation, maxFps, gpu, closeTimeoutMs).
@@ -83,8 +89,10 @@ public final class VkTerrain{
     static TerrainScene.Options sceneOptions(){
         return new TerrainScene.Options(mb("vesper.vkterrain.vertexMb",256,16,1024),mb("vesper.vkterrain.sortedMb",32,1,256),
                 !"none".equalsIgnoreCase(System.getProperty("vesper.vkterrain.cull","back").trim()),
-                !"false".equalsIgnoreCase(System.getProperty("vesper.vkterrain.multiDraw","true").trim()));
+                !"false".equalsIgnoreCase(System.getProperty("vesper.vkterrain.multiDraw","true").trim()),OUTPUT==OutputMode.FRAME);
     }
+    /** How long the render thread waits for one Vulkan frame (output frame). */
+    static long waitNs(){return Math.max(1,Math.min(1000,Long.getLong("vesper.vkterrain.waitMs",50L)))*1_000_000L;}
 
     /** The module's frozen startup decision (its mixins are applied only then); the producer asks this before copying. */
     private static volatile Boolean enabled;
@@ -192,8 +200,19 @@ public final class VkTerrain{
     /** WorldRenderer.renderBlockLayers HEAD: camera position. */
     public static void camera(double x,double y,double z){
         if(failure!=null)return;
-        try{VkTerrainGame.camera(x,y,z);}catch(RuntimeException|LinkageError e){fault("camera",e);}
+        frameCamera=false;
+        try{frameCamera=VkTerrainGame.camera(x,y,z);}catch(RuntimeException|LinkageError e){fault("camera",e);}
         SodiumBridge.armFrame();   // Sodium's lists for this frame go out after its camera
+    }
+
+    /** The feed's camera is the one the game is drawing this frame with, and no Vulkan frame has used it yet. */
+    private static boolean frameCamera;
+    /** Output frame: this frame's visible sections are published; draw them into the world (render thread). */
+    private static void intoFrame(){
+        VkTerrainOutput o=output;
+        if(OUTPUT!=OutputMode.FRAME||o==null||failure!=null||!frameCamera)return;
+        frameCamera=false;
+        try{VkTerrainGame.compose(o);}catch(RuntimeException|LinkageError e){fault("terrain in the game's frame",e);}
     }
 
     /** The test window: vkdevice's GLFW host with this module's title and a larger default size. */
@@ -277,12 +296,19 @@ public final class VkTerrain{
     /** One frame's visible sections per layer, in the producer's draw order (translucent: blend order; null = withheld). */
     public static void sectionsVisible(long serial,long[] solid,long[] cutout,long[] translucent){
         if(!enabled())return;
-        try{FEED.view(serial,solid,cutout,translucent);}catch(RuntimeException|LinkageError|OutOfMemoryError e){fault("visible sections",e);}
+        try{
+            if(!FEED.view(serial,solid,cutout,translucent))return;
+        }catch(RuntimeException|LinkageError|OutOfMemoryError e){fault("visible sections",e);return;}
+        intoFrame();
     }
     /** A frame with the previous frame's lists and a new camera. False = the lists must be sent again (none held yet). */
     public static boolean sectionsRepeated(long serial){
         if(!enabled())return false;
-        try{return FEED.viewAgain(serial);}catch(RuntimeException|LinkageError|OutOfMemoryError e){fault("repeated sections",e);return false;}
+        try{
+            if(!FEED.viewAgain(serial))return false;
+        }catch(RuntimeException|LinkageError|OutOfMemoryError e){fault("repeated sections",e);return false;}
+        intoFrame();
+        return true;
     }
 
     // ---- report ----

@@ -16,7 +16,8 @@ import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.system.Platform;
 
 /**
- * The OpenGL side of SharedPresenter: imports the shared images and copies the newest finished one into a framebuffer.
+ * The OpenGL side of SharedPresenter: imports the shared images and either copies the newest finished one into a
+ * framebuffer (show) or draws the one just asked for into the game's frame, sorted by depth (compose, GlCompose).
  * Render thread with the game's context current. Every piece of GL state touched is put back, so the game's own state
  * cache stays true. Loaded only when the game-window output is switched on.
  */
@@ -24,10 +25,12 @@ public final class GlShare implements GlOutput{
     private final SharedImages.Exchange exchange;
     private SharedImages images;
     private final int[] memory=new int[SharedRing.SLOTS], textures=new int[SharedRing.SLOTS], ready=new int[SharedRing.SLOTS],
-            released=new int[SharedRing.SLOTS];
+            released=new int[SharedRing.SLOTS], depthMemory=new int[SharedRing.SLOTS], depthTextures=new int[SharedRing.SLOTS];
     private int framebuffer;
     private boolean checked;
+    private final GlCompose compose=new GlCompose();
     private final int[] noBuffers=new int[0], one=new int[1], layout={EXTSemaphore.GL_LAYOUT_TRANSFER_SRC_EXT};
+    private final int[] two=new int[2], layouts={EXTSemaphore.GL_LAYOUT_TRANSFER_SRC_EXT,EXTSemaphore.GL_LAYOUT_DEPTH_STENCIL_READ_ONLY_EXT};
     private final int[] box=new int[4];
     private final SharedSync sync;
 
@@ -40,12 +43,17 @@ public final class GlShare implements GlOutput{
 
     private final class Semaphores implements SharedSync.Driver{
         @Override public void signalReleased(int slot){
-            one[0]=textures[slot];
-            EXTSemaphore.glSignalSemaphoreEXT(released[slot],noBuffers,one,layout);
+            EXTSemaphore.glSignalSemaphoreEXT(released[slot],noBuffers,shared(slot),images.depth?layouts:layout);
         }
         @Override public void waitReady(int slot){
-            one[0]=textures[slot];
-            EXTSemaphore.glWaitSemaphoreEXT(ready[slot],noBuffers,one,layout);
+            EXTSemaphore.glWaitSemaphoreEXT(ready[slot],noBuffers,shared(slot),images.depth?layouts:layout);
+        }
+        /** The slot's textures, in the order of the layouts. */
+        private int[] shared(int slot){
+            int[] t=images.depth?two:one;
+            t[0]=textures[slot];
+            if(images.depth)t[1]=depthTextures[slot];
+            return t;
         }
         @Override public void flush(){GL11C.glFlush();}
         @Override public int error(){return GL11C.glGetError();}
@@ -98,13 +106,37 @@ public final class GlShare implements GlOutput{
         }
     }
 
-    private boolean showNewest(int target,OutputMode mode,int width,int height){
-        SharedImages current=exchange.current();
-        if(current!=images){
+    /**
+     * Call right after FrameDemand.draw said DONE: the newest image is then the frame that was asked for. An older one is
+     * never drawn, because its terrain would stand where the camera was before. Throws like show().
+     */
+    @Override public boolean compose(int color,int depth,int width,int height){
+        try{
+            follow();
+            if(images==null||!images.depth||images.width!=width||images.height!=height||!sync.advance(images.ring))return false;
+            int shown=sync.shown();
+            if(!checked)sync.drainErrors();
+            compose.draw(textures[shown],depthTextures[shown],color,depth,width,height,!checked,sync);
+            if(!checked)sync.requireNoError("drawing into the game's frame");
+            checked=true;
+            return true;
+        }catch(RuntimeException|LinkageError e){
             close();
-            // Losing the claim means the presenter has just retired them; the next frame sees what replaced them.
-            if(current!=null&&current.claim())adopt(current);
+            throw e;
         }
+    }
+
+    /** Imports the images the presenter offers now, if they are not the ones held. */
+    private void follow(){
+        SharedImages current=exchange.current();
+        if(current==images)return;
+        release();
+        // Losing the claim means the presenter has just retired them; the next frame sees what replaced them.
+        if(current!=null&&current.claim())adopt(current);
+    }
+
+    private boolean showNewest(int target,OutputMode mode,int width,int height){
+        follow();
         if(images==null)return false;
         sync.advance(images.ring);
         int shown=sync.shown();
@@ -144,12 +176,8 @@ public final class GlShare implements GlOutput{
         try{
             framebuffer=GL30C.glGenFramebuffers();
             for(int i=0;i<SharedRing.SLOTS;i++){
-                memory[i]=EXTMemoryObject.glCreateMemoryObjectsEXT();
-                EXTMemoryObject.glMemoryObjectParameteriEXT(memory[i],EXTMemoryObject.GL_DEDICATED_MEMORY_OBJECT_EXT,GL11C.GL_TRUE);
-                EXTMemoryObjectWin32.glImportMemoryWin32HandleEXT(memory[i],s.bytes[i],EXTMemoryObjectWin32.GL_HANDLE_TYPE_OPAQUE_WIN32_EXT,s.memory[i]);
-                textures[i]=GL11C.glGenTextures();
-                GL11C.glBindTexture(GL11C.GL_TEXTURE_2D,textures[i]);
-                EXTMemoryObject.glTexStorageMem2DEXT(GL11C.GL_TEXTURE_2D,1,GL11C.GL_RGBA8,s.width,s.height,memory[i],0L);
+                texture(i,memory,textures,GL11C.GL_RGBA8,s,s.bytes[i],s.memory[i]);
+                if(s.depth)texture(i,depthMemory,depthTextures,GL30C.GL_DEPTH_COMPONENT32F,s,s.depthBytes[i],s.depthMemory[i]);
                 ready[i]=semaphore(s.ready[i]);
                 released[i]=semaphore(s.released[i]);
             }
@@ -159,6 +187,15 @@ public final class GlShare implements GlOutput{
             s.closeHandles(Win32Handles::close);
         }
     }
+    /** Texture i over imported memory; left bound. Names are stored as soon as they exist, so release() finds them. */
+    private static void texture(int i,int[] memory,int[] textures,int format,SharedImages s,long bytes,long handle){
+        memory[i]=EXTMemoryObject.glCreateMemoryObjectsEXT();
+        EXTMemoryObject.glMemoryObjectParameteriEXT(memory[i],EXTMemoryObject.GL_DEDICATED_MEMORY_OBJECT_EXT,GL11C.GL_TRUE);
+        EXTMemoryObjectWin32.glImportMemoryWin32HandleEXT(memory[i],bytes,EXTMemoryObjectWin32.GL_HANDLE_TYPE_OPAQUE_WIN32_EXT,handle);
+        textures[i]=GL11C.glGenTextures();
+        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D,textures[i]);
+        EXTMemoryObject.glTexStorageMem2DEXT(GL11C.GL_TEXTURE_2D,1,format,s.width,s.height,memory[i],0L);
+    }
     private static int semaphore(long handle){
         int s=EXTSemaphore.glGenSemaphoresEXT();
         EXTSemaphoreWin32.glImportSemaphoreWin32HandleEXT(s,EXTSemaphoreWin32.GL_HANDLE_TYPE_OPAQUE_WIN32_EXT,handle);
@@ -167,12 +204,18 @@ public final class GlShare implements GlOutput{
 
     /** Lets go of the imported images; a later show() imports the current ones again. */
     @Override public void close(){
+        release();
+        compose.close();
+    }
+    private void release(){
         images=null;
         sync.reset();
         checked=false;
         for(int i=0;i<SharedRing.SLOTS;i++){
             if(textures[i]!=0){GL11C.glDeleteTextures(textures[i]);textures[i]=0;}
             if(memory[i]!=0){EXTMemoryObject.glDeleteMemoryObjectsEXT(memory[i]);memory[i]=0;}
+            if(depthTextures[i]!=0){GL11C.glDeleteTextures(depthTextures[i]);depthTextures[i]=0;}
+            if(depthMemory[i]!=0){EXTMemoryObject.glDeleteMemoryObjectsEXT(depthMemory[i]);depthMemory[i]=0;}
             if(ready[i]!=0){EXTSemaphore.glDeleteSemaphoresEXT(ready[i]);ready[i]=0;}
             if(released[i]!=0){EXTSemaphore.glDeleteSemaphoresEXT(released[i]);released[i]=0;}
         }

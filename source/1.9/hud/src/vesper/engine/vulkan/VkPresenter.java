@@ -523,6 +523,10 @@ public final class VkPresenter implements Runnable{
 
     /** One subpass: colour cleared and stored, ending in finalLayout; with depthFormat != 0 also a cleared depth buffer. */
     static long renderPass(VkCalls c,long device,long fnCreate,int format,int finalLayout,int depthFormat){
+        return renderPass(c,device,fnCreate,format,finalLayout,depthFormat,false);
+    }
+    /** keepDepth: the depth image is read after the pass (SharedPresenter shares it), so it is stored. */
+    static long renderPass(VkCalls c,long device,long fnCreate,int format,int finalLayout,int depthFormat,boolean keepDepth){
         boolean depth=depthFormat!=0;
         int attachments=depth?2:1;
         long attachment=c.alloc((long)AD_SIZE*attachments), reference=c.alloc(2L*AR_SIZE), subpass=c.alloc(SD_SIZE),
@@ -549,12 +553,12 @@ public final class VkPresenter implements Runnable{
             MemoryUtil.memPutInt(dependency+DEP_SRC_ACCESS,0);
             MemoryUtil.memPutInt(dependency+DEP_DST_ACCESS,ACCESS_COLOR_ATTACHMENT_WRITE);
             if(depth){
-                // One depth image serves both frames in flight: cleared at load, never stored, laid out for depth tests.
+                // One depth image serves both frames in flight: cleared at load, laid out for depth tests.
                 long d=attachment+AD_SIZE;
                 MemoryUtil.memPutInt(d+AD_FORMAT,depthFormat);
                 MemoryUtil.memPutInt(d+AD_SAMPLES,SAMPLES_1);
                 MemoryUtil.memPutInt(d+AD_LOAD,LOAD_OP_CLEAR);
-                MemoryUtil.memPutInt(d+AD_STORE,STORE_OP_DONT_CARE);
+                MemoryUtil.memPutInt(d+AD_STORE,keepDepth?STORE_OP_STORE:STORE_OP_DONT_CARE);
                 MemoryUtil.memPutInt(d+AD_STENCIL_LOAD,LOAD_OP_DONT_CARE);
                 MemoryUtil.memPutInt(d+AD_STENCIL_STORE,STORE_OP_DONT_CARE);
                 MemoryUtil.memPutInt(d+AD_INITIAL,LAYOUT_UNDEFINED);

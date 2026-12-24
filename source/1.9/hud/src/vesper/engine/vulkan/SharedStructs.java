@@ -21,7 +21,8 @@ public final class SharedStructs{
     /** VK_EXTERNAL_{MEMORY,SEMAPHORE}_HANDLE_TYPE_OPAQUE_WIN32_BIT (the same value for both). */
     static final int OPAQUE_WIN32=0x2;
     static final int MEMORY_EXPORTABLE=0x2, SEMAPHORE_EXPORTABLE=0x1;
-    static final int IMAGE_USAGE_TRANSFER_SRC=0x1, LAYOUT_TRANSFER_SRC=6, STAGE_BOTTOM_OF_PIPE=0x2000;
+    static final int IMAGE_USAGE_TRANSFER_SRC=0x1, LAYOUT_TRANSFER_SRC=6, LAYOUT_DEPTH_READ_ONLY=4,
+            STAGE_BOTTOM_OF_PIPE=0x2000;
     /** VK_QUEUE_FAMILY_EXTERNAL: ownership goes to another API on the same device. */
     static final int QUEUE_FAMILY_EXTERNAL=-2;
 

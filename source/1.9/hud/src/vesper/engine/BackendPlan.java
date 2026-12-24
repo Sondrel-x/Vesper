@@ -45,7 +45,7 @@ final class BackendPlan{
         "a Vulkan implementation of Minecraft's GpuDevice/CommandEncoder: every game texture, buffer and render pass is OpenGL",
         "Vulkan versions of the game's shader pipelines (GLSL to SPIR-V, uniforms, samplers)",
         "everything that is not terrain: entities, block entities, particles, sky, clouds, weather, hand, GUI, text",
-        "vanilla's lightmap, fog, chunk fade and animated atlas sprites (the test window approximates light, freezes sprites)",
+        "vanilla's lightmap, fog, chunk fade and animated atlas sprites (Vesper's picture approximates light, freezes sprites)",
         "the main window without an OpenGL context, and a swapchain on it",
         "a block atlas source other than OpenGL readback",
         "mods that draw with OpenGL directly");
@@ -112,7 +112,8 @@ final class BackendPlan{
         o.addProperty("vesperVulkanPresentsGameFrames",false);
         JsonObject vk=modules!=null&&modules.has(VkTerrain.ID)?modules.getAsJsonObject(VkTerrain.ID):null;
         boolean engaged=vk!=null&&"on".equals(vk.get("state").getAsString());
-        // window = its own test window; inset/full = copied over the OpenGL frame. Neither is the game's frame in Vulkan.
+        // window = its own test window; inset/full = copied over the OpenGL frame; frame = drawn into it with depth, next to
+        // the game's own terrain. None of them is the game's frame in Vulkan.
         if(vk!=null&&vk.has("output"))o.add("vulkanOutput",vk.get("output"));
         o.addProperty("vulkanTestWindow",engaged?"drawing terrain":"not drawing"+(vk==null?"":": "+vk.get("reason").getAsString()));
         if(request.equals(VULKAN)&&!engaged)o.addProperty("fallback","the screen stays with "+row.submitter());
