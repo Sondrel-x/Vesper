@@ -183,6 +183,25 @@ final class VesperTerrainPlan {
     record Result(int[] keep, List<Region> regions, int[] counts, int[] bases, List<Run> runs, int taken,
                   int culled, int rejectedFade, int rejectedShape, int rejectedOffset) {}
 
+    // Accumulate bounds in encounter order, before deciding which regions to emit.
+    private static final class Bucket {
+        final Placement place;
+        final ArrayList<Candidate> members=new ArrayList<>();
+        int minX=Integer.MAX_VALUE, minY=Integer.MAX_VALUE, minZ=Integer.MAX_VALUE;
+        int maxX=Integer.MIN_VALUE, maxY=Integer.MIN_VALUE, maxZ=Integer.MIN_VALUE;
+        boolean visible;
+
+        Bucket(Placement place) { this.place=place; }
+
+        void add(Candidate c) {
+            members.add(c);
+            int x=c.sectionX()*16, y=c.sectionY()*16, z=c.sectionZ()*16;
+            minX=Math.min(minX,x); maxX=Math.max(maxX,x+16);
+            minY=Math.min(minY,y); maxY=Math.max(maxY,y+16);
+            minZ=Math.min(minZ,z); maxZ=Math.max(maxZ,z+16);
+        }
+    }
+
     /**
      * Groups candidates into regions. Index 0 always stays vanilla, so vanilla still issues its own call for the list
      * and the pass state (pipeline, textures, index buffer) is exactly vanilla's before the region draws follow.
@@ -193,7 +212,9 @@ final class VesperTerrainPlan {
         int fade=0, shape=0, offset=0;
         Candidate ref=null;
         int cx=0, cy=0, cz=0;
-        LinkedHashMap<Long,List<Candidate>> groups=new LinkedHashMap<>();
+        LinkedHashMap<Long,Bucket> groups=new LinkedHashMap<>();
+        Bucket last=null;
+        int accepted=0;
         for (Candidate c:candidates) {
             if (c.index()<=0||c.index()>=listSize||taken[c.index()]) { shape++; continue; }
             if (c.visibility()!=1.0f) { fade++; continue; }
@@ -204,42 +225,44 @@ final class VesperTerrainPlan {
             else if (ox!=cx||oy!=cy||oz!=cz||!Objects.equals(ref.matrix(),c.matrix())
                     ||ref.atlasW()!=c.atlasW()||ref.atlasH()!=c.atlasH()) { offset++; continue; }
             taken[c.index()]=true;
-            groups.computeIfAbsent(c.place().region(),k->new ArrayList<>()).add(c);
+            accepted++;
+            long key=c.place().region();
+            if (last==null||last.place.region()!=key) {
+                last=groups.get(key);
+                if (last==null) { last=new Bucket(c.place()); groups.put(key,last); }
+            }
+            last.add(c);
         }
-        List<Region> regions=new ArrayList<>();
-        int total=0, culled=0;
-        for (List<Candidate> g:groups.values()) total+=g.size();
+        // Validated members share a binding within a region. Unknown bindings stay singletons.
+        int limit=regionToken==null?1:TerrainBatch.LIMIT;
+        int total=0, culled=0, runCount=0;
+        for (Bucket g:groups.values()) {
+            g.visible=visibility==null||visibility.visible(g.minX,g.minY,g.minZ,g.maxX,g.maxY,g.maxZ);
+            if (!g.visible) { culled++; continue; }
+            total+=g.members.size();
+            runCount+=Math.ceilDiv(g.members.size(),limit);
+        }
+        List<Region> regions=new ArrayList<>(groups.size()-culled);
+        List<Run> runs=new ArrayList<>(runCount);
         int[] counts=new int[total], bases=new int[total];
         int at=0;
-        for (List<Candidate> g:groups.values()) {
-            Placement p=g.get(0).place();
-            int minX=Integer.MAX_VALUE, minY=Integer.MAX_VALUE, minZ=Integer.MAX_VALUE;
-            int maxX=Integer.MIN_VALUE, maxY=Integer.MIN_VALUE, maxZ=Integer.MIN_VALUE;
-            for (Candidate c:g) {
-                minX=Math.min(minX,c.sectionX()*16); maxX=Math.max(maxX,c.sectionX()*16+16);
-                minY=Math.min(minY,c.sectionY()*16); maxY=Math.max(maxY,c.sectionY()*16+16);
-                minZ=Math.min(minZ,c.sectionZ()*16); maxZ=Math.max(maxZ,c.sectionZ()*16+16);
+        for (Bucket g:groups.values()) {
+            if (!g.visible) continue;
+            Placement p=g.place;
+            int first=at, ri=regions.size();
+            for (int i=0; i<g.members.size(); i++) {
+                Candidate c=g.members.get(i);
+                counts[at]=c.count(); bases[at++]=c.baseVertex();
             }
-            if (visibility!=null&&!visibility.visible(minX,minY,minZ,maxX,maxY,maxZ)) { culled++; continue; }
-            int first=at;
-            for (Candidate c:g) { counts[at]=c.count(); bases[at]=c.baseVertex(); at++; }
-            regions.add(new Region(p.region(), p.originX()+cx, p.originY()+cy, p.originZ()+cz,
-                    minX,minY,minZ,maxX,maxY,maxZ, first, at-first));
+            regions.add(new Region(p.region(),p.originX()+cx,p.originY()+cy,p.originZ()+cz,
+                    g.minX,g.minY,g.minZ,g.maxX,g.maxY,g.maxZ,first,at-first));
+            while (first<at) {
+                int length=Math.min(at-first,limit);
+                runs.add(new Run(ri,first,length));
+                first+=length;
+            }
         }
-        if (at!=total) { counts=Arrays.copyOf(counts,at); bases=Arrays.copyOf(bases,at); }
-        // Split each region into multi-draw runs of at most TerrainBatch.LIMIT sections (Codex's batcher).
-        List<Run> runs=new ArrayList<>();
-        TerrainBatch batch=new TerrainBatch();
-        for (int r=0; r<regions.size(); r++) {
-            Region region=regions.get(r);
-            int ri=r;
-            TerrainBatch.Sink sink=(first,length)->runs.add(new Run(ri,region.first()+first,length));
-            for (int i=region.first(); i<region.first()+region.length(); i++)
-                batch.add(sink,true,regionToken,0,regionToken,regionToken,regionToken,bases[i],0,counts[i],region);
-            batch.finish(sink);
-        }
-        int keepCount=0;
-        for (int i=0; i<listSize; i++) if (!taken[i]) keepCount++;
+        int keepCount=taken.length-accepted;
         int[] keep=new int[keepCount];
         for (int i=0, k=0; i<listSize; i++) if (!taken[i]) keep[k++]=i;
         int takenCount=listSize-keepCount;
