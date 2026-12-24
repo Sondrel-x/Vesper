@@ -125,8 +125,9 @@ public final class Modules{
     /** Settings screen: the engine as a whole in this session. */
     public static String session(){return line(engine());}
     /** Settings screen: what this module does in this session and why, including a failure since the start. */
-    public static String session(Module m){
-        return line(ModuleGuard.apply(m.id(),STARTUP.getOrDefault(m.id(),new State(false,"not registered"))));
+    public static String session(Module m){return session(m,STARTUP);}
+    static String session(Module m,Map<String,State> startup){
+        return line(ModuleGuard.apply(m.id(),startup.getOrDefault(m.id(),new State(false,"not registered"))));
     }
     private static String line(State s){
         int facts=s.reason().indexOf(" [profile=");

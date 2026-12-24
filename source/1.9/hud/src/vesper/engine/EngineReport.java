@@ -22,6 +22,7 @@ public final class EngineReport implements ClientModInitializer{
         root.add("modules",modules);
         states.forEach((id,state)->{
             JsonObject entry=new JsonObject();
+            Modules.State requested=state;
             if(id.equals(ThreadPlan.ID)){
                 entry.addProperty("engaged",false);
                 if(state.on()&&!ThreadPlan.report(entry))
@@ -96,8 +97,8 @@ public final class EngineReport implements ClientModInitializer{
             if(id.equals(Environment.ID)&&state.on())state=Modules.ENVIRONMENT.report(entry,state);
             // Engaged only when all four hooks fired, at least one entity pass used the section set, and no fallback tripped.
             if(id.equals(EntityOcclusion.ID)&&state.on())state=EntityOcclusion.report(entry,state);
-            // A failure since the start (or of a module this one needs) beats whatever the counters say.
-            state=ModuleGuard.apply(id,state);
+            // A failure since the start (or of a module this one needs) beats whatever the counters say, "awaiting hook" included.
+            state=ModuleGuard.apply(id,requested,state);
             entry.addProperty("state",state.label());
             entry.addProperty("reason",state.reason());
             modules.add(id,entry);

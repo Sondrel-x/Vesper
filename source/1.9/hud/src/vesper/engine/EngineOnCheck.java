@@ -48,6 +48,7 @@ public final class EngineOnCheck {
         for (Module m : Modules.ALL) System.clearProperty("vesper.engine." + m.id());
         defaults();
         master();
+        awaiting();
         // First: any later failure stops the hooks for good, and these need them running.
         runtime();
         targets();
@@ -127,7 +128,27 @@ public final class EngineOnCheck {
         check(after.get(failed).reason().startsWith("failed, off for this session: ") && after.get(failed).reason().contains(text),
                 failed + " reason: " + after.get(failed));
         JsonObject entry = EngineReport.json(Map.of(failed, before.get(failed))).getAsJsonObject("modules").getAsJsonObject(failed);
-        check(entry.get("state").getAsString().equals("off"), failed + " reported " + entry);
+        // The failure itself, not "awaiting hook" or another reason the module's counters give.
+        String why = after.get(failed).reason();
+        check(entry.get("state").getAsString().equals("off") && entry.get("reason").getAsString().equals(why), failed + " reported " + entry);
+        check(Modules.session(Modules.module(failed).orElseThrow(), before).equals("This session: off (" + why + ")"), failed + " on the settings screen");
+    }
+
+    /** A hook that has not run yet reports "awaiting"; a failure of the module must not hide behind that. */
+    private static void awaiting() {
+        ModuleGuard.resetForCheck();
+        RegionScan.resetForCheck();
+        var on = Map.of("regionscan", new Modules.State(true, "config on"));
+        check(reported(on).startsWith("awaiting "), "regionscan before its hook ran: " + reported(on));
+        ModuleGuard.fail("regionscan", "injected");
+        check(reported(on).equals("failed, off for this session: injected"), "failure before the hook ran: " + reported(on));
+        // A module that is off by choice keeps that reason.
+        check(reported(Map.of("regionscan", new Modules.State(false, "config off"))).equals("config off"), "off by choice");
+        ModuleGuard.resetForCheck();
+        RegionScan.resetForCheck();
+    }
+    private static String reported(Map<String, Modules.State> states) {
+        return EngineReport.json(states).getAsJsonObject("modules").getAsJsonObject("regionscan").get("reason").getAsString();
     }
 
     /** Changed or missing target classes, before any mixin is selected. */

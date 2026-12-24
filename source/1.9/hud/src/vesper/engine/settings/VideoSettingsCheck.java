@@ -18,6 +18,7 @@ public final class VideoSettingsCheck {
         checkMapping();
         checkSwitching();
         checkStartup();
+        checkConflict();
         checkNoReloads();
         Path f=Files.createTempFile("video-check",".properties");
         try{
@@ -175,6 +176,44 @@ public final class VideoSettingsCheck {
             Files.delete(fresh.game().resolve("options.txt"));
             for(VideoBackend b:VideoBackend.values())check(fresh.start(b)==0&&!Files.exists(fresh.game().resolve("options.txt")));
         }finally{
+            try(var walk=Files.walk(root)){
+                for(Path f:walk.sorted(java.util.Comparator.reverseOrder()).toList())Files.deleteIfExists(f);
+            }
+        }
+    }
+
+    /** Sodium and VulkanMod together: no file changes, although a choice is waiting. VulkanMod alone then gets it. */
+    private static void checkConflict()throws IOException{
+        check(VideoBackend.conflict(java.util.Set.of("sodium","vulkanmod")::contains));
+        for(String one:new String[]{"sodium","vulkanmod","none"})check(!VideoBackend.conflict(one::equals));
+        Path root=Files.createTempDirectory("video-conflict");
+        try{
+            Profile p=Profile.create(root,"both");
+            Path config=p.game().resolve("config");
+            String vulkan="config/"+VideoStore.VULKANMOD_FILE;
+            p.write("options.txt","ao:false\n");
+            p.write("config/"+VideoStore.SODIUM_FILE,SODIUM.formatted("false"));
+            p.write(vulkan,VULKAN.formatted(1));
+            VideoStore.startup(p.game(),config,"sodium"::equals);
+            check(VideoStore.active==VideoBackend.SODIUM);
+
+            var old=java.nio.file.attribute.FileTime.fromMillis(1_000_000_000_000L);
+            var before=new java.util.HashMap<String,String>();
+            for(String name:new String[]{"options.txt","config/"+VideoStore.FILE,"config/"+VideoStore.SODIUM_FILE,vulkan}){
+                before.put(name,p.text(name));
+                Files.setLastModifiedTime(p.game().resolve(name),old);
+            }
+            for(int i=0;i<2;i++)VideoStore.startup(p.game(),config,java.util.Set.of("sodium","vulkanmod")::contains);
+            check(VideoStore.active==null&&VideoStore.carried==0);
+            for(String name:before.keySet())
+                check(p.text(name).equals(before.get(name))&&Files.getLastModifiedTime(p.game().resolve(name)).equals(old));
+
+            VideoStore.startup(p.game(),config,"vulkanmod"::equals);
+            check(VideoStore.active==VideoBackend.VULKANMOD&&VideoStore.carried==2&&p.vulkanAo()==0
+                    &&!p.json(VideoStore.VULKANMOD_FILE).get("entityCulling").getAsBoolean());
+        }finally{
+            VideoStore.active=null;
+            VideoStore.carried=0;
             try(var walk=Files.walk(root)){
                 for(Path f:walk.sorted(java.util.Comparator.reverseOrder()).toList())Files.deleteIfExists(f);
             }

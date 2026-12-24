@@ -35,7 +35,7 @@ public final class ModuleGuard{
                 case "entityvis" -> EntityVis.stop();
                 case "entityglow" -> EntityGlow.stop();
                 case "renderstack" -> RenderStack.stop();
-                // taskbudget keeps its own latch (TaskBudget.failure): its hook class must not load before the game.
+                // taskbudget keeps its own latches (TaskBudget.failure, tripped): its hook class must not load before the game.
                 default -> {}
             }
         }catch(RuntimeException|LinkageError e){
@@ -58,6 +58,12 @@ public final class ModuleGuard{
         if(!state.on())return state;
         String reason=reason(id);
         return reason==null?state:new Modules.State(false,reason);
+    }
+
+    /** For the report: a module that was switched on and failed says so, also when its counters gave another reason to be off. */
+    static Modules.State apply(String id,Modules.State requested,Modules.State reported){
+        String reason=requested.on()?reason(id):null;
+        return reason==null?reported:new Modules.State(false,reason);
     }
 
     static Map<String,Modules.State> apply(Map<String,Modules.State> states){
