@@ -14,6 +14,10 @@
     "vesper.engine.taskbudget": "off",
     "vesper.engine.lightbudget": "off",
     "vesper.engine.farbudget": "off",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.entityglow": "off",
     "vesper.engine.entityvis": "off",
     "vesper.engine": "off"
    },
@@ -33,6 +37,10 @@
     "vesper.engine.taskbudget": "on",
     "vesper.engine.lightbudget": "off",
     "vesper.engine.farbudget": "off",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.entityglow": "off",
     "vesper.engine.entityvis": "off"
    },
    "note": "standalone Vesper Engine jar loaded in every config; one module toggled per config"
@@ -51,6 +59,10 @@
     "vesper.engine.taskbudget": "off",
     "vesper.engine.lightbudget": "on",
     "vesper.engine.farbudget": "off",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.entityglow": "off",
     "vesper.engine.entityvis": "off"
    },
    "note": "standalone Vesper Engine jar loaded in every config; one module toggled per config"
@@ -69,6 +81,10 @@
     "vesper.engine.taskbudget": "off",
     "vesper.engine.lightbudget": "off",
     "vesper.engine.farbudget": "off",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.entityglow": "off",
     "vesper.engine.entityvis": "on"
    },
    "note": "standalone Vesper Engine jar loaded in every config; one module toggled per config"

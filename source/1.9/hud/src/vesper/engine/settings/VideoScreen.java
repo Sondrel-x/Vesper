@@ -24,8 +24,17 @@ public final class VideoScreen extends class_437 {
         Preferences loaded=null;
         try{
             loaded=new Preferences(FabricLoader.getInstance().getConfigDir().resolve("vesper-engine.properties"));
-        }catch(IOException|RuntimeException e){error=true;VideoStats.failures++;}
+        }catch(IOException|RuntimeException e){error=true;VideoStats.broke(e);}
         prefs=loaded;
+    }
+
+    /** The button in the game's options. After a failure it does nothing, also while it is still visible. */
+    public static void open(class_437 parent){
+        if(VideoStats.broken)return;
+        VideoScreen screen;
+        try{screen=new VideoScreen(parent,null);}
+        catch(RuntimeException|LinkageError e){VideoStats.broke(e);return;}
+        if(!VideoStats.broken)class_310.method_1551().method_1507(screen);
     }
 
     private void button(int x,int y,int width,String text,Runnable action){button(x,y,width,text,null,action);}
@@ -97,13 +106,13 @@ public final class VideoScreen extends class_437 {
                         :Modules.ALL.get(index-1).name()+(refused==null?"":"\nNot available here: "+refused)
                                 +"\n"+Modules.session(Modules.ALL.get(index-1));
                 button(right,y+22*row,196,key+"   "+(refused==null?v:"unavailable"),note,override!=null||error||refused!=null?null:()->{
-                    try{prefs.cycle(key);}catch(IOException|RuntimeException e){error=true;VideoStats.failures++;}
+                    try{prefs.cycle(key);}catch(IOException|RuntimeException e){error=true;VideoStats.broke(e);}
                     method_41843();
                 });
             }
             button(right,y+110,96,"Previous",page==0?null:()->{page--;method_41843();});
             button(right+100,y+110,96,"Next",(page+1)*5>=count?null:()->{page++;method_41843();});
-            button(right,y+132,196,error?"Config error - reopen":"Saved on change - restart required",null);
+            button(right,y+132,196,error?"Not saved - see the game log":"Saved on change - restart required",null);
         }else{
             VideoBackend backend=VideoBackend.detect(FabricLoader.getInstance()::isModLoaded,false);
             int row=0;

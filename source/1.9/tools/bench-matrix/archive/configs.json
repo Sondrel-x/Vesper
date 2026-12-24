@@ -1,12 +1,12 @@
 {"configs": [
- {"name": "vanilla", "setup": "vanilla", "props": {"vesper.render": "off"}, "note": "Fabric API + Vesper HUD with Vesper Render off. The HUD is the measuring tool (benchmark, auto-join); without it the game cannot join or record"},
- {"name": "sodium-only", "setup": "vanilla", "setup_file": "lineups/sodium-only.json", "props": {"vesper.render": "off"}, "note": "Fabric API + Sodium + Vesper HUD (measuring tool) with Vesper Render off"},
- {"name": "engine-only", "setup": "vanilla", "props": {"vesper.render": "on"}, "note": "Fabric API + Vesper HUD with Vesper Render (Sodium-dependent parts stay off)"},
- {"name": "core-off", "setup": "sodium", "props": {"vesper.render": "off"}, "note": "Vesper core group (Sodium, Lithium, FerriteCore, ImmediatelyFast, EntityCulling, MoreCulling...)"},
- {"name": "velocity-off", "setup": "velocity", "props": {"vesper.render": "off"}, "note": "the user's personal Velocity profile (FPS Boost plus personal extras such as Xaero maps and Iris), engine off"},
- {"name": "velocity-on", "setup": "velocity", "props": {"vesper.render": "on"}, "note": "the user's personal Velocity profile, engine on"},
- {"name": "fps-qol-off", "setup": "fps-qol", "props": {"vesper.render": "off"}, "note": "FPS + QoL preset without the engine"},
- {"name": "fps-qol-on", "setup": "fps-qol", "props": {"vesper.render": "on"}, "note": "FPS + QoL preset with the engine"},
- {"name": "full-on", "setup": "full", "props": {"vesper.render": "on"}, "note": "every compatible performance group, engine on"},
- {"name": "far-on", "setup": "far", "props": {"vesper.render": "on"}, "note": "Velocity + distant terrain (Voxy), engine on; compare with velocity-on"}
+ {"name": "vanilla", "setup": "vanilla", "props": {"vesper.render": "off", "vesper.engine": "off"}, "note": "Fabric API + Vesper HUD with Vesper Render off. The HUD is the measuring tool (benchmark, auto-join); without it the game cannot join or record"},
+ {"name": "sodium-only", "setup": "vanilla", "setup_file": "lineups/sodium-only.json", "props": {"vesper.render": "off", "vesper.engine": "off"}, "note": "Fabric API + Sodium + Vesper HUD (measuring tool) with Vesper Render off"},
+ {"name": "engine-only", "setup": "vanilla", "props": {"vesper.render": "on", "vesper.engine": "off"}, "note": "Fabric API + Vesper HUD with Vesper Render (Sodium-dependent parts stay off)"},
+ {"name": "core-off", "setup": "sodium", "props": {"vesper.render": "off", "vesper.engine": "off"}, "note": "Vesper core group (Sodium, Lithium, FerriteCore, ImmediatelyFast, EntityCulling, MoreCulling...)"},
+ {"name": "velocity-off", "setup": "velocity", "props": {"vesper.render": "off", "vesper.engine": "off"}, "note": "the user's personal Velocity profile (FPS Boost plus personal extras such as Xaero maps and Iris), engine off"},
+ {"name": "velocity-on", "setup": "velocity", "props": {"vesper.render": "on", "vesper.engine": "off"}, "note": "the user's personal Velocity profile, engine on"},
+ {"name": "fps-qol-off", "setup": "fps-qol", "props": {"vesper.render": "off", "vesper.engine": "off"}, "note": "FPS + QoL preset without the engine"},
+ {"name": "fps-qol-on", "setup": "fps-qol", "props": {"vesper.render": "on", "vesper.engine": "off"}, "note": "FPS + QoL preset with the engine"},
+ {"name": "full-on", "setup": "full", "props": {"vesper.render": "on", "vesper.engine": "off"}, "note": "every compatible performance group, engine on"},
+ {"name": "far-on", "setup": "far", "props": {"vesper.render": "on", "vesper.engine": "off"}, "note": "Velocity + distant terrain (Voxy), engine on; compare with velocity-on"}
 ]}

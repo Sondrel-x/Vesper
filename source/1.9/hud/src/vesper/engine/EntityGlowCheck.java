@@ -99,7 +99,17 @@ final class EntityGlowCheck {
         check(EntityGlow.lookup(new Object()) == EntityGlow.MISS, "non-slot objects fall through");
         EntityGlow.close();
 
-        // Mixin selection follows the module state; on by default in the two supported setups only.
+        // One call per entity per pass, as with VulkanMod: nothing to reuse, so auto leaves the module off there.
+        long before = EntityGlow.hits;
+        for (int pass = 0; pass < 3; pass++) {
+            EntityGlow.open();
+            hasOutline(cow, w, false);
+            hasOutline(player, w, true);
+            EntityGlow.close();
+        }
+        check(EntityGlow.hits == before, "single calls never hit");
+
+        // Mixin selection follows the module state; on by default with Sodium only.
         Module mod = Modules.ALL.stream().filter(x -> x.id().equals("entityglow")).findFirst().orElseThrow();
         check(mod.defaultOn(), "on by default");
         for (String name : new String[]{"EntityStampMixin", "OutlineMixin", "WorldPassMixin"}) {
@@ -111,7 +121,7 @@ final class EntityGlowCheck {
         try {
             System.clearProperty("vesper.engine.entityglow");
             check(!Modules.state(mod, id -> false).on(), "auto is off without Sodium or VulkanMod");
-            check(Modules.state(mod, "sodium"::equals).on() && Modules.state(mod, "vulkanmod"::equals).on(), "auto is on in both setups");
+            check(Modules.state(mod, "sodium"::equals).on() && !Modules.state(mod, "vulkanmod"::equals).on(), "auto is on with Sodium only");
             System.setProperty("vesper.engine.entityglow", "on");
             check(Modules.state(mod, id -> false).on(), "explicit on");
         } finally {

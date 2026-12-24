@@ -27,8 +27,8 @@ abstract class VideoMixin {
                     break;
                 }
             }
-            if(!(client.field_1755 instanceof VideoScreen))VideoStats.failures++;
-        }catch(RuntimeException|LinkageError e){VideoStats.failures++;}
+            if(!(client.field_1755 instanceof VideoScreen))VideoStats.broke(new IllegalStateException("the settings screen did not open"));
+        }catch(RuntimeException|LinkageError e){VideoStats.broke(e);}
         finally{
             if(client.field_1755==options||client.field_1755 instanceof VideoScreen)client.method_1507(null);
         }
@@ -41,7 +41,10 @@ abstract class VideoMixin {
         if(!(previous instanceof class_429)||VideoStats.broken)return next;
         try{
             if(VideoAccess.replace(next.getClass()==class_446.class||next.getClass().getName().equals("net.vulkanmod.config.gui.VOptionScreen"),
-                    FabricLoader.getInstance().isModLoaded("sodium")))return new VideoScreen(previous,next);
+                    FabricLoader.getInstance().isModLoaded("sodium"))){
+                var screen=new VideoScreen(previous,next);
+                if(!VideoStats.broken)return screen; // It could not read its settings: the game's own screen, now and later.
+            }
         }catch(RuntimeException|LinkageError e){VideoStats.broke(e);}
         return next;
     }

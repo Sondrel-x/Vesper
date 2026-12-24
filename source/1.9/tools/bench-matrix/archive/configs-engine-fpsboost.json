@@ -23,6 +23,11 @@
     "vesper.render.startup": "on",
     "vesper.bench.path": "fly",
     "vesper.engine.taskbudget": "on",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.entityglow": "off",
     "vesper.engine.lightbudget": "on"
    },
    "note": "build both jars with tools/build-engine.sh (branch claude/engine-standalone or later)"

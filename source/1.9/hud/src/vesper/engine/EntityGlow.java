@@ -19,7 +19,11 @@ import com.google.gson.JsonObject;
  * after it. The window is closed at the end of renderWorld and again at the start of every client frame, so a cancelled
  * or failed renderWorld can never leave it open across a tick. Calls outside the window, from other threads, or on
  * objects without the per-entity slot run vanilla. If any mixin does not apply the window never opens: fail-open.
- * On by default with Sodium and VulkanMod (AutoRules); its effect is not measured.
+ *
+ * On by default with Sodium only (AutoRules); its effect is not measured. In the 1.21.11 class files hasOutline has one
+ * caller, EntityRenderer.updateRenderState (class_897.method_62354), once per entity. Sodium 0.8.12 adds a second one
+ * (SodiumWorldRenderer.isEntityVisible), which is the repeat the memo can answer. VulkanMod 0.6.8 has none, so there every
+ * call would be a miss: that is why an earlier VulkanMod run reported 0 hits.
  */
 public final class EntityGlow {
     private EntityGlow() {}
@@ -54,6 +58,7 @@ public final class EntityGlow {
 
     /** Cached answer (0 or 1) for this pass, or MISS to let vanilla decide. */
     public static int lookup(Object entity) {
+        if (failed) return MISS;
         long e = epoch;
         if (e == 0 || Thread.currentThread() != owner) { outside++; return MISS; }
         try {
@@ -67,12 +72,13 @@ public final class EntityGlow {
         return MISS;
     }
 
-    /** No window opens any more, so every call runs the game's own check. */
+    /** Checked by open, lookup and store: from the first failure on every call runs the game's own check. */
     private static volatile boolean failed;
     static void stop() { failed = true; epoch = 0; }
 
     /** Remember vanilla's answer for the rest of this pass. */
     public static void store(Object entity, boolean outline) {
+        if (failed) return;
         long e = epoch;
         try {
             if (e == 0 || Thread.currentThread() != owner || !(entity instanceof Slot slot)) return;

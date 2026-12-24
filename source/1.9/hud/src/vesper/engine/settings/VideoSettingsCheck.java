@@ -250,6 +250,10 @@ public final class VideoSettingsCheck {
                 mixins+"VideoMixin",mixins+"OptionsMixin",mixins+"ReportMixin"}){
             var names=constants(name+".class");
             for(String call:never)if(names.contains(call))throw new AssertionError(name+" uses "+call);
+            // A failure has to go through VideoStats.broke, which stops the hooks. Counting it alone would leave them running.
+            if(names.contains("failures")!=name.endsWith("VideoStats"))throw new AssertionError(name+" counts a failure itself");
+            if((name.endsWith("VideoMixin")||name.endsWith("OptionsMixin"))&&!names.contains("broken"))
+                throw new AssertionError(name+" ignores an earlier failure");
             // Options are saved when the player leaves the settings screen, nowhere else.
             if(names.contains(save)!=name.endsWith("VideoScreen"))throw new AssertionError(name+" and options.txt");
             // Choices are read once at start and by the open settings screen, never by a hook.

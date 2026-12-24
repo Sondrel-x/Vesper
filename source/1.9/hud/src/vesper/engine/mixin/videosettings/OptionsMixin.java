@@ -33,7 +33,7 @@ abstract class OptionsMixin extends class_437 {
             var box=VideoAccess.placement(field_22789,field_22790,occupied);
             if(vesperButton==null||!method_25396().contains(vesperButton)){
                 vesperButton=method_37063(class_4185.method_46430(class_2561.method_43470(VideoAccess.LABEL),
-                        b->class_310.method_1551().method_1507(new VideoScreen(this,null)))
+                        b->VideoScreen.open(this))
                         .method_46434(0,0,VideoAccess.WIDTH,VideoAccess.HEIGHT).method_46431());
             }
             vesperButton.field_22764=box!=null;

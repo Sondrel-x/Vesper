@@ -13,7 +13,7 @@ public final class Modules{
         new Module(ThreadPlan.ID,"Shared terrain worker limits",Set.of(),false,Optional.empty()),
         new Module("regionscan","Sodium region and section cache checks",Set.of(),true,Optional.empty()),
         new Module("cullreuse","Sodium rotation culling cache",Set.of("iris","nvidium","vulkanmod"),false,Optional.empty()),
-        new Module("taskbudget","Terrain packet budget",Set.of(),true,Optional.empty()),
+        new Module("taskbudget","Terrain packet budget",Set.of(),false,Optional.empty()),
         new Module("lightscan","Sparse light section scan",Set.of(),true,Optional.empty()),
         new Module("lightbudget","ScalableLux client light budget",Set.of(),false,Optional.empty()),
         new Module("farbudget","Voxy LOD request budget",Set.of("vulkanmod"),false,Optional.empty()),

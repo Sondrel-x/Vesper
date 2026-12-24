@@ -1,6 +1,6 @@
 """Engine module checks in matrix.py: an "on" arm must not pass with the engine disabled, a broken hook, or a stale report,
 and every shipped engine config must declare what each forced-on module is expected to do."""
-import json, os, tempfile, time, unittest
+import json, os, re, tempfile, time, unittest
 from pathlib import Path
 from unittest.mock import patch
 import matrix
@@ -227,6 +227,19 @@ class Validation(unittest.TestCase):
             planned = int(printed[0].split()[0])
             self.assertGreater(planned, 0, name)
             run.assert_not_called(); awake.assert_not_called()
+
+    def test_no_arm_relies_on_engine_defaults(self):
+        # The engine is on by default since 2.2. Every arm that loads it names each default-on module or sets the master
+        # switch off, so a baseline stays a baseline. videosettings is only the settings screen and was on before.
+        rules = (matrix.BASE / "hud" / "src" / "vesper" / "engine" / "AutoRules.java").read_text(encoding="utf-8")
+        default_on = {m for m, *setups in re.findall(r'Map\.entry\("(\w+)", new Rule\((true|false), (true|false)', rules)
+                      if "true" in setups} - {"videosettings"}
+        self.assertIn("lightscan", default_on)
+        for path in sorted(HERE.rglob("configs*.json")):
+            for cfg in json.loads(path.read_text(encoding="utf-8"))["configs"]:
+                no_engine = Path(cfg.get("hud") or "").name == "vesper-hud-noengine.jar" and not cfg.get("mod_jars")
+                if cfg.get("no_hud") or no_engine or cfg.get("props", {}).get("vesper.engine") == "off": continue
+                self.assertEqual(default_on - matrix.toggled_modules(cfg).keys(), set(), f"{path.name}: {cfg['name']}")
 
     def test_integration_module_switches(self):
         # The integration build registers uploadbudget, latencyprobe and environment; the vulkanram on/off arms differ

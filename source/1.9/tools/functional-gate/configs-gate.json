@@ -11,10 +11,10 @@
     {"name":"vanilla","profile":"standalone","engine":"off","on":[]},
     {"name":"standalone","profile":"standalone","renderer":"vesperterrain","on":["videosettings","taskbudget","frameclock","vesperterrain"]},
     {"name":"sodium","profile":"sodium","setup":"sodium-only","engine":"off","on":[]},
-    {"name":"sodium-engine","profile":"sodium","setup":"sodium-only","engine":"on","defaults":true,"on":["videosettings","regionscan","taskbudget","lightscan","entityvis","renderstack","entityglow"]},
+    {"name":"sodium-engine","profile":"sodium","setup":"sodium-only","engine":"on","defaults":true,"on":["videosettings","regionscan","lightscan","entityvis","renderstack","entityglow"]},
     {"name":"vulkanmod","profile":"vulkanmod","setup":"vulkan-only","engine":"off","on":[]},
-    {"name":"vulkanmod-engine","profile":"vulkanmod","setup":"vulkan-only","engine":"on","defaults":true,"on":["videosettings","taskbudget","lightscan","entityvis","entityglow"]},
-    {"name":"boost-engine","profile":"sodium","setup":"fps-boost-preset","engine":"on","defaults":true,"on":["videosettings","regionscan","taskbudget","lightscan","entityvis","renderstack","entityglow"]},
+    {"name":"vulkanmod-engine","profile":"vulkanmod","setup":"vulkan-only","engine":"on","defaults":true,"on":["videosettings","lightscan","entityvis"]},
+    {"name":"boost-engine","profile":"sodium","setup":"fps-boost-preset","engine":"on","defaults":true,"on":["videosettings","regionscan","lightscan","entityvis","renderstack","entityglow"]},
     {"name":"conflict","setup":["sodium-only","vulkan-only"],"refusal":"sodium-vulkanmod-incompatible"}
   ],
   "restart":{"name":"restart","reuse":"standalone","forceFailure":"gate simulated GL failure","fallback":"vanilla","profile":"standalone","on":["videosettings","taskbudget","frameclock"]}

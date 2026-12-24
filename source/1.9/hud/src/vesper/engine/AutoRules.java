@@ -92,14 +92,14 @@ final class AutoRules {
     // One row per registered module (AutoRulesCheck). Test-Gate.ps1 reads the two switches of each row from this source.
     static final Map<String, Rule> TABLE = Map.ofEntries(
         Map.entry("videosettings", new Rule(true, true, "")),
-        // Same result as the original code, or (taskbudget) terrain packets at most one frame later, with its own cap.
-        Map.entry("taskbudget", new Rule(true, true, "")),
+        // Same result as the original code. A part that changes network timing is never on by default.
         Map.entry("lightscan", new Rule(true, true, "")),
         Map.entry("entityvis", new Rule(true, true, "")),
-        Map.entry("entityglow", new Rule(true, true, "")),
+        Map.entry("entityglow", new Rule(true, false, "", "the outline check runs only once per entity there, so there is no answer to reuse")),
         Map.entry("regionscan", new Rule(true, false, "", "it hooks Sodium's section cache, which VulkanMod does not use")),
         Map.entry("renderstack", new Rule(true, false, "", "it hooks Sodium's entity model renderer, which VulkanMod does not use")),
         // Waiting for evidence.
+        Map.entry("taskbudget", new Rule(false, false, "it delays terrain packets by up to one frame; waits for benchmarks")),
         Map.entry("cullreuse", new Rule(false, false, "it changes which sections Sodium draws and still needs a visual check in the game",
                 "it hooks Sodium's culling, which VulkanMod does not use")),
         Map.entry("uploadbudget", new Rule(false, false, "an earlier version made the worst stutters longer and the corrected one has no results yet",

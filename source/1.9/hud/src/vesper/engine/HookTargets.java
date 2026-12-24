@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.util.*;
 
 /**
- * What the hooks of the default-on modules need in the game's and Sodium's class files. Read before any engine mixin is
+ * What the hooks of the default-on modules (and of taskbudget) need in the game's and Sodium's class files. Read before any engine mixin is
  * selected; no class is loaded. A module whose target class, method, field or call is gone is off for the session, so
  * its mixins are never offered to Mixin at all. Calls are looked up in the whole class, not per method: if only the call
  * site moved, the (optional) injection does not land and the module reports that its hook never ran.

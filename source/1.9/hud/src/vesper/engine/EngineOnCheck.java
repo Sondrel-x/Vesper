@@ -16,8 +16,10 @@ public final class EngineOnCheck {
     private static void check(boolean ok, String what) { if (!ok) throw new AssertionError("engine on: " + what); }
 
     // Spelled out here on purpose: a change of the defaults has to be made twice.
-    static final Set<String> SODIUM = Set.of("videosettings", "taskbudget", "lightscan", "entityvis", "entityglow", "regionscan", "renderstack");
-    static final Set<String> VULKANMOD = Set.of("videosettings", "taskbudget", "lightscan", "entityvis", "entityglow");
+    static final Set<String> SODIUM = Set.of("videosettings", "lightscan", "entityvis", "entityglow", "regionscan", "renderstack");
+    static final Set<String> VULKANMOD = Set.of("videosettings", "lightscan", "entityvis");
+    /** Every module that is on, plus taskbudget: off by default, but it must fail just as safely when switched on by hand. */
+    static final Set<String> GUARDED = Set.of("videosettings", "taskbudget", "lightscan", "entityvis", "entityglow", "regionscan", "renderstack");
     static final Set<String> SCREEN = Set.of("videosettings");
     static final Set<String> NEVER = Set.of("vkprobe", "vkdevice", "vkterrain", "sodiumbridge", "vesperterrain", "vesperhiz", "terraincontract");
 
@@ -88,11 +90,17 @@ public final class EngineOnCheck {
             check(!(NEVER.contains(id) && s.on()), id + " must stay off");
         });
         // A person's own choices win over the new defaults; auto follows them.
-        var chosen = start(mods("sodium"), "entityvis=off", "frameclock=on", "taskbudget=auto");
+        var chosen = start(mods("sodium"), "entityvis=off", "frameclock=on", "lightscan=auto");
         check(chosen.get("entityvis").equals(new Modules.State(false, "config off"))
-                && chosen.get("frameclock").equals(new Modules.State(true, "config on")) && chosen.get("taskbudget").on(), "choices kept");
+                && chosen.get("frameclock").equals(new Modules.State(true, "config on")) && chosen.get("lightscan").on(), "choices kept");
+        // taskbudget changes when packets are applied: off unless a person asks for it.
+        for (var states : List.of(sodium, vulkan))
+            check(states.get("taskbudget").reason().contains("off, it delays terrain packets by up to one frame; waits for benchmarks"), "taskbudget reason");
+        check(start(mods("sodium"), "taskbudget=on").get("taskbudget").on(), "taskbudget by hand");
+        check(vulkan.get("entityglow").reason().contains("only once per entity"), "entityglow reason " + vulkan.get("entityglow"));
         String template = EngineConfig.template(Modules.ALL);
-        check(template.contains("(auto: on with Sodium, off with VulkanMod)\nregionscan=auto") && template.contains("(auto: on)\ntaskbudget=auto")
+        check(template.contains("(auto: on with Sodium, off with VulkanMod)\nregionscan=auto") && template.contains("(auto: on)\nlightscan=auto")
+                && template.contains("(auto: on with Sodium, off with VulkanMod)\nentityglow=auto") && template.contains("(auto: off)\ntaskbudget=auto")
                 && template.contains("(auto: off)\nvkterrain=auto"), "config file comments");
     }
 
@@ -117,6 +125,13 @@ public final class EngineOnCheck {
         var plugin = new EngineMixinPlugin();
         var off = start(mods("sodium"), "engine=off");
         for (String id : SODIUM) check(plugin.applies("vesper.engine.mixin." + id + ".Any", off) == SCREEN.contains(id), "hooks of " + id);
+    }
+
+    /** The Sodium setup with every guarded module running. */
+    private static Map<String, Modules.State> guarded() {
+        var states = start(mods("sodium"), "taskbudget=on");
+        check(on(states).equals(new TreeSet<>(GUARDED)), "guarded modules " + on(states));
+        return states;
     }
 
     /** One failure must cost exactly one module. */
@@ -153,12 +168,13 @@ public final class EngineOnCheck {
 
     /** Changed or missing target classes, before any mixin is selected. */
     private static void targets() throws IOException {
-        var states = start(mods("sodium"));
-        check(HookTargets.NEEDS.keySet().equals(SODIUM) && SODIUM.containsAll(VULKANMOD), "every module that is on has its targets listed");
+        var states = guarded();
+        check(HookTargets.NEEDS.keySet().equals(GUARDED) && GUARDED.containsAll(SODIUM) && SODIUM.containsAll(VULKANMOD),
+                "every module that is on has its targets listed");
         // This class file has none of the wanted methods: the target changed.
         byte[] wrong = VkVisibilityTarget.read(EngineOnCheck.class.getName());
         check(wrong != null, "own class file");
-        for (String id : SODIUM) for (HookTargets.Reader reader : List.<HookTargets.Reader>of(owner -> null, owner -> wrong,
+        for (String id : GUARDED) for (HookTargets.Reader reader : List.<HookTargets.Reader>of(owner -> null, owner -> wrong,
                 owner -> new byte[]{1, 2, 3}, owner -> { throw new IOException("locked"); })) {
             ModuleGuard.resetForCheck();
             check(HookTargets.problem(id, reader) != null, id + " problem");
@@ -172,21 +188,21 @@ public final class EngineOnCheck {
 
         // The real class files, when the caller has put them on the class path (no game class is loaded).
         int read = 0;
-        for (String id : SODIUM) {
+        for (String id : GUARDED) {
             if (VkVisibilityTarget.read(HookTargets.NEEDS.get(id).get(0).owner()) == null) continue;
             String problem = HookTargets.problem(id, VkVisibilityTarget::read);
             check(problem == null, id + " against the real class files: " + problem);
             read++;
         }
-        System.out.println("Vesper engine: hook targets checked against real class files for " + read + " of " + SODIUM.size() + " modules");
+        System.out.println("Vesper engine: hook targets checked against real class files for " + read + " of " + GUARDED.size() + " modules");
     }
 
     /** Mixin refuses a hook, or a hook cannot be installed. */
     private static void mixins() {
-        var states = start(mods("sodium"));
+        var states = guarded();
         var plugin = new EngineMixinPlugin(states);
         var handler = new EngineMixinErrors();
-        for (String id : SODIUM) {
+        for (String id : GUARDED) {
             ModuleGuard.resetForCheck();
             String mixin = "vesper.engine.mixin." + id + ".Any";
             check(plugin.shouldApplyMixin("Target", mixin), id + " selected");
@@ -219,8 +235,8 @@ public final class EngineOnCheck {
 
     /** An exception inside the running hook: the caller gets the normal path, now and on every later call. */
     private static void runtime() {
-        var states = start(mods("sodium"));
-        for (String id : SODIUM) {
+        var states = guarded();
+        for (String id : GUARDED) {
             ModuleGuard.resetForCheck();
             RuntimeException boom = new IllegalStateException("injected");
             String expected = "injected";
@@ -229,7 +245,9 @@ public final class EngineOnCheck {
                     RegionScan.resetForCheck();
                     var entries = List.of(1L);
                     check(!RegionScan.skipCleanup(entries, t -> { throw boom; }), "Sodium scans itself");
+                    // An empty cache was skipped before the failure; the predicate is not even asked any more.
                     check(!RegionScan.skipCleanup(List.of(), t -> false), "and keeps doing so");
+                    check(!RegionScan.skipCleanup(entries, t -> { throw new AssertionError("probed after the failure"); }), "no probe");
                 }
                 case "taskbudget" -> {
                     var budget = new TaskBudget("1");
@@ -247,35 +265,47 @@ public final class EngineOnCheck {
                     var table = Map.of("cow", "A");
                     var entity = new EntityVis.Slot() {
                         boolean broken = true;
-                        public EntityVis.Entry vesper$renderer() { if (broken) throw new IllegalStateException("injected"); return new EntityVis.Entry(table, "cached"); }
-                        public void vesper$renderer(EntityVis.Entry entry) { throw new IllegalStateException("injected"); }
+                        int used;
+                        public EntityVis.Entry vesper$renderer() { used++; if (broken) throw new IllegalStateException("injected"); return new EntityVis.Entry(table, "cached"); }
+                        public void vesper$renderer(EntityVis.Entry entry) { used++; }
                     };
                     check(EntityVis.lookup(entity, table) == null, "the game looks the renderer up");
+                    // The slot works again and holds an answer: it must not be read or written any more.
                     entity.broken = false;
                     check(EntityVis.lookup(entity, table) == null, "and keeps doing so");
                     EntityVis.store(entity, table, "A");
+                    check(entity.used == 1, "the cache is not touched after the failure");
                 }
                 case "entityglow" -> {
                     var entity = new EntityGlow.Slot() {
-                        public long vesper$glowStamp() { throw new IllegalStateException("injected"); }
-                        public void vesper$glowStamp(long stamp) { throw new IllegalStateException("injected"); }
+                        int used;
+                        public long vesper$glowStamp() { used++; throw new IllegalStateException("injected"); }
+                        public void vesper$glowStamp(long stamp) { used++; }
                     };
                     EntityGlow.open();
                     check(EntityGlow.lookup(entity) == EntityGlow.MISS, "the game's own outline check");
-                    EntityGlow.store(entity, true);
-                    EntityGlow.open();
-                    long misses = EntityGlow.misses;
-                    check(EntityGlow.lookup(entity) == EntityGlow.MISS && EntityGlow.misses == misses, "no window opens any more");
+                    long passes = EntityGlow.frames;
+                    // The rest of this pass and a whole later one, through every hook.
+                    for (int pass = 0; pass < 2; pass++) {
+                        EntityGlow.store(entity, true);
+                        check(EntityGlow.lookup(entity) == EntityGlow.MISS, "and keeps doing so");
+                        EntityGlow.close();
+                        EntityGlow.open();
+                    }
+                    check(entity.used == 1 && EntityGlow.frames == passes, "no window opens and no answer is kept after the failure");
                 }
                 case "renderstack" -> {
                     RenderStack.corruptForCheck();
                     var stack = org.lwjgl.system.MemoryStack.stackGet();
                     int pointer = stack.getPointer();
-                    for (int i = 0; i < 2; i++) {
+                    long used = 0;
+                    for (int i = 0; i < 3; i++) {
                         check(RenderStack.push() == stack, "LWJGL's own stack");
                         stack.pop();
                         check(stack.getPointer() == pointer, "pushed exactly once");
+                        if (i == 0) used = RenderStack.fast + RenderStack.slow;
                     }
+                    check(RenderStack.fast + RenderStack.slow == used, "the remembered stack is not used after the failure");
                     expected = "NullPointerException";
                 }
                 case "videosettings" -> {

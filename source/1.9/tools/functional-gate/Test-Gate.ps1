@@ -97,7 +97,7 @@ try {
         switch ($provider) {
             standalone { $report.modules.vesperterrain.drawsSubmitted=0 }
             boost-engine { $report.environment.preset='default' }
-            sodium-engine { $report.modules.taskbudget.state='off'; $report.engine.state='off' }
+            sodium-engine { $report.modules.lightscan.state='off'; $report.engine.state='off' }
             sodium { $report.engine.state='on' }
             restart { $report.modules.vesperterrain.fallbacks=1 }
             vanilla { $report.environment | Add-Member NoteProperty failure 'detection failed' }
