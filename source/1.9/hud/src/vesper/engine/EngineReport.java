@@ -62,6 +62,11 @@ public final class EngineReport implements ClientModInitializer{
             if(id.equals("lightscan")&&state.on())state=LightScan.report(entry,state);
             if(id.equals("entityvis")&&state.on())EntityVis.report(entry);
             if(id.equals("renderstack")&&state.on())RenderStack.report(entry);
+            if(id.equals("framepool")&&state.on())state=FrameClock.poolReport(entry,state);
+            if(id.equals("particlewrite")&&state.on()){
+                ParticleWrite.report(entry);
+                if(entry.get("verticesWritten").getAsLong()==0)state=new Modules.State(false,"no supported billboard writes");
+            }
             if(id.equals("uploadbudget"))state=UploadBudget.report(entry,state);
             if(id.equals("frameclock")&&state.on()){
                 state=FrameClock.report(entry,state);
@@ -137,7 +142,7 @@ public final class EngineReport implements ClientModInitializer{
         boolean counting=budget!=null||light!=null||FarBudgetHook.counters()!=null;
         counting|=states.get(ThreadPlan.ID).on();
         for(String id:List.of("regionscan","cullreuse","lightscan","entityvis","renderstack","frameclock","uploadbudget",
-                "latencyprobe","entityglow",VkVisibilityProbe.ID,"terrainbatch",VesperTerrainPlan.ID,EntityOcclusion.ID))
+                "latencyprobe","entityglow","framepool","particlewrite",VkVisibilityProbe.ID,"terrainbatch",VesperTerrainPlan.ID,EntityOcclusion.ID))
             counting|=states.get(id).on();
         counting|=states.get(vesper.engine.bridge.TerrainBridge.ID).on();
         // vkprobe runs at window creation, after this first write: the final report carries its result.

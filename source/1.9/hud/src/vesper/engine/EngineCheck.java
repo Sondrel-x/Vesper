@@ -101,6 +101,7 @@ public final class EngineCheck{
             EngineConfigCheck.run();
             ProfileCheck.run(plugin);
             AdapterCheck.run();
+            ParticleWriteCheck.main(args);
             VkVisibilityCheck.run(plugin);
             Module terrain=Modules.module("terrainbatch").orElseThrow();
             System.setProperty(master+".terrainbatch","on");
@@ -137,7 +138,7 @@ public final class EngineCheck{
             EntityOcclusionCheck.run(plugin);
             check(Modules.ALL.stream().map(Module::id).toList().equals(List.of(
                     "videosettings","threadplan","regionscan","cullreuse","taskbudget","lightscan","lightbudget","farbudget",
-                    "entityvis","renderstack","frameclock","uploadbudget","latencyprobe","entityglow","vkvisibilityprobe",
+                    "entityvis","renderstack","frameclock","uploadbudget","latencyprobe","entityglow","framepool","particlewrite","vkvisibilityprobe",
                     "terrainbatch","vesperterrain","vesperhiz","terraincontract","vkprobe","environment","entityocclusion")));
             // Last because a successful start installs a process-wide plan.
             checkNoC2meMixin();
@@ -169,7 +170,8 @@ public final class EngineCheck{
                 "voxy","0.2.16-beta");
         for(String pool:pins.keySet())
             check(!ThreadPlan.start(id->id.equals(pool)?pins.get(id):pins.get(id)+"-other"));
-        check(ThreadPlan.start(pins::get));
+        check(!ThreadPlan.start(pins::get,()->6));
+        check(ThreadPlan.start(pins::get,()->11));
         check(ThreadPlan.supports(prefix+"SodiumMixin"));
         check(!ThreadPlan.supports(prefix+"C2MEMixin"));
         check(ThreadPlan.supports(prefix+"VoxyMixin"));

@@ -67,12 +67,18 @@ public final class ThreadPlan {
         }
     }
 
-    static synchronized boolean start(Function<String,String> version){
+    static boolean start(Function<String,String> version){
+        return start(version,ThreadPlan::detect);
+    }
+
+    static synchronized boolean start(Function<String,String> version,java.util.function.IntSupplier cores){
         if(current!=null)return true;
         var supported=new HashSet<String>();
         versions.forEach((id,v)->{if(v.equals(version.apply(id)))supported.add(id);});
         if(supported.size()<2)return false;
-        current=new ThreadPlan(detect(),supported);
+        int capacity=cores.getAsInt();
+        if(capacity<=6)return false; // Preserve native pool sizes on small CPUs.
+        current=new ThreadPlan(capacity,supported);
         System.out.println("Vesper engine threadplan caps "+current.caps);
         return true;
     }
@@ -94,7 +100,7 @@ public final class ThreadPlan {
 
     synchronized int apply(String pool,int original){
         Integer cap=caps.get(pool);
-        if(cap==null||original<=0||UNCAPPED.contains(pool))return original;
+        if(capacity<=6||cap==null||original<=0||UNCAPPED.contains(pool))return original;
         int result=Math.min(cap,original);
         applied.put(pool,result);
         return result;
