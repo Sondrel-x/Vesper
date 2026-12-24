@@ -147,6 +147,22 @@ class ModScannerTest {
         var controls=Engine.read(Content.stateFile(q));
         var chosen=List.of(new Engine.Mod("core","sodium","AANobbMI",PINNED,"","",List.of()));
         check(!ModManager.restoreMissingCopies(q,controls,chosen),"live replacement stays selected");
+        // The player turns their own copy off: the mod stays off, the preset's copy does not come back in its place.
+        var own=new Content.Item("mods","my-sodium.jar",true,true,false);
+        Content.change(q,own,false,false);
+        var playerOff=Engine.read(Content.stateFile(q));
+        check(!ModManager.restoreMissingCopies(q,playerOff,chosen)&&!Content.active(playerOff,PINNED),"a mod the player turned off stays off");
+        Content.change(q,own,true,false);
+        // The same in a profile that parks its files (not Fabric 1.21.11).
+        var parks=new Engine.Profile(root.resolve("pending-parks"),"Fixture parks","FPS Boost","1.20.1","Fabric");
+        put(mods(parks),"my-sodium.jar",mod("sodium","0.5.0",""));
+        Engine.save(Content.stateFile(parks),controls);
+        Content.change(parks,own,false,false);
+        var parkedOff=Engine.read(Content.stateFile(parks));
+        check(Files.isRegularFile(parked(parks).resolve("my-sodium.jar"))&&!ModManager.restoreMissingCopies(parks,parkedOff,chosen),"a parked copy the player turned off stays off");
+        // A copy Vesper itself parked is not the player's choice: without a live copy the preset's returns.
+        parkedOff.remove("mods/my-sodium.jar");
+        check(ModManager.restoreMissingCopies(parks,parkedOff,chosen)&&Content.active(parkedOff,PINNED),"a copy parked by Vesper does not count as turned off");
         Files.delete(mods(q).resolve("my-sodium.jar"));
         check(ModManager.restoreMissingCopies(q,controls,chosen)&&Content.active(controls,PINNED),"missing replacement restores preset");
         ModActions.undo(q,r.manifest());
@@ -435,8 +451,8 @@ class ModScannerTest {
         r=ModActions.undo(p,receipt.manifest());
         check(r.done().size()==1&&r.pending().isEmpty()&&Arrays.equals(Files.readAllBytes(mods(p).resolve("a.jar")),a),"retry puts a back: "+r);
         check(ModActions.history(p).isEmpty(),"now it is finished");
-        // A change the player made since is final, not pending.
-        receipt=ModActions.apply(p,List.of(keepOff("b.jar")),"test");
+        // A change the player made since is final, not pending. Only a duplicate's switch has its own value to tell them apart.
+        receipt=ModActions.apply(p,List.of(new ConflictResolver.Action(ConflictResolver.ActionType.KEEP_OFF,"b.jar","x",true,"test",null,true)),"test");
         var state=Engine.read(Content.stateFile(p));state.setProperty("mods/b.jar","disabled");Engine.save(Content.stateFile(p),state);
         r=ModActions.undo(p,receipt.manifest());
         check(r.skipped().size()==1&&r.pending().isEmpty()&&ModActions.history(p).isEmpty(),"the player's own switch wins: "+r);

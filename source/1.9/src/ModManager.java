@@ -130,21 +130,22 @@ final class ModManager {
         return ctx;
     }
 
-    // Only a live replacement can satisfy the dependency in place of the preset jar.
+    // Only a live replacement can satisfy the dependency in place of the preset jar. When the player turned that
+    // replacement off, the mod stays off: bringing the preset jar back would switch it on again behind their back.
     static boolean restoreMissingCopies(Engine.Profile p,Properties controls,List<Engine.Mod> chosen)throws IOException{
-        Set<String> live=null;
+        Set<String> keepOff=null;
         boolean changed=false;
         for(var m:chosen){
             String key="mods/"+m.file();
             if(!ModActions.RESOLVER_OFF.equals(controls.getProperty(key)))continue;
-            if(live==null){
-                live=new HashSet<>();
+            if(keepOff==null){
+                keepOff=new HashSet<>();
                 var ctx=new ModScanner.Context();ctx.controls=controls;
-                for(var entry:ModScanner.scan(p.game().resolve("mods"),null,ctx).entries())
-                    if(entry.active()&&entry.id()!=null)live.add(entry.id());
+                for(var entry:ModScanner.scan(p.game().resolve("mods"),p.dir().resolve("disabled-mods"),ctx).entries())
+                    if(entry.id()!=null&&(entry.active()||"disabled".equals(controls.getProperty("mods/"+entry.file()))))keepOff.add(entry.id());
             }
             var meta=PresetMetadata.data.getAsJsonObject(m.slug());
-            if(meta==null||!live.contains(ModScanner.text(meta,"id"))){
+            if(meta==null||!keepOff.contains(ModScanner.text(meta,"id"))){
                 controls.remove(key);
                 changed=true;
             }

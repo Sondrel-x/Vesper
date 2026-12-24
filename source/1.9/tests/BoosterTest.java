@@ -83,7 +83,9 @@ class BoosterTest {
         jar(cm.resolve("c2me-0.4.0.jar"),"c2me","0.4.0-alpha.0.28");
         jar(cm.resolve("sodium.jar"),"sodium","0.8.12");
         var cleaned=ModManager.auto(engine,custom,ModManager.RunPoint.PRE_LAUNCH);
-        check(cleaned.changed()&&ModActions.history(custom).getFirst().steps()==2,"two mods cleaned: "+cleaned);
+        // A check that could not run also reports "changed" but records nothing: show its reason, not an empty history.
+        var cleanups=ModActions.history(custom);
+        check(cleaned.changed()&&cleanups.size()==1&&cleanups.getFirst().steps()==2,"two mods cleaned: "+cleaned+" "+cleanups);
         check(Files.exists(cm.resolve("fabric-api-0.141.7.jar"))&&!Files.exists(cm.resolve("fabric-api-0.141.6.jar")),"newest fabric-api kept");
         check(Files.exists(cm.resolve("c2me-0.4.0.jar"))&&!Files.exists(cm.resolve("c2me-0.3.6.jar")),"newest c2me kept");
         check(Files.exists(cm.resolve("sodium.jar")),"single copies untouched");
