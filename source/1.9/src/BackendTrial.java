@@ -142,6 +142,8 @@ final class BackendTrial {
         try{
             deleteOwned(p,id);
             var props=Engine.read(settings(p));props.remove(REC_ID);props.remove("backendTrialWorld");Engine.save(settings(p),props);
+            if(id!=null&&id.matches("[a-z0-9]{4,16}")&&Files.exists(saves(p).resolve(worldName(id)),LinkOption.NOFOLLOW_LINKS))
+                return "Vesper could not verify ownership of "+worldName(id)+" in saves. The folder was left untouched.";
             return null;
         }catch(IOException e){return "The backend test world could not be cleaned up yet ("+Vesper.message(e)+"). Vesper will try again later.";}
     }

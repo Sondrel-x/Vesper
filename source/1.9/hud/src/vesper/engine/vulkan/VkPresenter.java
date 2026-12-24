@@ -704,21 +704,35 @@ public final class VkPresenter implements Runnable{
     private enum Frame{PRESENTED, IDLE, AGAIN}
     private boolean recreate=true;
 
+    private void serviceMinimisedScene(){
+        // No submissions rotate the frame ring here. Poll every slot before advancing arena retirement.
+        for(long fence:fences){
+            MemoryUtil.memPutLong(pFence,fence);
+            int result=c.pipiji(device,1,pFence,VK_TRUE,0L,fnWaitForFences);
+            if(result==TIMEOUT)return;
+            check(result,"vkWaitForFences (minimised)");
+        }
+        scene.idle();
+    }
+
     private void loop(){
         long interval=SwapchainPlan.frameInterval(options.maxFps()), next=System.nanoTime();
         while(!state.shouldStop()){
             int ww=state.windowWidth, wh=state.windowHeight;
-            if(ww<=0||wh<=0){LockSupport.parkNanos(IDLE_NS);continue;}   // minimised: nothing to present to
             Frame outcome;
             // Each frame touches the surface/swapchain under the lock; sleeps and pacing happen outside it.
             state.surfaceLock.lock();
             try{
                 if(state.surfaceRevoked)break;
-                outcome=frame(ww,wh);
+                outcome=ww<=0||wh<=0?Frame.IDLE:frame(ww,wh);
             }finally{
                 state.surfaceLock.unlock();
             }
-            if(outcome==Frame.IDLE){LockSupport.parkNanos(IDLE_NS);continue;}
+            if(outcome==Frame.IDLE){
+                if(scene!=null)serviceMinimisedScene();
+                LockSupport.parkNanos(IDLE_NS);
+                continue;
+            }
             if(options.simulateLoss()>0&&state.losses.get()==0&&state.framesPresented.get()>=options.simulateLoss())
                 throw new VkLost("simulated device loss after "+state.framesPresented.get()+" frames");
             if(outcome!=Frame.PRESENTED||interval<=0)continue;

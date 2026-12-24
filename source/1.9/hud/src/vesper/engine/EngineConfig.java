@@ -148,7 +148,7 @@ public final class EngineConfig{
         out.append("# Environment overrides, used only while environment=on. A profile override can switch hooks off, never on.\n");
         out.append("# ").append(Environment.PROFILE_KEY).append("=").append(String.join("|",Environment.PROFILE_VALUES)).append("\n");
         out.append("# ").append(Environment.FPSBOOST_KEY).append("=").append(String.join("|",Environment.FPSBOOST_VALUES.stream().sorted().toList())).append("\n");
-        out.append("# Test only: opengl keeps every Vesper Vulkan module off, vulkan opens the Vulkan terrain test window where supported.\n");
+        out.append("# Test only: opengl disables the Vulkan test window and bridge, vulkan opens the terrain test window where supported.\n");
         out.append("# The game's own frames keep their renderer either way.\n");
         out.append("# ").append(BackendPlan.KEY).append("=").append(String.join("|",BackendPlan.VALUES)).append("\n");
         return out.toString();

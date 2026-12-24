@@ -21,6 +21,8 @@ public interface Scene{
     long resize(long renderPass,int width,int height);
     /** The device is idle and the swapchain's objects are about to be destroyed. */
     void releaseSize();
+    /** No surface extent. All frame fences have signalled, so mapped arenas can be updated safely. */
+    default void idle(){}
     /** Frame slot `slot`'s previous submission has completed: record transfers (outside the render pass). */
     void prepare(long commandBuffer,int slot);
     /** Inside the render pass: record the draws. */

@@ -549,6 +549,15 @@ public final class TerrainScene implements Scene{
         if(lastPrepareNs!=0){intervalNsTotal+=now-lastPrepareNs;intervals++;}
         lastPrepareNs=now;
         prepareStartNs=now;
+        updateTerrain();
+        uploadAtlas(cb);
+        if(atlasView!=0&&setVersion[slot]!=atlasVersion)writeSet(slot);
+        buildDraws(slot);
+    }
+
+    @Override public void idle(){updateTerrain();}
+
+    private void updateTerrain(){
         serial++;
         retire(serial-FRAMES);
         if(plan==null)createPlan();
@@ -559,8 +568,9 @@ public final class TerrainScene implements Scene{
         // No plan yet: the queue is left alone. The producer sets the layout before it queues the first upload, so an
         // upload can land between createPlan's layout check and here; it stays queued and is applied next frame. Before
         // the layout exists the feed queues nothing (refused uploads, drops and re-sorts are not queued).
-        uploadAtlas(cb);
-        if(atlasView!=0&&setVersion[slot]!=atlasVersion)writeSet(slot);
+    }
+
+    private void buildDraws(int slot){
         built=null;
         TerrainFeed.View v=feed.latestView();
         if(plan!=null&&v!=null&&atlasView!=0&&opaquePipeline!=0){

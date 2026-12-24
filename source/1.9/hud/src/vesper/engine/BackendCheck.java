@@ -79,11 +79,12 @@ final class BackendCheck{
     private static void modules(){
         List<Predicate<String>> stacks=List.of(mods(),mods("sodium"),mods("vulkanmod"),mods("sodium","vulkanmod"));
         for(Predicate<String> stack:stacks)for(Module m:Modules.ALL){
-            check(!state(m.id(),stack).on()&&!state(m.id(),stack,"renderer.backend=auto").on(),m.id()+" off under auto");
-            check(!state(m.id(),stack,"renderer.backend=opengl").on(),m.id()+" off under opengl");
+            boolean defaultOn=m.id().equals("videosettings");
+            check(state(m.id(),stack).on()==defaultOn&&state(m.id(),stack,"renderer.backend=auto").on()==defaultOn,m.id()+" under auto");
+            check(state(m.id(),stack,"renderer.backend=opengl").on()==defaultOn,m.id()+" under opengl");
             boolean on=state(m.id(),stack,"renderer.backend=vulkan").on();
             Row r=BackendPlan.row("vulkan",Environment.profiles(stack,config(),false),stack);
-            check(on==r.modules().contains(m.id()),m.id()+" under vulkan: "+on+", row "+r);
+            check(on==(defaultOn||r.modules().contains(m.id())),m.id()+" under vulkan: "+on+", row "+r);
         }
         // opengl beats a module forced on; an explicit off beats vulkan.
         for(String id:BackendPlan.VULKAN_MODULES)
