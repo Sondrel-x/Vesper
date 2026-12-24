@@ -93,11 +93,11 @@ public final class VkTerrain{
     }
 
     static void fault(String where,Throwable e){
+        stopIngest();
         if(failure==null){
             failure="vkterrain "+where+" fault: "+e;
             System.err.println("Vesper engine: "+failure);
         }
-        stopIngest();
     }
 
     /** No consumer any more: stop receiving meshes and release whatever is queued. Any thread; idempotent. */
@@ -139,7 +139,7 @@ public final class VkTerrain{
         if(DEVICE.failure!=null||ps!=null&&ps.done){stopIngest();return;}
         if(failure!=null||ps==null)return;
         TerrainScene s=scene;
-        if(resupply&&s!=null&&s.started){
+        if(resupply&&s!=null&&s.started&&ps.windowWidth>0&&ps.windowHeight>0){
             resupply=false;
             resupplies++;
             FEED.restart();
@@ -200,6 +200,16 @@ public final class VkTerrain{
         };
     }
 
+    // Normally idle() drains the feed. A burst can fill it before the fences signal.
+    static boolean deferMesh(){
+        if(resupply)return true;
+        PresentState ps=DEVICE.state;
+        if(ps==null||ps.windowWidth>0&&ps.windowHeight>0||!FEED.full())return false;
+        resupply=true;
+        FEED.restart();
+        return true;
+    }
+
     // ---- producer API: terraincontract's section meshes (render thread) ----
     /**
      * One section layer's mesh, as the terrain contract publishes it: section key in vanilla's packed layout, layer
@@ -210,6 +220,7 @@ public final class VkTerrain{
                                     ByteBuffer vertexBytes,ByteBuffer sortedInts){
         if(!enabled())return;
         try{
+            if(deferMesh())return;
             if(FEED.layout()==null){
                 TerrainFeed.Layout l=VkTerrainGame.layout(stride,positionOffset);
                 if(l!=null)FEED.layout(l);
@@ -221,23 +232,23 @@ public final class VkTerrain{
     }
     /** A translucent section's re-sort outside an upload: its new native int indices (same count as its mesh). */
     public static void meshResorted(long sectionKey,int indexCount,ByteBuffer sortedInts){
-        if(!enabled())return;
+        if(!enabled()||deferMesh())return;
         try{FEED.resort(sectionKey,indexCount,sortedInts);}catch(RuntimeException|LinkageError|OutOfMemoryError e){fault("mesh resort",e);}
     }
     /** The producer freed (or could not publish) a section layer's mesh. */
     public static void meshDropped(long sectionKey,int layer){
-        if(!enabled())return;
-        try{FEED.drop(sectionKey,layer);}catch(RuntimeException|LinkageError e){fault("mesh drop",e);}
+        if(!enabled()||deferMesh())return;
+        try{FEED.drop(sectionKey,layer);}catch(RuntimeException|LinkageError|OutOfMemoryError e){fault("mesh drop",e);}
     }
     /** One frame's visible sections per layer, in the producer's draw order (translucent: blend order; null = withheld). */
     public static void sectionsVisible(long serial,long[] solid,long[] cutout,long[] translucent){
         if(!enabled())return;
-        try{FEED.view(serial,solid,cutout,translucent);}catch(RuntimeException|LinkageError e){fault("visible sections",e);}
+        try{FEED.view(serial,solid,cutout,translucent);}catch(RuntimeException|LinkageError|OutOfMemoryError e){fault("visible sections",e);}
     }
     /** A frame with the previous frame's lists and a new camera. False = the lists must be sent again (none held yet). */
     public static boolean sectionsRepeated(long serial){
         if(!enabled())return false;
-        try{return FEED.viewAgain(serial);}catch(RuntimeException|LinkageError e){fault("repeated sections",e);return false;}
+        try{return FEED.viewAgain(serial);}catch(RuntimeException|LinkageError|OutOfMemoryError e){fault("repeated sections",e);return false;}
     }
 
     // ---- report ----

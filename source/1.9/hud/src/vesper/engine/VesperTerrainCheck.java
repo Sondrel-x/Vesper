@@ -21,6 +21,7 @@ public final class VesperTerrainCheck {
         placement();
         rebase();
         planner();
+        compactRuns();
         layers();
         frustum();
         submission();
@@ -162,6 +163,37 @@ public final class VesperTerrainCheck {
                                                          int camY, int camZ, float visibility, Object matrix) {
         return new VesperTerrainPlan.Candidate(index, VesperTerrainPlan.place(sx, sy, sz), sx, sy, sz, base, count / 6 * 4,
                 count, sx * 16 - camX, sy * 16 - camY, sz * 16 - camZ, visibility, matrix, 1024, 512);
+    }
+
+    private static void compactRuns() {
+        Object matrix = new Object(), token = new Object();
+        var draws = new ArrayList<VesperTerrainPlan.Candidate>();
+        for (int i = 0; i < 257; i++)
+            draws.add(candidate(i + 1, i % 8, i / 8 % 4, i / 32 % 8, i * 4, 6, 0, 0, 0, 1f, matrix));
+        var full = new VesperTerrainPlan.Run(0, 0, 256);
+        var r = VesperTerrainPlan.plan(257, draws.subList(0, 256), null, token);
+        check(r.runs().equals(List.of(full)), "256 draws fill one run");
+        r = VesperTerrainPlan.plan(258, draws, null, token);
+        check(r.runs().equals(List.of(full, new VesperTerrainPlan.Run(0, 256, 1))), "257th draw starts a run");
+        r = VesperTerrainPlan.plan(258, draws, null, null);
+        check(r.runs().size() == 257, "unknown binding never batches");
+        for (int i = 0; i < 257; i++)
+            check(r.runs().get(i).equals(new VesperTerrainPlan.Run(0, i, 1)), "singleton offset");
+
+        var mixed = List.of(
+                candidate(3, 9, 0, 0, 40, 6, 0, 0, 0, 1f, matrix),
+                candidate(2, -1, 0, 0, 20, 6, 0, 0, 0, 1f, matrix),
+                candidate(4, 0, 0, 0, 60, 12, 0, 0, 0, 1f, matrix),
+                candidate(1, 8, 0, 0, 80, 18, 0, 0, 0, 1f, matrix),
+                candidate(2, 1, 0, 0, 100, 6, 0, 0, 0, 1f, matrix));
+        r = VesperTerrainPlan.plan(6, mixed, (x, y, z, xx, yy, zz) -> x >= 0, token);
+        check(r.culled() == 1 && r.taken() == 4 && r.rejectedShape() == 1
+                && Arrays.equals(r.keep(), new int[]{0, 5}), "culled index stays taken across duplicate");
+        check(Arrays.equals(r.bases(), new int[]{40, 80, 60}) && Arrays.equals(r.counts(), new int[]{6, 18, 12}),
+                "visible regions and members retain encounter order");
+        check(r.regions().size() == 2 && r.regions().get(0).minX() == 128 && r.regions().get(0).maxX() == 160
+                && r.runs().equals(List.of(new VesperTerrainPlan.Run(0, 0, 2), new VesperTerrainPlan.Run(1, 2, 1))),
+                "revisited bounds and compact region offsets");
     }
 
     private static void planner() {

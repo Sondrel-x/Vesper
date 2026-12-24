@@ -112,6 +112,15 @@ final class BackendTrial {
             return w;
         }catch(IOException e){return null;}
     }
+    // Only called on process exit for a warm-up whose destination was absent at launch.
+    static void markWarmup(Engine.Profile p,String id)throws IOException{
+        if(!id.matches("[a-z0-9]{4,16}"))throw new IOException("Invalid trial id");
+        Path w=saves(p).resolve(worldName(id));
+        if(Files.notExists(w,LinkOption.NOFOLLOW_LINKS))return;
+        if(!Files.isDirectory(w,LinkOption.NOFOLLOW_LINKS)||!w.toRealPath().equals(w.toAbsolutePath().normalize()))
+            throw new IOException("Unsafe trial world path");
+        Files.writeString(w.resolve(TOKEN),id,StandardOpenOption.CREATE_NEW);
+    }
     static void deleteOwned(Engine.Profile p,String id)throws IOException{
         Path w=owned(p,id);if(w==null)return;
         Path token=w.resolve(TOKEN);
@@ -246,6 +255,9 @@ final class BackendTrial {
             app.status.setText("Finding the fastest setup: run "+(index+1)+" of "+steps.size()+" ("+(s.backend()==RenderBackend.VULKAN?"VulkanMod":"OpenGL")+(s.warmup()?", warm-up":"")+")…");
             var limit=new RunLimit((int)RUN_LIMIT_MS,()->timedOut=true);
             try{
+                if(s.warmup()&&!Files.notExists(saves(p).resolve(worldName(id)),LinkOption.NOFOLLOW_LINKS)){
+                    finish("The test world name is already in use.");return;
+                }
                 app.runGame(p,false,null,new Vesper.Watch(props(id,s),limit::started,proc->{
                     limit.stop();
                     if(done||index!=at)return; // stale callback
@@ -253,10 +265,9 @@ final class BackendTrial {
                     boolean crashed=crashEvidence(p,started);
                     int code=proc.exitValue();
                     String vk=s.backend()==RenderBackend.VULKAN?"VulkanMod":"OpenGL";
-                    if(s.warmup()&&!crashed&&code==0)try{
+                    if(s.warmup())try{
                         // The trial's own game just created this world (its name is unique to this trial): mark it ours.
-                        Path w=saves(p).resolve(worldName(id));
-                        if(Files.isDirectory(w,LinkOption.NOFOLLOW_LINKS)&&!Files.isSymbolicLink(w))Files.writeString(w.resolve(TOKEN),id);
+                        markWarmup(p,id);
                     }catch(IOException e){finish("Could not prepare the test world: "+Vesper.message(e));return;}
                     if(crashed){
                         if(s.backend()==RenderBackend.VULKAN){vulkanProblem="it crashed";index=steps.size();next();return;}
@@ -273,6 +284,7 @@ final class BackendTrial {
         void finish(String stopped){
             if(done)return;done=true;
             String restoreProblem=null,leftover=null;
+            boolean cleaning=owned(p,id)!=null;
             try{leftover=undo(p,id,original);}catch(IOException e){restoreProblem=Vesper.message(e);}
             var gl=rows(label(id,new Step(RenderBackend.OPENGL,false)),RenderBackend.OPENGL);
             var vk=rows(label(id,new Step(RenderBackend.VULKAN,false)),RenderBackend.VULKAN);
@@ -281,6 +293,7 @@ final class BackendTrial {
                 JOptionPane.showMessageDialog(app,"The profile could not be set back ("+restoreProblem+"). Vesper will try again before the next launch.","Find the fastest setup",JOptionPane.WARNING_MESSAGE);
             else if(leftover!=null)JOptionPane.showMessageDialog(app,leftover,"Find the fastest setup",JOptionPane.WARNING_MESSAGE);
             if(stopped!=null){
+                if(cleaning&&restoreProblem==null&&leftover==null)stopped+="\nThe test world was removed.";
                 app.status.setText("Finding the fastest setup stopped.");
                 JOptionPane.showMessageDialog(app,restoreProblem!=null?stopped:stopped+"\nNothing was changed; "+p.name()+" is set back to "+name(original)+".","Find the fastest setup",JOptionPane.INFORMATION_MESSAGE);
             }else{

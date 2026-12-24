@@ -139,6 +139,11 @@ class BackendTrialTest {
         props=Engine.read(settings);props.setProperty(BackendTrial.REC_ID,"abcd1");Engine.save(settings,props);
         assert BackendTrial.recover(prof).contains(mine.getFileName().toString());
         assert java.nio.file.Files.isDirectory(mine)&&BackendTrial.recover(prof)==null;
+        // A crashed warm-up still gets marked on process exit, before normal recovery.
+        BackendTrial.markWarmup(prof,"abcd1");
+        props=Engine.read(settings);props.setProperty(BackendTrial.REC_ID,"abcd1");Engine.save(settings,props);
+        assert BackendTrial.recover(prof)!=null;
+        assert java.nio.file.Files.notExists(mine)&&java.nio.file.Files.isDirectory(user);
         failedRecovery(prof,settings,saves);
         runLimit();
         // A benchmark launch never quick-plays a stale world; a normal launch still does (the choice is used once).

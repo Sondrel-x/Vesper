@@ -83,8 +83,9 @@ public final class TerrainFeed{
 
     // Single producer. Never lose a drop silently: VkTerrain faults and stops the
     // session if a stalled consumer exhausts the operation budget (including zero-byte drops).
+    public boolean full(){return ops.remainingCapacity()==0;}
     private void requireRoom(){
-        if(ops.remainingCapacity()==0)throw new IllegalStateException("terrain operation limit reached");
+        if(full())throw new IllegalStateException("terrain operation limit reached");
     }
 
     // ---- producer (render thread) ----
@@ -185,7 +186,11 @@ public final class TerrainFeed{
         view=null;
         atlas.set(null);
     }
-    private void release(){drain();}
+    private void release(){
+        // Shutdown can follow allocation failure. Discard without allocating a drain list.
+        Object op;
+        while((op=ops.poll())!=null)releaseBytes(op);
+    }
 
     /** Same shape rules as the terrain contract: whole quads, indices for whole quads only. */
     public static boolean shapeOk(int vertices,int indexCount){
@@ -259,11 +264,14 @@ public final class TerrainFeed{
         Object op;
         while((op=ops.poll())!=null){
             out.add(op);
+            releaseBytes(op);
+        }
+        return out;
+    }
+    private void releaseBytes(Object op){
             if(op instanceof Upload u)
                 queuedBytes.addAndGet(-(u.vertexBytes().capacity()+(u.sortedIndices()!=null?u.sortedIndices().capacity():0)));
             else if(op instanceof Resort r)queuedBytes.addAndGet(-r.sortedIndices().capacity());
-        }
-        return out;
     }
     public View latestView(){return view;}
     /** The latest atlas if newer than `have` (by version), else null. */

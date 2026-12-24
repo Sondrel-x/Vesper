@@ -98,6 +98,11 @@ final class VkTerrainGame{
     static boolean needsAtlas(int id){return id>0&&id!=atlasGlId;}
     static void atlasRead(int id){atlasGlId=id;}
 
+    static boolean withinBudget(long texels){
+        if(texels<=(128L<<20)/4)return true;
+        VkTerrain.atlasStatus="skipped atlas exceeding 128 MiB readback budget";
+        return false;
+    }
     static int atlasBytes(long texels){
         if(texels<=0||texels>(128L<<20)/4)throw new IllegalArgumentException("atlas exceeds 128 MiB readback budget");
         return (int)(texels*4);
@@ -153,7 +158,7 @@ final class VkTerrainGame{
                 w[level]=lw;
                 h[level]=lh;
                 texels+=(long)lw*lh;
-                atlasBytes(texels);
+                if(!withinBudget(texels))return;
                 levels++;
             }
             if(levels==0){VkTerrain.atlasStatus="atlas texture "+id+" has no level 0";return;}

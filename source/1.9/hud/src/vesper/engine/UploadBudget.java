@@ -10,6 +10,8 @@ public final class UploadBudget {
     static final int FRAME_LIMIT=16, PRESSURE_THRESHOLD=64;
     static final UploadBudget LIVE=new UploadBudget(System::nanoTime);
     private final LongSupplier time;
+    private final int adaptiveFps;
+    volatile long pressureStops;
     private long frame, spent, start;
     volatile long uploadsDeferred, maxFrameUploadNs, sectionsAdmittedLate, admitted;
     volatile int pending, peakPending;
@@ -22,10 +24,19 @@ public final class UploadBudget {
     private FramePool pool;
     private Drain current;
 
-    UploadBudget(LongSupplier time) { this.time=time; }
+    UploadBudget(LongSupplier time) {
+        this(time,Boolean.getBoolean("vesper.engine.joinpressure")?Integer.getInteger("vesper.targetFps",60):0);
+    }
+
+    UploadBudget(LongSupplier time,int adaptiveFps) {
+        this.time=time;
+        this.adaptiveFps=adaptiveFps;
+    }
 
     // Keep backlog counts local to the manager, without retaining old worlds.
     public static final class Drain {
+        private JoinPressure pressure;
+        private boolean pressureLimited;
         private int remaining, late, accepted;
         private boolean polled, relieved;
         private boolean urgent, classified;
@@ -68,6 +79,7 @@ public final class UploadBudget {
                 d.remaining=excess;
             } else {
                 if(poolLimited&&frameSections+d.accepted<FRAME_LIMIT)pool.uploadStops++;
+                if(d.pressureLimited&&frameSections+d.accepted==8)pressureStops++;
                 pending=depth;
                 uploadsDeferred+=Math.max(0,depth-d.late);
                 d.late=depth;
@@ -111,6 +123,19 @@ public final class UploadBudget {
             // Reserve the first eight FIFO entries even if tasks or terrain spent the pool.
             poolLimited=!flush&&pool!=null&&pool.remaining(start)==0;
             int limit=poolLimited?8:FRAME_LIMIT;
+            d.pressureLimited=false;
+            if(adaptiveFps>0) {
+                var clock=FrameClock.counters();
+                if(clock==null)d.pressure=null;
+                else {
+                    if(d.pressure==null)d.pressure=new JoinPressure(adaptiveFps);
+                    int cap=d.pressure.limit(stamp,clock.frames.count(),d.late);
+                    if(!flush&&cap<limit&&spent<LIMIT_NS) {
+                        limit=cap;
+                        d.pressureLimited=true;
+                    }
+                }
+            }
             d.remaining=flush?Integer.MAX_VALUE:
                     spent>=LIMIT_NS?0:Math.max(0,limit-frameSections);
             d.relieved=false;
@@ -142,6 +167,7 @@ public final class UploadBudget {
     }
 
     static Modules.State report(JsonObject entry,Modules.State state) {
+        entry.addProperty("joinPressureStops",LIVE.pressureStops);
         entry.addProperty("uploadsDeferred",LIVE.uploadsDeferred);
         entry.addProperty("maxFrameUploadNs",LIVE.maxFrameUploadNs);
         entry.addProperty("worstFrameSections",LIVE.worstFrameSections);

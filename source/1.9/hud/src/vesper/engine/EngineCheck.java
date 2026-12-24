@@ -79,7 +79,21 @@ public final class EngineCheck{
             catch(java.io.IOException e){throw new java.io.UncheckedIOException(e);}
         });
     }
+    // These failure paths permanently close static sinks. Give each a fresh JVM.
+    static void isolated(String type,String scenario) throws java.io.IOException {
+        String exe=java.nio.file.Path.of(System.getProperty("java.home"),"bin","java").toString();
+        Process p=new ProcessBuilder(exe,"-ea","-Djava.awt.headless=true","-cp",System.getProperty("java.class.path"),type,scenario).inheritIO().start();
+        try{
+            if(p.waitFor()!=0)throw new AssertionError(type+" "+scenario);
+        }catch(InterruptedException e){
+            p.destroyForcibly();
+            Thread.currentThread().interrupt();
+            throw new java.io.IOException(e);
+        }
+    }
     public static void main(String[] args) throws java.io.IOException {
+        for(String scenario:List.of("minimized","producer","atlas"))isolated(VkTerrainCheck.class.getName(),scenario);
+        isolated(vesper.engine.bridge.SodiumBridgeCheck.class.getName(),"failure");
         Module m=new Module("particles","Particles",Set.of("particle_core"),true,Optional.empty());
         String master="vesper.engine",key=master+"."+m.id();
         Properties original=System.getProperties();

@@ -17,6 +17,8 @@ public final class VideoSettingsCheck {
         checkReport();
         checkMapping();
         checkSwitching();
+        checkStartup();
+        checkNoReloads();
         Path f=Files.createTempFile("video-check",".properties");
         try{
             Files.writeString(f,"\ufeffENGINE : ON\n# keep\nengine=off\nengine=bad\nfuture=x\n");
@@ -144,6 +146,100 @@ public final class VideoSettingsCheck {
             try(var walk=Files.walk(root)){
                 for(Path f:walk.sorted(java.util.Comparator.reverseOrder()).toList())Files.deleteIfExists(f);
             }
+        }
+    }
+
+    /** Starts keep the player's frame limits (no 30 FPS cap appears, a chosen one stays), and repeated starts write nothing. */
+    private static void checkStartup()throws IOException{
+        Path root=Files.createTempDirectory("video-startup");
+        try{
+            String vulkan="config/"+VideoStore.VULKANMOD_FILE;
+            for(int cap:new int[]{260,120,30}){
+                Profile p=Profile.create(root,"cap-"+cap);
+                String options="version:4671\nmaxFps:"+cap+"\nenableVsync:false\ninactivityFpsLimit:\"minimized\"\nao:%s\nrenderDistance:12\n";
+                p.write("options.txt",options.formatted(true));
+                p.write("config/"+VideoStore.SODIUM_FILE,SODIUM.formatted("true"));
+                p.write(vulkan,VULKAN.formatted(1));
+                for(VideoBackend b:VideoBackend.values()){
+                    check(p.start(b)==0&&p.text("options.txt").equals(options.formatted(true)));
+                    checkRepeat(p,b);
+                }
+                // A choice that really is carried into options.txt changes its own line only.
+                p.start(VideoBackend.VULKANMOD);
+                p.write(vulkan,VULKAN.formatted(0));
+                check(p.start(VideoBackend.STANDALONE)==1&&p.text("options.txt").equals(options.formatted(false)));
+                checkRepeat(p,VideoBackend.STANDALONE);
+            }
+            // First launch ever: Minecraft creates options.txt with its own defaults, Vesper does not.
+            Profile fresh=Profile.create(root,"fresh");
+            Files.delete(fresh.game().resolve("options.txt"));
+            for(VideoBackend b:VideoBackend.values())check(fresh.start(b)==0&&!Files.exists(fresh.game().resolve("options.txt")));
+        }finally{
+            try(var walk=Files.walk(root)){
+                for(Path f:walk.sorted(java.util.Comparator.reverseOrder()).toList())Files.deleteIfExists(f);
+            }
+        }
+    }
+
+    /**
+     * The start after a switch may still record choices only the new backend has (the switch itself read the previous
+     * backend). From then on nothing is written: old time stamps show any write, also one that puts back the same text.
+     */
+    private static void checkRepeat(Profile p,VideoBackend b)throws IOException{
+        String options=p.text("options.txt");
+        check(p.start(b)==0&&p.text("options.txt").equals(options));
+        var old=java.nio.file.attribute.FileTime.fromMillis(1_000_000_000_000L);
+        var files=new java.util.ArrayList<Path>();
+        for(String name:new String[]{"options.txt","config/"+VideoStore.FILE,"config/"+VideoStore.SODIUM_FILE,"config/"+VideoStore.VULKANMOD_FILE})
+            files.add(p.game().resolve(name));
+        for(Path f:files)Files.setLastModifiedTime(f,old);
+        check(p.start(b)==0);
+        for(Path f:files)check(Files.getLastModifiedTime(f).equals(old));
+    }
+
+    /**
+     * World entry: the video hooks run every tick and on every screen change, so they must stay clear of the expensive
+     * calls. Reads the compiled classes only; no Minecraft class is loaded.
+     */
+    private static void checkNoReloads()throws IOException{
+        String save="method_1640"; // GameOptions.write
+        // SimpleOption.setValue, MinecraftClient.reloadResources, WorldRenderer.reload
+        var never=java.util.List.of("method_41748","method_1521","method_3279");
+        String settings="/vesper/engine/settings/", mixins="/vesper/engine/mixin/videosettings/";
+        for(String name:new String[]{settings+"VideoScreen",settings+"VideoStore",settings+"VideoStats",settings+"VideoAccess",
+                settings+"VideoOption",settings+"VideoBackend",settings+"Preferences",
+                mixins+"VideoMixin",mixins+"OptionsMixin",mixins+"ReportMixin"}){
+            var names=constants(name+".class");
+            for(String call:never)if(names.contains(call))throw new AssertionError(name+" uses "+call);
+            // Options are saved when the player leaves the settings screen, nowhere else.
+            if(names.contains(save)!=name.endsWith("VideoScreen"))throw new AssertionError(name+" and options.txt");
+            // Choices are read once at start and by the open settings screen, never by a hook.
+            if(name.startsWith(mixins)&&(names.contains("vesper/engine/settings/VideoStore")||names.contains("vesper/engine/settings/Preferences")))
+                throw new AssertionError(name+" reads the config");
+        }
+    }
+
+    /** Every text constant of a class file (JVMS 4.4), which includes the names of all methods and classes it uses. */
+    private static java.util.Set<String> constants(String resource)throws IOException{
+        try(var raw=VideoSettingsCheck.class.getResourceAsStream(resource)){
+            if(raw==null)throw new IOException("missing "+resource);
+            var in=new java.io.DataInputStream(new java.io.ByteArrayInputStream(raw.readAllBytes()));
+            check(in.readInt()==0xCAFEBABE);
+            in.readInt();
+            var out=new java.util.HashSet<String>();
+            int count=in.readUnsignedShort();
+            for(int i=1;i<count;i++){
+                int tag=in.readUnsignedByte();
+                switch(tag){
+                    case 1 -> out.add(in.readUTF());
+                    case 3,4,9,10,11,12,17,18 -> in.readInt();
+                    case 5,6 -> {in.readLong();i++;}
+                    case 7,8,16,19,20 -> in.readUnsignedShort();
+                    case 15 -> {in.readUnsignedByte();in.readUnsignedShort();}
+                    default -> throw new IOException("constant pool tag "+tag);
+                }
+            }
+            return out;
         }
     }
 

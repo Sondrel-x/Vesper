@@ -43,12 +43,17 @@ final class VkTerrainCheck{
                 ByteBuffer mesh=ByteBuffer.allocate(28*4096);
                 for(int i=0;i<100000;i++)VkTerrain.meshUploaded(i,0,28,0,4096,6144,mesh,null);
                 check(f.refusedQueueFull.get()>0&&f.drops.get()+f.uploads.get()==65536,"bounded rejected uploads without draining");
+                check(VkTerrain.deferMesh()&&!state.stop.get()&&!f.closed()&&f.queuedBytes()==0
+                        &&VkTerrain.failure==null,"overflow waits for restore without faulting");
+                return;
             }
             case "producer"->{
                 f.drop(1,0);
                 VkTerrain.SINK.producerStopped("test");
             }
             case "atlas"->{
+                check(!VkTerrainGame.withinBudget((128L<<18)+1)&&VkTerrain.atlasStatus.contains("skipped")
+                        &&VkTerrain.failure==null,"oversize is recoverable");
                 VkTerrainGame.atlasRead(7);
                 check(!VkTerrainGame.needsAtlas(7),"unchanged atlas");
                 VkTerrain.atlasReloaded();

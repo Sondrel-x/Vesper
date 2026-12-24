@@ -34,6 +34,7 @@ public final class UploadBudgetCheck {
             FrameClock.activate(previous);
         }
 
+        JoinPressureCheck.run();
         long[] now={0};
         var b=new UploadBudget(()->now[0]);
         var d=new UploadBudget.Drain();
