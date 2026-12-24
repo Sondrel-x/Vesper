@@ -3,7 +3,7 @@
   "shots": ["opaque","water-glass","leaves","particles","entities","hud","far-terrain"],
   "providers": [
     {"name":"vanilla","profile":"standalone","on":[]},
-    {"name":"standalone","profile":"standalone","renderer":"GL","on":["taskbudget","frameclock"]},
+    {"name":"standalone","profile":"standalone","renderer":"vesperterrain","on":["taskbudget","frameclock","vesperterrain"]},
     {"name":"sodium","profile":"sodium","setup":"sodium-only","on":[]},
     {"name":"sodium-engine","profile":"sodium","setup":"sodium-only","on":["taskbudget","frameclock"]},
     {"name":"vulkanmod","profile":"vulkanmod","setup":"vulkan-only","on":[]},
@@ -11,5 +11,5 @@
     {"name":"boost-engine","profile":"sodium","setup":"fps-boost-preset","on":["taskbudget","frameclock"]},
     {"name":"conflict","setup":["sodium-only","vulkan-only"],"refusal":"sodium-vulkanmod-incompatible"}
   ],
-  "restart":{"name":"restart","reuse":"standalone","forceFailure":"GL","fallback":"vanilla","profile":"standalone","on":["taskbudget","frameclock"]}
+  "restart":{"name":"restart","reuse":"standalone","forceFailure":"gate simulated GL failure","fallback":"vanilla","profile":"standalone","on":["taskbudget","frameclock"]}
 }

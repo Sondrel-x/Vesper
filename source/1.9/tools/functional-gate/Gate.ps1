@@ -4,6 +4,19 @@ if (-not ('GatePixels' -as [type])) {
     Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @"
 using System.Drawing;
 public static class GatePixels {
+    public static bool HasContent(Bitmap image) {
+        if (image.RawFormat.Guid != System.Drawing.Imaging.ImageFormat.Png.Guid) return false;
+        int first = -1;
+        for (int y=0; y<image.Height; y++)
+            for (int x=0; x<image.Width; x++) {
+                Color pixel = image.GetPixel(x,y);
+                if (pixel.A == 0) continue;
+                int rgb = pixel.ToArgb() & 0xffffff;
+                if (first < 0) first = rgb;
+                if (first != rgb) return true;
+            }
+        return false;
+    }
     public static long Count(Bitmap a, Bitmap b) {
         if (a.Size != b.Size) throw new System.ArgumentException();
         long count = 0;
@@ -64,7 +77,7 @@ function Invoke-GateEvaluation($root) {
         $report = Read-GateObject "$dir/vesper-engine.json"
         Write-GateCheck 'engine report' ($null -ne $report)
         $envInfo = $report.environment
-        Write-GateCheck 'profile' ($envInfo.profile -is [string] -and $envInfo.profile -ceq $step.profile -and
+        Write-GateCheck 'profile' ($null -eq $envInfo.failure -and $envInfo.profile -is [string] -and $envInfo.profile -ceq $step.profile -and
             ($name -ne 'boost-engine' -or ($envInfo.fpsBoost -is [bool] -and $envInfo.fpsBoost -and $envInfo.preset -ceq 'fps-boost')))
         $mods = $report.modules.psobject.Properties
         $valid = $report.modules -is [pscustomobject] -and @($mods).Count -gt 0
@@ -75,22 +88,34 @@ function Invoke-GateEvaluation($root) {
             if ($mod.Name -cnotin $step.on -and $mod.Value.state -cne 'off') { $valid = $false }
         }
         Write-GateCheck 'modules' $valid
+        $terrain = $report.modules.vesperterrain
         if ($step.reuse) {
             $first = Read-GateObject "$root/$($step.reuse)/run.json"
             Write-GateCheck 'persistence' ($first.savedSettings -match '^[a-f0-9]{64}$' -and
                 $run.loadedSettings -ceq $first.savedSettings -and $first.savedProfile -ceq $step.profile -and
                 $run.loadedProfile -ceq $first.savedProfile)
-            Write-GateCheck 'fallback' ($run.failedRenderer -ceq $step.forceFailure -and
-                $run.renderer -ceq $step.fallback -and $run.worldReady -is [bool] -and $run.worldReady)
+            # The failure latch adds one to fallbacks. Require a frame fallback too.
+            Write-GateCheck 'fallback' ($terrain.state -ceq 'off' -and
+                $terrain.failure -ceq $step.forceFailure -and !$terrain.translucentFailure -and
+                $terrain.reason -ceq "fell back to $($step.fallback): $($step.forceFailure)" -and
+                ($terrain.fallbacks -is [int] -or $terrain.fallbacks -is [long]) -and $terrain.fallbacks -ge 2 -and
+                $run.worldReady -is [bool] -and $run.worldReady)
             continue
         }
-        if ($step.renderer) { Write-GateCheck 'renderer' ($run.renderer -ceq $step.renderer) }
+        if ($step.renderer) {
+            Write-GateCheck 'renderer' ($terrain.state -ceq 'on' -and !$terrain.failure -and
+                ($terrain.drawsSubmitted -is [int] -or $terrain.drawsSubmitted -is [long]) -and $terrain.drawsSubmitted -gt 0)
+        }
         foreach ($scene in $plan.shots) {
             $shot = $reference = $null
             try {
                 $shot = [Drawing.Bitmap]::new("$dir/$scene.png")
-                if ($name -eq 'standalone') {
+                if (![GatePixels]::HasContent($shot)) { throw 'Empty or invalid PNG' }
+                if ($name -ne 'vanilla') {
                     $reference = [Drawing.Bitmap]::new("$root/vanilla/$scene.png")
+                    if ($shot.Size -ne $reference.Size) { throw 'Resolution mismatch' }
+                }
+                if ($name -eq 'standalone') {
                     $count = [GatePixels]::Count($shot,$reference)
                     $total = $shot.Width * $shot.Height
                     $label = "$scene $count/$total differing pixels"
