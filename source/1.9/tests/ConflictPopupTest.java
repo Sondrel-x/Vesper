@@ -40,11 +40,12 @@ class ConflictPopupTest {
             assert Compatibility.advice(p,a,b).keep()==ConflictPopup.Choice.SECOND;
             other.addProperty("version","2");
             assert Compatibility.advice(p,a,b)==null;
+            var baseline=RepairLog.inventory(p);
             var fixed=Compatibility.snapshot(p,root.resolve("fixed"));
             Content.change(fixed,new Content.Item("mods","xaerolib-1.0.jar",true,true,false),false,false);
             Path added=fixed.game().resolve("mods/new.jar");
             Files.writeString(added,"fixture");
-            var changes=Compatibility.apply(p,fixed,root.resolve("backup"));
+            var changes=RepairLog.publish(p,fixed,baseline);
             assert !Content.active(Engine.read(Content.stateFile(p)),"xaerolib-1.0.jar");
             assert Files.exists(p.game().resolve("mods/new.jar"));
             changes.undo();

@@ -263,6 +263,12 @@ public final class Vesper extends JFrame {
         },this));
         if(packs)bar.add(action("Pack collection",()->{if(!editable(p))return;Packs.open(this,e,p);refresh();},this));
         if(packs)bar.add(action("From Minecraft…",()->{if(!editable(p))return;int n=MinecraftFolder.choose(this,p);if(n>0){refresh();status.setText("Copied "+n+" from your Minecraft folder.");}},this));
+        if(!packs&&!ModActions.history(p).isEmpty())bar.add(undoButton(p,change->safe(()->{
+            if(busy||!editable(p))return;
+            if(JOptionPane.showConfirmDialog(this,"Undo "+change.label()+" ("+change.time()+")?",
+                    "Undo mod changes",JOptionPane.OK_CANCEL_OPTION)==0)
+                work("Restoring mods",updates->undoMods(p,change));
+        })));
         bar.add(action("Update all",()->{if(!editable(p))return;work("Checking for updates…",updates->{var catalog=new Catalog(e,p,packs);return catalog.checked(catalog.updateAll(updates));});},this));
         bar.add(action("Import…",()->importFiles(packs),this));var search=Look.search();search.setColumns(16);search.putClientProperty("JTextField.placeholderText",packs?"Find a pack…":"Find a mod…");search.getAccessibleContext().setAccessibleName("Filter installed content");
         var toolbar=studio.sheet();toolbar.add(bar);toolbar.add(search,BorderLayout.EAST);panel.add(toolbar,BorderLayout.NORTH);
@@ -649,6 +655,18 @@ public final class Vesper extends JFrame {
      * The mod check after a change made on this page. Reads jars, so it runs off the event thread; unlike work() it
      * leaves the page (and its scroll position) alone unless the check changed something.
      */
+    static JButton undoButton(Engine.Profile p,java.util.function.Consumer<ModActions.Change> selected){
+        var button=new JButton("Undo mod changes");
+        button.addActionListener(event->{
+            var history=ModActions.history(p);
+            if(!history.isEmpty())selected.accept(history.getFirst());
+        });
+        return button;
+    }
+    static String undoMods(Engine.Profile p,ModActions.Change change)throws IOException{
+        var result=ModManager.undo(p,change);
+        return "Restored "+result.done().size()+" changes. "+String.join(" ",result.pending())+" "+String.join(" ",result.skipped());
+    }
     void checkMods(Engine.Profile p,ModManager.RunPoint point,String lead){
         if(busy||running.containsKey(p.dir())&&running.get(p.dir()).isAlive())return;
         busy=true;official.setEnabled(false);play.setEnabled(false);list.setEnabled(false);

@@ -14,7 +14,7 @@ final class ModFiles {
             try{
                 if(!Files.exists(from))return true;
                 Files.createDirectories(to.getParent());
-                Files.move(from,to,StandardCopyOption.REPLACE_EXISTING);return true;
+                Files.move(from,to);return true;
             }catch(FileSystemException ex){
                 if(!locked(ex))throw ex;
                 if(attempt>=4)return false;

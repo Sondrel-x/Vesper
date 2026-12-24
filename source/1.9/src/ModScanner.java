@@ -93,19 +93,20 @@ final class ModScanner {
     }
 
     record Read(String sha512,Loader loader,ModInfo mod){}
-    private record Stamp(Path path,long size,long modified){}
+    private record Stamp(String digest){}
     private static final Map<Stamp,Read> CACHE=Collections.synchronizedMap(new LinkedHashMap<>(256,.75f,true){
         protected boolean removeEldestEntry(Map.Entry<Stamp,Read> eldest){return size()>512;}
     });
     static final int META_LIMIT=1<<20,NESTED_LIMIT=64<<20,MAX_DEPTH=3;
     static final long NESTED_TOTAL=256L<<20;
 
-    /** Metadata and SHA-512 of one jar, cached by path, size and modification time. */
+    /** Metadata and SHA-512 of one jar, cached by content digest. */
     static Read read(Path jar)throws IOException{
-        var key=new Stamp(jar.toAbsolutePath().normalize(),Files.size(jar),Files.getLastModifiedTime(jar).toMillis());
+        String sha=sha512(jar);
+        var key=new Stamp(sha);
         var hit=CACHE.get(key);
         if(hit!=null)return hit;
-        String sha=sha512(jar);Loader loader;ModInfo mod=null;
+        Loader loader;ModInfo mod=null;
         try(var zip=new ZipFile(jar.toFile())){
             var meta=zip.getEntry("fabric.mod.json");
             if(meta!=null){
@@ -116,6 +117,7 @@ final class ModScanner {
             else if(zip.getEntry("META-INF/mods.toml")!=null||zip.getEntry("mcmod.info")!=null)loader=Loader.FORGE;
             else loader=Loader.UNKNOWN;
         }
+        if(!sha.equals(sha512(jar)))throw new IOException("Changed during scan: "+jar);
         var r=new Read(sha,loader,mod);CACHE.put(key,r);return r;
     }
     interface Opener{byte[] bytes(String name)throws IOException;}

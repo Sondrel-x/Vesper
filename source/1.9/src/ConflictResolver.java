@@ -21,7 +21,9 @@ final class ConflictResolver {
      * INSTALL (target "id range") and ENGINE_AUTO (target module id) are advice: {@link ModActions} does not apply them.
      */
     enum ActionType{PARK,KEEP_OFF,RESTORE,INSTALL,ENGINE_AUTO}
-    record Action(ActionType type,String file,String target,boolean safe,String reason){}
+    record Action(ActionType type,String file,String target,boolean safe,String reason,String digest){
+        Action(ActionType type,String file,String target,boolean safe,String reason){this(type,file,target,safe,reason,null);}
+    }
     record Finding(Kind kind,Label label,String modId,List<String> files,String reason,List<Action> actions){
         /** Stable key, so the UI can remember a finding the player dismissed. */
         String key(){return kind+":"+modId+":"+String.join(",",files);}
@@ -269,7 +271,7 @@ final class ConflictResolver {
 
     /** Turn an entry off the way that sticks: Vesper-managed preset files are switched off, other jars are parked. */
     static Action drop(ModScanner.Entry e,boolean safe,String reason){
-        return new Action(e.vesperManaged()?ActionType.KEEP_OFF:ActionType.PARK,e.file(),e.id(),safe,reason);
+        return new Action(e.vesperManaged()?ActionType.KEEP_OFF:ActionType.PARK,e.file(),e.id(),safe,reason,e.sha512());
     }
     static Index index(List<ModScanner.Entry> live,ModScanner.Context ctx){
         var idx=new Index();

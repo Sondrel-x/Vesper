@@ -44,10 +44,16 @@ final class ModActions {
             if(steps==0)Files.deleteIfExists(file);else Engine.save(file,book);
         }
         /** False when the file is in use; nothing is recorded then. */
-        boolean move(Engine.Profile p,Path from,Path to,String reason)throws IOException{
-            add(reason,Map.of("type","move","from",rel(p,from),"to",rel(p,to),"sha512",ModScanner.sha512(from)));
+        boolean move(Engine.Profile p,Path from,Path to,String reason,String expected)throws IOException{
+            validate(p,from);validate(p,to);
+            String digest=ModScanner.sha512(from);
+            if(expected!=null&&!expected.equals(digest))throw new IOException("Changed since scan: "+from);
+            add(reason,Map.of("type","move","from",rel(p,from),"to",rel(p,to),"sha512",digest));
             boolean moved;
-            try{moved=ModFiles.move(from,to);}
+            try{
+                if(!digest.equals(ModScanner.sha512(from)))throw new IOException("Changed before move: "+from);
+                moved=ModFiles.move(from,to);
+            }
             catch(IOException|RuntimeException ex){
                 if(Files.exists(from)&&!Files.exists(to))try{drop();}catch(IOException again){ex.addSuppressed(again);}
                 throw ex;
@@ -73,6 +79,9 @@ final class ModActions {
     /** If this throws, the steps finished so far are still in {@link #history} and can be undone. */
     static Receipt apply(Engine.Profile p,List<ConflictResolver.Action> actions,String label,Probe probe)throws IOException{
         var done=new ArrayList<String>();var skipped=new ArrayList<String>();
+        validate(p,undoDir(p));
+        validate(p,Content.stateFile(p));
+        validate(p,p.game().resolve("mods"));
         Path dir=Files.createDirectories(undoDir(p));
         Instant now=Instant.now();
         Path manifest=dir.resolve(now.toEpochMilli()+".properties");
@@ -84,12 +93,18 @@ final class ModActions {
             String file=a.file();
             if(a.type()==ConflictResolver.ActionType.INSTALL||a.type()==ConflictResolver.ActionType.ENGINE_AUTO){skipped.add(a.type()+" "+a.target()+": advice only");continue;}
             if(file==null||!RestorePoints.safe(file)){skipped.add(file+": not a plain file name");continue;}
+            if(!file.toLowerCase(Locale.ROOT).endsWith(".jar")||file.contains(":")){
+                skipped.add(file+": invalid mod filename");continue;
+            }
             String key="mods/"+file;
+            if(a.digest()!=null&&!a.digest().equals(ModScanner.sha512(p.game().resolve("mods").resolve(file)))){
+                skipped.add(file+": changed since scan");continue;
+            }
             switch(a.type()){
                 case PARK -> {
                     Path from=p.game().resolve("mods").resolve(file);
                     if(!Files.isRegularFile(from,LinkOption.NOFOLLOW_LINKS)){skipped.add(file+": no longer in mods");continue;}
-                    if(log.move(p,from,free(Content.parked(p,file)),a.reason()))done.add(file+" moved to disabled-mods ("+a.reason()+")");
+                    if(log.move(p,from,free(Content.parked(p,file)),a.reason(),a.digest()))done.add(file+" moved to disabled-mods ("+a.reason()+")");
                     else if(p.hud()&&Content.active(Engine.read(stateFile),file)){
                         // Fabric-HUD profiles launch from an explicit file list, so a jar in use can simply be left out.
                         log.control(stateFile,key,ModFiles.LOCKED,a.reason());
@@ -105,7 +120,7 @@ final class ModActions {
                     Path parked=Content.parked(p,file),active=p.game().resolve("mods").resolve(file);
                     boolean changed=false;
                     if(Files.isRegularFile(parked,LinkOption.NOFOLLOW_LINKS)&&!Files.exists(active)){
-                        if(!log.move(p,parked,active,a.reason())){skipped.add(file+": in use");continue;}
+                        if(!log.move(p,parked,active,a.reason(),a.digest())){skipped.add(file+": in use");continue;}
                         changed=true;
                     }
                     String before=Engine.read(stateFile).getProperty(key);
@@ -128,8 +143,11 @@ final class ModActions {
      * the change stays in {@link #history}, so calling this again finishes the job.
      */
     static Receipt undo(Engine.Profile p,Path manifest,Probe probe)throws IOException{
+        if(!undoDir(p).equals(manifest.getParent()))throw new IOException("Invalid manifest");
+        validate(p,manifest);validate(p,Content.stateFile(p));
         var book=Engine.read(manifest);
         if(book.containsKey("undone"))throw new IOException("This change was already undone.");
+        if(book.containsKey("repair"))return RepairLog.undo(p,manifest,book);
         var done=new ArrayList<String>();var skipped=new ArrayList<String>();var pending=new ArrayList<String>();
         // What a pending newer step touches: older steps on the same file must wait for it.
         var waiting=new HashSet<String>();
@@ -168,7 +186,7 @@ final class ModActions {
     }
     private static Outcome undoControl(Engine.Profile p,Properties book,String k)throws IOException{
         String key=book.getProperty(k+"key"),before=book.getProperty(k+"before"),after=book.getProperty(k+"after");
-        if(key==null)return new Outcome(State.SETTLED,"unknown step");
+        if(key==null||!key.startsWith("mods/")||!RestorePoints.safe(key.substring(5)))return new Outcome(State.SETTLED,"unknown step");
         Path stateFile=Content.stateFile(p);
         var state=Engine.read(stateFile);String now=state.getProperty(key);
         if(Objects.equals(now,before))return new Outcome(State.SETTLED,key+": already as it was");
@@ -183,9 +201,11 @@ final class ModActions {
     /** Changes that can still be undone, newest first. Includes runs that were interrupted halfway. */
     static List<Change> history(Engine.Profile p){
         var out=new ArrayList<Change>();Path dir=undoDir(p);
+        try{validate(p,dir);}catch(IOException ex){return out;}
         if(!Files.isDirectory(dir))return out;
         try(Stream<Path> files=Files.list(dir)){
             for(Path f:files.filter(x->x.getFileName().toString().endsWith(".properties")).toList())try{
+                validate(p,f);
                 var r=Engine.read(f);
                 if(r.containsKey("undone")||!r.containsKey("time"))continue;
                 int left=0;
@@ -204,9 +224,26 @@ final class ModActions {
         for(int i=2;;i++){Path next=wanted.resolveSibling(stem+" (vesper "+i+").jar");if(!Files.exists(next))return next;}
     }
     static String rel(Engine.Profile p,Path f){return p.dir().relativize(f).toString().replace('\\','/');}
-    static Path inside(Engine.Profile p,String rel){
+    static void validate(Engine.Profile p,Path path)throws IOException{
+        Path root=p.dir().toAbsolutePath().normalize(),target=path.toAbsolutePath().normalize();
+        if(!target.startsWith(root))throw new IOException("Outside profile");
+        for(Path f=target;;f=f.getParent()){
+            if(Files.exists(f,LinkOption.NOFOLLOW_LINKS)){
+                var attr=Files.readAttributes(f,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
+                if(attr.isSymbolicLink()||attr.isOther()||!f.toRealPath().equals(f))
+                    throw new IOException("Redirected path: "+f);
+            }
+            if(f.equals(root))break;
+        }
+    }
+    static Path inside(Engine.Profile p,String rel)throws IOException{
         if(rel==null)return null;
+        if(!rel.matches("(?:[.]minecraft/mods|disabled-mods)/[^/:\\\\]+"))return null;
         Path root=p.dir().toAbsolutePath().normalize(),f=root.resolve(rel).normalize();
-        return f.startsWith(root)&&!f.equals(root)?f:null;
+        String name=f.getFileName().toString();
+        if(!RestorePoints.safe(name)||!name.toLowerCase(Locale.ROOT).endsWith(".jar")
+                ||!(rel.equals(".minecraft/mods/"+name)||rel.equals("disabled-mods/"+name)))return null;
+        validate(p,f);
+        return f;
     }
 }

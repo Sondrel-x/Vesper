@@ -65,12 +65,17 @@ final class Compatibility {
     static Result inspect(Engine.Profile p,List<Mod> bundled)throws Exception{
         var warnings=new ArrayList<String>();var issues=new ArrayList<Issue>();var files=new TreeMap<String,Path>();
         if(!p.loader().equals("Fabric"))return new Result(issues,files,warnings);
-        var mods=new ArrayList<Mod>();var versions=new HashMap<String,List<String>>();
+        var versions=new HashMap<String,List<String>>();
         var manifest=Modpack.loader(p,false);
         String loader=Net.str(manifest,"id");
         versions.put("fabricloader",List.of(loader.substring("fabric-loader-".length(),loader.length()-p.version().length()-1)));
         versions.put("minecraft",List.of(p.version()));
         versions.put("java",List.of(Game.resource(p.resource("game")).getAsJsonObject("javaVersion").get("majorVersion").getAsString()));
+        return inspectMods(p,bundled,versions);
+    }
+    static Result inspectMods(Engine.Profile p,List<Mod> bundled,Map<String,List<String>> versions)throws Exception{
+        var warnings=new ArrayList<String>();var issues=new ArrayList<Issue>();var files=new TreeMap<String,Path>();
+        var mods=new ArrayList<Mod>();
         for (var mod : bundled) {
             if (!mod.nested()) continue;
             versions.computeIfAbsent(mod.id(), k -> new ArrayList<>()).add(mod.version());
@@ -102,6 +107,9 @@ final class Compatibility {
                 }
             }
         }
+        // No verified bridge is available for this release.
+        if(versions.containsKey("sodium")&&versions.containsKey("vulkanmod"))
+            issues.add(new Issue("Sodium and VulkanMod require a verified renderer bridge.","sodium","vulkanmod",true));
         for(var m:mods){
             if(m.nested)continue;
             for(String rule:List.of("depends","breaks","conflicts")){
@@ -121,15 +129,20 @@ final class Compatibility {
         return new Result(issues,files,warnings);
     }
     static void check(Engine engine,Engine.Profile profile,Consumer<String> progress)throws Exception{
-        // Duplicates with a proven right copy and jars for other loaders go to disabled-mods (undoable); the rest is asked below.
-        var cleaned=ModManager.auto(engine,profile,ModManager.RunPoint.PRE_LAUNCH);
-        if(!cleaned.text().isEmpty())progress.accept(cleaned.text());
+        if(!profile.loader().equals("Fabric"))return;
+        // Include the conflict dialog in the interval guarded by the snapshot.
+        var baseline=RepairLog.inventory(profile);
         var bundled=loaderMods(engine,profile);Result r=inspect(profile,bundled);if(!r.warnings.isEmpty()){
             boolean[] proceed={false};
             SwingUtilities.invokeAndWait(()->proceed[0]=PerformanceWarnings.confirm(null,r.warnings));
             if(!proceed[0])throw new IOException("Launch cancelled. Review the conflicting mods under Content.");
         }
-        if(r.issues.isEmpty())return;
+        if(r.issues.isEmpty()){
+            if(!Bisect.running(profile)
+                    &&!ModManager.check(engine,profile,ModManager.RunPoint.PRE_LAUNCH).plan().safeActions().isEmpty())
+                repair(engine,profile,progress,bundled,List.of(),baseline);
+            return;
+        }
         for (Issue issue : r.issues) {
             if (!issue.conflict || issue.owner.equals(issue.target)) continue;
             Path left=r.files.get(issue.owner), right=r.files.get(issue.target);
@@ -156,14 +169,14 @@ final class Compatibility {
                 case SEARCH -> List.of();
                 default -> throw new IOException("Launch cancelled. Review mods under Content.");
             };
-            repair(engine,profile,progress,bundled,disable);
+            repair(engine,profile,progress,bundled,disable,baseline);
             return;
         }
         String text=r.issues.stream().map(Issue::text).limit(10).reduce((a,b)->a+"\n"+b).orElse("");
         int[] answer={1};
         SwingUtilities.invokeAndWait(()->answer[0]=JOptionPane.showOptionDialog(null,text+"\n\nSearch Modrinth for compatible versions?", "Incompatible mods found",0,JOptionPane.WARNING_MESSAGE,null,new String[]{"Auto-fix","Cancel launch"},"Auto-fix"));
         if(answer[0]!=0)throw new IOException("Launch cancelled. Open the profile to manage its mods.");
-        repair(engine,profile,progress,bundled,List.of());
+        repair(engine,profile,progress,bundled,List.of(),baseline);
     }
 
     private static Mod top(Path file,String id)throws Exception{
@@ -191,14 +204,13 @@ final class Compatibility {
         for(String name:List.of(ProfileUpgrade.settings(original.dir(),"vesper.properties").getFileName().toString(),"content.properties","mod-choices.properties","fabric-import.json","fabric-official-import.json")){
             Path src=original.dir().resolve(name);if(Files.isRegularFile(src))Files.copy(src,dir.resolve(name));
         }
-        var controls=Engine.read(Content.stateFile(original));
+
         for(String rel:List.of(".minecraft/mods","disabled-mods")){
             Path src=original.dir().resolve(rel),dst=dir.resolve(rel);Files.createDirectories(dst);
             if(Files.isDirectory(src))try(var paths=Files.list(src)){
                 for(Path f:paths.filter(Files::isRegularFile).filter(x->x.toString().toLowerCase(Locale.ROOT).endsWith(".jar")).toList()){
-                    if(original.hud()&&rel.equals(".minecraft/mods")&&!Content.active(controls,f.getFileName().toString()))continue;
                     Path target=dst.resolve(f.getFileName());
-                    try{Files.createLink(target,f);}catch(IOException|UnsupportedOperationException ex){Files.copy(f,target);}
+                    Files.copy(f,target);
                 }
             }
         }
@@ -207,17 +219,23 @@ final class Compatibility {
     // Resolve duplicates only inside the trial profile. A failed search or Undo must not
     // strand the original profile with an earlier, separately applied duplicate fix.
     static Engine.Profile stageRepair(Engine engine,Engine.Profile p,Path dir,List<Path> disable)throws Exception{
+        return stageRepair(engine,p,dir,disable,RepairLog.inventory(p));
+    }
+    static Engine.Profile stageRepair(Engine engine,Engine.Profile p,Path dir,List<Path> disable,Map<String,String> baseline)throws Exception{
         var current=snapshot(p,dir);
-        if(disable.isEmpty())ModManager.resolveDuplicates(engine,current);
+        if(!RepairLog.inventory(current).equals(baseline))throw new IOException("Mods changed during snapshot.");
+        if(disable.isEmpty()){
+            if(!Bisect.running(p))ModManager.run(engine,current,ModManager.RunPoint.PRE_LAUNCH);
+            ModManager.resolveDuplicates(engine,current);
+        }
         else for(Path file:disable)
             Content.change(current,new Content.Item("mods",file.getFileName().toString(),true,true,false),false,false);
         return current;
     }
-    static void repair(Engine engine,Engine.Profile p,Consumer<String> progress,List<Mod> bundled,List<Path> disable)throws Exception{
+    static void repair(Engine engine,Engine.Profile p,Consumer<String> progress,List<Mod> bundled,List<Path> disable,Map<String,String> baseline)throws Exception{
         Path stage=Files.createTempDirectory(p.dir(),"repair-");
-        boolean publishing=false;
         try{
-            var current=stageRepair(engine,p,stage.resolve("start"),disable);
+            var current=stageRepair(engine,p,stage.resolve("start"),disable,baseline);
             Result before=inspect(current,bundled);
             if(!disable.isEmpty() && !before.issues.isEmpty())
                 throw new IOException("No changes applied. "+before.issues.getFirst().text);
@@ -258,58 +276,37 @@ final class Compatibility {
                 }
                 if(!improved)throw new IOException("No compatible set was found in the checked Modrinth versions. Your mods were kept.\n"+before.issues.getFirst().text);
             }
-            publishing=true;
-            var changes=apply(p,current,stage.resolve("backup"));
-            boolean[] keep={false};
-            try{
-                for(Path file:disable)changes.summary.add("Disabled "+file.getFileName());
-                String summary="Auto-Fix applied\n"+String.join("\n",changes.summary);
-                SwingUtilities.invokeAndWait(()->{
-                    var details=new JTextArea(summary,10,48);
-                    details.setEditable(false);
-                    details.setFont(Look.font(13,false));
-                    details.setCaretPosition(0);
-                    keep[0]=JOptionPane.showOptionDialog(null,new JScrollPane(details),"Vesper Auto-Fix",
-                        JOptionPane.DEFAULT_OPTION,JOptionPane.INFORMATION_MESSAGE,null,
-                        new String[]{"Continue launch","Undo"},"Continue launch")==0;
-                });
-            }finally{
-                if(!keep[0])changes.undo();
-            }
-            publishing=false;
-            if(!keep[0])throw new IOException("Auto-Fix undone. Launch cancelled.");
-        }finally{
-            // Preserve original jars if a filesystem failure interrupted rollback.
-            if(!publishing) Modpack.removeTree(stage);
-        }
+            confirm(p,current,baseline,Compatibility::showSummary);
+        }finally{Modpack.removeTree(stage);}
     }
-    record Changes(Map<Path,Path> originals,List<Path> added,List<String> summary){
-        void undo()throws IOException{
-            for(Path path:added)Files.deleteIfExists(path);
-            for(var entry:originals.entrySet())Files.move(entry.getValue(),entry.getKey());
-        }
-    }
-    static Changes apply(Engine.Profile real,Engine.Profile fixed,Path backup)throws IOException{
-        var originals=new LinkedHashMap<Path,Path>();var added=new ArrayList<Path>();Files.createDirectories(backup);
-        var summary=new ArrayList<String>();
-        var changes=new Changes(originals,added,summary);
-        var names=new LinkedHashSet<Path>();names.add(Path.of("content.properties"));
-        for(String sub:List.of(".minecraft/mods","disabled-mods"))for(Path root:List.of(real.dir(),fixed.dir())){
-            Path dir=root.resolve(sub);if(Files.isDirectory(dir))try(var files=Files.list(dir)){
-                for(Path f:files.filter(Files::isRegularFile).filter(x->x.toString().toLowerCase(Locale.ROOT).endsWith(".jar")).toList())names.add(root.relativize(f));
-            }
-        }
+    static void confirm(Engine.Profile p,Engine.Profile current,Map<String,String> baseline,
+                        java.util.function.Predicate<String> dialog)throws Exception{
+        var changes=RepairLog.publish(p,current,baseline);
+        boolean[] keep={false};
         try{
-            var controls=Engine.read(Content.stateFile(real));
-            for(Path name:names){
-                if(real.hud()&&name.startsWith(".minecraft/mods")&&!Content.active(controls,name.getFileName().toString()))continue;
-                Path old=real.dir().resolve(name),fresh=fixed.dir().resolve(name);
-                if(Files.exists(old)&&Files.exists(fresh)&&Files.mismatch(old,fresh)==-1)continue;
-                summary.add((Files.exists(old) ? Files.exists(fresh) ? "Updated " : "Removed " : "Added ")+name);
-                if(Files.exists(old)){Path saved=backup.resolve(name);Files.createDirectories(saved.getParent());Files.move(old,saved);originals.put(old,saved);}
-                if(Files.exists(fresh)){Files.createDirectories(old.getParent());Files.move(fresh,old);added.add(old);}
-            }
-            return changes;
-        }catch(IOException | RuntimeException ex){changes.undo();throw ex;}
+            String summary="Auto-Fix applied\n"+String.join("\n",changes.summary());
+            SwingUtilities.invokeAndWait(()->keep[0]=dialog.test(summary));
+        }finally{
+            if(!keep[0])changes.undo();
+        }
+        if(!keep[0])throw new IOException("Auto-Fix undone. Launch cancelled.");
+        if(!RepairLog.inventory(p).equals(RepairLog.inventory(current)))
+            throw new IOException("Mods changed during confirmation. Review before launching.");
+    }
+    static boolean showSummary(String summary){
+        return showSummary(summary,pane->{
+            var dialog=pane.createDialog(null,"Vesper Auto-Fix");
+            try{dialog.setVisible(true);}finally{dialog.dispose();}
+        });
+    }
+    static boolean showSummary(String summary,Consumer<JOptionPane> display){
+        var details=new JTextArea(summary,10,48);
+        details.setEditable(false);
+        details.setFont(Look.font(13,false));
+        details.setCaretPosition(0);
+        var pane=new JOptionPane(new JScrollPane(details),JOptionPane.INFORMATION_MESSAGE,
+                JOptionPane.DEFAULT_OPTION,null,new String[]{"Continue launch","Undo"},"Continue launch");
+        display.accept(pane);
+        return "Continue launch".equals(pane.getValue());
     }
 }

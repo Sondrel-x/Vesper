@@ -63,6 +63,14 @@ class ModScannerTest {
             undoRetry(root);
             runPoints(root);
             stagedRepair(root);
+            restartRestore(root);
+            concurrentChanges(root);
+            cancelCleanup(root);
+            launchRenderers(root);
+            migrationRetry(root);
+            pathSafety(root);
+            stalePlan(root);
+            launcherUndo(root);
         }finally{
             try(var walk=Files.walk(root)){for(Path f:walk.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(f);}
         }
@@ -464,7 +472,149 @@ class ModScannerTest {
         check(!ModManager.auto(engine,b,ModManager.RunPoint.PRE_LAUNCH).changed()&&Files.exists(mods(b).resolve("lib-1.jar")),"nothing moves during a crash search");
     }
 
-    /** Integration: scanner preferences are copied into the staged repair, and publish/undo is atomic from the user's perspective. */
+    interface Attempt{void run()throws Exception;}
+    static void rejected(Attempt a)throws Exception{
+        try{a.run();throw new AssertionError("Expected refusal");}catch(IOException expected){}
+    }
+    static void restartRestore(Path root)throws Exception{
+        var p=profile(root,"restart");
+        var jar=put(mods(p),"lib.jar",mod("lib","1",""));
+        var initial=RepairLog.inventory(p);
+        var trial=Compatibility.snapshot(p,root.resolve("replacement"));
+        put(mods(trial),"lib.jar",mod("lib","2",""));
+        Compatibility.confirm(p,trial,initial,text->true);
+        Modpack.removeTree(trial.dir());
+        check(!initial.equals(RepairLog.inventory(p)),"replacement accepted");
+        var restarted=profile(root,"restart");
+        ModManager.undo(restarted,ModActions.history(restarted).getFirst());
+        check(initial.equals(RepairLog.inventory(p))&&Files.exists(jar),"restart restored exact original");
+    }
+    static void concurrentChanges(Path root)throws Exception{
+        var added=profile(root,"dialog-add");
+        Files.createDirectories(mods(added));
+        var baseline=RepairLog.inventory(added);
+        var candidate=Compatibility.snapshot(added,root.resolve("add-candidate"));
+        put(mods(candidate),"new.jar",new byte[]{1});
+        rejected(()->Compatibility.confirm(added,candidate,baseline,text->{
+            try{put(mods(added),"new.jar",new byte[]{2});}
+            catch(IOException failure){throw new UncheckedIOException(failure);}
+            return false;
+        }));
+        check(Files.readAllBytes(mods(added).resolve("new.jar"))[0]==2
+            &&!ModActions.history(added).isEmpty(),"Undo preserves user replacement of newly installed file");
+        for(boolean staged:List.of(true,false))for(String op:List.of("add","replace","remove")){
+            var p=profile(root,"race-"+staged+op);
+            Path f=put(mods(p),"a.jar",new byte[]{1});
+            var initial=RepairLog.inventory(p);
+            var trial=Compatibility.snapshot(p,root.resolve("trial-"+staged+op));
+            put(mods(trial),"a.jar",new byte[]{2});
+            Runnable edit=()->{
+                try{
+                    switch(op){
+                        case "add"->put(mods(p),"extra.jar",new byte[]{3});
+                        case "replace"->Files.write(f,new byte[]{3});
+                        default->Files.delete(f);
+                    }
+                }catch(IOException ex){throw new UncheckedIOException(ex);}
+            };
+            if(staged)edit.run();
+            rejected(()->Compatibility.confirm(p,trial,initial,text->{if(!staged)edit.run();return false;}));
+            check(switch(op){
+                case "add"->Files.exists(mods(p).resolve("extra.jar"))&&Files.readAllBytes(f)[0]==1;
+                case "replace"->Files.readAllBytes(f)[0]==3;
+                default->Files.notExists(f);
+            },"preserve "+op+" during "+staged);
+            if(staged)check(ModActions.history(p).isEmpty(),"reject stale snapshot before publish");
+        }
+    }
+    static void cancelCleanup(Path root)throws Exception{
+        var p=profile(root,"cancel");
+        var bytes=mod("lib","1","");
+        put(mods(p),"a.jar",bytes);put(mods(p),"b.jar",bytes);
+        put(p.game().resolve("config"),"keep",bytes);
+        var initial=RepairLog.inventory(p);
+        var trial=Compatibility.stageRepair(new Engine(root.resolve("cancel-engine")),p,root.resolve("cancel-stage"),List.of());
+        check(!initial.equals(RepairLog.inventory(trial)),"cleanup staged");
+        Modpack.removeTree(trial.dir());
+        try(var files=Files.walk(p.dir())){
+            check(files.filter(Files::isRegularFile).count()==3&&initial.equals(RepairLog.inventory(p))
+                &&Arrays.equals(bytes,Files.readAllBytes(p.game().resolve("config/keep"))),"cancel leaves entire profile intact");
+        }
+    }
+    static void launchRenderers(Path root)throws Exception{
+        var p=new Engine.Profile(root.resolve("renderer"),"fixture","Custom","1.20.1","Fabric");
+        for(String id:List.of("sodium","vulkanmod"))put(mods(p),id+".jar",mod(id,"1",""));
+        var result=Compatibility.inspectMods(p,List.of(),new HashMap<>());
+        check(result.issues().stream().anyMatch(i->i.conflict()&&i.owner().equals("sodium")&&i.target().equals("vulkanmod")),"renderer guard without breaks");
+    }
+    static void migrationRetry(Path root)throws Exception{
+        var p=profile(root,"migration");Files.createDirectories(p.dir());
+        var choices=new Properties();choices.setProperty("presetFile.id","old.jar");Engine.save(ModManager.choicesFile(p),choices);
+        var controls=new Properties();controls.setProperty("mods/old.jar","disabled");Engine.save(Content.stateFile(p),controls);
+        var chosen=List.of(new Engine.Mod("core","lib","id","new.jar","h","u",List.of()));
+        rejected(()->ModManager.carryPresetOffs(p,controls,chosen,(phase,i)->{throw new IOException("interrupt");}));
+        check(choices.equals(Engine.read(ModManager.choicesFile(p))),"mapping delayed");
+        ModManager.carryPresetOffs(p,Engine.read(Content.stateFile(p)),chosen);
+        check("disabled".equals(Engine.read(Content.stateFile(p)).getProperty("mods/new.jar"))
+            &&"new.jar".equals(Engine.read(ModManager.choicesFile(p)).getProperty("presetFile.id")),"retry preserves off");
+    }
+    static void pathSafety(Path root)throws Exception{
+        var p=profile(root,"paths");
+        Path f=put(mods(p),"x.jar",new byte[]{4});
+        for(String name:List.of(".minecraft/config/x.jar",".minecraft/saves/world/x.jar","disabled-mods/../x.jar")){
+            var manifest=Files.createTempFile(Files.createDirectories(ModActions.undoDir(p)),"bad",".properties");
+            var book=new Properties();
+            book.setProperty("steps","1");book.setProperty("step.0.type","move");
+            book.setProperty("step.0.from",name);book.setProperty("step.0.to",".minecraft/mods/x.jar");
+            book.setProperty("step.0.sha512",ModScanner.sha512(f));
+            Engine.save(manifest,book);
+            check(ModActions.undo(p,manifest).done().isEmpty()&&Files.exists(f)&&Files.notExists(p.dir().resolve(name)),"reject "+name);
+        }
+        Path occupied=put(parked(p),"x.jar",new byte[]{5});
+        rejected(()->ModFiles.move(f,occupied));
+        check(Files.readAllBytes(occupied)[0]==5&&Files.exists(f),"occupied destination");
+        var linked=profile(root,"linked");Files.createDirectories(linked.dir());
+        try{Files.createSymbolicLink(parked(linked),mods(p));}
+        catch(IOException|UnsupportedOperationException ex){
+            if(File.separatorChar!='\\')throw ex;
+            var junction=new ProcessBuilder("powershell.exe","-NoProfile","-Command",
+                "New-Item -ItemType Junction -Path $env:FIXTURE_LINK -Target $env:FIXTURE_TARGET | Out-Null");
+            junction.environment().put("FIXTURE_LINK",parked(linked).toString());
+            junction.environment().put("FIXTURE_TARGET",mods(p).toString());
+            check(junction.start().waitFor()==0&&Files.exists(parked(linked)),"create fixture junction");
+        }
+        try{rejected(()->ModActions.inside(linked,"disabled-mods/x.jar"));}
+        finally{Files.delete(parked(linked));}
+    }
+    static void stalePlan(Path root)throws Exception{
+        var p=profile(root,"stale");
+        byte[] bytes=Arrays.copyOf(mod("lib","1",""),512);
+        put(mods(p),"a.jar",bytes);put(mods(p),"b.jar",bytes);
+        var action=analyze(p,ctx()).safeActions().getFirst();
+        Path f=mods(p).resolve(action.file());var time=Files.getLastModifiedTime(f);
+        var old=ModScanner.read(f);
+        Files.write(f,Arrays.copyOf(mod("other","2",""),512));Files.setLastModifiedTime(f,time);
+        check(ModScanner.read(f).mod().id().equals("other")&&!ModScanner.read(f).sha512().equals(old.sha512()),"same stamp invalidated");
+        check(ModManager.apply(p,List.of(action)).done().isEmpty()&&Files.exists(f),"stale action refused");
+    }
+    static void launcherUndo(Path root)throws Exception{
+        var p=profile(root,"ui");
+        byte[] bytes=mod("lib","1","");
+        put(mods(p),"a.jar",bytes);put(mods(p),"b.jar",bytes);
+        var initial=RepairLog.inventory(p);
+        var trial=Compatibility.stageRepair(new Engine(root.resolve("ui-engine")),p,root.resolve("ui-stage"),List.of());
+        Compatibility.confirm(p,trial,initial,text->Compatibility.showSummary(text,pane->{
+            check(text.contains("disabled-mods"),"summary includes cleanup");
+            pane.setValue(pane.getOptions()[0]);
+        }));
+        Modpack.removeTree(trial.dir());
+        var reopened=profile(root,"ui");
+        javax.swing.SwingUtilities.invokeAndWait(()->Vesper.undoButton(reopened,change->{
+            try{Vesper.undoMods(reopened,change);}catch(IOException ex){throw new UncheckedIOException(ex);}
+        }).doClick());
+        check(initial.equals(RepairLog.inventory(p))&&ModActions.history(p).isEmpty(),"Mods button restores persisted transaction");
+    }
+    /** Scanner preferences survive staged repair and Undo. */
     static void stagedRepair(Path root)throws Exception{
         var engine=new Engine(root.resolve("repair-engine"));
         var p=profile(root,"staged-repair");
@@ -474,7 +624,7 @@ class ModScannerTest {
         var staged=Compatibility.stageRepair(engine,p,root.resolve("repair-stage"),List.of());
         check(Files.isRegularFile(mods(staged).resolve("lib-1.jar"))&&Files.isRegularFile(parked(staged).resolve("lib-2.jar")),"staged repair respects the chosen older copy");
         check(Files.isRegularFile(mods(p).resolve("lib-1.jar"))&&Files.isRegularFile(mods(p).resolve("lib-2.jar"))&&Files.notExists(parked(p).resolve("lib-2.jar")),"staging never changes the real profile");
-        var changes=Compatibility.apply(p,staged,root.resolve("repair-backup"));
+        var changes=RepairLog.publish(p,staged,RepairLog.inventory(p));
         check(Files.isRegularFile(parked(p).resolve("lib-2.jar"))&&Files.notExists(mods(p).resolve("lib-2.jar")),"confirmed staged changes are published");
         changes.undo();
         check(Arrays.equals(Files.readAllBytes(mods(p).resolve("lib-1.jar")),old)&&Arrays.equals(Files.readAllBytes(mods(p).resolve("lib-2.jar")),fresh),"Undo restores both original jar bytes");

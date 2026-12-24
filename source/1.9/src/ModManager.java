@@ -148,8 +148,15 @@ final class ModManager {
         return changed;
     }
     static boolean carryPresetOffs(Engine.Profile p,Properties controls,List<Engine.Mod> chosen)throws IOException{
+        return carryPresetOffs(p,controls,chosen,(phase,i)->{});
+    }
+    static boolean carryPresetOffs(Engine.Profile p,Properties controls,List<Engine.Mod> chosen,ModActions.Probe probe)throws IOException{
         var choices=Engine.read(choicesFile(p));var before=(Properties)choices.clone();
         boolean changed=carryPresetOffs(controls,choices,chosen);
+        if(changed){
+            Engine.save(Content.stateFile(p),controls);
+            probe.at("controls",0);
+        }
         if(!choices.equals(before))Engine.save(choicesFile(p),choices);
         return changed;
     }

@@ -282,8 +282,8 @@ final class Engine {
         }
         changed|=RenderBackend.sync(controls,catalog,RenderBackend.read(p));
         // A preset mod the player turned off stays off when a preset update renames its file.
-        changed|=ModManager.carryPresetOffs(p,controls,chosen(p,groups));
-        if(changed)save(Content.stateFile(p),controls);
+        boolean saved=ModManager.carryPresetOffs(p,controls,chosen(p,groups));
+        if(changed&&!saved)save(Content.stateFile(p),controls);
         var selected=chosen(p,groups).stream().filter(m->Content.active(controls,m.file)).toList();
         var activeIds=new HashSet<String>();for(var m:selected)activeIds.add(m.id);
         // Switched off because the player's own copy of the same mod is kept: the dependency is there, just not the preset's file.
