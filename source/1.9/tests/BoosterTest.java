@@ -41,14 +41,14 @@ class BoosterTest {
         Files.writeString(mods.resolve("a.jar"),"a");Files.writeString(mods.resolve("b.jar"),"b");
         Files.writeString(p.game().resolve("options.txt"),"maxFps:120\nenableVsync:false\n");
         Files.writeString(config.resolve("sodium-options.json"),"{\"quality\":1}");
-        Files.writeString(p.dir().resolve("vesper.properties"),"extras=fps-defaults\n");
+        Files.writeString(p.dir().resolve("vesper.properties"),"name=Test\nkind=FPS Boost\nextras=fps-defaults\n");
         var point=RestorePoints.create(p,"Before Optimal FPS");
         // A preset turns b off (non-Fabric-HUD profiles park the file) and changes settings.
         Path hold=p.dir().resolve("disabled-mods");Files.createDirectories(hold);
         Files.move(mods.resolve("b.jar"),hold.resolve("b.jar"));
         Files.writeString(p.game().resolve("options.txt"),"maxFps:260\n");
         Files.writeString(config.resolve("sodium-options.json"),"{\"quality\":0}");
-        Files.writeString(p.dir().resolve("vesper.properties"),"extras=terrain\n");
+        Files.writeString(p.dir().resolve("vesper.properties"),"name=Test\nkind=FPS Boost\nextras=terrain\n");
         Files.writeString(mods.resolve("new.jar"),"n");
         check(DistantTerrain.targetFps(p,gaming)==144,"uncapped without VSync aims for the display");
         String result=RestorePoints.restore(p,point);
@@ -77,6 +77,7 @@ class BoosterTest {
         var engine=new Engine(Files.createTempDirectory("dup-engine"));
         var custom=new Engine.Profile(base.resolve("custom"),"Dupes","Custom","1.21.11","Fabric");
         Path cm=custom.game().resolve("mods");Files.createDirectories(cm);
+        Files.writeString(custom.dir().resolve("vesper.properties"),"name=Dupes\nkind=Custom\n");
         jar(cm.resolve("fabric-api-0.141.6.jar"),"fabric-api","0.141.6");
         jar(cm.resolve("fabric-api-0.141.7.jar"),"fabric-api","0.141.7");
         jar(cm.resolve("c2me-0.3.6.jar"),"c2me","0.3.6.0.0");

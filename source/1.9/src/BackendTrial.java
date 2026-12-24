@@ -128,6 +128,7 @@ final class BackendTrial {
     // Only called on process exit for a warm-up whose destination was absent at launch.
     static void markWarmup(Engine.Profile p,String id)throws IOException{
         if(!id.matches("[a-z0-9]{4,16}"))throw new IOException("Invalid trial id");
+        Engine.checkSettings(p);
         Path w=saves(p).resolve(worldName(id));
         if(Files.notExists(w,LinkOption.NOFOLLOW_LINKS))return;
         checkTrialPath(p);
@@ -147,6 +148,7 @@ final class BackendTrial {
     static Path settings(Engine.Profile p){return ProfileUpgrade.settings(p.dir(),"vesper.properties");}
     /** Write the recovery record. Never replaces one that is still there: it holds the only copy of the real backend. */
     static void begin(Engine.Profile p,String id,RenderBackend original)throws IOException{
+        Engine.checkSettings(p);
         var props=Engine.read(settings(p));
         if(props.containsKey(REC_ID)||props.containsKey(REC_ORIGINAL))throw new IOException("An earlier backend test has not been fully undone yet. Try again in a moment.");
         // Setting the profile back afterwards would replace a value Vesper does not know.
@@ -160,6 +162,7 @@ final class BackendTrial {
      * A world that can't be deleted yet is returned as a message; the id stays recorded so it is retried.
      */
     private static String undo(Engine.Profile p,String id,RenderBackend original)throws IOException{
+        Engine.checkSettings(p);
         if(original!=null){
             var props=Engine.read(settings(p));
             if(p.hud()&&!p.kind().equals("Custom"))props.setProperty("renderBackend",original.name().toLowerCase(Locale.ROOT));

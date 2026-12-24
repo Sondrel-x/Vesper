@@ -36,11 +36,10 @@ public final class Vesper extends JFrame {
         toggle.setEnabled(!discordId.isEmpty());
         toggle.setToolTipText(discordId.isEmpty()?"Discord activity is awaiting the Vesper Application ID.":"Shows Minecraft Java Edition and the Vesper GitHub link for all profiles.");
         toggle.addActionListener(event->safe(()->{
-            var file=e.base.resolve("launcher.properties");
             try{
-                var prefs=Engine.read(file);
+                var prefs=Engine.launcherSettings(e.base);
                 prefs.setProperty("discordPresence",Boolean.toString(toggle.isSelected()));
-                Engine.save(file,prefs);
+                Engine.saveLauncher(e.base,prefs);
                 shareOnDiscord=toggle.isSelected();
                 if(shareOnDiscord) Thread.startVirtualThread(()->{
                     try { GamePresence.resume(e.base); } catch(Exception ex){SwingUtilities.invokeLater(()->status.setText("Discord activity: "+message(ex)));}
@@ -79,7 +78,29 @@ public final class Vesper extends JFrame {
         UIManager.put("Label.disabledForeground",MUTED);
     }
     Properties personal(Engine.Profile p)throws IOException{return Engine.personalSettings(p);}
-    void personal(Engine.Profile p,Properties v)throws IOException{Engine.save(p.dir().resolve("personal.properties"),v);}
+    void personal(Engine.Profile p,Properties v)throws IOException{Engine.personalSettings(p,v);}
+    /** Why the launcher runs on default settings, or null. A damaged or locked launcher.properties never stops the launcher. */
+    private String settingsNotice;
+    private Properties startSettings(){
+        Path file=Engine.launcherFile(e.base);
+        try{return Engine.read(file);}
+        catch(Engine.DamagedFile ex){
+            String kept;
+            try{kept="The damaged file is kept as "+Engine.keepDamaged(file).getFileName()+" in "+e.base+".";}
+            catch(IOException full){kept="It could not be copied, so Vesper leaves it alone and cannot save launcher settings until you repair or move it: "+file;}
+            settingsNotice="launcher.properties is damaged. Vesper opened with its default settings; your profiles are not affected. "+kept;
+        }catch(IOException ex){
+            settingsNotice="launcher.properties could not be opened. Vesper opened with its default settings and left the file as it is. Close the program that is using it, then restart Vesper.";
+        }
+        return Engine.launcherDefaults();
+    }
+    String settingsNotice(){return settingsNotice;}
+    /** The status line for profiles that are listed but cannot be used. */
+    private static String unusable(List<Engine.Damaged> all){
+        if(all.size()==1)return all.getFirst().name()+" "+all.getFirst().problem()+". See Profiles.";
+        long locked=all.stream().filter(Engine.Damaged::locked).count();
+        return all.size()+(locked==0?" profiles are damaged and cannot be launched":locked==all.size()?" profiles could not be opened":" profiles are damaged or could not be opened")+". See Profiles.";
+    }
 
     interface Action{void run()throws Exception;}
     static JLabel label(String t,int size,boolean bold){var l=new JLabel(t);l.setFont(Look.font(size,bold));l.setForeground(bold?INK:MUTED);return l;}
@@ -103,8 +124,8 @@ public final class Vesper extends JFrame {
 
         var found=e.library();if(found.profiles().isEmpty()&&found.damaged().isEmpty()&&!Files.isDirectory(e.deletedProfiles())){e.create("Velocity","FPS Boost");e.create("Horizon","FPS + QoL");e.create("Workshop","Custom");found=e.library();}
         damaged=found.damaged();
-        if(!damaged.isEmpty())status.setText(damaged.size()==1?damaged.getFirst().name()+" is damaged and cannot be launched. See Profiles.":damaged.size()+" profiles are damaged and cannot be launched. See Profiles.");
-        for(var p:found.profiles())model.addElement(p);var prefs=Engine.read(e.base.resolve("launcher.properties"));
+        for(var p:found.profiles())model.addElement(p);var prefs=startSettings();
+        if(!damaged.isEmpty()||settingsNotice!=null)status.setText(((settingsNotice==null?"":settingsNotice+" ")+(damaged.isEmpty()?"":unusable(damaged))).strip());
         shareOnDiscord=Boolean.parseBoolean(prefs.getProperty("discordPresence","false"));
         Gpu.enabled=Boolean.parseBoolean(prefs.getProperty("dedicatedGpu","true"));
         LaunchOptions.globalEnv=prefs.getProperty("env","");LaunchOptions.gamemode=Boolean.parseBoolean(prefs.getProperty("gamemode","false"));LaunchOptions.mangohud=Boolean.parseBoolean(prefs.getProperty("mangohud","false"));
@@ -115,7 +136,7 @@ public final class Vesper extends JFrame {
         setSize(1160,760);setLocationRelativeTo(null);
         SwingUtilities.invokeLater(()->ReleaseUpdates.check(this));
         shortcuts();
-        SwingUtilities.invokeLater(()->safe(()->Welcome.show(this)));
+        if(settingsNotice==null)SwingUtilities.invokeLater(()->safe(()->Welcome.show(this)));
 
     }
     Engine.Profile profile(){return list.getSelectedValue();}
@@ -145,8 +166,11 @@ public final class Vesper extends JFrame {
     }
     void refresh()throws Exception{
         var p=profile();if(p==null){studio.showEmpty();return;}
-        Path settingsFile=e.base.resolve("launcher.properties");var prefs=Engine.read(settingsFile);
-        if(!p.dir().getFileName().toString().equals(prefs.getProperty("lastProfile"))){prefs.setProperty("lastProfile",p.dir().getFileName().toString());Engine.save(settingsFile,prefs);}
+        var prefs=Engine.launcherDefaults();
+        try{
+            prefs=Engine.launcherSettings(e.base);
+            if(!p.dir().getFileName().toString().equals(prefs.getProperty("lastProfile"))){prefs.setProperty("lastProfile",p.dir().getFileName().toString());Engine.saveLauncher(e.base,prefs);}
+        }catch(IOException ex){/* The page still opens; only the last profile is not remembered. */}
         refreshAccount();var prefsProfile=personal(p);
         CustomTheme.active=null;CustomTheme.style(getContentPane());studio.load(prefs);Color accent=studio.colour;
         for(String key:List.of("ComboBox.background","Spinner.background","TextArea.background","TextField.background","TabbedPane.contentAreaColor","TabbedPane.selectedBackground"))UIManager.put(key,Look.surface);
@@ -181,8 +205,7 @@ public final class Vesper extends JFrame {
         var extras=row();extras.setAlignmentX(Component.LEFT_ALIGNMENT);extras.add(action("Play Minecraft demo",()->runGame(p,true),this));
         var restore=row();restore.setAlignmentX(Component.LEFT_ALIGNMENT);restore.add(action("Restore removed preset entries",()->{if(!editable(p))return;var state=Engine.read(Content.stateFile(p));Set<String> keys=new HashSet<>();keys.add("mods/"+p.hudName());for(var m:e.chosen(p,e.extras(p)))keys.add("mods/"+m.file());for(String k:keys)if("removed".equals(state.getProperty(k)))state.remove(k);Engine.save(Content.stateFile(p),state);refresh();},this));
         var groupsView=new Setting.Page();groupsView.setBorder(new EmptyBorder(4,2,16,6));
-        var launcherFile=e.base.resolve("launcher.properties");
-        java.util.function.BiFunction<String,Boolean,JCheckBox> globalSwitch=(key,value)->{var t=Setting.toggle(value);t.addActionListener(ev->safe(()->{var pr=Engine.read(launcherFile);pr.setProperty(key,Boolean.toString(t.isSelected()));Engine.save(launcherFile,pr);
+        java.util.function.BiFunction<String,Boolean,JCheckBox> globalSwitch=(key,value)->{var t=Setting.toggle(value);t.addActionListener(ev->safe(()->{var pr=Engine.launcherSettings(e.base);pr.setProperty(key,Boolean.toString(t.isSelected()));Engine.saveLauncher(e.base,pr);
             switch(key){case "dedicatedGpu"->Gpu.enabled=t.isSelected();case "gamemode"->LaunchOptions.gamemode=t.isSelected();case "mangohud"->LaunchOptions.mangohud=t.isSelected();default->{}}status.setText("Saved.");}));return t;};
         var game=new ArrayList<JComponent>();
         game.add(Setting.row("Game memory","The most memory Minecraft may use. More is not faster: Recommend picks a limit for this PC and these mods.",ram,recommend));
@@ -200,9 +223,9 @@ public final class Vesper extends JFrame {
             game.add(quickSwitch(p,"fullbright","Fullbright","Press G in game to switch brightness.",groups));
             game.add(quickSwitch(p,"reload","Hide Mojang loading screen","Show resource-loading progress instead.",groups));
             if(p.hud()){var tuneTerrain=Setting.toggle(DistantTerrain.enabled(Engine.personalSettings(p)));
-                tuneTerrain.addActionListener(a->safe(()->{var props=Engine.personalSettings(p);
-                    if(tuneTerrain.isSelected())props.remove("distantTerrainTuning");else props.setProperty("distantTerrainTuning","off");
-                    Engine.save(p.dir().resolve("personal.properties"),props);status.setText("Saved for next launch.");}));
+                tuneTerrain.addActionListener(a->{boolean on=tuneTerrain.isSelected();tuneTerrain.setSelected(!on);safe(()->{var props=personal(p);
+                    if(on)props.remove("distantTerrainTuning");else props.setProperty("distantTerrainTuning","off");
+                    personal(p,props);tuneTerrain.setSelected(on);status.setText("Saved for next launch.");});});
                 game.add(Setting.row("Tune distant terrain","With distant terrain on, size Voxy for this computer and adapt its worker threads while you play. Changes you make in Voxy's own settings are kept.",tuneTerrain));}}
         game.add(Setting.row("Environment variables","Extra variables for the game, one KEY=value per line. This profile's override the ones for all profiles.",
             action("This profile…",()->editEnv(p,false),this),action("All profiles…",()->editEnv(p,true),this)));
@@ -331,7 +354,12 @@ public final class Vesper extends JFrame {
         drop.setTransferHandler(handler);rows.setTransferHandler(handler);sc.setTransferHandler(handler);panel.setTransferHandler(handler);
         panel.add(drop,BorderLayout.SOUTH);return panel;
     }
-    boolean editable(Engine.Profile p){if(busy||running.containsKey(p.dir())&&running.get(p.dir()).isAlive()){status.setText("Close the game or wait for the current action before editing this profile.");return false;}return true;}
+    /** Asked before every action on a profile's pages. What an action calls checks the settings again: a dialog or download can take minutes. */
+    boolean editable(Engine.Profile p){
+        if(busy||running.containsKey(p.dir())&&running.get(p.dir()).isAlive()){status.setText("Close the game or wait for the current action before editing this profile.");return false;}
+        try{Engine.checkSettings(p);return true;}
+        catch(IOException ex){status.setText(p.name()+" was not changed: "+ex.getMessage());return false;}
+    }
     static String displayMod(String filename){
         String name=filename.split("(?i)(?:[-_]fabric|[-_+](?=v?[0-9]))",2)[0].replace('_',' ').replace('-',' ');
         return name.isBlank()?filename:Character.toUpperCase(name.charAt(0))+name.substring(1);
@@ -368,6 +396,7 @@ public final class Vesper extends JFrame {
         banner.addActionListener(v->{var fc=new JFileChooser();fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("PNG or JPEG","png","jpg","jpeg"));if(fc.showOpenDialog(this)==JFileChooser.APPROVE_OPTION){chosen[0]=fc.getSelectedFile().toPath();original.setSelected(false);banner.setText(chosen[0].getFileName().toString());}});
         var ram=new JSpinner(new SpinnerNumberModel(Integer.parseInt(pref.getProperty("ram",Tuning.defaultMemory())),2,32,1));
         if(JOptionPane.showConfirmDialog(this,new Object[]{"Cover title",alias,"A memory, a goal, or the name of your world",story,accent,iconButton,banner,original,"Game memory (GB)",ram},"Customize "+p.name(),JOptionPane.OK_CANCEL_OPTION)!=0)return;
+        Engine.checkSettings(p);
         if(iconFile[0]!=null)Landscape.copyCover(iconFile[0],p.dir().resolve("profile-icon.jpg"));
         if(chosen[0]!=null&&!original.isSelected())Landscape.copyCover(chosen[0],p.dir().resolve("cover.jpg"));
         pref.setProperty("useArt",Boolean.toString(original.isSelected()));pref.setProperty("nickname",alias.getText().strip());pref.setProperty("story",story.getText().strip());
@@ -375,9 +404,9 @@ public final class Vesper extends JFrame {
     }
     JComponent quickSwitch(Engine.Profile p,String key,String name,String hint,Set<String> groups){
         var check=Setting.toggle(groups.contains(key));check.getAccessibleContext().setAccessibleName(name);
-        check.addActionListener(a->safe(()->{if(busy){check.setSelected(!check.isSelected());return;}var selected=e.extras(p);
-            if(check.isSelected())selected.add(key);else selected.remove(key);
-            e.extras(p,selected);status.setText("Saved for next launch.");}));
+        check.addActionListener(a->{boolean on=check.isSelected();check.setSelected(!on);safe(()->{if(busy)return;var selected=e.extras(p);
+            if(on)selected.add(key);else selected.remove(key);
+            e.extras(p,selected);check.setSelected(on);status.setText("Saved for next launch.");});});
         return Setting.row(name,hint,check);
     }
     void restorePoints(Engine.Profile p)throws Exception{
@@ -391,12 +420,12 @@ public final class Vesper extends JFrame {
         work("Restoring "+point.label()+"…",u->{String m=RestorePoints.restore(p,point);repairs.clear(p.dir());SwingUtilities.invokeLater(()->safe(this::refresh));return m;});
     }
     void editEnv(Engine.Profile p,boolean global)throws Exception{
-        var launcherFile=e.base.resolve("launcher.properties");var prefs=global?Engine.read(launcherFile):personal(p);
+        var prefs=global?Engine.launcherSettings(e.base):personal(p);
         var area=new JTextArea(prefs.getProperty("env","").replace("\\n","\n"),8,40);area.setFont(new Font(Font.MONOSPACED,Font.PLAIN,13));
         if(JOptionPane.showConfirmDialog(this,new Object[]{global?"Environment variables for all profiles":"Environment variables for "+p.name(),"One KEY=value per line. Lines starting with # are ignored.",Look.scroll(area)},"Environment variables",JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)!=0)return;
         var bad=area.getText().lines().map(String::strip).filter(l->!l.isEmpty()&&!l.startsWith("#")&&!l.matches("[A-Za-z_][A-Za-z0-9_]*=.*")).toList();
         if(!bad.isEmpty())throw new IOException("Use KEY=value on each line. Check: "+bad.get(0));
-        prefs.setProperty("env",area.getText().strip());if(global){Engine.save(launcherFile,prefs);LaunchOptions.globalEnv=prefs.getProperty("env");}else personal(p,prefs);
+        prefs.setProperty("env",area.getText().strip());if(global){Engine.saveLauncher(e.base,prefs);LaunchOptions.globalEnv=prefs.getProperty("env");}else personal(p,prefs);
         status.setText("Environment variables saved for the next launch.");
     }
     /** Command line: --launch "Profile name" starts that profile, --profile "name" selects it. */
@@ -404,7 +433,7 @@ public final class Vesper extends JFrame {
         for(int i=0;i+1<args.length;i++){
             boolean launch=args[i].equals("--launch");if(!launch&&!args[i].equals("--profile"))continue;String name=args[i+1];
             Engine.Profile match=null;for(int j=0;j<model.size();j++)if(model.get(j).name().equalsIgnoreCase(name))match=model.get(j);
-            if(match==null){status.setText(damaged.stream().anyMatch(d->d.name().equalsIgnoreCase(name))?name+" is damaged and cannot be launched. See Profiles.":"No profile named "+name+".");return;}
+            if(match==null){status.setText(damaged.stream().filter(d->d.name().equalsIgnoreCase(name)).findFirst().map(d->unusable(List.of(d))).orElse("No profile named "+name+"."));return;}
             list.setSelectedValue(match,true);var target=match;
             if(launch)SwingUtilities.invokeLater(()->safe(()->runGame(target,false)));
             return;
@@ -481,7 +510,7 @@ public final class Vesper extends JFrame {
     PerformanceChoices.Preset presetChoice;
     void options()throws Exception{
         var p=profile();if(p==null)return;
-        if(p.kind().equals("Custom")){var chooser=new JFileChooser();chooser.setMultiSelectionEnabled(true);
+        if(p.kind().equals("Custom")){Engine.checkSettings(p);var chooser=new JFileChooser();chooser.setMultiSelectionEnabled(true);
             chooser.setDialogTitle("Select Fabric JARs, a mods folder, or a launcher profile folder");
             chooser.setFileSelectionMode(JFileChooser.FILES_AND_DIRECTORIES);
             chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Fabric mods (*.jar) or a profile folder","jar"));
@@ -599,6 +628,7 @@ public final class Vesper extends JFrame {
             }
             if(PerformanceWarnings.confirm(this,check.preset(PerformanceWarnings.selection(e,additions,toggles,state))))break;
         }
+        Engine.checkSettings(p); // the dialog may have been open for a while
         var shown=new LinkedHashMap<String,Boolean>();toggles.forEach((k,v)->shown.put(k,v.isSelected()));
         var selected=PresetOptions.mergeGroups(groups,shown);
         if(pingItem!=null&&pingBox!=null){
@@ -631,10 +661,10 @@ public final class Vesper extends JFrame {
         PerformanceChoices.install(this,p,picks,tuning,preset==null?null:preset.label,turnedOff,notes==null?List.of():notes,point);
     }
     void accountSetup()throws Exception{
-        var file=e.base.resolve("launcher.properties");var pref=Engine.read(file);var id=new JTextField(accounts.client(),36);
+        var pref=Engine.launcherSettings(e.base);var id=new JTextField(accounts.client(),36);
         var signout=new JCheckBox("Disconnect the saved Minecraft account");
         if(JOptionPane.showConfirmDialog(this,new Object[]{"Vesper’s public Microsoft Application (client) ID",id,"Desktop redirect URI: http://localhost",signout},"Account setup",JOptionPane.OK_CANCEL_OPTION)!=0)return;
-        String value=id.getText().strip();if(!value.isEmpty())UUID.fromString(value);pref.setProperty("clientId",value);Engine.save(file,pref);
+        String value=id.getText().strip();if(!value.isEmpty())UUID.fromString(value);pref.setProperty("clientId",value);Engine.saveLauncher(e.base,pref);
         if(signout.isSelected()){Files.deleteIfExists(accounts.vault());accounts.clearProfile();status.setText("Account disconnected.");}
     }
     Properties accountPrefs()throws IOException{return Engine.read(e.base.resolve("account-ui.properties"));}
@@ -931,6 +961,7 @@ public final class Vesper extends JFrame {
         }catch(Exception ex){JOptionPane.showMessageDialog(null,ex.toString(),"Vesper Client",JOptionPane.ERROR_MESSAGE);System.exit(1);return;}
         SwingUtilities.invokeLater(()->{try{var app=new Vesper(engine);app.setVisible(true);
             if(!recovery.restored().isEmpty())app.status.setText("An interrupted Auto-Fix was undone for "+String.join(", ",recovery.restored())+".");
+            if(app.settingsNotice()!=null)JOptionPane.showMessageDialog(app,new JLabel("<html><body style='width:380px'>"+app.settingsNotice().replace("&","&amp;").replace("<","&lt;")+"</body></html>"),"Vesper Client",JOptionPane.WARNING_MESSAGE);
             for(var blocked:recovery.blocked())app.repairBlocked(blocked);
             app.commandLine(args);}catch(Exception ex){JOptionPane.showMessageDialog(null,ex.toString(),"Vesper Client",JOptionPane.ERROR_MESSAGE);System.exit(1);}});
     }

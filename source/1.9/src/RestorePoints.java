@@ -25,6 +25,7 @@ final class RestorePoints {
     static Path root(Engine.Profile p){return p.dir().resolve("restore-points");}
 
     static Point create(Engine.Profile p,String label)throws IOException{
+        Engine.checkSettings(p); // restore() starts here too
         Instant now=Instant.now();
         Path dir=root(p).resolve(now.toEpochMilli()+"");
         while(Files.exists(dir))dir=root(p).resolve((now=now.plusMillis(1)).toEpochMilli()+"");

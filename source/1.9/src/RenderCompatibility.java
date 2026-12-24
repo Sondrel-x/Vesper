@@ -66,6 +66,7 @@ final class RenderCompatibility {
     }
     static void tune(Engine.Profile p)throws Exception{
         if(!p.hud())throw new IOException("Requires Fabric 1.21.11");
+        Engine.checkSettings(p);
         var mods=new HashSet<String>();
         var state=Engine.read(Content.stateFile(p));
         try(var paths=Files.list(p.game().resolve("mods"))){
@@ -113,6 +114,7 @@ final class RenderCompatibility {
         try{Files.write(tmp,data);Engine.commit(tmp,file);}finally{Files.deleteIfExists(tmp);}
     }
     static void restore(Engine.Profile p)throws IOException{
+        Engine.checkSettings(p);
         Path backup=backup(p);
         for(String name:List.of("exordium.json","fpsflow.json")){
             Path dest=p.game().resolve("config").resolve(name);

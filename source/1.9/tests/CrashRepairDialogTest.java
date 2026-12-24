@@ -58,6 +58,7 @@ class CrashRepairDialogTest {
             z.write("{\"schemaVersion\":1,\"id\":\"xaerolib\",\"version\":\"1.0\"}".getBytes());z.closeEntry();
         }
         Files.createDirectories(p.game().resolve("crash-reports"));
+        Files.writeString(p.dir().resolve("vesper.properties"),"name="+name+"\nkind=vesper\n");
         return p;
     }
     static void crash(Engine.Profile p)throws Exception{

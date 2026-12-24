@@ -205,6 +205,7 @@ final class Game {
         Map<String,String> vars=new HashMap<>(Map.of("auth_player_name",user.name(),"auth_uuid",user.uuid(),"auth_access_token",user.token(),"clientid",user.app(),"auth_xuid",user.xuid(),"version_name",profile.version(),"version_type","release","game_directory",profile.game().toString(),"assets_root",assets.toString(),"assets_index_name",id));
         vars.put("user_type","msa");vars.put("classpath",String.join(File.pathSeparator,cp));vars.put("natives_directory",natives.toString());vars.put("launcher_name","Vesper");vars.put("launcher_version",ReleaseUpdates.VERSION);
         Gpu.prefer(executable);
+        Engine.checkSettings(profile); // sign-in, downloads and dialogs since prepare() can take minutes; the steps below write to the profile
         String battery=Battery.prepare(profile);if(battery!=null)status.accept(battery);
         var cmd=new ArrayList<String>();cmd.add(executable.toString());
         int javaFeature=vanilla.getAsJsonObject("javaVersion").get("majorVersion").getAsInt();

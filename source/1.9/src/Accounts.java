@@ -44,7 +44,7 @@ final class Accounts {
     String client()throws Exception{
         var id=System.getenv("VESPER_MICROSOFT_CLIENT_ID");if(id==null)id=System.getenv("SONDER_MICROSOFT_CLIENT_ID");
         if(id!=null&&!id.isBlank())return id;
-        String local=Engine.read(launcher.resolve("launcher.properties")).getProperty("clientId","");
+        String local=Engine.launcherSettings(launcher).getProperty("clientId","");
         if(!local.isBlank())return local;
         try(var in=getClass().getResourceAsStream("/vesper-public.properties")){
             var settings=new Properties();if(in!=null)settings.load(in);return settings.getProperty("clientId","");

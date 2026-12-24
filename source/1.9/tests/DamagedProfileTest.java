@@ -89,11 +89,208 @@ class DamagedProfileTest {
             if(!GraphicsEnvironment.isHeadless())window(e,base,cases.length,List.of(broken.get(2),broken.get(3)));
             else System.out.println("Headless: the launcher window was not opened.");
             for(int i=0;i<cases.length;i++)check(bytes(broken.get(i).dir()).equals(before.get(i)),"case "+i+" files are untouched");
+            damagedAfterLoading(home);
+            launcherSettings(home);
+            locked(home);
         }finally{
             try(var walk=Files.walk(home)){for(Path f:walk.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(f);}
         }
         System.out.println("DamagedProfileTest passed");
         System.exit(0);
+    }
+    interface Attempt{void run()throws Exception;}
+    /** What stopped the attempt, or "" if nothing did. */
+    static String stopped(Attempt a){try{a.run();return "";}catch(Exception ex){return ex.getMessage()==null?ex.toString():ex.getMessage();}}
+    /** Runs on a launcher window that is never shown; skipped without a display. */
+    interface InWindow{void run(Vesper app)throws Exception;}
+    static void inWindow(Engine e,InWindow body)throws Exception{
+        if(GraphicsEnvironment.isHeadless())return;
+        var failure=new Throwable[1];
+        SwingUtilities.invokeAndWait(()->{
+            Vesper app=null;
+            try{app=new Vesper(e);body.run(app);}catch(Throwable ex){failure[0]=ex;}
+            finally{if(app!=null)app.dispose();}
+        });
+        if(failure[0]!=null)throw new AssertionError(failure[0]);
+    }
+
+    /** Every way the launcher writes to a profile, tried on profiles that were fine when they were loaded. */
+    static void damagedAfterLoading(Path home)throws Exception{
+        Path base=Files.createDirectories(home.resolve("late"));
+        Files.writeString(base.resolve("launcher.properties"),"welcomed=1\n");
+        var e=new Engine(base);int n=0,tried=0;
+        for(String[] damage:new String[][]{{"vesper.properties",""},{"vesper.properties","kind=FPS Boost\nname=Late\nextras=\\uZZZZ\n"},
+                {"personal.properties","ram=lots\n"},{"content.properties","mods/x.jar=\\u12\n"},{"mod-choices.properties","keep.x=\\uZZZZ\n"}}){
+            var p=e.create("Late "+n++,"FPS Boost");
+            Path mods=Files.createDirectories(p.game().resolve("mods"));
+            Files.write(mods.resolve("own.jar"),new byte[]{1});Files.write(mods.resolve("extra.jar"),new byte[]{2});
+            Files.writeString(p.game().resolve("options.txt"),"maxFps:120\n");
+            Files.createDirectories(p.game().resolve("saves/World"));Files.write(p.game().resolve("saves/World/level.dat"),new byte[]{3});
+            Path outside=home.resolve("outside.jar");
+            try(var z=new java.util.zip.ZipOutputStream(Files.newOutputStream(outside))){
+                z.putNextEntry(new java.util.zip.ZipEntry("fabric.mod.json"));z.write("{\"schemaVersion\":1,\"id\":\"outside\",\"version\":\"1\"}".getBytes());
+            }
+            Path worlds=Worlds.backup(p,s->{});
+            var point=RestorePoints.create(p,"Before");
+            var park=new ConflictResolver.Action(ConflictResolver.ActionType.PARK,"extra.jar","extra",true,"test");
+            Path manifest=ModActions.apply(p,List.of(park),"test").manifest();
+            var own=new Content.Item("mods","own.jar",true,true,false);
+            var parkOwn=new ConflictResolver.Action(ConflictResolver.ActionType.PARK,"own.jar","own",true,"test");
+            var finding=new ConflictResolver.Finding(ConflictResolver.Kind.SAME_JOB,ConflictResolver.Label.SUSPECTED,"own",List.of("own.jar"),"test",List.of());
+            var addon=new Engine.Mod("extra","not-in-any-preset","AAAAtest","not-in-any-preset.jar","00","https://localhost:1/x.jar",List.of());
+
+            var ways=new LinkedHashMap<String,Attempt>();
+            ways.put("launch",()->e.prepare(p,s->{}));
+            ways.put("delete",()->e.deleteProfile(p));
+            ways.put("duplicate",()->e.duplicate(p,"Copy"));
+            ways.put("preset choices",()->e.extras(p,Set.of("iris")));
+            ways.put("personal settings",()->Engine.personalSettings(p,new Properties()));
+            ways.put("import a mod",()->e.importMod(p,outside));
+            ways.put("record an import",()->Content.imported(p,"mods","own.jar"));
+            ways.put("mod switch",()->Content.change(p,own,false,false));
+            ways.put("remove a mod",()->Content.change(p,own,false,true));
+            ways.put("clean-up",()->ModActions.apply(p,List.of(parkOwn),"test"));
+            ways.put("undo",()->ModActions.undo(p,manifest));
+            ways.put("keep a copy",()->ModManager.keep(p,"own","own.jar"));
+            ways.put("hide a finding",()->ModManager.ignore(p,finding));
+            ways.put("Auto-Fix",()->Compatibility.repair(e,p,s->{},List.of(),List.of(),Map.of()));
+            ways.put("publish an Auto-Fix",()->RepairLog.publish(p,p,Map.of()));
+            ways.put("catalog install",()->new Catalog(e,p,false).installPerformance(addon,s->{}));
+            ways.put("add a pack",()->Packs.add(e,p,outside));
+            ways.put("share packs",()->SharedPacks.publish(e,p));
+            ways.put("create a restore point",()->RestorePoints.create(p,"After"));
+            ways.put("use a restore point",()->RestorePoints.restore(p,point));
+            ways.put("back up worlds",()->Worlds.backup(p,s->{}));
+            ways.put("restore worlds",()->Worlds.restore(p,worlds));
+            ways.put("render backend",()->RenderBackend.write(p,RenderBackend.VULKAN));
+            ways.put("start a backend test",()->BackendTrial.begin(p,"abcd1",RenderBackend.OPENGL));
+            ways.put("mark a warm-up",()->BackendTrial.markWarmup(p,"abcd1"));
+            ways.put("Vesper Render",()->GpuRenderer.setRender(p,true));
+            ways.put("Vesper Render options",()->GpuRenderer.setOptions(p,"off",true));
+            ways.put("start a mod search",()->Bisect.start(e,p));
+            ways.put("answer a mod search",()->Bisect.answer(e,p,true));
+            ways.put("stop a mod search",()->Bisect.stop(e,p));
+            ways.put("tune rendering",()->RenderCompatibility.tune(p));
+            ways.put("restore rendering",()->RenderCompatibility.restore(p));
+            ways.put("video setting",()->FrameSettings.setOption(p,"maxFps","60"));
+            Files.writeString(Battery.backup(p),"maxFps=100\n");
+            ways.put("leave laptop mode",()->Battery.restore(p));
+            ways.put("menu workaround",()->FrameSettings.menuWorkaround(p,true));
+            ways.put("crash fix",()->CrashRepair.apply(e,p,new CrashRepair.Plan("x","x","RAISE_MEMORY","6144","x")));
+
+            Files.writeString(p.dir().resolve(damage[0]),damage[1]);
+            var was=bytes(base);
+            for(var way:ways.entrySet()){
+                String said=stopped(way.getValue());
+                check(said.contains(damage[0]),way.getKey()+" is refused because of "+damage[0]+": "+said);
+                check(bytes(base).equals(was),way.getKey()+" leaves every file as it was, with a damaged "+damage[0]);
+                tried++;
+            }
+            PlayHistory.started(p); // the game already runs: no error, and nothing written
+            check(bytes(base).equals(was),"the play date is left out");
+            // The window still has the profile from before the damage: the profile pages' own question says no.
+            inWindow(e,app->{
+                var before=bytes(p.dir());
+                check(!app.editable(p)&&app.status.getText().startsWith(p.name()+" was not changed: ")&&app.status.getText().contains(damage[0]),"the page refuses: "+app.status.getText());
+                check(stopped(()->app.personal(p,new Properties())).contains(damage[0])&&bytes(p.dir()).equals(before),"the page's settings are not saved");
+            });
+        }
+        // An unfinished backend test stays recorded when another file of the profile is damaged.
+        var trial=e.create("Trial","FPS Boost");
+        BackendTrial.begin(trial,"abcd2",RenderBackend.OPENGL);Files.writeString(Content.stateFile(trial),"mods/x.jar=\\u12\n");
+        var was=bytes(trial.dir());
+        check(stopped(()->BackendTrial.recover(trial)).contains("content.properties")&&bytes(trial.dir()).equals(was),"the backend test is not undone");
+        // An outfit that cannot be read is not replaced by an empty one.
+        var dressed=e.create("Dressed","FPS Boost");
+        Path outfit=dressed.game().resolve("config/vesper-cosmetics.properties");Files.createDirectories(outfit.getParent());
+        Files.writeString(outfit,"look=\\uZZZZ\n");
+        var piece=new LauncherWardrobe.Item("x","X","Back","","back",List.of());
+        check(stopped(()->LauncherWardrobe.toggle(outfit,piece,List.of(piece))).contains("damaged"),"wearing a piece is refused");
+        check(stopped(()->LauncherWardrobe.applyPerformancePreset(dressed.game(),"OPTIMAL")).contains("damaged"),"so is a preset's cosmetic quality");
+        check(Files.readString(outfit).equals("look=\\uZZZZ\n"),"the outfit file is untouched");
+        // The same calls work on a sound profile.
+        var sound=e.create("Sound","FPS Boost");
+        e.extras(sound,Set.of("iris"));Engine.personalSettings(sound,new Properties());RenderBackend.write(sound,RenderBackend.VULKAN);
+        check(RenderBackend.read(sound)==RenderBackend.VULKAN&&e.extras(sound).contains("iris"),"a sound profile can still be changed");
+        inWindow(e,app->check(app.editable(sound),"and edited: "+app.status.getText()));
+        System.out.println("Refused on profiles damaged after loading: "+tried+" writes.");
+    }
+
+    /** A damaged launcher.properties: safe defaults, and a copy before anything is written over it. */
+    static void launcherSettings(Path home)throws Exception{
+        Path base=Files.createDirectories(home.resolve("launcher"));var e=new Engine(base);var p=e.create("Player","Custom");
+        Path file=base.resolve("launcher.properties"),copy=base.resolve("launcher.properties.damaged"),second=base.resolve("launcher.properties.damaged-2");
+        String first="lastProfile=x\nenv=\\uZZZZ\n",other="clientId=\\u12\n";
+        Files.writeString(file,first);
+        check(Engine.launcherSettings(base).equals(Engine.launcherDefaults())&&!GamePresence.enabled(base),"defaults are used");
+        check(new Accounts(base).client()!=null,"the account page can still ask for its ID");
+        check(Files.readString(file).equals(first)&&Files.notExists(copy),"reading changes nothing");
+        var prefs=Engine.launcherSettings(base);prefs.setProperty("laptopMode","true");
+        Engine.saveLauncher(base,prefs);
+        check(Files.readString(copy).equals(first),"the damaged file is kept byte for byte");
+        check("true".equals(Engine.read(file).getProperty("laptopMode")),"the new settings are saved");
+        Engine.saveLauncher(base,prefs);check(Files.notExists(second),"a sound file is not copied");
+        Files.writeString(file,first);Engine.saveLauncher(base,prefs);check(Files.notExists(second),"one copy of the same damage is enough");
+        Files.writeString(file,other);Engine.saveLauncher(base,prefs);
+        check(Files.readString(copy).equals(first)&&Files.readString(second).equals(other),"an earlier copy is never replaced");
+
+        Files.writeString(file,other+"#again\n");
+        inWindow(e,app->{
+            check(app.model.size()==1&&app.damaged.isEmpty(),"the launcher opens with its profiles");
+            check(app.settingsNotice().contains("launcher.properties is damaged")&&app.settingsNotice().contains("launcher.properties.damaged-3"),"the player is told, and where the copy is: "+app.settingsNotice());
+            check(app.status.getText().contains("launcher.properties is damaged"),"the status line too: "+app.status.getText());
+            check(Files.readString(base.resolve("launcher.properties.damaged-3")).equals(other+"#again\n"),"the copy is complete");
+            app.refresh();
+        });
+        inWindow(e,app->check(app.settingsNotice()==null||!Files.readString(file).equals(other+"#again\n"),"start-up saves over the damage only after the copy"));
+        check(e.profiles().equals(List.of(p)),"the profile is unaffected");
+    }
+
+    /** Makes a file unreadable until closed, or returns null where that is not possible (a POSIX administrator). */
+    static AutoCloseable hold(Path file)throws Exception{
+        if(System.getProperty("os.name").startsWith("Windows")){
+            var channel=java.nio.channels.FileChannel.open(file,StandardOpenOption.READ,StandardOpenOption.WRITE);channel.lock();return channel;
+        }
+        var before=Files.getPosixFilePermissions(file);Files.setPosixFilePermissions(file,Set.of());
+        if(Files.isReadable(file)){Files.setPosixFilePermissions(file,before);return null;}
+        return ()->Files.setPosixFilePermissions(file,before);
+    }
+    static List<String> labels(Container c){
+        var out=new ArrayList<String>();
+        for(var x:c.getComponents()){if(x instanceof JLabel l)out.add(String.valueOf(l.getText()));if(x instanceof Container inner)out.addAll(labels(inner));}
+        return out;
+    }
+    /** A file another program holds: wait a moment, then say that it could not be opened, never that it is damaged. */
+    static void locked(Path home)throws Exception{
+        Path base=Files.createDirectories(home.resolve("locked"));var e=new Engine(base);var p=e.create("Held","Custom");
+        Path file=p.dir().resolve("vesper.properties"),launcher=base.resolve("launcher.properties");
+        Files.writeString(launcher,"welcomed=1\nlastProfile=other\n");
+        var brief=hold(file);
+        if(brief==null){System.out.println("Locked files not checked: this user can read everything.");return;}
+        var release=new Thread(()->{try{Thread.sleep(150);brief.close();}catch(Exception ex){throw new RuntimeException(ex);}});
+        release.start();
+        var library=e.library();release.join();
+        check(library.profiles().equals(List.of(p))&&library.damaged().isEmpty(),"a short lock is waited out: "+library);
+
+        var was=bytes(p.dir());
+        try(var held=hold(file)){
+            var d=e.library().damaged().getFirst();
+            check(d.locked()&&d.reason().contains("vesper.properties could not be opened"),"a held file is reported as such: "+d);
+            String shown=d.reason()+d.problem()+labels(Studio.damagedTile(d,null));
+            check(!shown.toLowerCase(Locale.ROOT).contains("damaged")&&shown.contains("In use"),"nothing calls it damaged: "+shown);
+            check(stopped(()->Content.change(p,new Content.Item("mods","x.jar",true,true,false),false,false)).contains("could not be opened"),"and nothing is written meanwhile");
+            inWindow(e,app->check(app.status.getText().contains("could not be opened")&&!app.status.getText().contains("damaged"),"status line: "+app.status.getText()));
+        }
+        check(bytes(p.dir()).equals(was),"the held profile is unchanged");
+        check(e.library().damaged().isEmpty(),"it is back once released");
+
+        String saved=Files.readString(launcher);
+        try(var held=hold(launcher)){
+            check(stopped(()->Engine.saveLauncher(base,new Properties())).contains("could not be opened"),"held launcher settings are not replaced");
+            inWindow(e,app->check(app.model.size()==1&&app.settingsNotice().contains("could not be opened")&&!app.settingsNotice().contains("damaged"),"the launcher opens: "+app.settingsNotice()));
+        }
+        check(Files.readString(launcher).equals(saved)&&Files.notExists(base.resolve("launcher.properties.damaged")),"and stay as they were");
+        System.out.println("Locked files are retried and never called damaged.");
     }
     /** The real launcher window (never shown): with a good profile next to the damaged ones, and with only damaged ones. */
     static void window(Engine e,Path base,int damaged,List<Engine.Profile> stale)throws Exception{

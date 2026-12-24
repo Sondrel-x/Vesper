@@ -7,6 +7,7 @@ class RenderBackendTest {
         var engine=new Engine(dir);
         var p=new Engine.Profile(dir,"Test","FPS Boost",Engine.MC,"Fabric");
         var custom=new Engine.Profile(dir,"Custom","Custom",Engine.MC,"Fabric");
+        Files.writeString(dir.resolve("vesper.properties"),"name=Test\nkind=FPS Boost\n");
         assert RenderBackend.read(p)==RenderBackend.OPENGL;
         assert engine.chosen(p,Set.of()).stream().anyMatch(m->m.slug().equals("sodium"));
         RenderBackend.write(p,RenderBackend.VULKAN);

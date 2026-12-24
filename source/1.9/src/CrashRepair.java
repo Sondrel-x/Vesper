@@ -119,7 +119,7 @@ final class CrashRepair {
         }
         try{
             // A restore point only brings back files that existed: make sure the file this fix writes is captured.
-            if("RAISE_MEMORY".equals(plan.action())&&!Files.exists(p.dir().resolve("personal.properties")))Engine.save(p.dir().resolve("personal.properties"),new Properties());
+            if("RAISE_MEMORY".equals(plan.action())&&!Files.exists(p.dir().resolve("personal.properties")))Engine.personalSettings(p,new Properties());
             RestorePoints.create(p,"Before crash fix ("+plan.cause().toLowerCase(Locale.ROOT).replace('_',' ')+")");
             String done=apply(engine,p,plan);
             JOptionPane.showMessageDialog(parent,done+"\nPress Play to try again. Restore points can undo this.");
@@ -130,6 +130,7 @@ final class CrashRepair {
         return true;
     }
     static String apply(Engine engine,Engine.Profile p,Plan plan)throws Exception{
+        Engine.checkSettings(p);
         switch(plan.action()){
             case "OPENGL" -> {
                 RenderBackend.write(p,RenderBackend.OPENGL);
@@ -141,7 +142,7 @@ final class CrashRepair {
                 return plan.target()+" is turned off for "+p.name()+".";
             }
             case "RAISE_MEMORY" -> {
-                Path file=p.dir().resolve("personal.properties");var props=Engine.read(file);props.setProperty("ram",plan.target());Engine.save(file,props);
+                var props=Engine.personalSettings(p);props.setProperty("ram",plan.target());Engine.personalSettings(p,props);
                 return "Minecraft now gets "+Integer.parseInt(plan.target())/1024+" GB of memory.";
             }
             case "RESET_CONFIG" -> {

@@ -78,6 +78,7 @@ final class ModActions {
     static Receipt apply(Engine.Profile p,List<ConflictResolver.Action> actions,String label)throws IOException{return apply(p,actions,label,NONE);}
     /** If this throws, the steps finished so far are still in {@link #history} and can be undone. */
     static Receipt apply(Engine.Profile p,List<ConflictResolver.Action> actions,String label,Probe probe)throws IOException{
+        Engine.checkSettings(p);
         var done=new ArrayList<String>();var skipped=new ArrayList<String>();
         validate(p,undoDir(p));
         validate(p,Content.stateFile(p));
@@ -148,6 +149,7 @@ final class ModActions {
      */
     static Receipt undo(Engine.Profile p,Path manifest,Probe probe)throws IOException{
         if(!undoDir(p).equals(manifest.getParent()))throw new IOException("Invalid manifest");
+        Engine.checkSettings(p);
         validate(p,manifest);validate(p,Content.stateFile(p));
         var book=Engine.read(manifest);
         if(book.containsKey("undone"))throw new IOException("This change was already undone.");

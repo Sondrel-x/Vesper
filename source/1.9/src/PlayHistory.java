@@ -5,6 +5,7 @@ import java.util.*;
 
 final class PlayHistory {
     static void started(Engine.Profile p)throws IOException{
+        if(!Engine.intact(p))return; // the game is already running; only the date is missing
         var props=new Properties();props.setProperty("started",Long.toString(System.currentTimeMillis()));
         Engine.save(p.dir().resolve("play-history.properties"),props);
     }

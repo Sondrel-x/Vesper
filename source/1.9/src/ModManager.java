@@ -80,11 +80,13 @@ final class ModManager {
 
     /** Remember which copy of a mod (or which mod of a same-job group: modId "job.&lt;label&gt;") to keep in this profile. */
     static void keep(Engine.Profile p,String modId,String file)throws IOException{
+        Engine.checkSettings(p);
         var choices=Engine.read(choicesFile(p));choices.setProperty("keep."+modId,file);Engine.save(choicesFile(p),choices);
     }
     /** Hide a suspected or redundant finding in this profile. Confirmed findings cannot be hidden: Fabric would not start. */
     static void ignore(Engine.Profile p,ConflictResolver.Finding f)throws IOException{
         if(f.label()==ConflictResolver.Label.CONFIRMED)throw new IOException("Fabric will not start with this problem, so it cannot be hidden.");
+        Engine.checkSettings(p);
         var choices=Engine.read(choicesFile(p));choices.setProperty("ignore."+f.key(),"1");Engine.save(choicesFile(p),choices);
     }
     static ConflictResolver.Plan withoutIgnored(ConflictResolver.Plan plan,Properties choices){

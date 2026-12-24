@@ -44,7 +44,7 @@ final class ThemeEditor extends JDialog {
     ThemeEditor(Studio studio)throws Exception{
         super(studio.app,"Custom theme",true);this.studio=studio;
         var root=studio.app.e.base;
-        draft=CustomTheme.load(root,Engine.read(root.resolve("launcher.properties")),studio.custom);
+        draft=CustomTheme.load(root,Engine.launcherSettings(root),studio.custom);
         var body=new JPanel(new BorderLayout(18,14));body.setBorder(new EmptyBorder(16,18,16,18));setContentPane(body);
         var left=new JPanel(new BorderLayout(0,10));left.add(Vesper.label("Live preview",19,true),BorderLayout.NORTH);
         preview.setPreferredSize(new Dimension(420,250));left.add(preview);

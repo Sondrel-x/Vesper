@@ -27,6 +27,7 @@ class ConflictPopupTest {
         try {
             var p=new Engine.Profile(root.resolve("original"),"Original","vesper",Engine.MC,"Fabric");
             Files.createDirectories(p.game().resolve("mods"));
+            Files.writeString(p.dir().resolve("vesper.properties"),"name=Original\nkind=vesper\n");
             Files.writeString(p.game().resolve("mods/xaerolib-1.0.jar"),"fixture");
             var metadata=com.google.gson.JsonParser.parseString("{\"id\":\"a\",\"version\":\"1\"}").getAsJsonObject();
             var a=new Compatibility.Mod(null,metadata,false);

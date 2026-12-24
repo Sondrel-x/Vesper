@@ -13,6 +13,7 @@ final class Content {
     static boolean active(Properties props,String name){return !props.containsKey("mods/"+name);}
     static void parkForOfficialLauncher(Engine.Profile p)throws IOException{
         if(!p.hud())return;
+        Engine.checkSettings(p);
         var state=Engine.read(stateFile(p));
         try(var files=Files.list(p.game().resolve("mods"))){
             for(Path file:files.toList()){
@@ -27,6 +28,7 @@ final class Content {
         }
     }
     static void imported(Engine.Profile p,String group,String name)throws IOException{
+        Engine.checkSettings(p);
         var state=Engine.read(stateFile(p));if(state.remove(group+"/"+name)!=null)Engine.save(stateFile(p),state);
     }
     static List<String> enabledPacks(Engine.Profile p)throws IOException{
@@ -69,6 +71,7 @@ final class Content {
         }return new ArrayList<>(result.values());
     }
     static void change(Engine.Profile p,Item item,boolean on,boolean remove)throws IOException{
+        Engine.checkSettings(p);
         var state=Engine.read(stateFile(p));Path active=item.file(p),hold=parked(p,item.name());
         Path src=null,dst=null;
         boolean mod=item.group().equals("mods");
