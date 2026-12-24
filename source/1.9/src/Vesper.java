@@ -659,7 +659,13 @@ public final class Vesper extends JFrame {
         var button=new JButton("Undo mod changes");
         button.addActionListener(event->{
             var history=ModActions.history(p);
-            if(!history.isEmpty())selected.accept(history.getFirst());
+            if(history.size()==1)selected.accept(history.getFirst());
+            else if(!history.isEmpty()){
+                var labels=history.stream().map(c->c.label()+"   "+c.time()+"   ("+c.steps()+" remaining)").toList();
+                Object choice=JOptionPane.showInputDialog(button,"Choose a change to undo","Undo mod changes",
+                    JOptionPane.QUESTION_MESSAGE,null,labels.toArray(),labels.getFirst());
+                if(choice!=null)selected.accept(history.get(labels.indexOf(choice)));
+            }
         });
         return button;
     }

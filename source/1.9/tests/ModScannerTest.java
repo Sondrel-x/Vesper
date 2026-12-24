@@ -64,6 +64,7 @@ class ModScannerTest {
             runPoints(root);
             stagedRepair(root);
             restartRestore(root);
+            repairRecovery(root);
             concurrentChanges(root);
             cancelCleanup(root);
             launchRenderers(root);
@@ -475,6 +476,31 @@ class ModScannerTest {
     interface Attempt{void run()throws Exception;}
     static void rejected(Attempt a)throws Exception{
         try{a.run();throw new AssertionError("Expected refusal");}catch(IOException expected){}
+    }
+    static void repairRecovery(Path root)throws Exception{
+        class Crash extends Error{}
+        for(String stop:java.util.List.of("recorded","removed","installed")){
+            var p=profile(root,"crash-"+stop);
+            Path jar=put(mods(p),"a.jar",new byte[]{1});
+            var initial=RepairLog.inventory(p);
+            var trial=Compatibility.snapshot(p,root.resolve("trial-"+stop));
+            Files.write(mods(trial).resolve("a.jar"),new byte[]{2});
+            try{
+                RepairLog.apply(p,trial,initial,(phase,i)->{if(stop.equals(phase))throw new Crash();});
+                throw new AssertionError(stop);
+            }catch(Crash simulated){}
+            ModActions.undo(p,ModActions.history(p).getFirst().manifest());
+            check(Files.readAllBytes(jar)[0]==1&&initial.equals(RepairLog.inventory(p)),stop);
+        }
+        var p=profile(root,"merge-settings");
+        Files.createDirectories(mods(p));
+        var trial=Compatibility.snapshot(p,root.resolve("trial-settings"));
+        Files.writeString(Content.stateFile(trial),"mods/a.jar=off\n");
+        var change=RepairLog.publish(p,trial,RepairLog.inventory(p));
+        Files.writeString(Content.stateFile(p),"mods/a.jar=off\nlater=yes\n");
+        change.undo();
+        var state=Engine.read(Content.stateFile(p));
+        check(state.size()==1&&"yes".equals(state.getProperty("later")),"preserve later settings");
     }
     static void restartRestore(Path root)throws Exception{
         var p=profile(root,"restart");

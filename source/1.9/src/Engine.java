@@ -319,7 +319,7 @@ final class Engine {
         for(String name:previous.stringPropertyNames()){
             if(wanted.contains(name)||catalogFiles.contains(name)||!RestorePoints.safe(name))continue;
             Path old=mods.resolve(name);
-            if(Files.isRegularFile(old)&&!ModFiles.move(old,p.dir.resolve("retired-mods").resolve(name)))lockedNow.add(name);
+            if(Files.isRegularFile(old)&&!ModFiles.move(old,ModActions.free(p.dir.resolve("retired-mods").resolve(name))))lockedNow.add(name);
         }
         if(!lockedNow.isEmpty()){
             // Fabric-HUD profiles launch from an explicit file list, so a locked jar can simply be left out.

@@ -15,13 +15,7 @@ final class Compatibility {
     }
     record Issue(String text, String owner, String target, boolean conflict) {}
     record Result(List<Issue> issues,Map<String,Path> files,List<String> warnings) {}
-    record Stamp(Path path,long size,java.nio.file.attribute.FileTime modified){}
-    private static final Map<Stamp,List<Mod>> cache=Collections.synchronizedMap(new LinkedHashMap<>(256,.75f,true){
-        protected boolean removeEldestEntry(Map.Entry<Stamp,List<Mod>> entry){return size()>512;}
-    });
     static List<Mod> read(Path jar)throws Exception {
-        var key=new Stamp(jar,Files.size(jar),Files.getLastModifiedTime(jar));var cached=cache.get(key);
-        if(cached!=null)return cached;
         var found=new ArrayList<Mod>();
         try(var zip=new ZipFile(jar.toFile())){
             var entry=zip.getEntry("fabric.mod.json");
@@ -41,7 +35,7 @@ final class Compatibility {
                 }
             }
         }
-        cache.put(key,found);return found;
+        return found;
     }
     static boolean matches(String version,JsonElement spec)throws Exception{
         if(spec.isJsonArray()){for(var alternative:spec.getAsJsonArray())if(matches(version,alternative))return true;return false;}
@@ -131,18 +125,21 @@ final class Compatibility {
     static void check(Engine engine,Engine.Profile profile,Consumer<String> progress)throws Exception{
         if(!profile.loader().equals("Fabric"))return;
         // Include the conflict dialog in the interval guarded by the snapshot.
-        var baseline=RepairLog.inventory(profile);
+        Map<String,String> baseline;
+        try{baseline=RepairLog.inventory(profile);}
+        catch(ModActions.Redirected linked){baseline=null;}
         var bundled=loaderMods(engine,profile);Result r=inspect(profile,bundled);if(!r.warnings.isEmpty()){
             boolean[] proceed={false};
             SwingUtilities.invokeAndWait(()->proceed[0]=PerformanceWarnings.confirm(null,r.warnings));
             if(!proceed[0])throw new IOException("Launch cancelled. Review the conflicting mods under Content.");
         }
         if(r.issues.isEmpty()){
-            if(!Bisect.running(profile)
+            if(baseline!=null&&!Bisect.running(profile)
                     &&!ModManager.check(engine,profile,ModManager.RunPoint.PRE_LAUNCH).plan().safeActions().isEmpty())
                 repair(engine,profile,progress,bundled,List.of(),baseline);
             return;
         }
+        if(baseline==null)throw new IOException(r.issues.getFirst().text+" Automatic repair cannot modify linked paths.");
         for (Issue issue : r.issues) {
             if (!issue.conflict || issue.owner.equals(issue.target)) continue;
             Path left=r.files.get(issue.owner), right=r.files.get(issue.target);
@@ -199,6 +196,9 @@ final class Compatibility {
     }
     // Work on private copies. Publish only a set that passes the complete profile check.
     static Engine.Profile snapshot(Engine.Profile original,Path dir)throws IOException{
+        return snapshot(original,dir,false);
+    }
+    static Engine.Profile snapshot(Engine.Profile original,Path dir,boolean candidate)throws IOException{
         var copy=new Engine.Profile(dir,original.name(),original.kind(),original.version(),original.loader());
         Files.createDirectories(copy.game().resolve("mods"));
         for(String name:List.of(ProfileUpgrade.settings(original.dir(),"vesper.properties").getFileName().toString(),"content.properties","mod-choices.properties","fabric-import.json","fabric-official-import.json")){
@@ -210,6 +210,9 @@ final class Compatibility {
             if(Files.isDirectory(src))try(var paths=Files.list(src)){
                 for(Path f:paths.filter(Files::isRegularFile).filter(x->x.toString().toLowerCase(Locale.ROOT).endsWith(".jar")).toList()){
                     Path target=dst.resolve(f.getFileName());
+                    // Catalog replaces staged jars by rename. Never link the live profile.
+                    if(candidate)try{Files.createLink(target,f);continue;}
+                    catch(IOException|UnsupportedOperationException ignored){}
                     Files.copy(f,target);
                 }
             }
@@ -264,7 +267,7 @@ final class Compatibility {
                         progress.accept("Checking "+id+" "+v.label());
                         Path trial=Files.createTempDirectory(stage,"candidate-");boolean keep=false;
                         try{
-                            var candidate=snapshot(current,trial);
+                            var candidate=snapshot(current,trial,true);
                             new Catalog(engine,candidate,false).install(new Catalog.Hit(project,id,"",""),v.id(),progress,true);
                             var after=inspect(candidate,bundled);
                             if(after.issues.size()<before.issues.size()){

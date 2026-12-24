@@ -38,6 +38,45 @@ final class RepairLog {
         }
     }
     static Changes publish(Engine.Profile p,Engine.Profile trial,Map<String,String> before)throws IOException{
+        while(true)try{return apply(p,trial,before,(phase,index)->{});}
+        catch(LockedRemoval locked){
+            if(!p.hud()||locked.getSuppressed().length!=0)throw locked;
+            Path jar=trial.dir().resolve(locked.name);
+            Files.copy(p.dir().resolve(locked.name),jar);
+            verify(jar,before.get(locked.name));
+            var state=Engine.read(Content.stateFile(trial));
+            state.setProperty("mods/"+jar.getFileName(),ModFiles.LOCKED);
+            Engine.save(Content.stateFile(trial),state);
+        }
+    }
+    private static final class LockedRemoval extends IOException{
+        final String name;
+        LockedRemoval(String name){super(ModFiles.stillRunning(name));this.name=name;}
+    }
+    private static void install(Path src,Path dest,String digest)throws IOException{
+        Path part=Files.createTempFile(dest.getParent(),".repair-",".part");
+        try{
+            Files.copy(src,part,StandardCopyOption.REPLACE_EXISTING);
+            verify(part,digest);
+            Files.move(part,dest);
+        }finally{Files.deleteIfExists(part);}
+    }
+    // Only pre-manifest copies can be abandoned safely. Never sweep moved user files.
+    private static void prune(Path dir){
+        try(var entries=Files.newDirectoryStream(dir,"repair-*")){
+            for(Path data:entries){
+                if(!data.getFileName().toString().matches("repair-[0-9]+")||
+                        !Files.isDirectory(data,LinkOption.NOFOLLOW_LINKS)||
+                        Files.getLastModifiedTime(data).toInstant().isAfter(Instant.now().minusSeconds(86400))||
+                        !Files.notExists(data.resolveSibling(data.getFileName()+".properties")))continue;
+                try(var copies=Files.newDirectoryStream(data)){
+                    for(Path f:copies)if(f.getFileName().toString().matches("[0-9]+[.]original|state[.]after"))Files.deleteIfExists(f);
+                }
+                Files.deleteIfExists(data);
+            }
+        }catch(IOException ignored){}
+    }
+    static Changes apply(Engine.Profile p,Engine.Profile trial,Map<String,String> before,ModActions.Probe probe)throws IOException{
         var after=inventory(trial);
         var names=new TreeSet<>(before.keySet());
         names.addAll(after.keySet());
@@ -50,52 +89,90 @@ final class RepairLog {
         Path dir=ModActions.undoDir(p);
         ModActions.validate(p,dir);
         Files.createDirectories(dir);
+        prune(dir);
         Path data=Files.createTempDirectory(dir,"repair-");
         Path manifest=dir.resolve(data.getFileName()+".properties");
-        var book=new Properties();
-        book.setProperty("repair","1");
-        book.setProperty("time",Instant.now().toString());
-        book.setProperty("label","Auto-Fix");
-        int i=0;
-        for(String name:names){
-            String key="step."+i+".";
-            String old=before.getOrDefault(name,"-"),fresh=after.getOrDefault(name,"-");
-            book.setProperty(key+"path",name);
-            book.setProperty(key+"old",old);
-            book.setProperty(key+"new",fresh);
-            if(!name.equals(STATE)&&ModActions.inside(p,name)==null)throw new IOException("Invalid mod path");
-            if(!old.equals("-")){
-                Path saved=Files.copy(p.dir().resolve(name),data.resolve(i+".original"));
-                verify(saved,old);
-            }
-            summary.add((old.equals("-")?"Added ":fresh.equals("-")?"Removed ":"Updated ")+name);
-            i++;
-        }
-        if(!inventory(p).equals(before))throw new IOException("Mods changed during repair. Retry.");
-        var changes=new Changes(p,manifest,summary);
         try{
-            i=0;
+            var book=new Properties();
+            book.setProperty("repair","1");
+            book.setProperty("time",Instant.now().toString());
+            book.setProperty("label","Auto-Fix");
+            int i=0;
             for(String name:names){
-                Path live=p.dir().resolve(name);
-                ModActions.validate(p,live);
-                String old=before.getOrDefault(name,"-");
-                book.setProperty("steps",""+(i+1));
-                Engine.save(manifest,book);
-                verify(live,old);
-                if(!old.equals("-"))verify(Files.move(live,data.resolve(i+".previous")),old);
-                if(after.containsKey(name)){
-                    Files.createDirectories(live.getParent());
-                    verify(Files.copy(trial.dir().resolve(name),live),after.get(name));
+                String key="step."+i+".";
+                String old=before.getOrDefault(name,"-"),fresh=after.getOrDefault(name,"-");
+                book.setProperty(key+"path",name);
+                book.setProperty(key+"old",old);
+                book.setProperty(key+"new",fresh);
+                if(!name.equals(STATE)&&ModActions.inside(p,name)==null)throw new IOException("Invalid mod path");
+                if(!old.equals("-")){
+                    Path saved=Files.copy(p.dir().resolve(name),data.resolve(i+".original"));
+                    verify(saved,old);
                 }
+                if(name.equals(STATE)&&!fresh.equals("-")){
+                    verify(Files.copy(Content.stateFile(trial),data.resolve("state.after")),fresh);
+                    book.setProperty("merge","true");
+                }
+                summary.add((old.equals("-")?"Added ":fresh.equals("-")?"Removed ":"Updated ")+name);
                 i++;
             }
-            book.setProperty("complete","true");
-            Engine.save(manifest,book);
-            return changes;
-        }catch(IOException|RuntimeException ex){
-            try{changes.undo();}catch(IOException failure){ex.addSuppressed(failure);}
-            throw ex;
+            if(!inventory(p).equals(before))throw new IOException("Mods changed during repair. Retry.");
+            var changes=new Changes(p,manifest,summary);
+            try{
+                i=0;
+                for(String name:names){
+                    Path live=p.dir().resolve(name);
+                    ModActions.validate(p,live);
+                    String old=before.getOrDefault(name,"-");
+                    book.setProperty("steps",""+(i+1));
+                    Engine.save(manifest,book);
+                    probe.at("recorded",i);
+                    verify(live,old);
+                    if(!old.equals("-")){
+                        Path previous=data.resolve(i+".previous");
+                        if(!ModFiles.move(live,previous)){
+                            if(name.startsWith(".minecraft/mods/")&&!after.containsKey(name))throw new LockedRemoval(name);
+                            throw new IOException(ModFiles.stillRunning(name));
+                        }
+                        verify(previous,old);
+                        probe.at("removed",i);
+                    }
+                    if(!after.getOrDefault(name,"-").equals("-")){
+                        Files.createDirectories(live.getParent());
+                        install(trial.dir().resolve(name),live,after.get(name));
+                    }
+                    probe.at("installed",i);
+                    i++;
+                }
+                book.setProperty("complete","true");
+                Engine.save(manifest,book);
+                return changes;
+            }catch(IOException|RuntimeException ex){
+                try{changes.undo();}catch(IOException failure){ex.addSuppressed(failure);}
+                throw ex;
+            }
+        }finally{
+            if(Files.notExists(manifest))Modpack.removeTree(data);
         }
+    }
+    private static void merge(Path live,Path saved,Path post,String old,String fresh)throws IOException{
+        verify(saved,old);
+        verify(post,fresh);
+        String digest=hash(live);
+        var current=Engine.read(live);
+        var before=Engine.read(saved);
+        var after=Engine.read(post);
+        var keys=new HashSet<>(before.stringPropertyNames());
+        keys.addAll(after.stringPropertyNames());
+        boolean changed=false;
+        for(String key:keys){
+            if(Objects.equals(before.get(key),after.get(key))||!Objects.equals(current.get(key),after.get(key)))continue;
+            if(before.containsKey(key))current.put(key,before.get(key));
+            else current.remove(key);
+            changed=true;
+        }
+        verify(live,digest);
+        if(changed)Engine.save(live,current);
     }
     static ModActions.Receipt undo(Engine.Profile p,Path manifest,Properties book)throws IOException{
         String file=manifest.getFileName().toString();
@@ -114,13 +191,17 @@ final class RepairLog {
             ModActions.validate(p,retired);
             try{
                 String now=hash(live);
-                if(!now.equals(old)){
+                if(STATE.equals(name)&&book.containsKey("merge")&&!now.equals("-")&&!now.equals(old)&&!now.equals(fresh)){
+                    Path post=data.resolve("state.after");
+                    ModActions.validate(p,post);
+                    merge(live,saved,post,old,fresh);
+                }else if(!now.equals(old)){
                     boolean withdrawn=now.equals("-")&&hash(retired).equals(fresh);
                     boolean interrupted=now.equals("-")&&!book.containsKey("complete");
                     if(!withdrawn&&!interrupted&&!now.equals(fresh))throw new IOException("changed since repair");
                     if(!old.equals("-"))verify(saved,old);
                     if(!now.equals("-"))verify(Files.move(live,retired),fresh);
-                    if(!old.equals("-"))Files.copy(saved,live);
+                    if(!old.equals("-"))install(saved,live,old);
                 }
                 done.add(name);
                 book.setProperty(k+"undone","true");
@@ -130,6 +211,19 @@ final class RepairLog {
         if(pending.isEmpty()){
             book.setProperty("undone","true");
             Engine.save(manifest,book);
+            try{
+                for(int i=0;book.containsKey("step."+i+".path");i++){
+                    for(String suffix:List.of(".original",".previous",".withdrawn")){
+                        Path f=data.resolve(i+suffix);
+                        ModActions.validate(p,f);
+                        if(Files.notExists(f))continue;
+                        verify(f,book.getProperty("step."+i+(suffix.equals(".withdrawn")?".new":".old")));
+                        Files.delete(f);
+                    }
+                }
+                Files.deleteIfExists(data.resolve("state.after"));
+                Files.deleteIfExists(data);
+            }catch(IOException ignored){}
         }
         return new ModActions.Receipt(manifest,done,List.of(),pending);
     }

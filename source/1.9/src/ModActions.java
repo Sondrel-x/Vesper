@@ -97,7 +97,11 @@ final class ModActions {
                 skipped.add(file+": invalid mod filename");continue;
             }
             String key="mods/"+file;
-            if(a.digest()!=null&&!a.digest().equals(ModScanner.sha512(p.game().resolve("mods").resolve(file)))){
+            Path scanned=p.game().resolve("mods").resolve(file);
+            if(a.digest()!=null&&!Files.isRegularFile(scanned,LinkOption.NOFOLLOW_LINKS)){
+                skipped.add(file+": no longer in mods");continue;
+            }
+            if(a.digest()!=null&&!a.digest().equals(ModScanner.sha512(scanned))){
                 skipped.add(file+": changed since scan");continue;
             }
             switch(a.type()){
@@ -224,6 +228,9 @@ final class ModActions {
         for(int i=2;;i++){Path next=wanted.resolveSibling(stem+" (vesper "+i+").jar");if(!Files.exists(next))return next;}
     }
     static String rel(Engine.Profile p,Path f){return p.dir().relativize(f).toString().replace('\\','/');}
+    static final class Redirected extends IOException{
+        Redirected(Path path){super("Redirected path: "+path);}
+    }
     static void validate(Engine.Profile p,Path path)throws IOException{
         Path root=p.dir().toAbsolutePath().normalize(),target=path.toAbsolutePath().normalize();
         if(!target.startsWith(root))throw new IOException("Outside profile");
@@ -231,7 +238,7 @@ final class ModActions {
             if(Files.exists(f,LinkOption.NOFOLLOW_LINKS)){
                 var attr=Files.readAttributes(f,java.nio.file.attribute.BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
                 if(attr.isSymbolicLink()||attr.isOther()||!f.toRealPath().equals(f))
-                    throw new IOException("Redirected path: "+f);
+                    throw new Redirected(f);
             }
             if(f.equals(root))break;
         }
