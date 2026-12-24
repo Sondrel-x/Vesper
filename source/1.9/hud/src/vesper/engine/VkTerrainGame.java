@@ -3,6 +3,7 @@ package vesper.engine;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.GpuTexture;
+import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormatElement;
 import java.lang.reflect.Field;
@@ -20,10 +21,8 @@ import org.joml.Matrix4f;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
-import org.lwjgl.opengl.GL15C;
-import org.lwjgl.opengl.GL21C;
-import org.lwjgl.opengl.GL31C;
 import vesper.engine.vulkan.FrameDemand;
+import vesper.engine.vulkan.GlRead;
 import vesper.engine.vulkan.GlShare;
 import vesper.engine.vulkan.OutputMode;
 import vesper.engine.vulkan.SharedImages;
@@ -33,8 +32,9 @@ import vesper.engine.vulkan.TerrainPlan;
 
 /**
  * vkterrain's game-side inputs (Minecraft 1.21.11, render thread only): the culling frustum's camera-relative clip
- * matrix, the camera position, the terrain vertex format and the block atlas pixels. Kept apart from VkTerrain so the
- * unit check never loads a Minecraft or GL class. Every failure here is reported by VkTerrain and stops the module.
+ * matrix, the camera position, the light texture and fog, the terrain vertex format and the block atlas pixels.
+ * Kept apart from VkTerrain so the unit check never loads a Minecraft or GL class. Every failure here is reported by
+ * VkTerrain and stops the module.
  */
 final class VkTerrainGame{
     private VkTerrainGame(){}
@@ -72,9 +72,10 @@ final class VkTerrainGame{
      */
     static boolean camera(double x,double y,double z){
         float[] clip=pendingClip;
-        if(clip!=null&&VkTerrain.OUTPUT==OutputMode.FRAME)clip=drawnWith(clip);
+        boolean exact=VkTerrain.OUTPUT==OutputMode.FRAME;
+        if(clip!=null&&exact)clip=drawnWith(clip);
         if(clip==null)return false;
-        VkTerrain.FEED.camera(new TerrainFeed.Camera(clip,x,y,z));
+        VkTerrain.FEED.camera(new TerrainFeed.Camera(clip,x,y,z,exact?light():TerrainFeed.Light.APPROXIMATE));
         VkTerrain.cameraStatus="ok";
         return true;
     }
@@ -101,11 +102,26 @@ final class VkTerrainGame{
         return clip;
     }
 
+    /**
+     * The light texture and fog this frame's OpenGL terrain is about to be drawn with. The game has drawn the light texture
+     * (time of day, night vision, darkness, flicker) at the start of the frame. Both are read back every frame, because
+     * nothing outside the game's classes says when they change; what that costs has not been measured. The fog uniforms
+     * start with the colour and the four distances, in TerrainFeed.Light's order.
+     */
+    private static TerrainFeed.Light light(){
+        GpuTextureView view=class_310.method_1551().field_1773.method_22974().method_71650();
+        if(view==null||!(view.texture() instanceof class_10868 texture))
+            throw new IllegalStateException("the game's light texture is not an OpenGL texture");
+        return new TerrainFeed.Light(GlRead.lightmap(texture.method_68427()),
+                floats(RenderSystem.getShaderFog(),TerrainFeed.Light.FOG,"the game's fog buffer"));
+    }
+
+    private static float[] projection(){return floats(RenderSystem.getProjectionMatrixBuffer(),16,"the game's projection buffer");}
+
     private static Field bufferId;
-    private static float[] projection(){
-        GpuBufferSlice slice=RenderSystem.getProjectionMatrixBuffer();
-        if(slice==null||!(slice.buffer() instanceof class_10859 buffer)||slice.length()<64)
-            throw new IllegalStateException("the game's projection buffer is not readable");
+    private static float[] floats(GpuBufferSlice slice,int count,String what){
+        if(slice==null||!(slice.buffer() instanceof class_10859 buffer)||slice.length()<4L*count)
+            throw new IllegalStateException(what+" is not readable");
         int id;
         try{
             if(bufferId==null){
@@ -115,17 +131,9 @@ final class VkTerrainGame{
             }
             id=bufferId.getInt(buffer);
         }catch(ReflectiveOperationException e){
-            throw new IllegalStateException("the game's projection buffer has no OpenGL name: "+e);
+            throw new IllegalStateException(what+" has no OpenGL name: "+e);
         }
-        float[] p=new float[16];
-        int bound=GL11C.glGetInteger(GL31C.GL_COPY_READ_BUFFER);
-        try{
-            GL15C.glBindBuffer(GL31C.GL_COPY_READ_BUFFER,id);
-            GL15C.glGetBufferSubData(GL31C.GL_COPY_READ_BUFFER,slice.offset(),p);
-        }finally{
-            GL15C.glBindBuffer(GL31C.GL_COPY_READ_BUFFER,bound);
-        }
-        return p;   // a refused read leaves zeros, which the depth check above does not accept
+        return GlRead.floats(id,slice.offset(),count,what);
     }
 
     /** Output frame: into the framebuffer the game is drawing its world into. */
@@ -222,19 +230,9 @@ final class VkTerrainGame{
         if(!(gpu instanceof class_10868 gl))return;
         int id=gl.method_68427();
         if(!needsAtlas(id))return;
-        int boundTexture=GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
-        int packBuffer=GL11C.glGetInteger(GL21C.GL_PIXEL_PACK_BUFFER_BINDING);
-        int alignment=GL11C.glGetInteger(GL11C.GL_PACK_ALIGNMENT), rowLength=GL11C.glGetInteger(GL11C.GL_PACK_ROW_LENGTH),
-                skipRows=GL11C.glGetInteger(GL11C.GL_PACK_SKIP_ROWS), skipPixels=GL11C.glGetInteger(GL11C.GL_PACK_SKIP_PIXELS);
         int[] widths, heights;
         ByteBuffer pixels;
-        try{
-            GL15C.glBindBuffer(GL21C.GL_PIXEL_PACK_BUFFER,0);
-            GL11C.glPixelStorei(GL11C.GL_PACK_ALIGNMENT,4);
-            GL11C.glPixelStorei(GL11C.GL_PACK_ROW_LENGTH,0);
-            GL11C.glPixelStorei(GL11C.GL_PACK_SKIP_ROWS,0);
-            GL11C.glPixelStorei(GL11C.GL_PACK_SKIP_PIXELS,0);
-            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D,id);
+        try(GlRead.Pack pack=new GlRead.Pack(id)){
             int maxLevel=Math.max(0,Math.min(MAX_LEVELS-1,GL11C.glGetTexParameteri(GL11C.GL_TEXTURE_2D,GL12C.GL_TEXTURE_MAX_LEVEL)));
             int[] w=new int[maxLevel+1], h=new int[maxLevel+1];
             int levels=0;
@@ -260,13 +258,6 @@ final class VkTerrainGame{
                 at+=(long)widths[level]*heights[level];
             }
             pixels.position(0);
-        }finally{
-            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D,boundTexture);
-            GL15C.glBindBuffer(GL21C.GL_PIXEL_PACK_BUFFER,packBuffer);
-            GL11C.glPixelStorei(GL11C.GL_PACK_ALIGNMENT,alignment);
-            GL11C.glPixelStorei(GL11C.GL_PACK_ROW_LENGTH,rowLength);
-            GL11C.glPixelStorei(GL11C.GL_PACK_SKIP_ROWS,skipRows);
-            GL11C.glPixelStorei(GL11C.GL_PACK_SKIP_PIXELS,skipPixels);
         }
         feed.atlas(widths,heights,pixels);
         atlasRead(id);

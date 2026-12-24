@@ -48,13 +48,43 @@ public final class TerrainFeed{
     public record Resort(long key,int indexCount,ByteBuffer sortedIndices){}
     /**
      * The game camera from its culling frustum: clip = projection * view for camera-relative positions (OpenGL clip
-     * space, column-major float[16], as JOML's Matrix4f.get(float[])); x/y/z = the camera position in blocks.
+     * space, column-major float[16], as JOML's Matrix4f.get(float[])); x/y/z = the camera position in blocks; light = what
+     * lights this same frame.
      */
-    public record Camera(float[] clip,double x,double y,double z){
+    public record Camera(float[] clip,double x,double y,double z,Light light){
         public Camera{
             Objects.requireNonNull(clip);
+            Objects.requireNonNull(light);
             if(clip.length!=16)throw new IllegalArgumentException("clip matrix needs 16 floats");
             clip=clip.clone();
+        }
+        public Camera(float[] clip,double x,double y,double z){this(clip,x,y,z,Light.APPROXIMATE);}
+    }
+    /**
+     * lightmap: the game's 16x16 light texture, RGBA8, column = block light, row = sky light. fog: the first eight floats of
+     * the game's fog uniforms: colour (red, green, blue, strength), environmental start and end (distance from the camera),
+     * render distance start and end (the larger of horizontal and vertical distance).
+     */
+    public record Light(byte[] lightmap,float[] fog){
+        public static final int SIZE=16, BYTES=SIZE*SIZE*4, FOG=8;
+        /** Without the game's values: brighter with the larger of both light levels, no time of day, no fog. */
+        public static final Light APPROXIMATE=approximate();
+        public Light{
+            if(lightmap.length!=BYTES)throw new IllegalArgumentException("light texture of "+lightmap.length+" bytes");
+            if(fog.length!=FOG)throw new IllegalArgumentException(fog.length+" fog values");
+            for(float f:fog)if(Float.isNaN(f))throw new IllegalArgumentException("fog value is not a number");
+            lightmap=lightmap.clone();
+            fog=fog.clone();
+        }
+        private static Light approximate(){
+            byte[] map=new byte[BYTES];
+            for(int i=0;i<SIZE*SIZE;i++){
+                byte level=(byte)Math.round(255*(0.1f+0.9f*Math.max(i%SIZE,i/SIZE)/(SIZE-1)));
+                map[4*i]=map[4*i+1]=map[4*i+2]=level;
+                map[4*i+3]=(byte)255;
+            }
+            float none=Float.MAX_VALUE;
+            return new Light(map,new float[]{0,0,0,0,none,none,none,none});
         }
     }
     /** One producer frame: per layer, visible section keys in the producer's draw order (null = layer not published). */

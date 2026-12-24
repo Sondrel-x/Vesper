@@ -9,4 +9,6 @@ public interface TestWindowHost{
     void framebufferSize(long window,int[] width,int[] height);
     /** Address of a function in the windowing library (glfwCreateWindowSurface etc.), 0 if absent. */
     long function(String name);
+    /** What the log calls it. */
+    default String label(){return "test window";}
 }

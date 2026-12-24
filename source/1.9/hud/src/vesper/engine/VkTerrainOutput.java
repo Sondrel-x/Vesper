@@ -46,6 +46,7 @@ final class VkTerrainOutput implements TestWindowHost{
     @Override public void destroy(long window){closed=true;gl.close();}
     @Override public boolean closeRequested(long window){return false;}
     @Override public long function(String name){return 0;}
+    @Override public String label(){return mode.place();}
     /** The size Vulkan should draw at: the part of the window it fills. */
     @Override public void framebufferSize(long window,int[] width,int[] height){
         size.get(w,h);

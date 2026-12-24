@@ -36,8 +36,9 @@ How `inset` and `full` work:
   framebuffer 0 right before the buffer swap. It puts back the OpenGL state it touches.
 - `SharedRing` decides which image either side may use and which semaphore the next Vulkan submission waits for.
 - `SharedSync` asks OpenGL for errors after the semaphore calls of every new Vulkan frame, before the old image goes back
-  to Vulkan and before the new one is copied. After an error, those images are never shown again and the module stops.
-  What this error check costs has not been measured.
+  to Vulkan and before the new one is copied. `GlShare` asks again after the first copy of that frame; showing the same
+  frame again is not checked. After an error, those images are never shown again and the module stops.
+  What these error checks cost has not been measured.
 - A frame is handed over only when the GPU has finished it, so OpenGL never waits for Vulkan work that could still fail.
   The picture is therefore a little behind the game, and it runs at its own rate (`vesper.vkdevice.maxFps`, 60).
 - Vulkan has to run on the GPU the game's OpenGL context uses. It is matched by device and driver UUID, and
@@ -52,15 +53,21 @@ How `frame` differs:
   model-view matrix. The culling frustum used by the other outputs leaves out view bobbing and field of view changes.
 - `GlCompose` draws the picture into the game's colour and depth textures, only where Vulkan has terrain and only where
   nothing nearer is there. Everything OpenGL draws later is sorted against it.
+- Light and fog are the game's own for that frame (`VkTerrainGame.light`): the 16x16 light texture and the fog colour and
+  distances are read back from OpenGL, travel with the camera, and are applied as the game's terrain shader does. If they
+  cannot be read, the module stops and the game's frame stays as it is. The other outputs keep an approximation without
+  time of day or fog.
 - The game still draws its own terrain. Vulkan's depth is moved four steps of a 24 bit depth buffer towards the camera so
-  that it wins against the same surface. So the visible terrain has Vulkan's approximate light and no fog, and all of it
-  is drawn twice.
+  that it wins against the same surface. So all terrain is drawn twice, and what is visible is Vulkan's.
+- Still visibly different from the game: new sections appear at once instead of fading in, block animations stand still,
+  and textures are filtered more simply (nearest texel, blended mip levels) than by the game's shader.
 - Water and other translucent terrain stay with OpenGL.
 
 The wait is limited to `vesper.vkterrain.waitMs` (50, from 1 to 1000). A late frame is left out and the game's frame stays as it
 is. After 30 late frames in a row the module stops. While a session is starting or recovering nothing is waited for. The
 `frameInWorld` section of the `vkterrain` entry counts frames asked for, late, unusable or not asked for, and gives the
-average and longest wait. What the wait, the matrix readback and the state queries cost has not been measured.
+average and longest wait. What the wait, the readbacks (matrix, light texture, fog), the error checks and the state queries
+cost has not been measured.
 
 All three need Windows and those extensions. If they are missing, the GPU does not match, or anything fails later, nothing
 is copied or drawn and the game's own frame stays on screen. The `vkterrain` entry of `vesper-engine.json` gives the reason.
@@ -68,7 +75,8 @@ No test window opens instead.
 
 ## Provider matrix (`BackendPlan`, checked by `BackendCheck`)
 
-"Test window" means whichever output is set above.
+"Test window" means whichever output is set above. The `backend` section of `vesper-engine.json` names the real one: with
+`inset`, `full` or `frame`, `support` is `test-in-game-window` and `vulkanInGameWindow` replaces `vulkanTestWindow`.
 
 | Mods | Who draws the game | `opengl` | `vulkan` |
 | --- | --- | --- | --- |
@@ -94,7 +102,7 @@ No test window opens instead.
    is an OpenGL object today.
 2. Vulkan versions of the game's shader pipelines.
 3. Everything that is not terrain: entities, block entities, particles, sky, clouds, weather, hand, GUI, text.
-4. The real lightmap, fog, chunk fade and animated textures. Every output approximates light and freezes animations.
+4. Chunk fade, animated textures and the game's texture filtering in every output, lightmap and fog outside `frame`.
 5. The main window without an OpenGL context, with a swapchain on it.
 6. The block atlas from somewhere other than an OpenGL readback.
 7. An answer for mods that draw with OpenGL directly.
@@ -107,13 +115,13 @@ No test window opens instead.
 1. Written, checked only by `SharedProbe`: a shared depth image, so OpenGL's entities, particles and water sort correctly
    against Vulkan's terrain (`frame`).
 2. Written, checked only by `SharedProbe`: drawing on demand with the current frame's camera, with a bounded wait (`frame`).
-3. Missing, in this order:
-   - Lightmap: sample the game's 16x16 light texture instead of approximating it. It changes with time of day, night
-     vision and darkness, so it has to be shared or copied every frame.
-   - Fog: the game's fog colour and distances for this frame, applied as its terrain shader does.
-   - Chunk fade: the fade-in value the game keeps for each section.
+3. Written, checked only by `SharedProbe`: the game's lightmap and fog (`frame`). Missing, in this order:
+   - Chunk fade: the game keeps a visibility value for each section and changes it every frame while the section fades
+     in. Vulkan draws all sections of a region with one call, so the value has to go into a buffer that is looked up per
+     section, and `terraincontract` has to publish it. Sodium has its own fade, which `sodiumbridge` would have to read.
    - Animated textures: the block atlas is read once, so water, lava and fire on solid or cutout blocks stand still. The
      changed parts have to be copied as the game updates them.
+   - Texture filtering as in the game's terrain shader, compared with a detailed atlas.
 4. Missing: skip the game's own terrain draw, only in a frame where a finished Vulkan image is really there. Until then
    `frame` can only cost time. That needs a hook in the terrain draw of vanilla, and of Sodium.
 
@@ -158,11 +166,16 @@ acceptable has not been reviewed, and it should be before this is ever more than
   and checks the pixels OpenGL gets: orientation, inset, restored state, 300 frames, a resize, a simulated device loss and
   the refusal of another GPU. For `frame` it compares every pixel's depth and coverage with OpenGL drawing the same
   geometry, for 200 frames of a turning camera, and checks sorting against nearer and farther surfaces, resizing, restored
-  state, a late frame, a simulated device loss while waiting, refused semaphores and an unusable framebuffer. Passed on
+  state, a late frame, a simulated device loss while waiting, refused semaphores and an unusable framebuffer. With the
+  game's jar at the end of the classpath it also compiles the game's own terrain shader and compares 160 frames with
+  changing light texture, fog and camera against it: at most 1 of 255 apart. That uses an atlas of one colour, so texture
+  filtering is not covered. Without the jar it prints `SKIP` for this part. Passed on
   2026-12-24 on an RTX 5060 (driver 621.47, Windows 11). Run it on AMD and Intel before relying on `inset`, `full` or
   `frame` there. The validation layer was not installed, so API misuse that this driver tolerates would not have been
   noticed.
 - Not yet run anywhere: `inset`, `full` and `frame` in a real game, the test window with Sodium in a real game, the mixins
   applied by a real launch, and a real device loss.
-- To look at first when `frame` runs in a real game: that terrain lines up while walking (view bobbing) and sprinting, that
+- To look at first when `frame` runs in a real game: that light and fog match (night, night vision, under water, the
+  Nether, the edge of the render distance), because the probe cannot show that the game's fog is already set when it is
+  read; that terrain lines up while walking (view bobbing) and sprinting, that
   block outlines, cracks and shadows are not hidden by the depth step, and Fabulous graphics.

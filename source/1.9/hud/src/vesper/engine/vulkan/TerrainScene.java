@@ -6,6 +6,7 @@ import static vesper.engine.vulkan.VkStructs.*;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.List;
 import org.lwjgl.system.MemoryUtil;
 
@@ -21,6 +22,9 @@ import org.lwjgl.system.MemoryUtil;
  *   depth         one D32_SFLOAT (else X8_D24, else D16) image at the swapchain extent.
  *   atlas         the game's block atlas, read back from GL with its mip chain, sampled nearest with linear mip blend
  *                 (vanilla's filter); one descriptor set per frame in flight, rewritten only once its frame completed.
+ *   light         the frame's 16x16 lightmap, one image and staging buffer per frame in flight, copied again only when it
+ *                 changed, sampled linearly in the vertex shader; the fog colour and distances are push constants. Both come
+ *                 with the camera (TerrainFeed.Light); without the game's values they are an approximation without fog.
  *   camera        the game's culling-frustum matrix (camera-relative clip), converted to Vulkan clip space; the region
  *                 origin minus the camera goes in a push constant per region, so positions stay small floats.
  *   draws         TerrainPlan's per-region indirect commands: one vkCmdDrawIndexedIndirect per region and layer with
@@ -28,7 +32,7 @@ import org.lwjgl.system.MemoryUtil;
  *
  * Nothing the GPU may still read is rewritten or destroyed: mesh spans and replaced objects (atlas image, staging) wait
  * FRAMES frames; each frame slot's indirect buffer is rewritten only after that slot's fence. Presenter thread only.
- * Lighting is an approximation (block/sky level, no day/night, no fog): a side-window comparison, not the GL image.
+ * Not drawn as the game does: the fade-in of new sections, animated textures, and texture filtering near texel edges.
  */
 public final class TerrainScene implements Scene{
     /**
@@ -72,7 +76,12 @@ public final class TerrainScene implements Scene{
     private final int[] indirectCapacity=new int[FRAMES];
     private ByteBuffer vertexView, indexView;
     private long depthImage, depthMemory, depthView;
-    private long atlasImage, atlasMemory, atlasView, sampler, atlasVersion;
+    private long atlasImage, atlasMemory, atlasView, sampler, lightSampler, atlasVersion;
+    private final long[] lightImage=new long[FRAMES], lightMemory=new long[FRAMES], lightView=new long[FRAMES];
+    private final Buf[] lightStaging=new Buf[FRAMES];
+    /** What each frame slot's lightmap image holds; null = nothing yet. */
+    private final byte[][] lightHeld=new byte[FRAMES][];
+    private float[] fog;
     private long setLayout, descriptorPool, pipelineLayout, vertexShader, fragmentShader, opaquePipeline,
             translucentPipeline, pipelineRenderPass;
     private final long[] sets=new long[FRAMES], setVersion=new long[FRAMES];
@@ -91,7 +100,7 @@ public final class TerrainScene implements Scene{
 
     // ---- counters (written on the presenter thread, read by the report) ----
     public volatile long drawCalls, framesDrawn, framesEmpty, frameNsTotal, frameNsMax, intervalNsTotal, intervals,
-            uploadsApplied, uploadsRefusedIndices, uploadsNoSlot, dropsApplied, resortsApplied, atlasUploads, atlasBytes;
+            uploadsApplied, uploadsRefusedIndices, uploadsNoSlot, dropsApplied, resortsApplied, atlasUploads, atlasBytes, lightUploads;
     public volatile int lastDrawCalls, lastRegions, lastCulled, lastSections, lastMissing, slots, atlasWidth, atlasHeight,
             atlasLevels;
     public volatile long regionsDrawn, regionsCulled, sectionsDrawn, missingSections, vertexBytesUsed, vertexBytesPeak,
@@ -173,13 +182,15 @@ public final class TerrainScene implements Scene{
 
         pHandle=c.alloc(8); pPtr=c.alloc(8); req=c.alloc(MEMREQ_SIZE); push=c.alloc(Spirv.PUSH_BYTES);
         viewport=c.alloc(VIEWPORT_SIZE); scissor=c.alloc(RECT_SIZE); vbSlot=c.alloc(8); vbOffset=c.alloc(8); setSlot=c.alloc(8);
-        imageInfo=c.alloc(DII_SIZE); write=c.alloc(WDS_SIZE); barrier=c.alloc(IMB_SIZE);
+        imageInfo=c.alloc(2L*DII_SIZE); write=c.alloc(2L*WDS_SIZE); barrier=c.alloc(IMB_SIZE);
 
         vertexShader=shader(Spirv.terrainVertex(),"vertex");
         fragmentShader=shader(Spirv.terrainFragment(),"fragment");
         createDescriptors();
         createLayout();
-        createSampler();
+        sampler=createSampler(FILTER_NEAREST);
+        lightSampler=createSampler(FILTER_LINEAR);
+        createLightmaps();
         long vb=Math.max(16L<<20,Math.min(1L<<30,options.vertexBytes()));
         long sortedUnits=Math.max(1L<<20,Math.min(256L<<20,options.sortedBytes()))/4;
         vertexBuf=buffer("vertices",vb,BUFFER_USAGE_VERTEX,true);
@@ -349,20 +360,23 @@ public final class TerrainScene implements Scene{
     }
 
     private void createDescriptors(){
-        long binding=c.alloc(DSLB_SIZE), info=c.alloc(DSLCI_SIZE), size=c.alloc(DPS_SIZE), pool=c.alloc(DPCI_SIZE),
+        long binding=c.alloc(2L*DSLB_SIZE), info=c.alloc(DSLCI_SIZE), size=c.alloc(DPS_SIZE), pool=c.alloc(DPCI_SIZE),
                 layouts=c.alloc(8L*FRAMES), alloc=c.alloc(DSAI_SIZE), out=c.alloc(8L*FRAMES);
         try{
-            MemoryUtil.memPutInt(binding+DSLB_BINDING,0);
-            MemoryUtil.memPutInt(binding+DSLB_TYPE,DESCRIPTOR_COMBINED_IMAGE_SAMPLER);
-            MemoryUtil.memPutInt(binding+DSLB_COUNT,1);
-            MemoryUtil.memPutInt(binding+DSLB_STAGES,SHADER_STAGE_FRAGMENT);
+            for(int i=0;i<2;i++){   // atlas, lightmap
+                long b=binding+(long)DSLB_SIZE*i;
+                MemoryUtil.memPutInt(b+DSLB_BINDING,i);
+                MemoryUtil.memPutInt(b+DSLB_TYPE,DESCRIPTOR_COMBINED_IMAGE_SAMPLER);
+                MemoryUtil.memPutInt(b+DSLB_COUNT,1);
+                MemoryUtil.memPutInt(b+DSLB_STAGES,i==0?SHADER_STAGE_FRAGMENT:SHADER_STAGE_VERTEX);
+            }
             MemoryUtil.memPutInt(info,ST_DESCRIPTOR_SET_LAYOUT_CREATE_INFO);
-            MemoryUtil.memPutInt(info+DSLCI_COUNT,1);
+            MemoryUtil.memPutInt(info+DSLCI_COUNT,2);
             MemoryUtil.memPutAddress(info+DSLCI_BINDINGS,binding);
             check(c.ppppi(device,info,0,pHandle,fnCreateSetLayout),"vkCreateDescriptorSetLayout");
             setLayout=MemoryUtil.memGetLong(pHandle);
             MemoryUtil.memPutInt(size+DPS_TYPE,DESCRIPTOR_COMBINED_IMAGE_SAMPLER);
-            MemoryUtil.memPutInt(size+DPS_COUNT,FRAMES);
+            MemoryUtil.memPutInt(size+DPS_COUNT,2*FRAMES);
             MemoryUtil.memPutInt(pool,ST_DESCRIPTOR_POOL_CREATE_INFO);
             MemoryUtil.memPutInt(pool+DPCI_MAX_SETS,FRAMES);
             MemoryUtil.memPutInt(pool+DPCI_SIZE_COUNT,1);
@@ -400,12 +414,24 @@ public final class TerrainScene implements Scene{
         }
     }
 
-    private void createSampler(){
+    /** One lightmap image per frame slot, so a slot's is rewritten only when no frame reads it any more. */
+    private void createLightmaps(){
+        for(int i=0;i<FRAMES;i++){
+            lightStaging[i]=buffer("lightmap staging",TerrainFeed.Light.BYTES,BUFFER_USAGE_TRANSFER_SRC,false);
+            long[] img=image("lightmap",FORMAT_R8G8B8A8_UNORM,TerrainFeed.Light.SIZE,TerrainFeed.Light.SIZE,1,
+                    IMAGE_USAGE_TRANSFER_DST|IMAGE_USAGE_SAMPLED);
+            lightImage[i]=img[0];
+            lightMemory[i]=img[1];
+            lightView[i]=view(img[0],FORMAT_R8G8B8A8_UNORM,ASPECT_COLOR,1,"lightmap");
+        }
+    }
+
+    private long createSampler(int filter){
         long info=c.alloc(SCI2_SIZE);
         try{
             MemoryUtil.memPutInt(info,ST_SAMPLER_CREATE_INFO);
-            MemoryUtil.memPutInt(info+SCI2_MAG,FILTER_NEAREST);
-            MemoryUtil.memPutInt(info+SCI2_MIN,FILTER_NEAREST);
+            MemoryUtil.memPutInt(info+SCI2_MAG,filter);
+            MemoryUtil.memPutInt(info+SCI2_MIN,filter);
             MemoryUtil.memPutInt(info+SCI2_MIPMAP,MIPMAP_LINEAR);
             MemoryUtil.memPutInt(info+SCI2_U,ADDRESS_CLAMP_TO_EDGE);
             MemoryUtil.memPutInt(info+SCI2_V,ADDRESS_CLAMP_TO_EDGE);
@@ -413,7 +439,7 @@ public final class TerrainScene implements Scene{
             MemoryUtil.memPutFloat(info+SCI2_MIN_LOD,0f);
             MemoryUtil.memPutFloat(info+SCI2_MAX_LOD,LOD_CLAMP_NONE);
             check(c.ppppi(device,info,0,pHandle,fnCreateSampler),"vkCreateSampler");
-            sampler=MemoryUtil.memGetLong(pHandle);
+            return MemoryUtil.memGetLong(pHandle);
         }finally{
             c.release(info);
         }
@@ -561,8 +587,12 @@ public final class TerrainScene implements Scene{
         prepareStartNs=now;
         updateTerrain();
         uploadAtlas(cb);
+        TerrainFeed.View v=feed.latestView();   // read once: the light must be the drawn camera's
+        TerrainFeed.Light light=v!=null?v.camera().light():TerrainFeed.Light.APPROXIMATE;
+        uploadLight(cb,slot,light.lightmap());
+        fog=light.fog();
         if(atlasView!=0&&setVersion[slot]!=atlasVersion)writeSet(slot);
-        buildDraws(slot);
+        buildDraws(slot,v);
     }
 
     @Override public void idle(){updateTerrain();}
@@ -580,9 +610,8 @@ public final class TerrainScene implements Scene{
         // the layout exists the feed queues nothing (refused uploads, drops and re-sorts are not queued).
     }
 
-    private void buildDraws(int slot){
+    private void buildDraws(int slot,TerrainFeed.View v){
         built=null;
-        TerrainFeed.View v=feed.latestView();
         if(plan!=null&&v!=null&&atlasView!=0&&opaquePipeline!=0){
             built=plan.build(options.inFrame()?opaque(v):v,scratch);
             scratch=built.commands();
@@ -724,6 +753,28 @@ public final class TerrainScene implements Scene{
         feed.atlasTaken(a.version());
     }
 
+    /** This frame's lightmap into the slot's image, unless it is there already (the slot's previous frame has completed). */
+    private void uploadLight(long cb,int slot,byte[] pixels){
+        if(Arrays.equals(pixels,lightHeld[slot]))return;
+        MemoryUtil.memByteBuffer(lightStaging[slot].mapped(),TerrainFeed.Light.BYTES).put(pixels);
+        imageBarrier(cb,lightImage[slot],1,0,ACCESS_TRANSFER_WRITE,LAYOUT_UNDEFINED,LAYOUT_TRANSFER_DST,STAGE_TOP_OF_PIPE,STAGE_TRANSFER);
+        long region=c.alloc(BIC_SIZE);
+        try{
+            MemoryUtil.memPutInt(region+BIC_ASPECT,ASPECT_COLOR);
+            MemoryUtil.memPutInt(region+BIC_LAYERS,1);
+            MemoryUtil.memPutInt(region+BIC_W,TerrainFeed.Light.SIZE);
+            MemoryUtil.memPutInt(region+BIC_H,TerrainFeed.Light.SIZE);
+            MemoryUtil.memPutInt(region+BIC_D,1);
+            c.pjjiipv(cb,lightStaging[slot].buffer(),lightImage[slot],LAYOUT_TRANSFER_DST,1,region,fnCopyImage);
+        }finally{
+            c.release(region);
+        }
+        imageBarrier(cb,lightImage[slot],1,ACCESS_TRANSFER_WRITE,ACCESS_SHADER_READ,LAYOUT_TRANSFER_DST,LAYOUT_SHADER_READ_ONLY,
+                STAGE_TRANSFER,STAGE_VERTEX_SHADER);
+        lightHeld[slot]=pixels;
+        lightUploads++;
+    }
+
     private void imageBarrier(long cb,long image,int levels,int srcAccess,int dstAccess,int oldLayout,int newLayout,int srcStage,int dstStage){
         MemoryUtil.memSet(barrier,0,IMB_SIZE);
         MemoryUtil.memPutInt(barrier,ST_IMAGE_MEMORY_BARRIER);
@@ -742,21 +793,24 @@ public final class TerrainScene implements Scene{
         c.piiiipipipv(cb,srcStage,dstStage,0,0,0,0,0,1,barrier,fnBarrier);
     }
 
-    /** This slot's descriptor set now samples the current atlas (its previous frame has completed). */
+    /** This slot's descriptor set now samples the current atlas and its lightmap (its previous frame has completed). */
     private void writeSet(int slot){
-        MemoryUtil.memSet(imageInfo,0,DII_SIZE);
-        MemoryUtil.memPutLong(imageInfo+DII_SAMPLER,sampler);
-        MemoryUtil.memPutLong(imageInfo+DII_VIEW,atlasView);
-        MemoryUtil.memPutInt(imageInfo+DII_LAYOUT,LAYOUT_SHADER_READ_ONLY);
-        MemoryUtil.memSet(write,0,WDS_SIZE);
-        MemoryUtil.memPutInt(write,ST_WRITE_DESCRIPTOR_SET);
-        MemoryUtil.memPutLong(write+WDS_SET,sets[slot]);
-        MemoryUtil.memPutInt(write+WDS_BINDING,0);
-        MemoryUtil.memPutInt(write+WDS_ARRAY,0);
-        MemoryUtil.memPutInt(write+WDS_COUNT,1);
-        MemoryUtil.memPutInt(write+WDS_TYPE,DESCRIPTOR_COMBINED_IMAGE_SAMPLER);
-        MemoryUtil.memPutAddress(write+WDS_IMAGE,imageInfo);
-        c.pipipv(device,1,write,0,0,fnUpdateSets);
+        MemoryUtil.memSet(imageInfo,0,2L*DII_SIZE);
+        MemoryUtil.memSet(write,0,2L*WDS_SIZE);
+        for(int i=0;i<2;i++){
+            long info=imageInfo+(long)DII_SIZE*i, w=write+(long)WDS_SIZE*i;
+            MemoryUtil.memPutLong(info+DII_SAMPLER,i==0?sampler:lightSampler);
+            MemoryUtil.memPutLong(info+DII_VIEW,i==0?atlasView:lightView[slot]);
+            MemoryUtil.memPutInt(info+DII_LAYOUT,LAYOUT_SHADER_READ_ONLY);
+            MemoryUtil.memPutInt(w,ST_WRITE_DESCRIPTOR_SET);
+            MemoryUtil.memPutLong(w+WDS_SET,sets[slot]);
+            MemoryUtil.memPutInt(w+WDS_BINDING,i);
+            MemoryUtil.memPutInt(w+WDS_ARRAY,0);
+            MemoryUtil.memPutInt(w+WDS_COUNT,1);
+            MemoryUtil.memPutInt(w+WDS_TYPE,DESCRIPTOR_COMBINED_IMAGE_SAMPLER);
+            MemoryUtil.memPutAddress(w+WDS_IMAGE,info);
+        }
+        c.pipipv(device,2,write,0,0,fnUpdateSets);
         setVersion[slot]=atlasVersion;
     }
 
@@ -808,6 +862,8 @@ public final class TerrainScene implements Scene{
         int stages=SHADER_STAGE_VERTEX|SHADER_STAGE_FRAGMENT;
         for(int i=0;i<16;i++)MemoryUtil.memPutFloat(push+4L*i,clip[i]);
         c.pjiiipv(cb,pipelineLayout,stages,0,Spirv.PUSH_REGION_OFFSET,push,fnPush);
+        for(int i=0;i<TerrainFeed.Light.FOG;i++)MemoryUtil.memPutFloat(push+Spirv.PUSH_FOG_OFFSET+4L*i,fog[i]);
+        c.pjiiipv(cb,pipelineLayout,stages,Spirv.PUSH_FOG_OFFSET,Spirv.PUSH_BYTES-Spirv.PUSH_FOG_OFFSET,push+Spirv.PUSH_FOG_OFFSET,fnPush);
         long bound=0, buffer=indirect[slot].buffer();
         long region=push+Spirv.PUSH_REGION_OFFSET;
         for(TerrainPlan.Draw d:b.draws()){
@@ -817,7 +873,7 @@ public final class TerrainScene implements Scene{
             MemoryUtil.memPutFloat(region+4,d.offsetY());
             MemoryUtil.memPutFloat(region+8,d.offsetZ());
             MemoryUtil.memPutFloat(region+12,CUTOFF[d.layer()]);
-            c.pjiiipv(cb,pipelineLayout,stages,Spirv.PUSH_REGION_OFFSET,Spirv.PUSH_BYTES-Spirv.PUSH_REGION_OFFSET,region,fnPush);
+            c.pjiiipv(cb,pipelineLayout,stages,Spirv.PUSH_REGION_OFFSET,Spirv.PUSH_FOG_OFFSET-Spirv.PUSH_REGION_OFFSET,region,fnPush);
             if(multiDraw){
                 c.pjjiiv(cb,buffer,(long)d.first()*COMMAND_BYTES,d.count(),COMMAND_BYTES,fnDrawIndirect);
                 calls++;
@@ -892,7 +948,22 @@ public final class TerrainScene implements Scene{
             attempt("indirect",()->{for(int i=0;i<FRAMES;i++){destroyBuffer(indirect[i]);indirect[i]=null;}});
             attempt("vertices",()->{destroyBuffer(vertexBuf);vertexBuf=null;});
             attempt("indices",()->{destroyBuffer(indexBuf);indexBuf=null;});
-            attempt("sampler",()->{if(sampler!=0)c.pjpv(device,sampler,0,fnDestroySampler);sampler=0;});
+            attempt("lightmaps",()->{
+                for(int i=0;i<FRAMES;i++){
+                    destroyBuffer(lightStaging[i]);
+                    if(lightView[i]!=0)c.pjpv(device,lightView[i],0,fnDestroyView);
+                    if(lightImage[i]!=0)c.pjpv(device,lightImage[i],0,fnDestroyImage);
+                    if(lightMemory[i]!=0)c.pjpv(device,lightMemory[i],0,fnFree);
+                    lightStaging[i]=null;
+                    lightHeld[i]=null;
+                    lightView[i]=lightImage[i]=lightMemory[i]=0;
+                }
+            });
+            attempt("samplers",()->{
+                if(sampler!=0)c.pjpv(device,sampler,0,fnDestroySampler);
+                if(lightSampler!=0)c.pjpv(device,lightSampler,0,fnDestroySampler);
+                sampler=lightSampler=0;
+            });
             attempt("pipeline layout",()->{if(pipelineLayout!=0)c.pjpv(device,pipelineLayout,0,fnDestroyLayout);pipelineLayout=0;});
             attempt("descriptor pool",()->{if(descriptorPool!=0)c.pjpv(device,descriptorPool,0,fnDestroyPool);descriptorPool=0;});
             attempt("set layout",()->{if(setLayout!=0)c.pjpv(device,setLayout,0,fnDestroySetLayout);setLayout=0;});

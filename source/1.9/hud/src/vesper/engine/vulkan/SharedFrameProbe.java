@@ -12,6 +12,7 @@ import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.opengl.GL33C;
+import org.lwjgl.opengl.GL41C;
 
 /**
  * SharedProbe's second half: terrain inside the frame (OutputMode.FRAME) on this machine's real drivers. A colour and a
@@ -20,10 +21,10 @@ import org.lwjgl.opengl.GL33C;
  */
 final class SharedFrameProbe{
     private SharedFrameProbe(){}
-    private static final long WAIT=5_000_000_000L;
-    private static final TerrainFeed.Layout LAYOUT=new TerrainFeed.Layout(28,0,12,16,24);
-    private static final long KEY=TerrainPlan.sectionKey(0,0,-1);
-    private static final double CX=8, CY=8, CZ=4;
+    static final long WAIT=5_000_000_000L;
+    static final TerrainFeed.Layout LAYOUT=new TerrainFeed.Layout(28,0,12,16,24);
+    static final long KEY=TerrainPlan.sectionKey(0,0,-1);
+    static final double CX=8, CY=8, CZ=4;
     /** Section-local corners. SLOPE leans away from the camera; BACK is wound the other way; WATER is translucent. */
     private static final float[][] SLOPE={{9,9,12},{15,9,12},{15,15,3},{9,15,3}}, BACK={{1,1,8},{1,7,8},{7,7,8},{7,1,8}},
             WATER={{9,1,8},{15,1,8},{15,7,8},{9,7,8}};
@@ -45,7 +46,7 @@ final class SharedFrameProbe{
 
     // ---------------------------------------------------------------- the stand-in for the game
 
-    private static final class Target{
+    static final class Target{
         final int w, h, color, depth, framebuffer;
         Target(int w,int h,int depthFormat){
             this.w=w;
@@ -176,10 +177,9 @@ final class SharedFrameProbe{
     }
 
     /** The camera of frame i: it turns a little every frame. */
-    private static float[] camera(int i,int w,int h){
-        return new Matrix4f().perspective((float)Math.toRadians(70),(float)w/h,0.05f,512f)
-                .rotateZ(0.02f*(i%7)).rotateX(0.03f*(i%5-2)).rotateY(0.05f*(i%9-4)).get(new float[16]);
-    }
+    private static float[] camera(int i,int w,int h){return projection(w,h).mul(view(i)).get(new float[16]);}
+    static Matrix4f projection(int w,int h){return new Matrix4f().perspective((float)Math.toRadians(70),(float)w/h,0.05f,512f);}
+    static Matrix4f view(int i){return new Matrix4f().rotateZ(0.02f*(i%7)).rotateX(0.03f*(i%5-2)).rotateY(0.05f*(i%9-4));}
 
     /** A TerrainScene that can be held up, as a busy GPU or a long upload would. */
     private static final class Slow implements Scene{
@@ -203,7 +203,7 @@ final class SharedFrameProbe{
         @Override public void destroy(){live.destroy();}
     }
 
-    private static final class Run{
+    static final class Run{
         final PresentState state=new PresentState(64,64);
         final SharedImages.Exchange exchange=new SharedImages.Exchange();
         final FrameDemand demand=new FrameDemand();
@@ -212,9 +212,10 @@ final class SharedFrameProbe{
         final Thread thread;
         volatile int holdUpMs;
         long serial;
-        Run(boolean validation,long loss,java.util.function.UnaryOperator<SharedSync.Driver> wrap){
+        Run(boolean validation,long loss,java.util.function.UnaryOperator<SharedSync.Driver> wrap){this(validation,loss,wrap,SharedFrameProbe::supply);}
+        Run(boolean validation,long loss,java.util.function.UnaryOperator<SharedSync.Driver> wrap,java.util.function.Consumer<TerrainFeed> supply){
             share=new GlShare(exchange,wrap);
-            supply(feed);
+            supply.accept(feed);
             var options=new VkPresenter.Options("fifo",validation,0,-1,loss);
             var gpu=GlShare.device();
             thread=new Thread(new RecoveringPresenter(state,new RecoveringPresenter.Policy(3,60_000_000_000L,50_000_000L),
@@ -234,9 +235,10 @@ final class SharedFrameProbe{
             }
         }
         /** The game's part before terrain: publish the visible sections with frame i's camera, then ask. */
-        FrameDemand.Result ask(int i,int w,int h,long waitNs){
-            feed.camera(new TerrainFeed.Camera(camera(i,w,h),CX,CY,CZ));
-            feed.view(++serial,new long[]{KEY},null,new long[]{KEY});
+        FrameDemand.Result ask(int i,int w,int h,long waitNs){return ask(i,w,h,waitNs,TerrainFeed.Light.APPROXIMATE);}
+        FrameDemand.Result ask(int i,int w,int h,long waitNs,TerrainFeed.Light light){
+            feed.camera(new TerrainFeed.Camera(camera(i,w,h),CX,CY,CZ,light));
+            feed.view(++serial,new long[]{KEY},new long[]{KEY},new long[]{KEY});
             return demand.draw(w,h,waitNs);
         }
         boolean frame(int i,Target t){
@@ -368,15 +370,29 @@ final class SharedFrameProbe{
         }
         GL11C.glPolygonMode(GL11C.GL_FRONT_AND_BACK,GL11C.GL_LINE);
         GL11C.glViewport(1,2,3,4);
+        // The same goes for viewports and their scissor tests, where the driver has several.
+        int viewports=GlViewport.arrays()?GL11C.glGetInteger(GL41C.GL_MAX_VIEWPORTS):1;
+        for(int v=0;v<viewports&&viewports>1;v++){
+            GL41C.glViewportIndexedf(v,1+v,2.25f,3.5f,4.75f);
+            if(v%2==1)GL30C.glDisablei(GL11C.GL_SCISSOR_TEST,v);
+        }
         boolean drawn=run.frame(2,t);
-        int[] viewport=new int[4], mask=new int[4], polygon=new int[2];
-        GL11C.glGetIntegerv(GL11C.GL_VIEWPORT,viewport);
+        int[] mask=new int[4], polygon=new int[2];
+        float[] viewport=new float[4];
+        GL11C.glGetFloatv(GL11C.GL_VIEWPORT,viewport);
+        String views=null;
+        for(int v=0;v<viewports&&viewports>1&&views==null;v++){
+            float[] f=new float[4];
+            GL41C.glGetFloati_v(GL11C.GL_VIEWPORT,v,f);
+            if(!Arrays.equals(f,new float[]{1+v,2.25f,3.5f,4.75f}))views="viewport "+v+" changed to "+Arrays.toString(f);
+            else if(GL30C.glIsEnabledi(GL11C.GL_SCISSOR_TEST,v)!=(v%2==0))views="scissor test "+v+" changed";
+        }
         GL11C.glGetIntegerv(GL11C.GL_COLOR_WRITEMASK,mask);
         GL11C.glGetIntegerv(GL11C.GL_POLYGON_MODE,polygon);
         boolean kept=GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE)==GL13C.GL_TEXTURE0+3&&GL11C.glGetInteger(GL20C.GL_CURRENT_PROGRAM)==program
                 &&GL11C.glGetInteger(GL30C.GL_VERTEX_ARRAY_BINDING)==array&&!GL11C.glIsEnabled(GL11C.GL_DEPTH_TEST)
                 &&GL11C.glGetInteger(GL11C.GL_DEPTH_FUNC)==GL11C.GL_NEVER&&!GL11C.glGetBoolean(GL11C.GL_DEPTH_WRITEMASK)
-                &&Arrays.equals(viewport,new int[]{1,2,3,4})&&mask[0]==0&&mask[1]!=0&&mask[2]==0&&mask[3]!=0&&polygon[0]==GL11C.GL_LINE
+                &&Arrays.equals(viewport,viewports>1?new float[]{1,2.25f,3.5f,4.75f}:new float[]{1,2,3,4})&&mask[0]==0&&mask[1]!=0&&mask[2]==0&&mask[3]!=0&&polygon[0]==GL11C.GL_LINE
                 &&GL11C.glGetInteger(GL30C.GL_DRAW_FRAMEBUFFER_BINDING)==t.framebuffer&&GL11C.glGetInteger(GL30C.GL_READ_FRAMEBUFFER_BINDING)==t.framebuffer;
         for(int cap:caps)kept&=GL11C.glIsEnabled(cap);
         String indexed=null;
@@ -407,6 +423,7 @@ final class SharedFrameProbe{
         String wrong=drawn?compare(t,want,camera(2,t.w,t.h),new double[3]):"not drawn";
         want.delete();
         check(wrong==null&&kept,"drawn right whatever OpenGL state the game left, and that state is put back"+(wrong==null?"":": "+wrong));
+        check(views==null,viewports+" viewport(s) and their scissor tests are put back exactly"+(views==null?"":": "+views));
         check(buffers>1&&indexed==null,"blend and colour mask of the other "+(buffers-1)+" draw buffers are left alone"+(indexed==null?"":": "+indexed));
     }
 
@@ -468,6 +485,8 @@ final class SharedFrameProbe{
         }
         Run run=new Run(validation,0,d->d);
         String error=null;
+        // Good frames first: a target that breaks later has to be noticed just the same.
+        for(int i=0;i<3;i++)check(run.frame(1,t.clear(1)),"good frame "+i);
         t.clear(1);
         // A colour texture where the depth texture belongs.
         try{if(run.ask(1,64,64,WAIT)==FrameDemand.Result.DONE)run.share.compose(t.color,t.color,64,64);}catch(IllegalStateException e){error=e.getMessage();}

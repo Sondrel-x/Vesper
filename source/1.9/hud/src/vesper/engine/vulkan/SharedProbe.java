@@ -10,9 +10,12 @@ import org.lwjgl.opengl.GL30C;
 /**
  * Developer tool, never called by the game: runs the whole Vulkan-to-OpenGL hand-over on this machine's real drivers,
  * without Minecraft, and checks the pixels OpenGL ends up with. Opens one hidden window for an OpenGL 3.3 core context.
- * SharedFrameProbe, called from here, does the same for terrain drawn into the game's frame with depth.
+ * SharedFrameProbe, called from here, does the same for terrain drawn into the game's frame with depth, and
+ * SharedLightProbe for its light and fog.
  *
- *   java -cp <engine classes>;<libs with the LWJGL natives> vesper.engine.vulkan.SharedProbe [validation]
+ *   java -cp <engine classes>;<libs with the LWJGL natives>;<game jar> vesper.engine.vulkan.SharedProbe [validation]
+ *
+ * The game's jar is only the source of its terrain shader; without it the light and fog part is skipped.
  *
  * Exit code 0 = every check passed, 2 = this machine cannot share images (the reason is printed), 1 = a check failed.
  * With "validation" and the Vulkan SDK installed, the validation layer prints any misuse to stdout.
@@ -52,8 +55,10 @@ public final class SharedProbe{
                 refusedSync(validation,false,1);
                 refusedSync(validation,false,5);
                 refusedSync(validation,true,3);
+                refusedCopy(validation);
                 wrongGpu(validation);
                 SharedFrameProbe.run(validation);
+                SharedLightProbe.run(validation);
                 check(GL11C.glGetError()==GL11C.GL_NO_ERROR,"no OpenGL error left behind");
                 System.out.println("Vesper shared image probe passed.");
             }
@@ -182,6 +187,11 @@ public final class SharedProbe{
         check(shown&&sky(pixel(64,64))&&GL11C.glIsEnabled(GL11C.GL_SCISSOR_TEST)
                 &&GL11C.glGetInteger(GL30C.GL_DRAW_FRAMEBUFFER_BINDING)==target&&GL11C.glGetInteger(GL30C.GL_READ_FRAMEBUFFER_BINDING)==target
                 &&GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D)==texture,"scissor, framebuffer and texture bindings restored");
+        if(GlViewport.arrays()){
+            GL30C.glDisablei(GL11C.GL_SCISSOR_TEST,1);
+            check(run.share.show(target,OutputMode.FULL,SIZE,SIZE)&&GL30C.glIsEnabledi(GL11C.GL_SCISSOR_TEST,0)
+                    &&!GL30C.glIsEnabledi(GL11C.GL_SCISSOR_TEST,1),"scissor tests of other viewports left alone");
+        }
         GL11C.glDisable(GL11C.GL_SCISSOR_TEST);
 
         long from=run.state.framesPresented.get();
@@ -237,6 +247,24 @@ public final class SharedProbe{
         }
         check(error!=null&&error.startsWith("OpenGL error 0x500")&&magenta(pixel(64,64)),what+": "+error+", nothing copied");
         check(!run.share.show(target,OutputMode.FULL,SIZE,SIZE)&&magenta(pixel(64,64)),what+": not shown again");
+        run.stop();
+    }
+
+    /** The copy works at first and fails later, here because the target is gone: noticed with the next Vulkan frame. */
+    private static void refusedCopy(boolean validation){
+        Run run=new Run(terrain(),GlShare.device(),validation,0);
+        run.until(OutputMode.FULL,()->quad(pixel(192,192)),"copies that work");
+        String error=null;
+        long end=System.nanoTime()+20_000_000_000L;
+        while(error==null&&System.nanoTime()<end)try{
+            run.share.show(999_999,OutputMode.FULL,SIZE,SIZE);
+            Thread.sleep(2);
+        }catch(IllegalStateException e){
+            error=e.getMessage();
+        }catch(InterruptedException e){break;}
+        clear();
+        check(error!=null&&error.endsWith("while copying a shared image"),"a later copy that fails: "+error);
+        check(!run.share.show(target,OutputMode.FULL,SIZE,SIZE)&&magenta(pixel(192,192)),"and nothing is shown any more");
         run.stop();
     }
 

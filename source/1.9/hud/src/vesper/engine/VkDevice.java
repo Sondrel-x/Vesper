@@ -115,7 +115,7 @@ public final class VkDevice{
             destroyWindow();
             return;
         }
-        System.out.println("Vesper engine: vkdevice test window open, presenter started");
+        System.out.println("Vesper engine: vkdevice "+host.label()+" open, presenter started");
     }
 
     /** Every game frame: forward close/size to the presenter; destroy the window once the presenter has finished. */

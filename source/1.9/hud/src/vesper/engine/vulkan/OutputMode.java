@@ -18,6 +18,15 @@ public enum OutputMode{
     }
     public String id(){return name().toLowerCase(Locale.ROOT);}
     public boolean inGame(){return this!=WINDOW;}
+    /** For logs and reports. */
+    public String place(){
+        return switch(this){
+            case WINDOW->"separate test window";
+            case INSET->"inset over the game's picture";
+            case FULL->"picture over the game's whole window";
+            case FRAME->"terrain inside the game's frame";
+        };
+    }
 
     /** {x, y, width, height} inside a w x h framebuffer, origin bottom left; no size while the window is minimised. */
     public void box(int w,int h,int[] out){

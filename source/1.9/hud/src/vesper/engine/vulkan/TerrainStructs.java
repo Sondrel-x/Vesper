@@ -31,7 +31,7 @@ public final class TerrainStructs{
     public static final int MEMORY_DEVICE_LOCAL=0x1, MEMORY_HOST_VISIBLE=0x2, MEMORY_HOST_COHERENT=0x4;
     public static final long WHOLE_SIZE=-1L;
     // Pipeline stages / access
-    public static final int STAGE_TOP_OF_PIPE=0x1, STAGE_FRAGMENT_SHADER=0x80, STAGE_EARLY_FRAGMENT_TESTS=0x100,
+    public static final int STAGE_TOP_OF_PIPE=0x1, STAGE_VERTEX_SHADER=0x8, STAGE_FRAGMENT_SHADER=0x80, STAGE_EARLY_FRAGMENT_TESTS=0x100,
             STAGE_LATE_FRAGMENT_TESTS=0x200, STAGE_TRANSFER=0x1000;
     public static final int ACCESS_SHADER_READ=0x20, ACCESS_DEPTH_READ=0x200, ACCESS_DEPTH_WRITE=0x400,
             ACCESS_TRANSFER_WRITE=0x1000;
@@ -43,7 +43,7 @@ public final class TerrainStructs{
             BLEND_ONE_MINUS_SRC_ALPHA=7, BLEND_OP_ADD=0, COLOR_RGBA=0xF;
     public static final int DYNAMIC_VIEWPORT=0, DYNAMIC_SCISSOR=1, INPUT_RATE_VERTEX=0, INDEX_UINT32=1;
     public static final int DESCRIPTOR_COMBINED_IMAGE_SAMPLER=1;
-    public static final int FILTER_NEAREST=0, MIPMAP_LINEAR=1, ADDRESS_CLAMP_TO_EDGE=2;
+    public static final int FILTER_NEAREST=0, FILTER_LINEAR=1, MIPMAP_LINEAR=1, ADDRESS_CLAMP_TO_EDGE=2;
 
     // VkPhysicalDeviceFeatures: 55 VkBool32 members
     public static final int FEATURES_SIZE=55*4, FEATURE_MULTI_DRAW_INDIRECT=9*4;

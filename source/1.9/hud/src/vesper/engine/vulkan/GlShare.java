@@ -27,7 +27,7 @@ public final class GlShare implements GlOutput{
     private final int[] memory=new int[SharedRing.SLOTS], textures=new int[SharedRing.SLOTS], ready=new int[SharedRing.SLOTS],
             released=new int[SharedRing.SLOTS], depthMemory=new int[SharedRing.SLOTS], depthTextures=new int[SharedRing.SLOTS];
     private int framebuffer;
-    private boolean checked;
+    private final GlViewport viewport=new GlViewport();
     private final GlCompose compose=new GlCompose();
     private final int[] noBuffers=new int[0], one=new int[1], layout={EXTSemaphore.GL_LAYOUT_TRANSFER_SRC_EXT};
     private final int[] two=new int[2], layouts={EXTSemaphore.GL_LAYOUT_TRANSFER_SRC_EXT,EXTSemaphore.GL_LAYOUT_DEPTH_STENCIL_READ_ONLY_EXT};
@@ -115,10 +115,8 @@ public final class GlShare implements GlOutput{
             follow();
             if(images==null||!images.depth||images.width!=width||images.height!=height||!sync.advance(images.ring))return false;
             int shown=sync.shown();
-            if(!checked)sync.drainErrors();
-            compose.draw(textures[shown],depthTextures[shown],color,depth,width,height,!checked,sync);
-            if(!checked)sync.requireNoError("drawing into the game's frame");
-            checked=true;
+            compose.draw(textures[shown],depthTextures[shown],color,depth,width,height,sync);
+            sync.requireNoError("drawing into the game's frame");
             return true;
         }catch(RuntimeException|LinkageError e){
             close();
@@ -138,24 +136,23 @@ public final class GlShare implements GlOutput{
     private boolean showNewest(int target,OutputMode mode,int width,int height){
         follow();
         if(images==null)return false;
-        sync.advance(images.ring);
+        boolean fresh=sync.advance(images.ring);
         int shown=sync.shown();
         mode.box(width,height,box);
         if(shown<0||box[2]==0)return false;
-        // The copy runs every game frame and asking for errors can stall the driver: only the first one of each set of
-        // images is checked. The semaphores are checked every time (SharedSync).
-        if(!checked)sync.drainErrors();
         blit(target,shown);
-        if(!checked)sync.requireNoError("copying a shared image");
-        checked=true;
+        // The copy runs every game frame and asking for errors can stall the driver: only the first copy of each new Vulkan
+        // frame is checked, when SharedSync has asked anyway (so no older error is pending). A copy that starts to fail
+        // later is noticed with the next one.
+        if(fresh)sync.requireNoError("copying a shared image");
         return true;
     }
 
     private void blit(int target,int shown){
         int read=GL11C.glGetInteger(GL30C.GL_READ_FRAMEBUFFER_BINDING), draw=GL11C.glGetInteger(GL30C.GL_DRAW_FRAMEBUFFER_BINDING);
-        boolean scissor=GL11C.glIsEnabled(GL11C.GL_SCISSOR_TEST);
+        viewport.save();
         try{
-            if(scissor)GL11C.glDisable(GL11C.GL_SCISSOR_TEST);
+            viewport.noScissor();
             GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER,framebuffer);
             GL30C.glFramebufferTexture2D(GL30C.GL_READ_FRAMEBUFFER,GL30C.GL_COLOR_ATTACHMENT0,GL11C.GL_TEXTURE_2D,textures[shown],0);
             GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER,target);
@@ -165,7 +162,7 @@ public final class GlShare implements GlOutput{
         }finally{
             GL30C.glBindFramebuffer(GL30C.GL_READ_FRAMEBUFFER,read);
             GL30C.glBindFramebuffer(GL30C.GL_DRAW_FRAMEBUFFER,draw);
-            if(scissor)GL11C.glEnable(GL11C.GL_SCISSOR_TEST);
+            viewport.restoreScissor();
         }
     }
 
@@ -202,7 +199,10 @@ public final class GlShare implements GlOutput{
         return s;
     }
 
-    /** Lets go of the imported images; a later show() imports the current ones again. */
+    /**
+     * Lets go of the imported images for good: they can be claimed only once. Later calls show nothing until the presenter
+     * offers new images (another size, or a new session).
+     */
     @Override public void close(){
         release();
         compose.close();
@@ -210,7 +210,6 @@ public final class GlShare implements GlOutput{
     private void release(){
         images=null;
         sync.reset();
-        checked=false;
         for(int i=0;i<SharedRing.SLOTS;i++){
             if(textures[i]!=0){GL11C.glDeleteTextures(textures[i]);textures[i]=0;}
             if(memory[i]!=0){EXTMemoryObject.glDeleteMemoryObjectsEXT(memory[i]);memory[i]=0;}

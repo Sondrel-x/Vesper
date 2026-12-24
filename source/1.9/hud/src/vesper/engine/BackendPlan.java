@@ -4,11 +4,13 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.*;
 import java.util.function.Predicate;
+import vesper.engine.vulkan.OutputMode;
 
 /**
  * The provider matrix: for each render stack (Environment profile) and each renderer.backend request, who draws the
  * game's frames, whether Vesper's Vulkan path can run next to it, and why not. One submitter owns the screen in every
- * row, and it is never Vesper's Vulkan path: that path draws terrain into its own test window (see MISSING).
+ * row, and it is never Vesper's Vulkan path: that path only draws terrain, into its own test window or wherever
+ * vesper.vkterrain.output says (see MISSING).
  *
  * renderer.backend (config/vesper-engine.properties, or -Dvesper.engine.renderer.backend):
  *   auto    default, changes nothing: the module switches alone decide
@@ -32,7 +34,8 @@ final class BackendPlan{
     }
     enum Support{
         /** Works as asked. */ SUPPORTED("supported"),
-        /** Runs next to the screen's renderer, in a separate window; not the game's frames. */ TEST_WINDOW("test-window"),
+        /** Runs next to the screen's renderer, which keeps drawing the game's frames (reported by its output, see json). */
+        TEST_WINDOW("test-window"),
         /** Not possible here; the screen keeps the submitter named in the row. */ REFUSED("refused");
         final String id;
         Support(String id){this.id=id;}
@@ -45,7 +48,7 @@ final class BackendPlan{
         "a Vulkan implementation of Minecraft's GpuDevice/CommandEncoder: every game texture, buffer and render pass is OpenGL",
         "Vulkan versions of the game's shader pipelines (GLSL to SPIR-V, uniforms, samplers)",
         "everything that is not terrain: entities, block entities, particles, sky, clouds, weather, hand, GUI, text",
-        "vanilla's lightmap, fog, chunk fade and animated atlas sprites (Vesper's picture approximates light, freezes sprites)",
+        "chunk fade, animated atlas sprites and vanilla's texture filtering; lightmap and fog only with vkterrain's output=frame",
         "the main window without an OpenGL context, and a swapchain on it",
         "a block atlas source other than OpenGL readback",
         "mods that draw with OpenGL directly");
@@ -84,8 +87,11 @@ final class BackendPlan{
         for(String id:List.of("iris","nvidium"))if(why==null&&loaded.test(id))why=id+" changes the terrain renderer this path reads from";
         if(why!=null)return new Row(p,Support.REFUSED,screen,Set.of(),why);
         return new Row(p,Support.TEST_WINDOW,screen,Set.of(VkTerrain.ID,sodium?BRIDGE:CONTRACT),
-                "Vulkan terrain from "+(sodium?"Sodium's":"vanilla's")+" meshes in a separate test window; "+screen+" keeps drawing the game with OpenGL");
+                "Vulkan terrain from "+(sodium?"Sodium's":"vanilla's")+" meshes ("+output().place()+"); "+screen+" keeps drawing the game with OpenGL");
     }
+
+    /** Same setting as VkTerrain.OUTPUT, read here because this also runs before VkTerrain may be loaded. */
+    private static OutputMode output(){return OutputMode.of(System.getProperty("vesper.vkterrain.output"));}
 
     /** What the setting decides for a module that is not set to off: on, off, or null (its own switch decides). */
     static Modules.State gate(String module,boolean forced,Predicate<String> loaded,EngineConfig config){
@@ -106,16 +112,18 @@ final class BackendPlan{
         JsonObject o=new JsonObject();
         o.addProperty("requested",request);
         o.addProperty("provider",row.provider().id);
-        o.addProperty("support",row.support().id);
+        JsonObject vk=modules!=null&&modules.has(VkTerrain.ID)?modules.getAsJsonObject(VkTerrain.ID):null;
+        // No output reported = the default, its own test window.
+        OutputMode output=OutputMode.of(vk!=null&&vk.has("output")?vk.get("output").getAsString():null);
+        o.addProperty("support",row.support()==Support.TEST_WINDOW&&output.inGame()?"test-in-game-window":row.support().id);
         o.addProperty("reason",row.reason());
         o.addProperty("screenSubmitter",row.submitter());
         o.addProperty("vesperVulkanPresentsGameFrames",false);
-        JsonObject vk=modules!=null&&modules.has(VkTerrain.ID)?modules.getAsJsonObject(VkTerrain.ID):null;
         boolean engaged=vk!=null&&"on".equals(vk.get("state").getAsString());
         // window = its own test window; inset/full = copied over the OpenGL frame; frame = drawn into it with depth, next to
         // the game's own terrain. None of them is the game's frame in Vulkan.
         if(vk!=null&&vk.has("output"))o.add("vulkanOutput",vk.get("output"));
-        o.addProperty("vulkanTestWindow",engaged?"drawing terrain":"not drawing"+(vk==null?"":": "+vk.get("reason").getAsString()));
+        o.addProperty(output.inGame()?"vulkanInGameWindow":"vulkanTestWindow",engaged?"drawing terrain":"not drawing"+(vk==null?"":": "+vk.get("reason").getAsString()));
         if(request.equals(VULKAN)&&!engaged)o.addProperty("fallback","the screen stays with "+row.submitter());
         JsonArray missing=new JsonArray();
         MISSING.forEach(missing::add);

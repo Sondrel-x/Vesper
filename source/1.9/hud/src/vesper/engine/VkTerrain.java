@@ -54,7 +54,8 @@ import vesper.engine.vulkan.VkPresenter;
  * published (inside WorldRenderer.renderBlockLayers or, with Sodium, before its first layer; the sky is drawn, terrain and
  * entities are not), the render thread asks for a Vulkan frame with this frame's own projection and view, waits for it at
  * most vesper.vkterrain.waitMs (50), and draws it with depth into the game's framebuffer. OpenGL then sorts everything it
- * draws later against it. The game still draws its own terrain and all water. A late frame is simply left out.
+ * draws later against it. The game still draws its own terrain and all water. A late frame is simply left out. Light and
+ * fog are the game's own for that frame (VkTerrainGame.light); every other output approximates light and has no fog.
  *
  * Properties: vesper.vkterrain.vertexMb (256), sortedMb (32), queueMb (64), cull (back | none), multiDraw (true); the
  * window/device options are vkdevice's (vesper.vkdevice.presentMode, validation, maxFps, gpu, closeTimeoutMs).
@@ -75,7 +76,7 @@ public final class VkTerrain{
     static final TerrainFeed FEED=new TerrainFeed(mb("vesper.vkterrain.queueMb",64,8,1024));
     static volatile TerrainScene scene;
     static final OutputMode OUTPUT=OutputMode.of(System.getProperty("vesper.vkterrain.output"));
-    /** Set once the game-window output has been opened (OUTPUT inset or full). */
+    /** Set once the game-window output has been opened (OUTPUT inset, full or frame). */
     static volatile VkTerrainOutput output;
     static volatile String failure;
     static volatile String cameraStatus="no frustum yet", atlasStatus="not read";
@@ -314,6 +315,7 @@ public final class VkTerrain{
     // ---- report ----
     static Modules.State report(JsonObject entry,Modules.State state){
         entry.addProperty("output",OUTPUT.id());
+        entry.addProperty("light",OUTPUT==OutputMode.FRAME?"the game's lightmap and fog":"approximated, no fog");
         VkTerrainOutput o=output;
         if(o!=null)o.json(entry);
         return shown(o,snapshot(entry,state,DEVICE,scene,FEED,failure));
@@ -385,6 +387,7 @@ public final class VkTerrain{
             e.addProperty("atlas",s.atlasWidth+"x"+s.atlasHeight+", "+s.atlasLevels+" level(s)");
             e.addProperty("atlasUploads",s.atlasUploads);
             e.addProperty("atlasBytes",s.atlasBytes);
+            e.addProperty("lightmapUploads",s.lightUploads);
             if(s.failure!=null)e.addProperty("sceneTeardown",s.failure);
         }else{
             e.addProperty("vkDrawCalls",0);

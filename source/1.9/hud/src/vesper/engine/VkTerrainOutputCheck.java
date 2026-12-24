@@ -217,6 +217,18 @@ final class VkTerrainOutputCheck{
         check(OutputMode.of(null)==OutputMode.WINDOW&&OutputMode.of("nonsense")==OutputMode.WINDOW&&OutputMode.of(" Inset ")==OutputMode.INSET
                 &&OutputMode.of("full")==OutputMode.FULL&&!OutputMode.WINDOW.inGame()&&OutputMode.FULL.inGame(),"names, default window");
         check(OutputMode.of("frame")==OutputMode.FRAME&&OutputMode.FRAME.inGame(),"frame");
+        for(OutputMode m:OutputMode.values()){
+            check(m.place().contains("test window")==!m.inGame(),"only the test window is called one: "+m.place());
+            JsonObject vk=new JsonObject(), modules=new JsonObject();
+            vk.addProperty("state","on");
+            vk.addProperty("output",m.id());
+            modules.add(VkTerrain.ID,vk);
+            var row=new BackendPlan.Row(BackendPlan.Provider.STANDALONE_VULKAN,BackendPlan.Support.TEST_WINDOW,"vanilla",java.util.Set.of(),"");
+            JsonObject o=BackendPlan.json("vulkan",row,modules);
+            check(o.has("vulkanTestWindow")==!m.inGame()&&o.has("vulkanInGameWindow")==m.inGame()
+                    &&o.get("support").getAsString().equals("test-window")==!m.inGame()&&!o.get("vesperVulkanPresentsGameFrames").getAsBoolean(),
+                    "backend report names the output: "+o);
+        }
         int[] box=new int[4];
         OutputMode.FRAME.box(1920,1080,box);
         check(Arrays.equals(box,new int[]{0,0,1920,1080}),"frame covers the window");

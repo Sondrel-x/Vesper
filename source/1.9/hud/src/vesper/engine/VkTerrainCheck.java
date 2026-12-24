@@ -139,7 +139,8 @@ final class VkTerrainCheck{
         check(vs[0]==Spirv.MAGIC&&vs[1]==Spirv.VERSION_1_0&&fs[0]==Spirv.MAGIC,"SPIR-V header");
         check(Arrays.equals(Spirv.string("main"),new int[]{0x6E69616D,0}),"literal string packing");
         check(contains(vs,Spirv.string("main"))&&contains(fs,Spirv.string("main"))&&contains(vs,Spirv.string("GLSL.std.450")),"entry name and import");
-        check(Spirv.PUSH_BYTES==80&&Spirv.PUSH_REGION_OFFSET==64,"push constant layout (mat4 + vec4, within the 128-byte minimum)");
+        check(Spirv.PUSH_REGION_OFFSET==64&&Spirv.PUSH_FOG_OFFSET==80&&Spirv.PUSH_BYTES==80+4*TerrainFeed.Light.FOG&&Spirv.PUSH_BYTES<=128,
+                "push constant layout (mat4 + region + fog, within the 128-byte minimum)");
         // The checker itself rejects broken modules.
         int[] bad=vs.clone();
         bad[5]=(0xFFFF<<16)|(bad[5]&0xFFFF);
@@ -236,6 +237,7 @@ final class VkTerrainCheck{
         f.camera(new TerrainFeed.Camera(m,4,5,6));
         check(f.viewAgain(10)&&f.latestView().serial()==10&&f.latestView().layers()==held&&f.latestView().camera()==f.camera()
                 &&f.views.get()==1&&f.viewsRepeated.get()==1,"repeated view keeps the lists and takes the latest camera");
+        light(f,m,a);
         // Atlas: mip offsets, newer-than, and release after upload.
         ByteBuffer px=ByteBuffer.allocateDirect((16*8+8*4+4*2)*4);
         f.atlas(new int[]{16,8,4},new int[]{8,4,2},px);
@@ -268,6 +270,27 @@ final class VkTerrainCheck{
 
         closing();
         atlasRace();
+    }
+
+    private static boolean refusedLight(int bytes,float... fog){
+        try{new TerrainFeed.Light(new byte[bytes],fog);return false;}catch(IllegalArgumentException e){return true;}
+    }
+    /** Light and fog travel with the camera of their frame, copied; without them there is a usable approximation. */
+    static void light(TerrainFeed f,float[] clip,long section){
+        byte[] map=new byte[TerrainFeed.Light.BYTES];
+        float[] fog={1,2,3,4,5,6,7,8};
+        map[5]=9;
+        f.camera(new TerrainFeed.Camera(clip,0,0,0,new TerrainFeed.Light(map,fog)));
+        check(f.view(11,new long[]{section},null,null),"view with light");
+        map[5]=0;
+        fog[0]=0;
+        TerrainFeed.Light held=TerrainScene.opaque(f.latestView()).camera().light();
+        check(held.lightmap()[5]==9&&held.fog()[0]==1,"light and fog copied and kept with their view");
+        check(refusedLight(1023,fog)&&refusedLight(1024,1,2,3)&&refusedLight(1024,1,2,3,4,5,Float.NaN,7,8)&&!refusedLight(1024,fog),"bad light refused");
+        TerrainFeed.Light plain=new TerrainFeed.Camera(clip,0,0,0).light();
+        byte[] p=plain.lightmap();
+        check((p[0]&255)==26&&(p[4*15]&255)==255&&(p[4*15*16]&255)==255&&p[3]==-1&&plain.fog()[3]==0&&plain.fog()[4]==Float.MAX_VALUE,
+                "approximation: dark without light, full with either light, no fog");
     }
 
     /** The consumer is gone: close() releases what is queued and every later producer call queues nothing. */
