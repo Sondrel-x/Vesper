@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Leave-one-out ablation of a Vesper lineup: which groups or mods help, hurt, or do nothing.
 
-  py ablate.py plan  --setup velocity --level group [--prop vesper.render=on] [--only a,b] > configs.json
+  py ablate.py plan  --setup velocity --level group [--prop vesper.render=on] [--only a,b] > ablation-plan.json
   py ablate.py run   --setup velocity --level group --world <world> --rounds 3 [--batch <dir>]
   py ablate.py report <batch dir>
 

@@ -101,26 +101,35 @@ def validate_terrain(state):
                     m.update(fly_blocks=int(match[1]), terrain_wait_s=float(match[2]))
                 length = float(settings.get("vesper.bench.length", 45))
                 speed = float(settings.get("vesper.bench.flySpeed", 16))
-                if not match or m["fly_blocks"] < .9 * speed * length or m["terrain_wait_s"] > .1 * length:
-                    reject(r, "missing flight summary or more than 10% of measured route lost to terrain waits")
+                if not match or m["fly_blocks"] < .9 * speed * max(0, length - m["terrain_wait_s"]):
+                    reject(r, "missing flight summary or distance inconsistent with moving time")
             r["measurements"] = m
         if r["status"] == "valid":
             groups.setdefault(r["config"], []).append(r)
-    # Freeze each reference at the first three comparable samples. Neither
-    # rejections nor replacement attempts should move an established cutoff.
     for name, runs in groups.items():
+        # A low section count is independent evidence of missing work.
+        sections = [(r, r["measurements"].get("sectionsAdmitted")) for r in runs]
+        sections = [(r, v) for r, v in sections if v is not None]
         centers = state.setdefault("terrain_centers", {}).setdefault(name, {})
-        for key in ("sectionsAdmitted", "average_fps"):
-            samples = [(r, r["measurements"].get(key)) for r in runs if r["status"] == "valid"]
-            samples = [(r, v) for r, v in samples if v is not None]
-            if key not in centers:
-                if len(samples) < 3: continue
-                centers[key] = med([v for _, v in samples[:3]])
-            center = centers[key]
-            if center <= 0: continue
-            for r, v in samples:
-                if (v > 1.5 * center if key == "average_fps" else v < 0.5 * center):
-                    reject(r, f"possible terrain streaming failure: {key} {v:g}, config median {center:g}")
+        if len(sections) >= 3:
+            centers.setdefault("sectionsAdmitted", med([v for _, v in sections[:3]]))
+        for r, v in sections:
+            if v < .5 * centers.get("sectionsAdmitted", 0):
+                reject(r, f"possible terrain streaming failure: sectionsAdmitted {v:g}")
+        # FPS is an outcome. Flag both tails without censoring the comparison.
+        values = []
+        for r in runs:
+            m = r["measurements"]
+            m.pop("fps_outlier", None)
+            if r["status"] == "valid" and m.get("average_fps") is not None:
+                values.append(m["average_fps"])
+        if len(values) >= 3:
+            center = med(values)
+            for r in runs:
+                m = r["measurements"]
+                fps = m.get("average_fps")
+                if r["status"] == "valid" and fps is not None and abs(fps - center) > .5 * center:
+                    m["fps_outlier"] = "high" if fps > center else "low"
     return rejected
 
 def collect(batch):
@@ -153,7 +162,7 @@ def collect(batch):
 
 ROW_COLS = ["config", "round", "attempt", "status", "baseline", "average_fps", "low_1_percent", "low_0_1_percent",
             "median_fps", "p99_ms", "p999_ms", "frame_time_spread_ms", "startup_s", "ram_ws_mib", "vram_game_mib", "engine_report", "engaged_modules",
-            "refused_modules", "gc_count", "gc_ms", "fly_blocks", "terrain_wait_s", "sectionsAdmitted", "reasons", "traversal_samples", "traversal_ms_per_frame"]
+            "refused_modules", "gc_count", "gc_ms", "fly_blocks", "terrain_wait_s", "sectionsAdmitted", "fps_outlier", "reasons", "traversal_samples", "traversal_ms_per_frame"]
 
 def attempt_rows(state, baselines):
     """One row per attempt (every status), so invalid and failed attempts stay visible next to the valid ones."""
@@ -173,7 +182,7 @@ def attempt_rows(state, baselines):
                      "baseline": baselines.get(r.get("config")) or "",
                      **{k: cell(m.get(k)) for k in ("average_fps", "low_1_percent", "low_0_1_percent", "median_fps",
                                                      "p99_ms", "p999_ms", "frame_time_spread_ms", "gc_ms", "gc_count",
-                                                     "fly_blocks", "terrain_wait_s", "sectionsAdmitted")},
+                                                     "fly_blocks", "terrain_wait_s", "sectionsAdmitted", "fps_outlier")},
                      "startup_s": cell(startup / 1000 if startup is not None else None),
                      "ram_ws_mib": cell(num((res.get("ram_ws_mib") or {}).get("avg")) if isinstance(res.get("ram_ws_mib"), dict) else None),
                      "vram_game_mib": cell(num(res.get("vram_game_mib"))),

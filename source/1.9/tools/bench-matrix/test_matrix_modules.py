@@ -130,7 +130,7 @@ class Checks(unittest.TestCase):
         for name, value in (("smoke-on", "true"), ("smoke-on", "bench"), ("split-replay-on", "true")):
             self.assertTrue(any("debug only" in p for p in problems(name, value)), (name, value))
         # No shipped config runs it by accident, and each arm of the split adds one thing to its baseline.
-        for path in HERE.glob("configs*.json"):
+        for path in HERE.rglob("configs*.json"):
             for cfg in json.loads(path.read_text(encoding="utf-8"))["configs"]:
                 self.assertFalse([p for p in matrix.validate_config(cfg) if "debug only" in p], f"{path.name}: {cfg['name']}")
         split = {c["name"]: c for c in json.loads((HERE / "archive" / "configs-replay.json").read_text())["configs"]}
@@ -217,7 +217,7 @@ class Validation(unittest.TestCase):
 
     def test_integration_configs_dry_run(self):
         # Every config file merged into the integration build plans > 0 runs and starts nothing.
-        for path in sorted(HERE.glob("configs*.json")):
+        for path in sorted(HERE.rglob("configs*.json")):
             name = path.name
             printed = []
             with patch("sys.argv", ["matrix", "--world", "test", "--dry-run", "--configs", str(path)]), \
@@ -635,6 +635,11 @@ class Report(unittest.TestCase):
 
 class HarnessTests(unittest.TestCase):
     def test_order(self):
+        arms = list(range(9))
+        state = {"runs": []}
+        for rnd in range(1, 6):
+            self.assertEqual(matrix.round_order(arms, rnd, state), arms if rnd % 2 else arms[::-1])
+            state.update(balanced=True, runs=[{}])
         arms = ["a-off", "a-on", "b-off", "b-on"]
         for rnd in range(1, 7):
             self.assertEqual(matrix.round_order(arms, rnd), arms if rnd % 2 else arms[::-1])
@@ -643,13 +648,28 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual(len(set(map(tuple, orders))), 6)
         self.assertEqual([o.index(arms[0]) < o.index(arms[1]) for o in orders], [True, False] * 3)
 
+    def test_resume_only(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(matrix, "keep_awake"), \
+                patch.object(matrix, "runner_flags", return_value=""), \
+                patch.object(matrix, "mark_disturbed", side_effect=lambda r: r), \
+                patch.object(matrix, "run_one", side_effect=lambda *a: {"status": "valid"}) as run:
+            spec = Path(tmp) / "spec.json"
+            spec.write_text(json.dumps({"configs": [{"name": "a"}, {"name": "b"}]}))
+            argv = ["matrix", "--configs", str(spec), "--world", tmp, "--batch", tmp,
+                    "--gap", "0", "--hud", "", "--rounds", "1", "--only"]
+            for selection in ("a", "b", "a,b"):
+                with patch("sys.argv", argv + [selection]):
+                    matrix.main()
+            self.assertEqual(run.call_count, 2)
+            self.assertEqual([c["name"] for c in matrix.load_state(Path(tmp))["configs"]], ["a", "b"])
+
     def test_retry_earlier_round(self):
         with tempfile.TemporaryDirectory() as tmp:
             spec = Path(tmp) / "spec.json"
             spec.write_text(json.dumps({"real_terrain": True, "configs": [{"name": "x"}]}))
             argv = ["matrix", "--configs", str(spec), "--world", tmp, "--batch", tmp, "--gap", "0", "--hud", ""]
-            results = [dict(status="valid", out=tmp, measurements={"average_fps": fps})
-                       for fps in (210, 100, 105, 101)]
+            results = [dict(status="valid", out=tmp, measurements={"sectionsAdmitted": sections})
+                       for sections in (10, 100, 105, 101)]
             with patch("sys.argv", argv), patch.object(matrix, "run_one", side_effect=results), \
                     patch.object(matrix, "require_terrain"), patch.object(matrix, "keep_awake"), \
                     patch.object(matrix, "runner_flags", return_value=""):

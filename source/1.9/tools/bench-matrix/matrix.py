@@ -3,15 +3,11 @@
 
 Calls tools/local-game/run_local.py for every run, so all of its guarantees apply: identical no-throttle options
 (no VSync, no frame cap, no inactivity or unfocused throttling, dynamic-fps excluded), the shared GPU lock, a hard
-timeout with the game killed afterwards, and invalid-run detection (exit 3). For each run this script also starts
-sampler.py (CPU, RAM, GPU, VRAM) and copies the engine's own reports (vesper-startup.json, vesper-render-gui.json,
-vesper-render.json) into the run's results folder.
-
-Rounds are interleaved (round 1 runs every config, then round 2 ...), and the config order rotates each round, so slow
-drift (heat, background load) spreads evenly. State is saved after every run in <batch>/state.json, so an interrupted
+timeout with the game killed afterwards, and invalid-run detection (exit 3). The runner samples resources and archives reports.
+Rounds interleave all selected configs and balance pair precedence by default. State is saved after every run in <batch>/state.json, so an interrupted
 batch resumes where it stopped:
 
-  py matrix.py --configs configs.json --world <world folder> [--rounds N] [--only velocity-off,velocity-on] [--batch <dir>]
+  py matrix.py --configs configs.json --world <world folder> --scenario normal [--rounds N] [--only normal-vanilla,normal-engine] [--batch <dir>]
   py analyze.py <batch dir>        (each config against its "baseline" or its -off twin; --baseline X forces one)
 
 --rounds defaults to the configs file's top-level "rounds" (else 3). Every attempt records what the engine ran
@@ -190,7 +186,8 @@ def profile_errors(cfg, out):
 
 
 def round_order(configs, rnd, state=None):
-    if state is None or (len(configs) == 3 and "order_seed" not in state and "start_offset" not in state):
+    if state is None or ("order_seed" not in state and "start_offset" not in state
+                         and (state.get("balanced") or not state.get("runs") or len(configs) == 3)):
         return balanced_order(configs, rnd)
     order = list(configs)
     if "order_seed" in state:
@@ -552,7 +549,7 @@ def main():
     ap.add_argument("--gap", type=float, default=12, help="seconds to wait between runs (lets other sessions take the GPU lock)"); ap.add_argument("--batch", default=""); ap.add_argument("--tag", default="mx")
     ap.add_argument("--validation-shot", "--validate-shots", action="store_true",
                     help="validation only: enable vesper.bench.shot=true (one-frame stall), exclude from timing results")
-    ap.add_argument("--seed", type=int, help="optional shuffle seed (default: rotate)")
+    ap.add_argument("--seed", type=int, help="optional shuffle seed (default: balanced)")
     ap.add_argument("--dry-run", action="store_true", help="validate and print the run plan without starting a batch")
     args = ap.parse_args()
     spec = json.loads(Path(args.configs).read_text())
@@ -577,6 +574,8 @@ def main():
         print("Validation only: vesper.bench.shot=true")
     batch = Path(args.batch) if args.batch else CACHE / "local-game" / "matrix" / time.strftime("%Y%m%d-%H%M%S")
     state = load_state(batch)
+    if not state["runs"]:
+        state["balanced"] = True
     if args.seed is not None and "start_offset" not in state and not state["runs"] and "order_seed" not in state:
         state["order_seed"] = args.seed
     drivers = sorted({c["requires_driver"] for c in configs if c.get("requires_driver")})
@@ -602,8 +601,15 @@ def main():
             for cfg in round_order(configs, rnd, state):
                 print(cfg["name"], cfg.get("setup_file") or cfg.get("setup", ""), rnd, "shot", wants_shot(cfg))
         return
-    if state["runs"] and (state.get("configs", configs) != configs or state.get("world", args.world) != args.world):
-        sys.exit("Config or world changed. Use a fresh batch.")
+    saved = {c["name"]: c for c in state.get("configs", [])} if state["runs"] else {}
+    for cfg in configs:
+        if saved.setdefault(cfg["name"], cfg) != cfg:
+            sys.exit("Config changed. Use a fresh batch.")
+    if state["runs"] and (state.get("world", args.world) != args.world or
+                          {c.get("scenario") for c in saved.values()} != {configs[0].get("scenario")} or
+                          state.get("real_terrain", False) != bool(spec.get("real_terrain"))):
+        sys.exit("World or scenario changed. Use a fresh batch.")
+    state["configs"] = list(saved.values())
     keep_awake()
     batch.mkdir(parents=True, exist_ok=True)
     # Snapshot the HUD jar so a rebuild during the batch cannot change what is measured.
@@ -621,7 +627,7 @@ def main():
     if not state["runs"]:
         state["real_terrain"] = bool(spec.get("real_terrain"))
     validate_terrain(state)
-    state.setdefault("configs", configs); state["world"] = str(args.world); save_state(batch, state)
+    state["world"] = str(args.world); save_state(batch, state)
     flags = runner_flags()
     done = {(r["config"], r["round"]) for r in state["runs"] if r["status"] in ("valid", "validated") or r["status"].startswith("skipped")}
     tries, disturbed = {}, {}

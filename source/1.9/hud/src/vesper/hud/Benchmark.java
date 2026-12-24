@@ -32,7 +32,7 @@ public final class Benchmark{
     // Capture during warmup so the screenshot stall stays outside the measured frame window. A surprising
     // result can be checked by eye (e.g. a renderer that draws less). Saved as screenshots/vesper-bench-<label>.png.
     private static final boolean SHOT=Boolean.getBoolean("vesper.bench.shot");
-    private static boolean shotTaken;
+    private static boolean shotTaken,previewing;
     private static boolean pending=AUTO>=0,waiting,spin,measuring,menus,fly;
     /** "fly" path: a straight, level flight at a fixed speed through new terrain, so chunk building and loading are measured
      *  (where stutter shows). Same start, heading and speed every run. */
@@ -144,14 +144,14 @@ public final class Benchmark{
         opens.clear();closes.clear();
         if(spin){yaw=p.method_36454();pitch=p.method_36455();}
         collectors=ManagementFactory.getGarbageCollectorMXBeans();
-        frames=new long[20000];count=0;nextBeat=0;heapSum=heapMax=0;measuring=false;shotTaken=false;
+        frames=new long[20000];count=0;nextBeat=0;heapSum=heapMax=0;measuring=false;shotTaken=previewing=false;
         started=System.nanoTime();
         say("Benchmark started. "+(spin?"Camera spinning":menus?"Cycling inventory":fly?"Flying through new terrain":"Play normally")+" for "+LENGTH/SECOND+" seconds.");
     }
     private static void stop(){
         var mc=Hud.game();var p=owner.get();
         if(spin&&p!=null&&p==mc.field_1724&&local(mc)){p.method_36456(yaw);p.method_36457(pitch);}
-        if(measuring&&f3)mc.field_61504.method_72770(previousF3);
+        if((measuring||previewing)&&f3)mc.field_61504.method_72770(previousF3);
         synchronized(Benchmark.class){windowStart=0;}
         particles=null;
         owner=null;tester=null;
@@ -226,10 +226,24 @@ public final class Benchmark{
             if(nextBeat>0)System.out.println(String.format(java.util.Locale.ROOT,"Vesper benchmark: %d s%s",elapsed/SECOND,fly?String.format(java.util.Locale.ROOT,", %.0f blocks flown",flyDist):""));
             nextBeat=(elapsed/(30*SECOND)+1)*30*SECOND;
         }
-        if(SHOT&&!shotTaken&&elapsed>=SECOND){
+        if(SHOT&&!shotTaken&&!measuring){
+            // Let the requested scene render before reading the framebuffer.
+            if(!previewing){
+                previewing=true;
+                if(f3)previousF3=mc.field_61504.method_72776();
+                if(menus)toggle(mc,now);
+                sceneFrame(mc);
+                return;
+            }
+            if(elapsed<SECOND){sceneFrame(mc);return;}
             shotTaken=true;
             String label=System.getProperty("vesper.bench.label","run").replaceAll("[^A-Za-z0-9._-]","_");
             net.minecraft.class_318.method_22690(mc.field_1697,"vesper-bench-"+label+".png",mc.method_1522(),1,msg->{});
+            if(inventory!=null)toggle(mc,now);
+            if(f3)mc.field_61504.method_72770(previousF3);
+            if(particles!=null)particles=new Random(42);
+            previewing=false;
+            return;
         }
         if(elapsed<WARMUP)return;
         if(!measuring){

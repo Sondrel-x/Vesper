@@ -24,11 +24,11 @@ class ReportTests(unittest.TestCase):
                 runs.append(dict(config="sodium", status="valid", out=str(d), alloc_est_mib_s=42))
             (batch / "state.json").write_text(json.dumps({"real_terrain": True, "runs": runs}))
             state, groups = analyze.collect(batch)
-            self.assertEqual(len(groups["sodium"]["rows"]), 3)
+            self.assertEqual(len(groups["sodium"]["rows"]), 4)
             rows = analyze.attempt_rows(state, {})
-            self.assertEqual([r["status"] for r in rows], ["valid"] * 3 + ["invalid"] * 2)
+            self.assertEqual([r["status"] for r in rows], ["valid"] * 3 + ["invalid", "valid"])
             self.assertIn("sectionsAdmitted", rows[3]["reasons"])
-            self.assertIn("average_fps", rows[4]["reasons"])
+            self.assertEqual(rows[4]["fps_outlier"], "high")
             self.assertEqual([float(rows[0][k]) for k in ("gc_count", "gc_ms")], [3, 12])
             self.assertNotIn("alloc_est_mib_s", rows[0])
 
@@ -42,14 +42,16 @@ class ReportTests(unittest.TestCase):
                 state["runs"].append(dict(config="vk", round=i, status="valid", out=str(d), dir=str(d)))
             self.assertEqual(analyze.validate_terrain(state), [])  # legacy batch
             state["real_terrain"] = True
-            self.assertEqual(analyze.validate_terrain(state), [("vk", 1), ("vk", 2), ("vk", 3)])
+            self.assertEqual(analyze.validate_terrain(state), [("vk", 2), ("vk", 3)])
             self.assertEqual(state["runs"][0]["measurements"]["fly_blocks"], 768)
 
-    def test_fixed_reference(self):
+    def test_fps_flags_use_full_sample(self):
         state = {"real_terrain": True, "runs": [
             dict(config="x", round=i, status="valid", out=".", measurements={"average_fps": fps})
-            for i, fps in enumerate([100, 140, 220, 200, 100])]}
-        self.assertEqual(analyze.validate_terrain(state), [("x", 2)])
+            for i, fps in enumerate([100, 100, 200, 200, 200, 40, 320])]}
+        self.assertEqual(analyze.validate_terrain(state), [])
+        self.assertEqual([r["measurements"].get("fps_outlier") for r in state["runs"]],
+                         [None] * 5 + ["low", "high"])
         self.assertEqual(analyze.validate_terrain(state), [])
 
     def test_permutations(self):
