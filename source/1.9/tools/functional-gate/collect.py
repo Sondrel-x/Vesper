@@ -1,0 +1,455 @@
+#!/usr/bin/env python3
+"""Collect the functional-gate evidence that Gate.ps1 evaluates. Default is a dry-run: no game is started.
+
+  py collect.py                 check jars, hashes, setups, paths and disk space, print the plan
+  py collect.py --fetch         the same, but first download missing (hash-checked) public files into the dev cache
+  py collect.py --run           play the nine steps (needs permission for this machine), one after another
+
+Every game step goes through tools/local-game/run_local.py: offline test user, copied world, own folder
+~/.cache/vesper-dev/local-game/gate-<step>, shared GPU lock, and only the process it started is ever stopped.
+Functional evidence only: no benchmark is run and no frame rate is recorded.
+"""
+import argparse
+import contextlib
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+
+HERE = Path(__file__).resolve().parent
+TOOLS = HERE.parent
+BASE = TOOLS.parent
+sys.path[:0] = [str(TOOLS / "local-game"), str(TOOLS / "bench-matrix")]
+import matrix      # noqa: E402  lineup, exclusion and world checks
+import run_local   # noqa: E402  the only launcher
+
+CACHE = run_local.CACHE
+LOCAL = CACHE / "local-game"
+WORLDS = LOCAL / "worlds"
+MARKER = ".vesper-gate"
+SHUTDOWN = 25                     # seconds of each step kept for setup and closing the game
+SPARE = 3 << 30                   # free space to leave on the drive
+GAME = re.compile(r"net\.minecraft|net\.fabricmc|knotclient|--gamedir|minecraft|launchwrapper|modlauncher", re.I)
+# Same start for every step. Clouds drift and the tutorial pops up, so both are off.
+FIRST_OPTIONS = 'renderClouds:"false"\ntutorialStep:none\nbobView:true\nshowSubtitles:false\n'
+
+
+class Refused(Exception):
+    pass
+
+
+# ---- plan ----
+def load_plan():
+    plan = json.loads((HERE / "configs-gate.json").read_text(encoding="utf-8"))
+    count = len(plan["providers"]) + 1
+    if plan["rounds"] != 1 or count * plan["timeoutSeconds"] >= 1500:
+        raise Refused("invalid gate budget")
+    return plan
+
+
+def steps(plan):
+    return [*plan["providers"], plan["restart"]]
+
+
+def lineup(name):
+    """The matrix config for one bench-matrix lineup name (None = Fabric API only)."""
+    return {"setup_file": f"lineups/{name}.json"} if name else {}
+
+
+def spec(step):
+    cfg = lineup(step.get("setup"))
+    base = matrix.lineup(cfg) or {"slugs": ["fabric-api"]}
+    return {**base, "name": folder(step)}, list(matrix.exclusions(cfg, base))
+
+
+def folder(step):
+    return "gate-" + step.get("reuse", step["name"])
+
+
+def props(step, plan):
+    source = next(s for s in plan["providers"] if s["name"] == step["reuse"]) if step.get("reuse") else step
+    out = {f"vesper.engine.{m}": "on" for m in source["on"]} or {"vesper.engine": "off"}
+    if step.get("setup") == "fps-boost-preset":
+        out["vesper.preset"] = "fps-boost"
+    out["vesper.bench.join.delay"] = "2000"
+    out["vesper.gate.shots"] = "" if step.get("reuse") else ",".join(plan["shots"])
+    if step["name"] == plan["restart"]["reuse"]:
+        out["vesper.gate.change"] = "true"
+    if step.get("forceFailure"):
+        out["vesper.gate.fail"] = step["forceFailure"]
+    return out
+
+
+# ---- safety ----
+def games(listing):
+    """Running games in 'pid<TAB>name<TAB>command line' lines. An unreadable command line counts as a game."""
+    found = []
+    for line in listing.splitlines():
+        pid, _, rest = line.partition("\t")
+        name, _, command = rest.partition("\t")
+        if pid.strip().isdigit() and (name.lower().startswith("minecraft") or not command.strip() or GAME.search(command)):
+            found.append(f"{name} (PID {pid.strip()})")
+    return found
+
+
+def refuse_if_playing(*_):
+    script = ("$ErrorActionPreference='Stop'; Get-CimInstance Win32_Process -Filter "
+              "\"Name='java.exe' or Name='javaw.exe' or Name='Minecraft.Windows.exe'\" | "
+              "ForEach-Object { \"$($_.ProcessId)`t$($_.Name)`t$($_.CommandLine)\" }")
+    try:
+        done = subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True, text=True,
+                              timeout=60, check=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise Refused(f"cannot check for running games: {exc}") from None
+    found = games(done.stdout)
+    if found:
+        raise Refused("a game is already running: " + ", ".join(found))
+
+
+def fresh_folder(name):
+    """Empty one of this tool's own sandboxes. Anything without the marker, or behind a link, is left alone."""
+    path = LOCAL / name
+    if path.exists():
+        if path.resolve() != LOCAL.resolve() / name or not (path / MARKER).is_file():
+            raise Refused(f"{path} was not made by the functional gate")
+        shutil.rmtree(path)
+    path.mkdir(parents=True)
+    (path / MARKER).write_text("functional gate sandbox\n", encoding="utf-8")
+    (path / "options.txt").write_text(FIRST_OPTIONS, encoding="utf-8")
+    return path
+
+
+def inside(path, parent):
+    return parent.resolve() in path.resolve().parents
+
+
+# ---- checks ----
+def sha256(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for block in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def size(path):
+    return sum(f.stat().st_size for f in Path(path).rglob("*") if f.is_file())
+
+
+def cached_only(missing):
+    """Stands in for run_local.get, so neither a check nor a timed step can download."""
+    def get(url, dest, digest=None, algo="sha512"):
+        dest = Path(dest)
+        if not dest.is_file() or not dest.stat().st_size:
+            missing.append(f"not in the dev cache: {dest.name}")
+        elif digest and hashlib.new(algo, dest.read_bytes()).hexdigest() != digest:
+            missing.append(f"wrong {algo}: {dest.name}")
+        return dest
+    return get
+
+
+def check_hud(hud):
+    if not hud.is_file():
+        return [f"no HUD jar at {hud} (build it with tools/build-hud.sh)"]
+    want = {f"vesper/engine/{p.stem}.class" for p in (BASE / "hud/src/vesper/engine").glob("*.java")
+            if not p.stem.endswith("Check")}
+    try:
+        with zipfile.ZipFile(hud) as jar:
+            lost = sorted(want - set(jar.namelist()))
+    except (OSError, zipfile.BadZipFile) as exc:
+        return [f"unreadable HUD jar: {exc}"]
+    return [f"HUD jar is not from this source, missing {', '.join(lost[:5])}"] if lost else []
+
+
+def javac(sources, out, classpath, *extra):
+    out.mkdir(parents=True, exist_ok=True)
+    done = subprocess.run(["javac", "-proc:none", "--release", "21", "-nowarn", "-encoding", "UTF-8", "-cp", classpath,
+                           *extra, "-d", str(out), *map(str, sources)], capture_output=True, text=True, timeout=180)
+    if done.returncode:
+        raise Refused("javac: " + done.stderr.strip()[:800])
+
+
+def build_driver(work):
+    """The in-game half of the collector: a test-only mod that exists only in the gate folders."""
+    cache = run_local.HUD_CACHE
+    classes = work / "driver"
+    javac(sorted((HERE / "driver").glob("Gate*.java")), classes,
+          os.pathsep.join([str(cache / "mapped.jar"), str(cache / "loader.jar"), str(cache / "libs" / "*")]))
+    path = work / "vesper-gate-driver.jar"
+    with zipfile.ZipFile(path, "w") as jar:
+        jar.writestr("fabric.mod.json", json.dumps({
+            "schemaVersion": 1, "id": "vesper_gate_driver", "version": "1.0.0", "environment": "client",
+            "mixins": ["gatedriver.mixins.json"]}))
+        jar.writestr("gatedriver.mixins.json", json.dumps({
+            "required": True, "package": "vesper.gatedriver.mixin", "compatibilityLevel": "JAVA_21",
+            "client": ["GateTick"], "injectors": {"defaultRequire": 1}}))
+        for item in classes.rglob("*.class"):
+            jar.write(item, item.relative_to(classes).as_posix())
+    return path
+
+
+def probe_conflict(step, work):
+    """Both lineups in one throwaway profile, judged by the launcher's own pre-launch check."""
+    vendor = str(CACHE / "vendor" / "*")
+    classes = work / "probe"
+    javac([HERE / "driver" / "ConflictProbe.java"], classes, vendor, "-sourcepath", str(BASE / "src"))
+    # Without the exclusions: they exist to keep these two lineups apart.
+    jars = [str(jar) for name in step["setup"] for jar in run_local.mods(matrix.lineup(lineup(name)), [])]
+    done = subprocess.run([run_local.java25(), "-Djava.awt.headless=true", "-cp", os.pathsep.join([str(classes), vendor]),
+                           "ConflictProbe", str(work / "conflict-profile"), "25", *jars],
+                          capture_output=True, text=True, timeout=60)
+    refused = re.search(r"^REFUSED (\S+)\s*$", done.stdout, re.M)
+    return {"booted": False, "cleanExit": done.returncode == 0, "exitCode": done.returncode, "crashReports": 0,
+            "refusal": refused.group(1) if refused else None}, done.stdout + done.stderr
+
+
+def preflight(plan, world, hud, work):
+    """Everything that can be checked without the game. Returns (problems, driver jar, notes)."""
+    problems, notes, driver = [], [], None
+    missing = []
+    run_local.get = cached_only(missing)
+    if (LOCAL / "NO-BENCHMARKS").exists():
+        problems.append(f"{LOCAL / 'NO-BENCHMARKS'} marks this machine as not allowed to start the game")
+    try:
+        notes.append(f"game Java: {run_local.java25()}")
+    except SystemExit as exc:
+        problems.append(str(exc))
+    for tool in ("java", "javac", "powershell"):
+        if not shutil.which(tool):
+            problems.append(f"{tool} is not on PATH")
+    try:
+        notes.append(f"game libraries: {len(run_local.classpath()[0])}")
+    except (OSError, ValueError, KeyError, StopIteration) as exc:
+        missing.append(f"game or loader metadata: {exc}")
+    needed = 0
+    world_size = size(world) if world.is_dir() else 0
+    for step in steps(plan):
+        if step.get("refusal"):
+            for name in step["setup"]:
+                run_local.mods(matrix.lineup(lineup(name)), [])
+            continue
+        setup, exclude = spec(step)
+        problems += matrix.renderer_errors(lineup(step.get("setup")))
+        jars = run_local.mods(setup, exclude)
+        notes.append(f"{step['name']}: {len(jars)} mods")
+        if not step.get("reuse"):
+            needed += 2 * world_size + sum(j.stat().st_size for j in jars if j.is_file())
+    problems += dict.fromkeys(missing)
+    problems += check_hud(hud)
+    if not inside(world, WORLDS):
+        problems.append(f"world must be a benchmark template inside {WORLDS}")
+    else:
+        try:
+            matrix.require_terrain(world)
+        except SystemExit as exc:
+            problems.append(str(exc))
+    for step in steps(plan):
+        path = LOCAL / folder(step)
+        if path.exists() and not (path / MARKER).is_file():
+            problems.append(f"{path} was not made by the functional gate")
+    free = shutil.disk_usage(CACHE).free if CACHE.is_dir() else 0
+    notes.append(f"disk: {needed / 2**30:.1f} GB needed, {free / 2**30:.1f} GB free, {SPARE / 2**30:.0f} GB kept spare")
+    if free < needed + SPARE:
+        problems.append("not enough free disk space")
+    try:
+        driver = build_driver(work)
+        notes.append("in-game driver compiles")
+    except (Refused, OSError, subprocess.SubprocessError) as exc:
+        problems.append(f"in-game driver: {exc}")
+    if not missing:
+        try:
+            step = next(s for s in plan["providers"] if s.get("refusal"))
+            record, _ = probe_conflict(step, work)
+            notes.append(f"launcher answer to Sodium + VulkanMod: {record['refusal'] or 'not refused'}")
+            if record["refusal"] != step["refusal"]:
+                problems.append("the launcher check did not refuse Sodium + VulkanMod")
+        except (Refused, SystemExit, OSError, subprocess.SubprocessError) as exc:
+            problems.append(f"launcher check: {exc}")
+    try:
+        refuse_if_playing()
+        notes.append("no other game is running")
+    except Refused as exc:
+        problems.append(str(exc))
+    return problems, driver, notes
+
+
+def describe(plan):
+    for number, step in enumerate(steps(plan), 1):
+        if step.get("refusal"):
+            print(f"  {number}. {step['name']}: {' + '.join(step['setup'])}, launcher check only, "
+                  f"expects {step['refusal']}")
+            continue
+        flags = " ".join(f"-D{k}={v}" for k, v in props(step, plan).items())
+        print(f"  {number}. {step['name']}: {step.get('setup', 'Fabric API only')} in {LOCAL / folder(step)}"
+              f"{' (kept from ' + step['reuse'] + ')' if step.get('reuse') else ''}\n     {flags}")
+
+
+# ---- one step ----
+class Tee:
+    def __init__(self, *streams):
+        self.streams = streams
+
+    def write(self, text):
+        for stream in self.streams:
+            stream.write(text)
+        return len(text)
+
+    def flush(self):
+        for stream in self.streams:
+            stream.flush()
+
+
+def read_json(path, since):
+    try:
+        if path.stat().st_mtime >= since:
+            value = json.loads(path.read_text(encoding="utf-8"))
+            return value if isinstance(value, dict) else {}
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def keep(source, target, since):
+    """Copy only what this step wrote, never a file left by an earlier one."""
+    if source.is_file() and source.stat().st_mtime >= since:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+        return True
+    return False
+
+
+def play(step, plan, out, world, hud, driver):
+    run = LOCAL / folder(step)
+    if not step.get("reuse"):
+        fresh_folder(folder(step))
+    elif not (run / MARKER).is_file():
+        raise Refused(f"{run} is missing, the restart needs the folder of {step['reuse']}")
+    setup, exclude = spec(step)
+    setup_file = out / "setup.json"
+    setup_file.write_text(json.dumps(setup, indent=1), encoding="utf-8")
+    argv = ["run_local.py", "--setup-file", str(setup_file), "--world", str(world), "--hud", str(hud),
+            "--mod-jar", str(driver), "--label", "gate-" + step["name"], "--lock-wait", "5",
+            "--seconds", str(plan["timeoutSeconds"] - SHUTDOWN), "--freeze", "60"]
+    for slug in exclude:
+        argv += ["--exclude", slug]
+    for key, value in props(step, plan).items():
+        argv += ["--prop", f"{key}={value}"]
+    started = time.time() - 1            # file times can be slightly coarser than the clock
+    clock = time.monotonic()
+    before = sys.argv
+    with (out / "runner.log").open("w", encoding="utf-8") as log, contextlib.redirect_stdout(Tee(sys.stdout, log)):
+        sys.argv = argv
+        try:
+            run_local.main()
+        except SystemExit as exc:
+            print("Runner stopped:", exc)
+        finally:
+            sys.argv = before
+    elapsed = time.monotonic() - clock
+    ended = re.search(r"^Status .*, exit code (-?\d+) after", (out / "runner.log").read_text(encoding="utf-8"), re.M)
+    state = read_json(run / "vesper-gate.json", started)
+    keep(run / "logs/latest.log", out / "latest.log", started)
+    keep(run / "vesper-engine.json", out / "vesper-engine.json", started)
+    crashes = [f for f in [*run.glob("crash-reports/*.txt"), *run.glob("hs_err_pid*.log")]
+               if keep(f, out / "crash-reports" / f.name, started)]
+    for shot in ([] if step.get("reuse") else plan["shots"]):
+        keep(run / "screenshots" / f"gate-{shot}.png", out / f"{shot}.png", started)
+    profile = (read_json(run / "vesper-engine.json", started).get("environment") or {}).get("profile")
+    record = {"booted": state.get("joined") is True, "exitCode": int(ended.group(1)) if ended else None,
+              "crashReports": len(crashes), "worldReady": state.get("worldReady") is True,
+              "savedSettings": state.get("savedSettings"), "savedProfile": profile,
+              "loadedSettings": state.get("loadedSettings"), "loadedProfile": profile,
+              "origin": state.get("origin"), "problem": state.get("problem"),
+              "withinTime": elapsed <= plan["timeoutSeconds"]}
+    return record
+
+
+def collect(plan, out, world, hud, driver, work):
+    # run_local calls this right before it starts the game. Refuse instead of waiting for another one to end.
+    run_local.ensure_no_test_instance = refuse_if_playing
+    done, trouble = {}, []
+    for step in steps(plan):
+        name = step["name"]
+        target = out / name
+        target.mkdir()
+        print(f"\n== {name}")
+        if step.get("refusal"):
+            probe = work / "step"
+            probe.mkdir()
+            record, log = probe_conflict(step, probe)
+            (target / "latest.log").write_text(log, encoding="utf-8")
+        else:
+            if step.get("reuse") and not done.get(step["reuse"], {}).get("savedSettings"):
+                trouble.append(f"{name}: skipped, {step['reuse']} saved no settings")
+                continue
+            refuse_if_playing()
+            record = play(step, plan, target, world, hud, driver)
+            if record["problem"] or not record["booted"] or record["exitCode"] != 0:
+                trouble.append(f"{name}: {record['problem'] or 'did not join and close cleanly, see runner.log'}")
+            elif record["origin"] != done.get("vanilla", record).get("origin"):
+                trouble.append(f"{name}: camera position differs from vanilla, its images are not comparable")
+        (target / "run.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
+        done[name] = record
+        if record.get("withinTime") is False:
+            trouble.append(f"{name}: took longer than {plan['timeoutSeconds']} s, stopped here")
+            break
+    return trouble
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--run", action="store_true", help="start the game for real; without it nothing is launched")
+    ap.add_argument("--fetch", action="store_true", help="download missing public files into the dev cache first")
+    ap.add_argument("--world", type=Path, default=WORLDS / "seed-8675309")
+    ap.add_argument("--hud", type=Path, default=BASE / "build" / "vesper-hud.jar")
+    ap.add_argument("--out", type=Path, help="new evidence folder (default: dev cache, functional-gate/<time>)")
+    a = ap.parse_args()
+    out = a.out or CACHE / "functional-gate" / time.strftime("%Y%m%d-%H%M%S")
+    try:
+        plan = load_plan()
+        if out.exists():
+            raise Refused(f"evidence folder already exists: {out}")
+        if a.fetch:
+            run_local.classpath()
+            for step in steps(plan):
+                for name in step["setup"] if step.get("refusal") else [step.get("setup")]:
+                    run_local.mods(matrix.lineup(lineup(name)) or {"slugs": ["fabric-api"]}, [])
+        with tempfile.TemporaryDirectory(prefix="vesper-gate-") as tmp:
+            work = Path(tmp)
+            problems, driver, notes = preflight(plan, a.world, a.hud, work)
+            print(f"Plan: {len(steps(plan))} steps, one round, at most {plan['timeoutSeconds']} s each, evidence in {out}")
+            describe(plan)
+            print("Checks:")
+            for note in notes:
+                print("  ok  ", note)
+            for problem in problems:
+                print("  STOP", problem)
+            if problems:
+                print("Not ready. No game was started.")
+                return 1
+            if not a.run:
+                print("Ready. Dry-run only, no game was started.")
+                return 0
+            out.mkdir(parents=True)
+            head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=HERE, capture_output=True, text=True).stdout.strip()
+            (out / "manifest.json").write_text(json.dumps(
+                {"commit": head, "hud": sha256(a.hud), "world": a.world.name, "checks": notes}, indent=1), encoding="utf-8")
+            trouble = collect(plan, out, a.world, a.hud, driver, work)
+    except (Refused, SystemExit) as exc:
+        print("Refused:", exc)
+        return 1
+    for line in trouble:
+        print("INCOMPLETE", line)
+    print(f"\nEvidence: {out}\nEvaluate: powershell -File \"{HERE / 'Gate.ps1'}\" \"{out}\"")
+    return 1 if trouble else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
