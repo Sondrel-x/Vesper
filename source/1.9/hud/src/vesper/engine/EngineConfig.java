@@ -118,6 +118,7 @@ public final class EngineConfig{
             if(eq<0){ignored.add("line "+n+": no '=' ("+shorten(line)+")");continue;}
             String key=line.substring(0,eq).strip().toLowerCase(Locale.ROOT);
             String value=line.substring(eq+1).strip().toLowerCase(Locale.ROOT);
+            if(key.startsWith("video."))continue; // choices kept by settings.VideoStore, not engine switches
             if(!keys.contains(key)){ignored.add("line "+n+": unknown key "+shorten(key));continue;}
             Set<String> allowed=SETTINGS.getOrDefault(key,VALUES);
             if(!allowed.contains(value)){

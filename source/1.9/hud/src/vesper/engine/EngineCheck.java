@@ -21,6 +21,17 @@ public final class EngineCheck{
             // The live OptionsMixin gate requires Fabric. Test the disabled decision offline.
             check(!plugin.applies(prefix+"OptionsMixin",Map.of()));
         }finally{System.clearProperty(key);}
+        // Settings screen: modules this backend cannot run are explained; the others stay switchable.
+        java.util.function.Function<String,Optional<String>> none=id->Optional.empty();
+        check(Modules.refusal(video,id->false,none)==null&&Modules.refusal(video,"vulkanmod"::equals,none)==null);
+        Module hiz=Modules.module(VesperHizCull.ID).orElseThrow(), stack=Modules.module("renderstack").orElseThrow();
+        check(Modules.refusal(hiz,id->false,none)==null);
+        check(Modules.refusal(hiz,"vulkanmod"::equals,none).equals("conflicts with vulkanmod"));
+        check(Modules.refusal(stack,id->false,none).equals("requires Sodium"));
+        check(Modules.refusal(stack,"sodium"::equals,id->Optional.of("0.9.0")).equals("unsupported Sodium 0.9.0"));
+        // Stored video choices share the file with the switches and are not reported as unknown keys.
+        var shared=EngineConfig.parse(null,List.of("video.backend=vulkanmod","video.ao=off","videosettings=on"),List.of(video.id()));
+        check(shared.ignored.isEmpty()&&shared.values.equals(Map.of(video.id(),"on")));
     }
     public static void main(String[] args) throws java.io.IOException {
         Module m=new Module("particles","Particles",Set.of("particle_core"),true,Optional.empty());

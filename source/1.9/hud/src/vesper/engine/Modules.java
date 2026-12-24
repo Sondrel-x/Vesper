@@ -79,6 +79,20 @@ public final class Modules{
         }
         return Environment.adapt(m.id(),result,Environment::installedVersion);
     }
+    /** Settings screen: why this module cannot run in this environment even when switched on, or null if it can. */
+    public static String refusal(Module m){
+        try{
+            return refusal(m,id->FabricLoader.getInstance().isModLoaded(id),Environment::installedVersion);
+        }catch(RuntimeException|LinkageError e){return null;}
+    }
+    static String refusal(Module m,Predicate<String> loaded,java.util.function.Function<String,Optional<String>> versionOf){
+        // Every module on, so a module that only waits for another one is not reported as impossible.
+        List<String> keys=new ArrayList<>(List.of(EngineConfig.MASTER));
+        for(Module other:ALL)keys.add(other.id());
+        State s=state(m,loaded,EngineConfig.parse(null,keys.stream().map(k->k+"=on").toList(),keys));
+        s=Environment.adapt(m.id(),s,versionOf);
+        return s.on()?null:s.reason();
+    }
     static State state(Module m,Predicate<String> loaded){return state(m,loaded,EngineConfig.current());}
     static State state(Module m,Predicate<String> loaded,EngineConfig config){
         var master=config.choice(EngineConfig.MASTER);
