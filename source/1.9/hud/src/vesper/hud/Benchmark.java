@@ -53,6 +53,16 @@ public final class Benchmark{
     private static int count;
     private static List<GarbageCollectorMXBean> collectors;
     public static boolean running(){return owner!=null;}
+    private static final String FIXTURE=System.getProperty("vesper.bench.fixture","");
+    private static final boolean COMBAT=FIXTURE.equals("combat");
+    private static int bursts,switches;
+    private static boolean fixtureClient(class_310 mc){
+        var entry=mc.method_1558();
+        String address=System.getProperty("vesper.bench.loopback","");
+        return (COMBAT||FIXTURE.equals("multiplayer"))&&AUTO>=0&&TEST_SAVE==null
+            &&"VesperLocalTest".equals(mc.method_1548().method_1676())&&entry!=null
+            &&address.matches("127[.]0[.]0[.]1:[0-9]{1,5}")&&address.equals(entry.field_3761);
+    }
     private static boolean local(class_310 mc){
         return mc.method_1496()&&!mc.method_1576().method_3860(); // Exclude worlds open to LAN.
     }
@@ -123,7 +133,8 @@ public final class Benchmark{
         if(TEST_SAVE!=null&&(!prepared||tester!=p||!creative(mc)||water(p)))return;
         startedWet=water(p);pending=false;owner=new WeakReference<>(p);
         spin="spin".equals(System.getProperty("vesper.bench.path"))&&local(mc);
-        menus="menus".equals(System.getProperty("vesper.bench.path"))&&local(mc);
+        menus=COMBAT?fixtureClient(mc):"menus".equals(System.getProperty("vesper.bench.path"))&&local(mc);
+        bursts=switches=0;
         fly="fly".equals(System.getProperty("vesper.bench.path"))&&local(mc);
         if(fly){flyX=p.method_23317();flyY=Math.max(p.method_23318()+24,150);flyZ=p.method_23321();flyDist=0;flyLast=System.nanoTime();flyHeld=0;p.method_31549().field_7479=true;}
         scene=local(mc)?BenchStats.scene(System.getProperty("vesper.bench.scene","")):"";
@@ -152,6 +163,16 @@ public final class Benchmark{
     public static void frame(){
         if(!running()&&!pending)return;
         var mc=Hud.game();var p=mc.field_1724;long now=System.nanoTime();
+        if(!FIXTURE.isEmpty()){
+            if(tester==null&&p==null)return;
+            if(!fixtureClient(mc)||p==null||!p.method_5805()||(tester!=null&&tester!=p)){
+                reject(mc,"lost isolated fixture");return;
+            }
+            if(tester==null&&!creative(mc))return;
+            tester=p;
+            if(!creative(mc)||water(p)){reject(mc,"unsafe fixture player");return;}
+            mc.field_1690.field_1842=false;
+        }
         if(TEST_SAVE!=null){
             if(tester==null){
                 if(p==null)return;
@@ -184,8 +205,8 @@ public final class Benchmark{
         }
         if(menus&&inventory instanceof class_490&&mc.field_1755 instanceof class_481)
             inventory=mc.field_1755; // deferred switch on the next tick
-        if(TEST_SAVE!=null&&menus&&mc.field_1755!=inventory){reject(mc,"unexpected menu screen");return;}
-        if(p==null||p!=owner.get()||((spin||menus||fly||!scene.isEmpty())&&!local(mc))||(menus&&mc.field_1755!=inventory)){cancel();return;}
+        if((TEST_SAVE!=null||COMBAT)&&menus&&mc.field_1755!=inventory){reject(mc,"unexpected menu screen");return;}
+        if(p==null||p!=owner.get()||((spin||menus||fly||!scene.isEmpty())&&!local(mc)&&!fixtureClient(mc))||(menus&&mc.field_1755!=inventory)){cancel();return;}
         long elapsed=now-started;
         if(spin){p.method_36456(yaw+(float)(elapsed*18.0/SECOND));p.method_36457(0);}
         if(fly){
@@ -213,6 +234,7 @@ public final class Benchmark{
         if(elapsed<WARMUP)return;
         if(!measuring){
             synchronized(Benchmark.class){traversalNs=traversalSamples=0;windowStart=now;}
+            if(!FIXTURE.isEmpty())System.out.println("Vesper fixture measuring");
             measuring=true;sampleStart=last=now;gcCount=gcMs=0;
             for(var bean:collectors){gcCount-=Math.max(0,bean.getCollectionCount());gcMs-=Math.max(0,bean.getCollectionTime());}
             if(f3)previousF3=mc.field_61504.method_72776();
@@ -225,11 +247,23 @@ public final class Benchmark{
         Runtime rt=Runtime.getRuntime();long heap=rt.totalMemory()-rt.freeMemory();
         heapSum+=heap;heapMax=Math.max(heapMax,heap);
         long elapsedSample=now-sampleStart;
+        if(COMBAT){
+            if(bursts<90&&elapsedSample>=bursts*SECOND/2){
+                for(int i=0;i<48;i++){
+                    double angle=i*Math.PI/24;
+                    mc.field_1713.method_3056(class_2398.field_11207,3*Math.cos(angle),-58+Math.sin(angle),4+bursts%5,0,0,0);
+                }
+                bursts++;
+            }
+            if(inventory==null&&elapsedSample>=(3+4*switches)*SECOND){
+                p.method_31548().method_61496(++switches%3);
+            }
+        }
         if(menus){
             // Include the whole interval even when a freeze crosses the window boundary.
             long dt=frames[count-1];
             if(now-transition-dt<SECOND/2)peak=Math.max(peak,dt);
-            if(elapsedSample>=LENGTH||now-transition>=2*SECOND&&LENGTH-elapsedSample>=SECOND/2){
+            if(elapsedSample>=LENGTH||(COMBAT?elapsedSample>=(opens.size()+closes.size()+1)*2*SECOND:now-transition>=2*SECOND)&&LENGTH-elapsedSample>=SECOND/2){
                 (inventory!=null?opens:closes).add(peak);
                 if(elapsedSample<LENGTH)toggle(mc,now);
             }
@@ -267,6 +301,10 @@ public final class Benchmark{
     private static String flag(String key){return System.getProperty("vesper.render"+key,"default");}
     private static String stat(String cls)throws ReflectiveOperationException{return String.valueOf(Class.forName(cls).getMethod("stats").invoke(null));}
     private static void finish(){
+        if(COMBAT&&(switches!=11||bursts!=90||opens.size()!=12||closes.size()!=11)){
+            reject(Hud.game(),"incomplete combat schedule");return;
+        }
+        if(!FIXTURE.isEmpty())System.out.println("Vesper fixture complete");
         for(var bean:collectors){gcCount+=Math.max(0,bean.getCollectionCount());gcMs+=Math.max(0,bean.getCollectionTime());}
         stop();
         if(Boolean.getBoolean("vesper.bench.timer")){

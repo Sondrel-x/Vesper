@@ -49,6 +49,10 @@ COMMON = {"vesper.bench.auto": "25", "vesper.bench.length": "45", "vesper.bench.
           "vesper.render.startup": "on"}
 EXTRA = ("options.txt", "benchmark-scene.json", "vesper-startup.json", "vesper-render-gui.json", "vesper-render.json", "vesper-engine.json")
 
+sys.path.insert(0, str(RUNNER.parent))
+import fixture
+
+
 def runner_flags():
     try:
         return subprocess.run([sys.executable, str(RUNNER), "--help"], capture_output=True, text=True, timeout=60).stdout
@@ -245,7 +249,9 @@ def archive_shot(run_dir, out, label, since):
 
 def command(cfg, world, hud, seconds, label, flags):
     cmd = [sys.executable, str(RUNNER), "--setup", cfg.get("setup", "vanilla"), "--label", label, "--seconds", str(seconds)]
-    if world: cmd += ["--world", str(world)]
+    if cfg.get("requires_driver"):
+        cmd += ["--fixture", cfg["requires_driver"]]
+    elif world: cmd += ["--world", str(world)]
     if cfg.get("setup_file"):
         if "--setup-file" not in flags: return None
         cmd += ["--setup-file", str((HERE / cfg["setup_file"]).resolve())]
@@ -422,6 +428,8 @@ def apply_expectations(configs, expectations):
 def validate_config(cfg):
     """Problems with the config itself (checked before any run): every forced-on module must be declared as required on
     or as an allowed refusal, and an on-arm must require at least one module, so a disabled engine cannot pass."""
+    if fixture.DRIVERS.get(cfg.get("scenario")) != cfg.get("requires_driver"):
+        return ["scenario driver mismatch"]
     errors = renderer_errors(cfg)
     if errors or cfg.get("no_hud"): return errors
     toggled = toggled_modules(cfg)
@@ -572,15 +580,24 @@ def main():
     if args.seed is not None and "start_offset" not in state and not state["runs"] and "order_seed" not in state:
         state["order_seed"] = args.seed
     drivers = sorted({c["requires_driver"] for c in configs if c.get("requires_driver")})
-    if not args.dry_run and drivers:
-        sys.exit("Plan only. Missing scenario drivers: " + ", ".join(drivers))
+    for cfg in configs:
+        if cfg.get("requires_driver"):
+            cfg["driver_signature"] = fixture.signature(cfg["requires_driver"])
+            cfg["scope"] = fixture.SCOPE
+    if drivers and not args.dry_run:
+        import hashlib
+        args.world = "dedicated-flat-2201223"
+        jar = fixture.server_jar()
+        digest = hashlib.sha256(jar.read_bytes()).hexdigest()
+        for cfg in configs:
+            cfg["server_sha256"] = digest
     if not args.dry_run and len({c.get("scenario") for c in configs}) > 1:
         sys.exit("Select one --scenario per world template and batch.")
-    if spec.get("real_terrain") and not args.dry_run:
+    if spec.get("real_terrain") and not drivers and not args.dry_run:
         require_terrain(args.world)
     if args.dry_run:
         print(f"{len(configs) * args.rounds} planned runs ({args.rounds} rounds)")
-        if drivers: print("Plan only. Missing scenario drivers:", *drivers)
+        if drivers: print(fixture.SCOPE, *drivers)
         for rnd in range(1, args.rounds + 1):
             for cfg in round_order(configs, rnd, state):
                 print(cfg["name"], cfg.get("setup_file") or cfg.get("setup", ""), rnd, "shot", wants_shot(cfg))

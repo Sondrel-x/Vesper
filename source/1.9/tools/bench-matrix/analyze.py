@@ -383,6 +383,10 @@ def main():
     print("| " + " | ".join(cols) + " |"); print("|" + "---|" * len(cols))
     forced = a.baseline if a.baseline in summ else ""
     report = {"baseline": forced or "per-config", "configs": {}}
+    scopes = sorted({c["scope"] for c in cfgs.values() if c.get("scope")})
+    if scopes:
+        report["scope"] = ", ".join(scopes)
+        print(report["scope"])
     for name in names:
         s = summ.get(name)
         if not s:

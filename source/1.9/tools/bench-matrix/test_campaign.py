@@ -28,9 +28,76 @@ class Campaign(unittest.TestCase):
                 self.assertEqual(output.call_args_list[0].args[0], f"45 planned runs (5 rounds)")
                 run.assert_not_called()
 
-    def test_missing_drivers_stop_before_runner(self):
-        for scene in ("multiplayer", "combat-hud"):
-            with patch("sys.argv", ["matrix", "--world", "offline", "--scenario", scene]), \
-                    patch.object(matrix, "run_one") as run, self.assertRaisesRegex(SystemExit, "Missing scenario drivers"):
-                matrix.main()
-            run.assert_not_called()
+    def test_dedicated_commands(self):
+        spec = json.loads((matrix.HERE / "configs.json").read_text())
+        for arm in spec["configs"]:
+            driver = arm.get("requires_driver")
+            if not driver:
+                continue
+            cmd = matrix.command(arm, "unused", None, 180, "fixture", "--setup-file")
+            self.assertNotIn("--world", cmd)
+            self.assertEqual(cmd[cmd.index("--fixture")+1], driver)
+            if driver == "combat":
+                self.assertIn("vesper.engine.latencyprobe=on", cmd)
+                self.assertIn("latencyprobe", arm["expect_on"])
+                self.assertIn("vesper.bench.path=menus", cmd)
+            self.assertTrue(matrix.validate_config(dict(arm, requires_driver="unknown")))
+
+    def test_signature(self):
+        f = matrix.fixture
+        self.assertIn("server-ip=127.0.0.1", f.properties(12345))
+        self.assertIn("force-gamemode=true", f.properties(12345))
+        original = f.signature("combat")
+        self.assertEqual(original, f.signature("combat"))
+        self.assertNotEqual(original, f.signature("multiplayer"))
+        with patch.object(f, "properties", return_value="changed seed"):
+            self.assertNotEqual(original, f.signature("combat"))
+
+    def test_script(self):
+        from unittest.mock import Mock
+        f = matrix.fixture
+        server = Mock()
+        server.poll.return_value = None
+        log = Mock()
+        log.read_text.return_value = f.PLAYER + " joined the game"
+        scene = f.Fixture("multiplayer", server, log)
+        with patch.object(f.time, "monotonic", return_value=0) as clock:
+            scene.tick("Vesper fixture measuring")
+            self.assertEqual(server.stdin.write.call_count, 1)
+            for t in range(5, 45, 5):
+                clock.return_value = t
+                scene.tick("")
+                self.assertIn(f" {t*32} -60 ".encode(), server.stdin.write.call_args.args[0])
+        with self.assertRaises(RuntimeError):
+            scene.verify("Vesper fixture complete")
+        log.read_text.return_value += "Summoned new Husk\n" * 189
+        scene.verify("Vesper fixture complete")
+
+    def test_startup_timeout_reaps_server(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import MagicMock
+        f = matrix.fixture
+        server = MagicMock()
+        server.poll.return_value = None
+        with tempfile.TemporaryDirectory() as root, patch.object(f, "server_jar", return_value="fake.jar"), \
+                patch.object(f.socket, "socket") as sock, patch.object(f.subprocess, "Popen", return_value=server), \
+                patch.object(f.time, "monotonic", side_effect=[0, 121]):
+            sock.return_value.__enter__.return_value.getsockname.return_value = (f.HOST, 12345)
+            with self.assertRaises(TimeoutError):
+                with f.dedicated("combat", Path(root), "java"):
+                    self.fail("unready server")
+            server.terminate.assert_called_once()
+            server.stdin.close.assert_called_once()
+
+    def test_stuck_child(self):
+        from unittest.mock import Mock
+        f = matrix.fixture
+        child = Mock()
+        child.poll.return_value = None
+        child.wait.side_effect = [f.subprocess.TimeoutExpired("client", 10), 0]
+        f.close_child(child)
+        child.kill.assert_called_once()
+        child.poll.return_value = 0
+        f.close_child(child)
+        child.terminate.assert_called_once()

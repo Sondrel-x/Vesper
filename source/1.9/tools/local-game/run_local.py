@@ -457,7 +457,10 @@ def main():
             argv.append(sys.argv[i + 1]); i += 1
     ap.add_argument("--option", action="append", default=[], metavar="KEY=VALUE",
                     help="override a fixed test options.txt setting for this run")
+    ap.add_argument("--fixture", choices=("combat", "multiplayer"))
     a = ap.parse_args(argv)
+    if a.fixture and (a.world or a.make_world is not None or a.no_hud or a.quickplay or a.cpu_scene):
+        ap.error("dedicated fixture requires isolated HUD client without save arguments")
     a.overrides = {}
     for option in a.option:
         key, _, value = option.partition("=")
@@ -469,7 +472,7 @@ def main():
     if a.cpu_scene and a.make_world is None and (
             a.no_hud or not a.world or not (Path(a.world) / "vesper-normal-world-rd32").is_file()):
         ap.error("--cpu-scene requires HUD and a template made with --cpu-scene --make-world SEED")
-    if not a.world and a.make_world is None and any(x.startswith("vesper.bench.auto=") for x in a.prop):
+    if not a.fixture and not a.world and a.make_world is None and any(x.startswith("vesper.bench.auto=") for x in a.prop):
         ap.error("vesper.bench.auto requires --world or --make-world for isolated creative setup")
 
     spec = SETUPS[a.setup]
@@ -625,26 +628,30 @@ def _run_locked(a, spec, exclude):
     print(f"Running {a.setup} ({len(list((run / 'mods').glob('*.jar')))} mods) in {run}", flush=True)
     status = "unknown"
     ensure_no_test_instance()
-    with sample_game(a):
+    import fixture
+    with fixture.dedicated(a.fixture, run, cmd[0]) as server, sample_game(a):
+        if server:
+            cmd.insert(1, f"-Dvesper.bench.loopback={server.address}")
+            cmd.insert(1, f"-Dvesper.bench.fixture={a.fixture}")
+            cmd += ["--quickPlayMultiplayer", server.address]
         log = open(run / "local-run.log", "w", encoding="utf-8", errors="replace")
         child = subprocess.Popen(cmd, cwd=run, stdout=log, stderr=subprocess.STDOUT)
         start = time.time(); grew = start; size = 0
         try:
             while child.poll() is None:
-                time.sleep(1)
+                time.sleep(.2 if server else 1)
+                if server:
+                    server.tick((run / "local-run.log").read_text(encoding="utf8", errors="replace"))
                 now = time.time()
                 cur = (run / "local-run.log").stat().st_size
                 if cur != size: size, grew = cur, now
                 if now - start >= a.seconds: status = "timeout"; break
                 if now - grew >= a.freeze: status = "frozen"; break
         finally:
-            if child.poll() is None:  # only the child this runner started
-                child.terminate()
-                try: child.wait(20)
-                except subprocess.TimeoutExpired:
-                    subprocess.run(["taskkill", "/PID", str(child.pid), "/T", "/F"], capture_output=True)
-                    child.wait(20)
+            fixture.close_child(child)
             log.close()
+        if server:
+            server.verify((run / "local-run.log").read_text(encoding="utf8", errors="replace"))
         if status == "unknown": status = "exited" if child.returncode == 0 else f"failed (exit {child.returncode})"
         if test_javas() and child.poll() is None: raise SystemExit("own test instance did not exit")
     print(f"Status {status}, exit code {child.returncode} after {time.time() - start:.0f} s; no test instance left running")
