@@ -9,6 +9,7 @@ import vesper.engine.vulkan.SharedImages;
 import vesper.engine.vulkan.SharedPresenter;
 import vesper.engine.vulkan.SharedRing;
 import vesper.engine.vulkan.SharedStructs;
+import vesper.engine.vulkan.SharedSync;
 
 /**
  * vkterrain's output in the game's window, without a driver: struct offsets, which semaphore each image waits for, who
@@ -23,6 +24,7 @@ final class VkTerrainOutputCheck{
         check(SharedStructs.problem()==null,"struct offsets: "+SharedStructs.problem());
         ring();
         soak();
+        refusedSync();
         handles();
         gpu();
         modes();
@@ -97,6 +99,70 @@ final class VkTerrainOutputCheck{
         }
         try{vulkan.join();}catch(InterruptedException e){Thread.currentThread().interrupt();}
         check(problem.get()==null&&taken>0,"ring under contention: "+problem.get()+", taken "+taken);
+    }
+
+    /** A driver that records calls and refuses the chosen one with an error, as OpenGL does: no exception, only a flag. */
+    private static final class FakeSync implements SharedSync.Driver{
+        final StringBuilder calls=new StringBuilder();
+        String refuse="";
+        int pending;
+        private void call(String name){
+            calls.append(name).append(' ');
+            if(name.startsWith(refuse)&&!refuse.isEmpty())pending=0x502;
+        }
+        @Override public void signalReleased(int slot){call("signal"+slot);}
+        @Override public void waitReady(int slot){call("wait"+slot);}
+        @Override public void flush(){call("flush");}
+        @Override public int error(){int e=pending;pending=0;return e;}
+    }
+    private static int draw(SharedRing r){
+        int s=r.beginWrite();
+        r.takeWait(s);
+        r.publish(s);
+        return s;
+    }
+    private static boolean refused(SharedSync sync,SharedRing r){
+        try{sync.advance(r);return false;}catch(IllegalStateException e){return e.getMessage().contains("0x502");}
+    }
+
+    /** A semaphore operation the driver refuses must neither give an image back to Vulkan nor let one be shown. */
+    private static void refusedSync(){
+        SharedRing r=new SharedRing();
+        FakeSync gl=new FakeSync();
+        SharedSync sync=new SharedSync(gl);
+        sync.advance(r);
+        check(sync.shown()==-1&&gl.calls.isEmpty(),"no new frame, no driver call");
+        int a=draw(r);
+        gl.pending=0x500;
+        sync.advance(r);
+        check(sync.shown()==a,"an error from before is not ours");
+        int b=draw(r);
+        gl.calls.setLength(0);
+        sync.advance(r);
+        check(sync.shown()==b&&gl.calls.toString().equals("signal"+a+" wait"+b+" flush "),"signal, wait, flush: "+gl.calls);
+        int back=r.beginWrite();
+        check(back==a&&r.takeWait(back)==SharedRing.Wait.RELEASED,"then the old image is given back");
+
+        for(String step:new String[]{"signal","wait","flush"}){
+            SharedRing ring=new SharedRing();
+            FakeSync driver=new FakeSync();
+            SharedSync s=new SharedSync(driver);
+            draw(ring);
+            s.advance(ring);
+            draw(ring);
+            driver.refuse=step;
+            check(refused(s,ring)&&s.shown()==-1,"later "+step+" refused: reported, nothing to show");
+            check(!step.equals("signal")||!driver.calls.toString().endsWith("flush "),"stops at a refused signal");
+            // Only the never-used third image is left; the old one must not come back to wait for a missing signal.
+            int free=ring.beginWrite();
+            check(free>=0&&ring.takeWait(free)==SharedRing.Wait.NONE&&ring.beginWrite()==-1,"later "+step+" refused: old image not released");
+        }
+        SharedRing first=new SharedRing();
+        FakeSync driver=new FakeSync();
+        SharedSync s=new SharedSync(driver);
+        draw(first);
+        driver.refuse="wait";
+        check(refused(s,first)&&s.shown()==-1,"first wait refused: reported, nothing to show");
     }
 
     private static void handles(){

@@ -33,6 +33,9 @@ How `inset` and `full` work:
 - `GlShare` imports them (`GL_EXT_memory_object_win32`, `GL_EXT_semaphore_win32`) and copies the newest finished one over
   framebuffer 0 right before the buffer swap. It puts back the OpenGL state it touches.
 - `SharedRing` decides which image either side may use and which semaphore the next Vulkan submission waits for.
+- `SharedSync` asks OpenGL for errors after the semaphore calls of every new Vulkan frame, before the old image goes back
+  to Vulkan and before the new one is copied. After an error, those images are never shown again and the module stops.
+  What this error check costs has not been measured.
 - A frame is handed over only when the GPU has finished it, so OpenGL never waits for Vulkan work that could still fail.
   The picture is therefore a little behind the game, and it runs at its own rate (`vesper.vkdevice.maxFps`, 60).
 - Vulkan has to run on the GPU the game's OpenGL context uses. It is matched by device and driver UUID, and

@@ -48,6 +48,9 @@ public final class SharedProbe{
                 createTarget();
                 picture(validation);
                 recovery(validation);
+                refusedSync(validation,false,1);
+                refusedSync(validation,false,5);
+                refusedSync(validation,true,3);
                 wrongGpu(validation);
                 check(GL11C.glGetError()==GL11C.GL_NO_ERROR,"no OpenGL error left behind");
                 System.out.println("Vesper shared image probe passed.");
@@ -103,9 +106,11 @@ public final class SharedProbe{
     private static final class Run{
         final PresentState state=new PresentState(SIZE,SIZE);
         final SharedImages.Exchange exchange=new SharedImages.Exchange();
-        final GlShare share=new GlShare(exchange);
+        final GlShare share;
         final Thread thread;
-        Run(TerrainFeed feed,SharedPresenter.GlDevice gpu,boolean validation,long loss){
+        Run(TerrainFeed feed,SharedPresenter.GlDevice gpu,boolean validation,long loss){this(feed,gpu,validation,loss,d->d);}
+        Run(TerrainFeed feed,SharedPresenter.GlDevice gpu,boolean validation,long loss,java.util.function.UnaryOperator<SharedSync.Driver> wrap){
+            share=new GlShare(exchange,wrap);
             var options=new VkPresenter.Options("fifo",validation,240,-1,loss);
             thread=new Thread(new RecoveringPresenter(state,new RecoveringPresenter.Policy(3,60_000_000_000L,50_000_000L),
                     attempt->new SharedPresenter(options,state,new TerrainScene(feed,new TerrainScene.Options(16L<<20,1L<<20,false,true)),
@@ -197,6 +202,39 @@ public final class SharedProbe{
         run.until(OutputMode.FULL,()->run.state.recoveries.get()==1&&run.state.framesPresented.get()>40&&sky(pixel(64,64)),
                 "shown again after a simulated device loss");
         check(run.state.losses.get()==1,"exactly one loss");
+        run.stop();
+    }
+
+    /** Real semaphore calls, but call number `failAt` also leaves a real OpenGL error behind (an invalid enum). */
+    private static final class Failing implements SharedSync.Driver{
+        final SharedSync.Driver live;
+        final boolean signal;
+        int left;
+        Failing(SharedSync.Driver live,boolean signal,int failAt){this.live=live;this.signal=signal;left=failAt;}
+        private void count(){if(--left==0)GL11C.glEnable(-1);}
+        @Override public void signalReleased(int slot){live.signalReleased(slot);if(signal)count();}
+        @Override public void waitReady(int slot){live.waitReady(slot);if(!signal)count();}
+        @Override public void flush(){live.flush();}
+        @Override public int error(){return live.error();}
+    }
+
+    /** A refused semaphore call: reported before anything is copied, never shown again, and Vulkan still stops cleanly. */
+    private static void refusedSync(boolean validation,boolean signal,int failAt){
+        String what=(signal?"signal ":"wait ")+failAt+" refused";
+        Run run=new Run(new TerrainFeed(1<<20),GlShare.device(),validation,0,d->new Failing(d,signal,failAt));
+        String error=null;
+        long end=System.nanoTime()+20_000_000_000L;
+        while(error==null&&!run.state.done&&System.nanoTime()<end){
+            clear();
+            try{
+                run.share.show(target,OutputMode.FULL,SIZE,SIZE);
+                Thread.sleep(2);
+            }catch(IllegalStateException e){
+                error=e.getMessage();
+            }catch(InterruptedException e){break;}
+        }
+        check(error!=null&&error.startsWith("OpenGL error 0x500")&&magenta(pixel(64,64)),what+": "+error+", nothing copied");
+        check(!run.share.show(target,OutputMode.FULL,SIZE,SIZE)&&magenta(pixel(64,64)),what+": not shown again");
         run.stop();
     }
 

@@ -3,6 +3,7 @@ package vesper.engine.vulkan;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.UnaryOperator;
 import org.lwjgl.opengl.EXTMemoryObject;
 import org.lwjgl.opengl.EXTMemoryObjectWin32;
 import org.lwjgl.opengl.EXTSemaphore;
@@ -24,12 +25,31 @@ public final class GlShare implements GlOutput{
     private SharedImages images;
     private final int[] memory=new int[SharedRing.SLOTS], textures=new int[SharedRing.SLOTS], ready=new int[SharedRing.SLOTS],
             released=new int[SharedRing.SLOTS];
-    private int framebuffer, shown=-1;
+    private int framebuffer;
     private boolean checked;
     private final int[] noBuffers=new int[0], one=new int[1], layout={EXTSemaphore.GL_LAYOUT_TRANSFER_SRC_EXT};
     private final int[] box=new int[4];
+    private final SharedSync sync;
 
-    public GlShare(SharedImages.Exchange exchange){this.exchange=exchange;}
+    public GlShare(SharedImages.Exchange exchange){this(exchange,UnaryOperator.identity());}
+    /** `wrap` lets SharedProbe make a driver call fail. */
+    GlShare(SharedImages.Exchange exchange,UnaryOperator<SharedSync.Driver> wrap){
+        this.exchange=exchange;
+        sync=new SharedSync(wrap.apply(new Semaphores()));
+    }
+
+    private final class Semaphores implements SharedSync.Driver{
+        @Override public void signalReleased(int slot){
+            one[0]=textures[slot];
+            EXTSemaphore.glSignalSemaphoreEXT(released[slot],noBuffers,one,layout);
+        }
+        @Override public void waitReady(int slot){
+            one[0]=textures[slot];
+            EXTSemaphore.glWaitSemaphoreEXT(ready[slot],noBuffers,one,layout);
+        }
+        @Override public void flush(){GL11C.glFlush();}
+        @Override public int error(){return GL11C.glGetError();}
+    }
 
     /** Why this context cannot show Vulkan's images, or null when it can. */
     public static String problem(){
@@ -65,8 +85,20 @@ public final class GlShare implements GlOutput{
         return out;
     }
 
-    /** False when there is nothing to show: the target is then untouched. */
+    /**
+     * False when there is nothing to show: the target is then untouched. Throws when the driver refuses a step; these
+     * images are then let go of and never shown again, because their semaphores can no longer be trusted.
+     */
     @Override public boolean show(int target,OutputMode mode,int width,int height){
+        try{
+            return showNewest(target,mode,width,height);
+        }catch(RuntimeException|LinkageError e){
+            close();
+            throw e;
+        }
+    }
+
+    private boolean showNewest(int target,OutputMode mode,int width,int height){
         SharedImages current=exchange.current();
         if(current!=images){
             close();
@@ -74,37 +106,20 @@ public final class GlShare implements GlOutput{
             if(current!=null&&current.claim())adopt(current);
         }
         if(images==null)return false;
-        int next=images.ring.take();
-        if(next>=0){
-            if(shown>=0){
-                one[0]=textures[shown];
-                EXTSemaphore.glSignalSemaphoreEXT(released[shown],noBuffers,one,layout);
-                GL11C.glFlush();   // the signal must have been submitted before Vulkan submits a wait for it
-                images.ring.release(shown);
-            }
-            one[0]=textures[next];
-            EXTSemaphore.glWaitSemaphoreEXT(ready[next],noBuffers,one,layout);
-            shown=next;
-        }
+        sync.advance(images.ring);
+        int shown=sync.shown();
         mode.box(width,height,box);
         if(shown<0||box[2]==0)return false;
-        // Asking for errors stalls the driver, so only the first copy of each set of images is checked.
-        if(!checked)drainErrors();
-        blit(target);
-        if(!checked)requireNoError("copying a shared image");
+        // The copy runs every game frame and asking for errors can stall the driver: only the first one of each set of
+        // images is checked. The semaphores are checked every time (SharedSync).
+        if(!checked)sync.drainErrors();
+        blit(target,shown);
+        if(!checked)sync.requireNoError("copying a shared image");
         checked=true;
         return true;
     }
 
-    private static void drainErrors(){
-        for(int i=0;i<64&&GL11C.glGetError()!=GL11C.GL_NO_ERROR;i++){}   // errors from before are not ours
-    }
-    private static void requireNoError(String what){
-        int error=GL11C.glGetError();
-        if(error!=GL11C.GL_NO_ERROR)throw new IllegalStateException("OpenGL error 0x"+Integer.toHexString(error)+" while "+what);
-    }
-
-    private void blit(int target){
+    private void blit(int target,int shown){
         int read=GL11C.glGetInteger(GL30C.GL_READ_FRAMEBUFFER_BINDING), draw=GL11C.glGetInteger(GL30C.GL_DRAW_FRAMEBUFFER_BINDING);
         boolean scissor=GL11C.glIsEnabled(GL11C.GL_SCISSOR_TEST);
         try{
@@ -123,7 +138,7 @@ public final class GlShare implements GlOutput{
     }
 
     private void adopt(SharedImages s){
-        drainErrors();
+        sync.drainErrors();
         int bound=GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
         images=s;
         try{
@@ -138,7 +153,7 @@ public final class GlShare implements GlOutput{
                 ready[i]=semaphore(s.ready[i]);
                 released[i]=semaphore(s.released[i]);
             }
-            requireNoError("importing the shared images");
+            sync.requireNoError("importing the shared images");
         }finally{
             GL11C.glBindTexture(GL11C.GL_TEXTURE_2D,bound);
             s.closeHandles(Win32Handles::close);
@@ -153,7 +168,7 @@ public final class GlShare implements GlOutput{
     /** Lets go of the imported images; a later show() imports the current ones again. */
     @Override public void close(){
         images=null;
-        shown=-1;
+        sync.reset();
         checked=false;
         for(int i=0;i<SharedRing.SLOTS;i++){
             if(textures[i]!=0){GL11C.glDeleteTextures(textures[i]);textures[i]=0;}
