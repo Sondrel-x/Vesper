@@ -1,5 +1,18 @@
 # Building Vesper
 
+## Private 2.2 RC checklist
+
+Keep all artifacts private. During integration limit verification to compilation, unit and integration checks and review. Defer installer trials to isolated test users in the packaging phase. Never use the preview workflow as a private packaging shortcut. Manual runs can publish.
+
+- [ ] Record the candidate commit, build inputs and platform scope with the [draft notes](../../RELEASE-2.2.md). Resolve the [Sodium decision and outstanding notices](../../THIRD-PARTY.md). Save a per-archive component list including nested jars and runtime licences.
+- [ ] Align src/ReleaseUpdates.java (currently 2.1.99 and 2.2 Preview), build-release.sh, installer/setup.nsi and macos/package.sh. Keep private identifiers outside the stable update feed. Record HUD 0.5.0 and engine metadata separately. If mobile is included, reconcile mobile/build.py, native/android.patch (2.1.0/10000003) and native/prepare.py (iOS 2.1.0/210).
+- [ ] Run tools/test-launcher.sh and the runner's art-backed HUD and tools/build-engine.sh checks. Archive EngineCheck and CheckEngineJar results with the private bridge disabled. Verify combined versus split contents and default switches in Modules.java. Do not install both forms together.
+- [ ] Inspect the Windows x64 full setup and existing-install updater separately. build-release.sh compares the embedded HUD with the build output. Confirm runtime, packs, uninstall and missing-install behavior. Check arm64 and x64 DMGs against macos/package.sh. Track Linux packaging and updater support as missing before release. For mobile use native/package_content.py to compare staged and packaged files.
+- [ ] Record signer identity and verification output per artifact. macos/package.sh uses ad hoc signing. Check Developer ID and notarization separately. Verify Windows Authenticode, Android APK and iOS provisioning and signatures where applicable. Record unsigned builds explicitly. tools/pack_launcher.py strips vendor signatures, so verify original inputs before merging.
+- [ ] After signing, capture path, size and SHA-256 for every installer, app archive, launcher, embedded HUD, split jar and repair jar. Extract again and compare with the manifest. Check catalog downloads against SHA-512 independently. Retain hashes and logs with the private build.
+- [ ] Exercise v2.1 src/ReleaseUpdates.java with offline fixtures. For simulated v2.2 metadata expect Vesper-Launcher-Setup-2.2-Windows-x64.exe or Vesper-2.2-macOS-{arm64,x64}.dmg, exact repository download URL and sha256 digest. Reject drafts, prereleases, wrong URLs and corrupt downloads. Never expose the RC to stable clients.
+- [ ] Later, test clean installs and in-place upgrades from 2.1 and Preview 13 using disposable data. Snapshot profiles, account references, worlds, settings and mods. Compare after update, cancellation and rollback. Record OS, previous version, hashes and recovery outcome. Keep actual public updater verification separate and pending authorization.
+
 All builds run in GitHub Actions. `.github/workflows/preview-22.yml` builds a test
 preview from the development branch; release workflows publish tagged versions.
 
