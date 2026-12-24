@@ -15,6 +15,8 @@ public final class Vesper extends JFrame {
     final Studio studio=new Studio(this);
     final DefaultListModel<Engine.Profile> model=new DefaultListModel<>();
     final JList<Engine.Profile> list=new JList<>(model);
+    /** Never in the model, so no page, shortcut or command line can launch or change them. */
+    final List<Engine.Damaged> damaged;
     final JLabel title=label("",29,true), subtitle=label("",14,false),status=label("Ready",12,false);
     final JPanel contents=new JPanel(); final JButton play=button("Launch Minecraft",true),settings=button("Profile options",false);
     boolean busy;
@@ -99,8 +101,10 @@ public final class Vesper extends JFrame {
         var foot=new JPanel(new BorderLayout(10,0));foot.setOpaque(false);foot.add(status);foot.add(accountState,BorderLayout.EAST);main.add(foot,BorderLayout.SOUTH);
         list.addListSelectionListener(a->{if(!a.getValueIsAdjusting())safe(this::refresh);});settings.addActionListener(a->safe(this::options));
 
-        var profiles=e.profiles();if(profiles.isEmpty()&&!Files.isDirectory(e.deletedProfiles())){e.create("Velocity","FPS Boost");e.create("Horizon","FPS + QoL");e.create("Workshop","Custom");profiles=e.profiles();}
-        for(var p:profiles)model.addElement(p);var prefs=Engine.read(e.base.resolve("launcher.properties"));
+        var found=e.library();if(found.profiles().isEmpty()&&found.damaged().isEmpty()&&!Files.isDirectory(e.deletedProfiles())){e.create("Velocity","FPS Boost");e.create("Horizon","FPS + QoL");e.create("Workshop","Custom");found=e.library();}
+        damaged=found.damaged();
+        if(!damaged.isEmpty())status.setText(damaged.size()==1?damaged.getFirst().name()+" is damaged and cannot be launched. See Profiles.":damaged.size()+" profiles are damaged and cannot be launched. See Profiles.");
+        for(var p:found.profiles())model.addElement(p);var prefs=Engine.read(e.base.resolve("launcher.properties"));
         shareOnDiscord=Boolean.parseBoolean(prefs.getProperty("discordPresence","false"));
         Gpu.enabled=Boolean.parseBoolean(prefs.getProperty("dedicatedGpu","true"));
         LaunchOptions.globalEnv=prefs.getProperty("env","");LaunchOptions.gamemode=Boolean.parseBoolean(prefs.getProperty("gamemode","false"));LaunchOptions.mangohud=Boolean.parseBoolean(prefs.getProperty("mangohud","false"));
@@ -400,7 +404,7 @@ public final class Vesper extends JFrame {
         for(int i=0;i+1<args.length;i++){
             boolean launch=args[i].equals("--launch");if(!launch&&!args[i].equals("--profile"))continue;String name=args[i+1];
             Engine.Profile match=null;for(int j=0;j<model.size();j++)if(model.get(j).name().equalsIgnoreCase(name))match=model.get(j);
-            if(match==null){status.setText("No profile named "+name+".");return;}
+            if(match==null){status.setText(damaged.stream().anyMatch(d->d.name().equalsIgnoreCase(name))?name+" is damaged and cannot be launched. See Profiles.":"No profile named "+name+".");return;}
             list.setSelectedValue(match,true);var target=match;
             if(launch)SwingUtilities.invokeLater(()->safe(()->runGame(target,false)));
             return;

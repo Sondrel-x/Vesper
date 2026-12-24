@@ -113,7 +113,7 @@ final class RepairLog {
                     var book=Engine.read(f);
                     if(!book.containsKey("repair")||!book.containsKey("steps"))throw new IOException("The repair record is damaged.");
                     if(!book.containsKey("complete")&&!book.containsKey("undone")){
-                        steps(book);
+                        steps(p,f,book);
                         open.add(Map.entry(Instant.parse(book.getProperty("time","")),f));
                     }
                 }catch(IOException|RuntimeException ex){throw new Blocked(p,f,"The repair record cannot be read: "+ex.getMessage(),ex);}
@@ -134,16 +134,49 @@ final class RepairLog {
     }
     /**
      * The recorded step count, checked before any file is touched. A record is first written with step 1, so a smaller
-     * count or a step without its fields is damage: rolling it back would skip changes and still mark them undone.
+     * count or a step without its fields is damage: rolling it back would skip changes and still mark them undone. So is
+     * a count that is too low, which would also delete the saved originals of the skipped steps.
      */
-    private static int steps(Properties book)throws IOException{
+    private static int steps(Engine.Profile p,Path manifest,Properties book)throws IOException{
         int steps;
         try{steps=Integer.parseInt(book.getProperty("steps",""));}
         catch(NumberFormatException ex){throw new IOException("The repair record is damaged.",ex);}
         if(steps<1)throw new IOException("The repair record is damaged.");
         for(int i=0;i<steps;i++)for(String field:List.of("path","old","new"))
             if(book.getProperty("step."+i+"."+field)==null)throw new IOException("The repair record is damaged.");
+        String check=book.getProperty("check");
+        if(check!=null?!check.equals(checksum(book)):laterSteps(p,manifest,book,steps))
+            throw new IOException("The repair record is damaged: its step count does not match the changes that were made.");
         return steps;
+    }
+    /** Covers what a rollback relies on. The "undone" marks are left out: they are added later. */
+    private static String checksum(Properties book){
+        var crc=new java.util.zip.CRC32();
+        for(String key:new TreeSet<>(book.stringPropertyNames()))
+            if(key.matches("steps|complete|merge|step[.][0-9]+[.](path|old|new)"))
+                crc.update((key+"="+book.getProperty(key)+"\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return Long.toHexString(crc.getValue());
+    }
+    /** Records written before the checksum: is there a trace of a change at or after the recorded count? */
+    private static boolean laterSteps(Engine.Profile p,Path manifest,Properties book,int steps)throws IOException{
+        // Every planned step is listed from the start; a finished repair has done them all.
+        if(book.containsKey("complete")&&book.containsKey("step."+steps+".path"))return true;
+        String file=manifest.getFileName().toString();
+        Path data=manifest.resolveSibling(file.substring(0,file.lastIndexOf('.')));
+        if(Files.isDirectory(data))try(var moved=Files.newDirectoryStream(data,"*.{previous,withdrawn}")){
+            for(Path f:moved){
+                String name=f.getFileName().toString();
+                if(name.matches("[0-9]{1,9}[.](previous|withdrawn)")&&Integer.parseInt(name.substring(0,name.indexOf('.')))>=steps)return true;
+            }
+        }catch(DirectoryIteratorException ex){throw ex.getCause();}
+        // An added file replaced nothing, so the installed file itself is the only trace.
+        for(int i=steps;book.containsKey("step."+i+".path");i++){
+            String name=book.getProperty("step."+i+".path"),fresh=book.getProperty("step."+i+".new","-");
+            if(!"-".equals(book.getProperty("step."+i+".old"))||fresh.equals("-"))continue;
+            Path live=STATE.equals(name)?Content.stateFile(p):ModActions.inside(p,name);
+            if(live!=null&&hash(live).equals(fresh))return true;
+        }
+        return false;
     }
     /** Copies the interrupted repair had not renamed into place yet. Fabric ignores them; they only take up space. */
     private static void sweepParts(Engine.Profile p){
@@ -224,6 +257,7 @@ final class RepairLog {
                     ModActions.validate(p,live);
                     String old=before.getOrDefault(name,"-");
                     book.setProperty("steps",""+(i+1));
+                    book.setProperty("check",checksum(book));
                     store(manifest,book);
                     probe.at("recorded",i);
                     verify(live,old);
@@ -252,6 +286,7 @@ final class RepairLog {
                     i++;
                 }
                 book.setProperty("complete","true");
+                book.setProperty("check",checksum(book));
                 store(manifest,book);
                 return changes;
             }catch(IOException|RuntimeException ex){
@@ -288,7 +323,7 @@ final class RepairLog {
         Path data=manifest.resolveSibling(file.substring(0,file.lastIndexOf('.')));
         var done=new ArrayList<String>();
         var pending=new ArrayList<String>();
-        for(int i=steps(book)-1;i>=0;i--){
+        for(int i=steps(p,manifest,book)-1;i>=0;i--){
             String k="step."+i+".";
             if(book.containsKey(k+"undone"))continue;
             String name=book.getProperty(k+"path"),old=book.getProperty(k+"old"),fresh=book.getProperty(k+"new");

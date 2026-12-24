@@ -149,6 +149,9 @@ final class BackendTrial {
     static void begin(Engine.Profile p,String id,RenderBackend original)throws IOException{
         var props=Engine.read(settings(p));
         if(props.containsKey(REC_ID)||props.containsKey(REC_ORIGINAL))throw new IOException("An earlier backend test has not been fully undone yet. Try again in a moment.");
+        // Setting the profile back afterwards would replace a value Vesper does not know.
+        String now=props.getProperty("renderBackend");
+        if(now!=null)saved("renderBackend",now);
         props.setProperty(REC_ID,id);props.setProperty(REC_ORIGINAL,original.name().toLowerCase(Locale.ROOT));Engine.save(settings(p),props);
     }
     /**
@@ -179,17 +182,29 @@ final class BackendTrial {
         synchronized(ACTIVE){if(ACTIVE.contains(p.dir()))throw new IOException("A backend test is running for "+p.name()+". Wait until it finishes.");}
         return recover0(p);
     }
+    /** A backend name from the profile's settings. An unknown one is reported, never replaced by a guess. */
+    private static RenderBackend saved(String key,String value)throws UnknownBackend{
+        for(var b:RenderBackend.values())if(b.name().toLowerCase(Locale.ROOT).equals(value))return b;
+        throw new UnknownBackend(key,value);
+    }
+    private static final class UnknownBackend extends IOException{
+        UnknownBackend(String key,String value){
+            super("This profile's saved rendering backend is not one Vesper knows (\""+value+"\"), so nothing was changed.\n"
+                +"Open the profile folder and set "+key+" in vesper.properties to opengl or vulkan, then try again.");
+        }
+    }
     // start() holds the ACTIVE reservation, so it calls this unguarded body.
     private static String recover0(Engine.Profile p)throws IOException{
         try{
             var props=Engine.read(settings(p));
             String id=props.getProperty(REC_ID),was=props.getProperty(REC_ORIGINAL);
             if(id==null&&was==null)return null;
-            var original=was==null?null:"vulkan".equals(was)?RenderBackend.VULKAN:RenderBackend.OPENGL;
+            var original=was==null?null:saved(REC_ORIGINAL,was);
             String leftover=undo(p,id,original);
             if(leftover!=null)return leftover;
             return original==null?"The leftover backend test world was cleaned up.":"An unfinished backend test was undone; "+p.name()+" is back on "+name(original)+".";
-        }catch(IOException e){
+        }catch(UnknownBackend e){throw e;}
+        catch(IOException e){
             throw new IOException("Could not undo an unfinished backend test, so nothing else was changed: "+Vesper.message(e)+"\nClose programs that use this profile's folder and try again.",e);
         }
     }

@@ -47,6 +47,26 @@ class BackendTrialTest {
         assert BackendTrial.recover(prof)!=null&&java.nio.file.Files.notExists(world);
         assert RenderBackend.read(prof)==RenderBackend.VULKAN&&BackendTrial.recover(prof)==null;
     }
+    /** A saved backend Vesper does not know is reported: no guess, and the record, backend and world stay. */
+    static void unknownBackend(Engine.Profile prof,java.nio.file.Path settings,java.nio.file.Path saves)throws Exception{
+        var world=saves.resolve(BackendTrial.worldName("abcd6"));java.nio.file.Files.createDirectories(world);
+        java.nio.file.Files.writeString(world.resolve(BackendTrial.TOKEN),"abcd6");
+        for(String odd:List.of("vulcan","VULKAN","")){
+            var props=Engine.read(settings);props.setProperty("renderBackend","vulkan");
+            props.setProperty(BackendTrial.REC_ID,"abcd6");props.setProperty(BackendTrial.REC_ORIGINAL,odd);Engine.save(settings,props);
+            byte[] before=java.nio.file.Files.readAllBytes(settings);String said="";
+            try{BackendTrial.recover(prof);}catch(java.io.IOException e){said=e.getMessage();}
+            assert said.contains("\""+odd+"\"")&&said.contains(BackendTrial.REC_ORIGINAL):odd+": "+said;
+            assert Arrays.equals(before,java.nio.file.Files.readAllBytes(settings))&&java.nio.file.Files.exists(world):odd;
+        }
+        // Once corrected, the same record is undone normally.
+        var props=Engine.read(settings);props.setProperty(BackendTrial.REC_ORIGINAL,"vulkan");Engine.save(settings,props);
+        assert BackendTrial.recover(prof)!=null&&RenderBackend.read(prof)==RenderBackend.VULKAN&&java.nio.file.Files.notExists(world);
+        // A trial would set such a profile back to a guess, so it does not start.
+        props=Engine.read(settings);props.setProperty("renderBackend","vulcan");Engine.save(settings,props);
+        assert refused(()->BackendTrial.begin(prof,"abcd7",RenderBackend.OPENGL));
+        assert "vulcan".equals(Engine.read(settings).getProperty("renderBackend"))&&!Engine.read(settings).containsKey(BackendTrial.REC_ID);
+    }
     static final class FakeGame extends Process{
         final java.util.concurrent.CountDownLatch stopped=new java.util.concurrent.CountDownLatch(1);
         public java.io.OutputStream getOutputStream(){return java.io.OutputStream.nullOutputStream();}
@@ -145,6 +165,7 @@ class BackendTrialTest {
         assert BackendTrial.recover(prof)!=null;
         assert java.nio.file.Files.notExists(mine)&&java.nio.file.Files.isDirectory(user);
         failedRecovery(prof,settings,saves);
+        unknownBackend(prof,settings,saves);
         runLimit();
         // A benchmark launch never quick-plays a stale world; a normal launch still does (the choice is used once).
         Game.quickPlayWorld="My World";

@@ -129,15 +129,34 @@ final class Studio {
     void showEmpty(){
         page="Profiles";
         canvas.removeAll();
-        canvas.add(Vesper.label("Your library is empty",28,true),BorderLayout.NORTH);
+        canvas.add(Vesper.label(app.damaged.isEmpty()?"Your library is empty":"No profile can be opened",28,true),BorderLayout.NORTH);
         var actions=Vesper.row();
         actions.add(Vesper.action("Create profile",app::create,app));
         actions.add(Vesper.action("Import modpack",app::importPack,app));
         actions.add(app.discordToggle());
-        canvas.add(actions);
+        if(app.damaged.isEmpty())canvas.add(actions);
+        else{
+            var body=sheet();body.add(actions,BorderLayout.NORTH);
+            var rows=new JPanel(new GridLayout(0,3,12,12));rows.setOpaque(false);
+            for(var d:app.damaged)rows.add(damagedTile(d,app));
+            var tiles=gridHolder(rows,3,1020);tiles.add(rows,BorderLayout.NORTH);
+            body.add(Look.scroll(tiles));canvas.add(body);
+        }
         app.getRootPane().setDefaultButton(null);
         canvas.revalidate();
         canvas.repaint();
+    }
+    /** A profile whose settings cannot be read: what is wrong and its folder, nothing that launches or changes it. */
+    static JPanel damagedTile(Engine.Damaged d,Vesper app){
+        var tile=new HomePage.Card();
+        var head=new JPanel(new BorderLayout(12,0));head.setOpaque(false);head.add(Vesper.label(d.name(),19,true));
+        head.add(HomePage.chip("Damaged"),BorderLayout.EAST);tile.add(head,BorderLayout.NORTH);
+        String reason=d.reason().replace("&","&amp;").replace("<","&lt;");
+        tile.body.add(HomePage.muted("<html><body style='width:200px'>"+reason+"<br>Vesper left the folder as it is. Repair or replace the file, then restart Vesper.</body></html>",12));
+        var open=Vesper.action("Open folder",()->Desktop.getDesktop().open(d.dir().toFile()),app);
+        open.getAccessibleContext().setAccessibleName("Open folder of "+d.name());tile.add(open,BorderLayout.SOUTH);
+        tile.putClientProperty("filter",(d.name()+" damaged").toLowerCase(Locale.ROOT));
+        return tile;
     }
     JPanel play(Engine.Profile p)throws Exception{
         var body=sheet();
@@ -216,6 +235,7 @@ final class Studio {
             tile.add(actions,BorderLayout.SOUTH);
             tile.putClientProperty("filter",(profile.name()+" "+profile.loader()+" "+profile.version()).toLowerCase(Locale.ROOT));rows.add(tile);
         }
+        for(var d:app.damaged)rows.add(damagedTile(d,app));
         var results=gridHolder(rows,3,1020);results.add(rows,BorderLayout.NORTH);
         var empty=Vesper.label("No matching profiles.",14,false);empty.setVisible(false);results.add(empty);
         filter.getDocument().addDocumentListener(new javax.swing.event.DocumentListener(){
@@ -406,7 +426,10 @@ final class Studio {
         var laptop=new JCheckBox("Laptop mode · lighter settings when unplugged",Battery.laptopMode);laptop.setOpaque(false);
         laptop.setToolTipText("When you launch on battery, caps FPS at 60, view distance at 8 and simulation distance at 6. Your own settings come back the next time you launch plugged in.");
         laptop.addActionListener(ev->app.safe(()->{var f=app.e.base.resolve("launcher.properties");var pr=Engine.read(f);pr.setProperty("laptopMode",Boolean.toString(laptop.isSelected()));Engine.save(f,pr);Battery.laptopMode=laptop.isSelected();
-            if(!laptop.isSelected())for(var each:app.e.profiles())Battery.restore(each);}));
+            if(laptop.isSelected())return;
+            var failed=new ArrayList<String>();
+            for(var each:app.e.profiles())try{Battery.restore(each);}catch(Exception ex){failed.add(each.name()+": "+Vesper.message(ex));}
+            if(!failed.isEmpty())throw new java.io.IOException("Some video settings could not be restored.\n"+String.join("\n",failed));}));
         choices.add(laptop);
         if(Battery.discordRunning()){var hint=Vesper.label("<html>Discord is running. If you use its in-game overlay, turning it off in Discord's settings can smooth out frame times.</html>",12,false);hint.setForeground(Vesper.MUTED);choices.add(hint);}
         display.body.add(choices);

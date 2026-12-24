@@ -30,11 +30,10 @@ final class PlayHistory {
         long saved=0;try{saved=Long.parseLong(Engine.read(p.dir().resolve("play-history.properties")).getProperty("started","0"));}catch(IOException|NumberFormatException ignored){}
         return Math.max(saved,fromLog(p));
     }
-    Entry latest(Iterable<Engine.Profile> profiles)throws IOException{
+    Entry latest(Iterable<Engine.Profile> profiles){
         Entry latest=null;
         for(var p:profiles){
-            long saved=0;try{saved=Long.parseLong(Engine.read(p.dir().resolve("play-history.properties")).getProperty("started","0"));}catch(NumberFormatException ignored){}
-            long time=Math.max(saved,fromLog(p));if(time>0&&(latest==null||time>latest.time))latest=new Entry(p,time);
+            long time=last(p);if(time>0&&(latest==null||time>latest.time))latest=new Entry(p,time);
         }return latest;
     }
 }

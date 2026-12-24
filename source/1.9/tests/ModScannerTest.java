@@ -50,6 +50,7 @@ class ModScannerTest {
         Path root=Files.createTempDirectory("vesper-modscan");
         try{
             duplicateSodium(root);
+            replacedDependency(root);
             lithiumAndFabricApi(root);
             sodiumAndVulkan(root);
             missingDependencies(root);
@@ -78,6 +79,7 @@ class ModScannerTest {
             tamperedBackups(root);
             unfinishedRepair(root);
             blockedRecovery(root);
+            lowStepCount(root);
         }finally{
             try(var walk=Files.walk(root)){for(Path f:walk.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(f);}
         }
@@ -147,10 +149,58 @@ class ModScannerTest {
         var controls=Engine.read(Content.stateFile(q));
         var chosen=List.of(new Engine.Mod("core","sodium","AANobbMI",PINNED,"","",List.of()));
         check(!ModManager.restoreMissingCopies(q,controls,chosen),"live replacement stays selected");
+        // The player turns their own copy off: the mod stays off, the preset's copy does not come back in its place.
+        var own=new Content.Item("mods","my-sodium.jar",true,true,false);
+        Content.change(q,own,false,false);
+        var playerOff=Engine.read(Content.stateFile(q));
+        check(!ModManager.restoreMissingCopies(q,playerOff,chosen)&&!Content.active(playerOff,PINNED),"a mod the player turned off stays off");
+        Content.change(q,own,true,false);
+        // The same in a profile that parks its files (not Fabric 1.21.11).
+        var parks=new Engine.Profile(root.resolve("pending-parks"),"Fixture parks","FPS Boost","1.20.1","Fabric");
+        put(mods(parks),"my-sodium.jar",mod("sodium","0.5.0",""));
+        Engine.save(Content.stateFile(parks),controls);
+        Content.change(parks,own,false,false);
+        var parkedOff=Engine.read(Content.stateFile(parks));
+        check(Files.isRegularFile(parked(parks).resolve("my-sodium.jar"))&&!ModManager.restoreMissingCopies(parks,parkedOff,chosen),"a parked copy the player turned off stays off");
+        // A copy Vesper itself parked is not the player's choice: without a live copy the preset's returns.
+        parkedOff.remove("mods/my-sodium.jar");
+        check(ModManager.restoreMissingCopies(parks,parkedOff,chosen)&&Content.active(parkedOff,PINNED),"a copy parked by Vesper does not count as turned off");
         Files.delete(mods(q).resolve("my-sodium.jar"));
         check(ModManager.restoreMissingCopies(q,controls,chosen)&&Content.active(controls,PINNED),"missing replacement restores preset");
         ModActions.undo(q,r.manifest());
         check(!Engine.read(Content.stateFile(q)).containsKey("mods/"+PINNED),"undo switches it back on");
+    }
+
+    /** Iris is on and needs Sodium; the preset's Sodium is off in favour of the player's copy. Only a live copy will do. */
+    static void replacedDependency(Path root)throws Exception{
+        var engine=new Engine(root.resolve("replaced-engine"));
+        // Fabric 1.21.11 leaves a switched-off jar in mods, the other profile moves it to disabled-mods.
+        for(String version:List.of(Engine.MC,"1.20.1")){
+            var p=new Engine.Profile(root.resolve("replaced-"+version),"Fixture replaced","FPS Boost",version,"Fabric");
+            put(mods(p),"my-sodium.jar",mod("sodium","0.8.10",""));
+            var settings=new Properties();settings.setProperty("extras","iris");Engine.save(ProfileUpgrade.settings(p.dir(),"vesper.properties"),settings);
+            var state=new Properties();state.setProperty("mods/"+PINNED,ModActions.RESOLVER_OFF);Engine.save(Content.stateFile(p),state);
+            var chosen=engine.chosen(p,engine.extras(p));
+            var iris=chosen.stream().filter(m->m.slug().equals("iris")).findFirst().orElseThrow();
+            check(iris.deps().contains("AANobbMI")&&chosen.stream().anyMatch(m->m.file().equals(PINNED)),"fixture: Iris needs the preset's Sodium");
+            engine.checkDependencies(p,Engine.read(Content.stateFile(p)),chosen);
+
+            var own=new Content.Item("mods","my-sodium.jar",true,true,false);
+            Content.change(p,own,false,false);
+            check(Files.exists((p.hud()?mods(p):parked(p)).resolve("my-sodium.jar")),version+": storage mode");
+            // The whole launch step: it must stop here, before anything is downloaded.
+            String said="";
+            try{engine.prepare(p,s->{});}catch(IOException ex){said=String.valueOf(ex.getMessage());}
+            check(said.contains(" needs "+PINNED),version+": a dependent without a live Sodium is refused: "+said);
+            check(ModActions.RESOLVER_OFF.equals(Engine.read(Content.stateFile(p)).getProperty("mods/"+PINNED)),version+": the player's off is still kept");
+
+            // Turning the dependents off as well, or the player's copy back on, settles it.
+            var off=Engine.read(Content.stateFile(p));
+            for(var m:chosen)if(m.deps().contains("AANobbMI"))off.setProperty("mods/"+m.file(),"disabled");
+            engine.checkDependencies(p,off,chosen);
+            Content.change(p,own,true,false);
+            engine.checkDependencies(p,Engine.read(Content.stateFile(p)),chosen);
+        }
     }
 
     static void lithiumAndFabricApi(Path root)throws Exception{
@@ -435,8 +485,8 @@ class ModScannerTest {
         r=ModActions.undo(p,receipt.manifest());
         check(r.done().size()==1&&r.pending().isEmpty()&&Arrays.equals(Files.readAllBytes(mods(p).resolve("a.jar")),a),"retry puts a back: "+r);
         check(ModActions.history(p).isEmpty(),"now it is finished");
-        // A change the player made since is final, not pending.
-        receipt=ModActions.apply(p,List.of(keepOff("b.jar")),"test");
+        // A change the player made since is final, not pending. Only a duplicate's switch has its own value to tell them apart.
+        receipt=ModActions.apply(p,List.of(new ConflictResolver.Action(ConflictResolver.ActionType.KEEP_OFF,"b.jar","x",true,"test",null,true)),"test");
         var state=Engine.read(Content.stateFile(p));state.setProperty("mods/b.jar","disabled");Engine.save(Content.stateFile(p),state);
         r=ModActions.undo(p,receipt.manifest());
         check(r.skipped().size()==1&&r.pending().isEmpty()&&ModActions.history(p).isEmpty(),"the player's own switch wins: "+r);
@@ -927,6 +977,51 @@ class ModScannerTest {
             for(int again=0;again<2;again++)check(blocked(locked).getMessage().contains("still using .minecraft/mods/a.jar"),"a locked file blocks the launch and names the file");
         }
         check(RepairLog.recover(locked)&&before.equals(RepairLog.inventory(locked)),"the next launch finishes the rollback");
+    }
+    /** A step count that is too low would skip changes and delete their originals: blocked, with and without a checksum. */
+    static void lowStepCount(Path root)throws Exception{
+        var engine=new Engine(root.resolve("low-steps-engine"));
+        for(boolean old:List.of(false,true))for(boolean finished:List.of(false,true)){
+            for(int low=1;low<=STEPS;low++){
+                String where=(old?"old":"new")+(finished?"-finished-":"-killed-")+low;
+                var p=profile(root,"low-steps-"+where);
+                var stage=trialFor(root,p);var original=RepairLog.inventory(p);
+                if(finished)RepairLog.publish(p,stage,original);else killedRepair(p,stage,original,"installed",STEPS-1);
+                Path record=ModActions.history(p).getFirst().manifest();
+                var book=Engine.read(record);
+                check(book.getProperty("steps").equals(""+STEPS)&&book.containsKey("check"),"a new record has a checksum at "+where);
+                if(old)book.remove("check"); // as written before the checksum existed
+                Engine.save(record,book);byte[] valid=Files.readAllBytes(record);
+                if(low<STEPS){
+                    book.setProperty("steps",""+low);Engine.save(record,book);
+                    var before=tree(p.dir());
+                    rejected(()->ModActions.undo(p,record));
+                    if(!finished){
+                        blocked(p);boolean refused=false;
+                        try{engine.prepare(p,s->{});}catch(RepairLog.Blocked ex){refused=true;}
+                        check(refused,"the launch is blocked at "+where);
+                    }
+                    check(before.equals(tree(p.dir())),"no file is touched at "+where);
+                    Files.write(record,valid);
+                }
+                var result=ModActions.undo(p,record);
+                check(result.pending().isEmpty()&&original.equals(RepairLog.inventory(p)),"the valid record still rolls back at "+where+": "+result);
+            }
+        }
+        // Old records stopped at any point have a count below the planned steps. That is valid.
+        for(String phase:List.of("recorded","removed","installed"))for(int step=0;step<STEPS;step++){
+            var p=profile(root,"old-record-"+phase+"-"+step);
+            var stage=trialFor(root,p);var original=RepairLog.inventory(p);
+            try{RepairLog.apply(p,stage,original,killAt(phase,step));if(phase.equals("removed"))continue;}catch(Killed expected){}
+            Path record=ModActions.history(p).getFirst().manifest();
+            var book=Engine.read(record);book.remove("check");Engine.save(record,book);
+            check(RepairLog.recover(p)&&original.equals(RepairLog.inventory(p)),"an old record stopped at "+phase+" "+step+" rolls back");
+        }
+    }
+    static Map<String,String> tree(Path dir)throws Exception{
+        var out=new TreeMap<String,String>();
+        try(var walk=Files.walk(dir)){for(Path f:walk.filter(Files::isRegularFile).toList())out.put(dir.relativize(f).toString(),ModScanner.sha512(f));}
+        return out;
     }
     /** Scanner preferences survive staged repair and Undo. */
     static void stagedRepair(Path root)throws Exception{
