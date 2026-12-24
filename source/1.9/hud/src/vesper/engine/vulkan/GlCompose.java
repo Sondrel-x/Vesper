@@ -42,8 +42,9 @@ final class GlCompose{
                 color=vec4(texelFetch(terrain,p,0).rgb,1.0);
             }
             """.formatted(Float.toString(BIAS));
-    private static final int[] CAPS={GL11C.GL_DEPTH_TEST,GL11C.GL_BLEND,GL11C.GL_CULL_FACE,GL11C.GL_SCISSOR_TEST,
-            GL11C.GL_STENCIL_TEST,GL11C.GL_COLOR_LOGIC_OP};
+    /** Without blending: that and the colour mask exist once per draw buffer. Only buffer 0 is drawn into, so only its are touched. */
+    private static final int[] CAPS={GL11C.GL_DEPTH_TEST,GL11C.GL_CULL_FACE,GL11C.GL_SCISSOR_TEST,GL11C.GL_STENCIL_TEST,
+            GL11C.GL_COLOR_LOGIC_OP};
 
     private int program, vertexArray, framebuffer;
     private int width, height, color, depth;
@@ -58,9 +59,9 @@ final class GlCompose{
         int oldFramebuffer=GL11C.glGetInteger(GL30C.GL_DRAW_FRAMEBUFFER_BINDING), oldProgram=GL11C.glGetInteger(GL20C.GL_CURRENT_PROGRAM),
                 oldArray=GL11C.glGetInteger(GL30C.GL_VERTEX_ARRAY_BINDING), oldActive=GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE),
                 oldFunc=GL11C.glGetInteger(GL11C.GL_DEPTH_FUNC);
-        boolean oldDepthMask=GL11C.glGetBoolean(GL11C.GL_DEPTH_WRITEMASK);
+        boolean oldDepthMask=GL11C.glGetBoolean(GL11C.GL_DEPTH_WRITEMASK), oldBlend=GL30C.glIsEnabledi(GL11C.GL_BLEND,0);
         GL11C.glGetIntegerv(GL11C.GL_VIEWPORT,viewport);
-        GL11C.glGetIntegerv(GL11C.GL_COLOR_WRITEMASK,colorMask);
+        GL30C.glGetIntegeri_v(GL11C.GL_COLOR_WRITEMASK,0,colorMask);
         GL11C.glGetIntegerv(GL11C.GL_POLYGON_MODE,polygon);
         for(int i=0;i<CAPS.length;i++)enabled[i]=GL11C.glIsEnabled(CAPS[i]);
         for(int unit=0;unit<2;unit++){
@@ -91,10 +92,11 @@ final class GlCompose{
                 GL33C.glBindSampler(unit,0);
             }
             for(int cap:CAPS)GL11C.glDisable(cap);
+            GL30C.glDisablei(GL11C.GL_BLEND,0);
             GL11C.glEnable(GL11C.GL_DEPTH_TEST);
             GL11C.glDepthFunc(GL11C.GL_LEQUAL);
             GL11C.glDepthMask(true);
-            GL11C.glColorMask(true,true,true,true);
+            GL30C.glColorMaski(0,true,true,true,true);
             GL11C.glPolygonMode(GL11C.GL_FRONT_AND_BACK,GL11C.GL_FILL);
             GL11C.glViewport(0,0,w,h);
             if(fresh)errors.requireNoError("preparing to draw into the game's frame");
@@ -102,10 +104,11 @@ final class GlCompose{
         }finally{
             GL11C.glViewport(viewport[0],viewport[1],viewport[2],viewport[3]);
             GL11C.glPolygonMode(GL11C.GL_FRONT_AND_BACK,polygon[0]);
-            GL11C.glColorMask(colorMask[0]!=0,colorMask[1]!=0,colorMask[2]!=0,colorMask[3]!=0);
+            GL30C.glColorMaski(0,colorMask[0]!=0,colorMask[1]!=0,colorMask[2]!=0,colorMask[3]!=0);
             GL11C.glDepthMask(oldDepthMask);
             GL11C.glDepthFunc(oldFunc);
             for(int i=0;i<CAPS.length;i++)if(enabled[i])GL11C.glEnable(CAPS[i]);else GL11C.glDisable(CAPS[i]);
+            if(oldBlend)GL30C.glEnablei(GL11C.GL_BLEND,0);else GL30C.glDisablei(GL11C.GL_BLEND,0);
             for(int unit=0;unit<2;unit++){
                 GL13C.glActiveTexture(GL13C.GL_TEXTURE0+unit);
                 GL11C.glBindTexture(GL11C.GL_TEXTURE_2D,textures[unit]);

@@ -360,6 +360,12 @@ final class SharedFrameProbe{
         GL11C.glDepthFunc(GL11C.GL_NEVER);
         GL11C.glDepthMask(false);
         GL11C.glColorMask(false,true,false,true);
+        // Blend and colour mask exist once per draw buffer. Buffer 0 keeps the values above, every other mask differs from it.
+        int buffers=GL11C.glGetInteger(GL20C.GL_MAX_DRAW_BUFFERS);
+        for(int b=1;b<buffers;b++){
+            if(b%2==1)GL30C.glDisablei(GL11C.GL_BLEND,b);
+            GL30C.glColorMaski(b,b%2==1,false,true,b%3==0);
+        }
         GL11C.glPolygonMode(GL11C.GL_FRONT_AND_BACK,GL11C.GL_LINE);
         GL11C.glViewport(1,2,3,4);
         boolean drawn=run.frame(2,t);
@@ -373,6 +379,13 @@ final class SharedFrameProbe{
                 &&Arrays.equals(viewport,new int[]{1,2,3,4})&&mask[0]==0&&mask[1]!=0&&mask[2]==0&&mask[3]!=0&&polygon[0]==GL11C.GL_LINE
                 &&GL11C.glGetInteger(GL30C.GL_DRAW_FRAMEBUFFER_BINDING)==t.framebuffer&&GL11C.glGetInteger(GL30C.GL_READ_FRAMEBUFFER_BINDING)==t.framebuffer;
         for(int cap:caps)kept&=GL11C.glIsEnabled(cap);
+        String indexed=null;
+        for(int b=1;b<buffers&&indexed==null;b++){
+            GL30C.glGetIntegeri_v(GL11C.GL_COLOR_WRITEMASK,b,mask);
+            if(GL30C.glIsEnabledi(GL11C.GL_BLEND,b)!=(b%2==0))indexed="blend of draw buffer "+b+" changed";
+            else if((mask[0]!=0)!=(b%2==1)||mask[1]!=0||mask[2]==0||(mask[3]!=0)!=(b%3==0))
+                indexed="colour mask of draw buffer "+b+" changed to "+Arrays.toString(mask);
+        }
         for(int unit=0;unit<2;unit++){
             GL13C.glActiveTexture(GL13C.GL_TEXTURE0+unit);
             kept&=GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D)==other&&GL11C.glGetInteger(GL33C.GL_SAMPLER_BINDING)==sampler;
@@ -394,6 +407,7 @@ final class SharedFrameProbe{
         String wrong=drawn?compare(t,want,camera(2,t.w,t.h),new double[3]):"not drawn";
         want.delete();
         check(wrong==null&&kept,"drawn right whatever OpenGL state the game left, and that state is put back"+(wrong==null?"":": "+wrong));
+        check(buffers>1&&indexed==null,"blend and colour mask of the other "+(buffers-1)+" draw buffers are left alone"+(indexed==null?"":": "+indexed));
     }
 
     /** Vulkan is too slow for one frame: that frame is left alone after the time limit, later ones are right again. */
