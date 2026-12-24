@@ -58,8 +58,8 @@ final class CustomTheme {
         }
     }
     void save(Path root)throws IOException{
-        Path settings=root.resolve("launcher.properties"),dir=root.resolve("themes");
-        var p=Engine.read(settings);String old=new CustomTheme(p).file;
+        Path dir=root.resolve("themes");
+        var p=Engine.launcherSettings(root);String old=new CustomTheme(p).file;
         String next=image==null?"":file;
         if(image!=null&&next.isEmpty()){
             Files.createDirectories(dir);next="wallpaper-"+UUID.randomUUID()+".png";
@@ -71,7 +71,7 @@ final class CustomTheme {
         p.setProperty("custom.wallpaper",next);p.setProperty("custom.font",font);
         p.setProperty("custom.dim",""+dim);p.setProperty("custom.opacity",""+opacity);
         p.setProperty("custom.mode",""+mode);p.setProperty("custom.radius",""+radius);
-        p.setProperty("studioTheme","Custom");Engine.save(settings,p);file=next;
+        p.setProperty("studioTheme","Custom");Engine.saveLauncher(root,p);file=next;
         if(!old.isEmpty()&&!old.equals(next))try{Files.deleteIfExists(dir.resolve(old));}catch(IOException ignored){}
     }
     static String hex(Color c){return String.format("%06X",c.getRGB()&0xffffff);}

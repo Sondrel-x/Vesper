@@ -117,6 +117,7 @@ final class Catalog {
         if(!files.isEmpty())installFiles(files,progress,false);
     }
     private String installFiles(Map<String,Artifact> files,Consumer<String> progress,boolean repairing)throws Exception{
+        Engine.checkSettings(profile);
         Path dest=profile.game().resolve(packs?"resourcepacks":"mods");Files.createDirectories(dest);
         Path stage=Files.createTempDirectory(dest,".vesper-install-");var backups=new LinkedHashMap<Path,Path>();var created=new ArrayList<Path>();
         var state=Engine.read(Content.stateFile(profile));var items=Content.list(engine,profile,packs);var presets=engine.chosen(profile,engine.extras(profile));
@@ -130,6 +131,7 @@ final class Catalog {
                 else ModDownload.install(engine,new ModDownload.Request(f.filename(),f.hash(),-1,List.of(f.url())),tmp,repairing);
                 if(packs){if(!Packs.folder(tmp).equals("resourcepacks"))throw new IOException("Expected a resource pack.");}else modId(tmp);
             }
+            Engine.checkSettings(profile); // again after the downloads
             for(var entry:files.entrySet()){
                 var f=entry.getValue();String id=entry.getKey();Path tmp=stage.resolve(f.filename());String fabric=packs?"":modId(tmp);
                 String project="mr/"+id;String old=state.getProperty("file/"+project,"");Engine.Mod preset=null;

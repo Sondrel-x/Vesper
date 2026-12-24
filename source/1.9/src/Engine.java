@@ -30,10 +30,56 @@ final class Engine {
                 return new Mod(a[0],a[1],a[2],a[3],a[4],a[5],a.length==6||a[6].isBlank()?List.of():List.of(a[6].split(",")));}).toList();
         }
     }
+    /** The contents of a settings file make no sense. */
+    static final class DamagedFile extends IOException{DamagedFile(String message,Throwable cause){super(message,cause);}}
+    /** A settings file could not be opened, usually because another program holds it. That says nothing about its contents. */
+    static final class Unopened extends IOException{
+        Unopened(Path file,IOException cause){super(file.getFileName()+" could not be opened. Another program may be using it. Try again in a moment.",cause);}
+    }
+    /** A file that is locked for a moment (virus scanner, backup, editor) gets a few more tries, well under a second in all. */
     static Properties read(Path p)throws IOException{
-        Properties props=new Properties(); if(Files.exists(p))try(var in=Files.newInputStream(p)){props.load(in);}
-        catch(IllegalArgumentException ex){throw new IOException(p.getFileName()+" is damaged and cannot be read: "+ex.getMessage(),ex);}
-        return props;
+        for(int attempt=1;;attempt++){
+            var props=new Properties();
+            if(!Files.exists(p))return props;
+            byte[] data;
+            // Windows reports a lock on part of a file only when it is read, as a plain IOException.
+            try{data=Files.readAllBytes(p);}
+            catch(IOException ex){
+                if(attempt>=4)throw new Unopened(p,ex);
+                try{Thread.sleep(100L*attempt);}catch(InterruptedException stop){Thread.currentThread().interrupt();throw new Unopened(p,ex);}
+                continue;
+            }
+            try{props.load(new ByteArrayInputStream(data));}
+            catch(IllegalArgumentException ex){throw new DamagedFile(p.getFileName()+" is damaged and cannot be read: "+ex.getMessage(),ex);}
+            return props;
+        }
+    }
+
+    // ---- launcher.properties: the settings of the launcher itself ----
+    static Path launcherFile(Path base){return base.resolve("launcher.properties");}
+    /** What the launcher uses when launcher.properties cannot be read. This is not a first start, so no setup dialog. */
+    static Properties launcherDefaults(){var props=new Properties();props.setProperty("welcomed","1");return props;}
+    /** Reads launcher.properties; a damaged one counts as defaults. Throws {@link Unopened} rather than guess at a file that is only in use. */
+    static Properties launcherSettings(Path base)throws IOException{
+        try{return read(launcherFile(base));}catch(DamagedFile ex){return launcherDefaults();}
+    }
+    /** Saves launcher.properties. A damaged one is copied first; if that fails, nothing is overwritten. */
+    static void saveLauncher(Path base,Properties props)throws IOException{
+        try{read(launcherFile(base));}catch(DamagedFile ex){keepDamaged(launcherFile(base));}
+        save(launcherFile(base),props);
+    }
+    /** Copies a damaged file next to itself, once, and returns the copy. */
+    static Path keepDamaged(Path file)throws IOException{
+        for(int n=1;;n++){
+            Path copy=file.resolveSibling(file.getFileName()+".damaged"+(n==1?"":"-"+n));
+            if(Files.exists(copy)){
+                if(Files.isRegularFile(copy)&&Files.mismatch(file,copy)==-1)return copy;
+                continue;
+            }
+            Path temp=Files.createTempFile(file.getParent(),"damaged",".part");
+            try{Files.copy(file,temp,StandardCopyOption.REPLACE_EXISTING);Files.move(temp,copy);}finally{Files.deleteIfExists(temp);}
+            return copy;
+        }
     }
     static void commit(Path temp,Path target)throws IOException{
         try{Files.move(temp,target,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
@@ -43,20 +89,32 @@ final class Engine {
         Path temp=Files.createTempFile(p.getParent(),"settings",".part");
         try{try(var out=Files.newOutputStream(temp)){props.store(out,null);}commit(temp,p);}finally{Files.deleteIfExists(temp);}
     }
-    /** A profile folder whose settings cannot be read. It is only listed: nothing in it is launched, changed or removed. */
-    record Damaged(Path dir,String name,String reason){}
+    /** A profile folder whose settings cannot be read. It is only listed: nothing in it is launched, changed or removed.
+     *  locked: a file could not be opened, which does not mean that anything is damaged. */
+    record Damaged(Path dir,String name,String reason,boolean locked){
+        String problem(){return locked?"could not be opened":"is damaged and cannot be launched";}
+    }
     record Library(List<Profile> profiles,List<Damaged> damaged){}
     List<Profile> profiles()throws Exception{return library().profiles();}
-    /** Every settings file the launcher pages and a launch depend on. One unreadable file means the profile is damaged. */
+    /** Every settings file the launcher pages and a launch depend on. One unreadable file, or a profile without its name or
+     *  kind, means the profile is damaged. Used to list profiles, before each launch and before everything that writes to a
+     *  profile: a profile object can be older than the damage, and one write would replace what is left of the file. */
+    static void checkSettings(Profile p)throws IOException{checkSettings(p.dir());}
     static void checkSettings(Path dir)throws IOException{
+        Path file=ProfileUpgrade.settings(dir,"vesper.properties");
+        var props=read(file);
+        for(String key:List.of("kind","name"))if(props.getProperty(key,"").isBlank())
+            throw new DamagedFile(file.getFileName()+" is damaged: the profile's "+key+" is missing.",null);
         for(String name:RestorePoints.PROFILE_FILES)
             read(name.equals("vesper.properties")?ProfileUpgrade.settings(dir,name):dir.resolve(name));
         var personal=read(dir.resolve("personal.properties"));
         try{
             if(personal.getProperty("ram") instanceof String ram)Integer.parseInt(ram);
             if(personal.getProperty("accent") instanceof String accent)java.awt.Color.decode(accent);
-        }catch(NumberFormatException ex){throw new IOException("personal.properties has a value that cannot be read: "+ex.getMessage(),ex);}
+        }catch(NumberFormatException ex){throw new DamagedFile("personal.properties has a value that cannot be read: "+ex.getMessage(),ex);}
     }
+    /** For writes nobody asked for, which are simply left out. */
+    static boolean intact(Profile p){try{checkSettings(p);return true;}catch(IOException ex){return false;}}
     /** The name line of a settings file that cannot be parsed, or the folder's name. */
     private static String savedName(Path dir,Path file){
         try{
@@ -73,14 +131,11 @@ final class Engine {
                 var file=ProfileUpgrade.settings(dir,"vesper.properties");
                 if(!Files.exists(file))continue;
                 try{
-                    var props=read(file);
-                    for(String key:List.of("kind","name"))if(props.getProperty(key,"").isBlank())
-                        throw new IOException(file.getFileName()+" is damaged: the profile's "+key+" is missing.");
                     checkSettings(dir);
+                    var props=read(file);
                     list.add(new Profile(dir,props.getProperty("name"),props.getProperty("kind"),props.getProperty("version",MC),props.getProperty("loader","Fabric")));
                 }catch(IOException ex){
-                    damaged.add(new Damaged(dir,savedName(dir,file),ex instanceof FileSystemException blocked&&blocked.getFile()!=null
-                        ?Path.of(blocked.getFile()).getFileName()+" could not be opened.":ex.getMessage()));
+                    damaged.add(new Damaged(dir,savedName(dir,file),ex.getMessage(),ex instanceof Unopened));
                 }
             }}
         }
@@ -111,11 +166,13 @@ final class Engine {
                 ||Files.isSymbolicLink(dir)||!Files.isRegularFile(ProfileUpgrade.settings(dir,"vesper.properties"))){
             throw new IOException("This profile folder could not be verified.");
         }
+        checkSettings(dir);
         Path archive=Files.createDirectories(deletedProfiles());
         Files.move(dir,archive.resolve(UUID.randomUUID().toString()));
     }
     /** Copies a profile, including worlds, mods and settings, under a new name. */
     Profile duplicate(Profile source,String name)throws Exception{
+        checkSettings(source); // before the copy exists: it would be left behind half made
         var copy=create(name,source.kind(),source.version(),source.loader());
         Path from=source.dir().toAbsolutePath().normalize(),to=copy.dir();
         Path settings=ProfileUpgrade.settings(to,"vesper.properties");
@@ -149,9 +206,12 @@ final class Engine {
         var settings=read(file);
         if(legacyPreset(p.kind,settings.getProperty("nickname",""))!=null){
             settings.remove("nickname");
-            save(file,settings);
+            if(intact(p))save(file,settings); // this runs whenever a page is shown
         }
         return settings;
+    }
+    static void personalSettings(Profile p,Properties settings)throws IOException{
+        checkSettings(p);save(p.dir.resolve("personal.properties"),settings);
     }
     Profile create(String name,String kind)throws Exception{
         return create(name,kind,MC,"Fabric");
@@ -178,6 +238,7 @@ final class Engine {
         return groups;
     }
     void extras(Profile p,Set<String> groups)throws IOException{
+        checkSettings(p);
         Path f=ProfileUpgrade.settings(p.dir,"vesper.properties");var props=read(f);props.setProperty("visualDefaults","2");props.setProperty("extras",String.join(",",groups));save(f,props);
     }
     /** Fixes picked for this computer's operating system, like OneClient's bundle does. */
@@ -304,7 +365,7 @@ final class Engine {
     }
     void prepare(Profile p,Consumer<String> status)throws Exception{
         // Every launch comes through here. Settings damaged since the launcher started stop it before anything is changed.
-        checkSettings(p.dir());
+        checkSettings(p);
         // Then, before the rest: anything below would build on half-changed mods.
         if(RepairLog.recover(p))status.accept("An interrupted Auto-Fix was undone. Your mods are as they were before it.");
         SharedPacks.apply(this,p);
@@ -386,7 +447,7 @@ final class Engine {
         }
     }
     void importMod(Profile p,Path src)throws Exception{
-
+        checkSettings(p);
         if(!src.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar"))throw new IOException("Choose a .jar file.");
         try(var jar=new JarFile(src.toFile())){if(jar.getEntry("fabric.mod.json")==null)throw new IOException(src.getFileName()+" is missing Fabric mod metadata.");}
         Path mods=p.game().resolve("mods"), dst=mods.resolve(src.getFileName());String name=dst.getFileName().toString();

@@ -43,7 +43,7 @@ final class GamePresence {
     }
 
     static boolean enabled(Path base) throws IOException {
-        return Boolean.parseBoolean(Engine.read(base.resolve("launcher.properties")).getProperty("discordPresence", "false"));
+        return Boolean.parseBoolean(Engine.launcherSettings(base).getProperty("discordPresence", "false"));
     }
 
     private static void start(Path base, Path marker) throws Exception {

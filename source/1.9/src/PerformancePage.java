@@ -195,13 +195,13 @@ final class PerformancePage {
             var b=new Segment(m[1],m[0].equals(mode));b.getAccessibleContext().setAccessibleName("FPS protection: "+m[1]);
             b.addActionListener(e->app.safe(()->{
                 if(!app.editable(p)){b.setSelected(false);return;}
-                var now=Engine.personalSettings(p);now.setProperty("terrainProtection",m[0]);Engine.save(p.dir().resolve("personal.properties"),now);
+                var now=Engine.personalSettings(p);now.setProperty("terrainProtection",m[0]);Engine.personalSettings(p,now);
                 custom.setVisible(m[0].equals("custom"));describe.run();box.revalidate();
             }));
             group.add(b);segments.add(b);
         }
         custom.addChangeListener(e->app.safe(()->{
-            var now=Engine.personalSettings(p);now.setProperty("terrainTargetFps",custom.getValue().toString());Engine.save(p.dir().resolve("personal.properties"),now);describe.run();
+            var now=Engine.personalSettings(p);now.setProperty("terrainTargetFps",custom.getValue().toString());Engine.personalSettings(p,now);describe.run();
         }));
         describe.run();
         segments.setMaximumSize(new Dimension(Integer.MAX_VALUE,segments.getPreferredSize().height));

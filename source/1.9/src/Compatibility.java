@@ -236,6 +236,7 @@ final class Compatibility {
         return current;
     }
     static void repair(Engine engine,Engine.Profile p,Consumer<String> progress,List<Mod> bundled,List<Path> disable,Map<String,String> baseline)throws Exception{
+        Engine.checkSettings(p);
         Path stage=Files.createTempDirectory(p.dir(),"repair-");
         try{
             var current=stageRepair(engine,p,stage.resolve("start"),disable,baseline);

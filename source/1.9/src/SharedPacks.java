@@ -22,6 +22,7 @@ final class SharedPacks {
         }
     }
     static void publish(Engine e,Engine.Profile source)throws Exception{
+        Engine.checkSettings(source);
         Path store=Files.createDirectories(e.base.resolve("shared-resourcepacks"));
         var selection=new Properties();int index=0;
         for(String id:Content.enabledPacks(source)){

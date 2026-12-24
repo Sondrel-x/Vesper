@@ -138,6 +138,7 @@ class BackendTrialTest {
         var dir=java.nio.file.Files.createTempDirectory("trial").toRealPath();
         new Engine(dir);
         var prof=new Engine.Profile(dir,"Test","FPS Boost",Engine.MC,"Fabric");
+        java.nio.file.Files.writeString(dir.resolve("vesper.properties"),"name=Test\nkind=FPS Boost\n");
         var saves=prof.game().resolve("saves");java.nio.file.Files.createDirectories(saves);
         var mine=saves.resolve(BackendTrial.worldName("abcd1"));java.nio.file.Files.createDirectories(mine.resolve("region"));
         var user=saves.resolve("My World");java.nio.file.Files.createDirectories(user);

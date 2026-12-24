@@ -25,7 +25,13 @@ class ModScannerTest {
     static byte[] mod(String id,String version,String rest)throws IOException{return jar(meta(id,version,rest),Map.of());}
     static Path put(Path dir,String name,byte[] bytes)throws IOException{Files.createDirectories(dir);return Files.write(dir.resolve(name),bytes);}
     static ModScanner.Context ctx(){var c=new ModScanner.Context();c.preset=false;return c;}
-    static Engine.Profile profile(Path root,String name){return new Engine.Profile(root.resolve(name),"Fixture "+name,"Custom",Engine.MC,"Fabric");}
+    static Engine.Profile profile(Path root,String name)throws IOException{return settled(new Engine.Profile(root.resolve(name),"Fixture "+name,"Custom",Engine.MC,"Fabric"));}
+    /** Vesper changes nothing in a profile without its own settings file, so every fixture has one. */
+    static Engine.Profile settled(Engine.Profile p)throws IOException{
+        Path file=p.dir().resolve("vesper.properties");
+        if(!Files.exists(file)){Files.createDirectories(p.dir());Files.writeString(file,"name="+p.name()+"\nkind="+p.kind()+"\n");}
+        return p;
+    }
     static Path mods(Engine.Profile p){return p.game().resolve("mods");}
     static Path parked(Engine.Profile p){return p.dir().resolve("disabled-mods");}
     static ConflictResolver.Plan analyze(Engine.Profile p,ModScanner.Context c)throws IOException{
@@ -156,7 +162,7 @@ class ModScannerTest {
         check(!ModManager.restoreMissingCopies(q,playerOff,chosen)&&!Content.active(playerOff,PINNED),"a mod the player turned off stays off");
         Content.change(q,own,true,false);
         // The same in a profile that parks its files (not Fabric 1.21.11).
-        var parks=new Engine.Profile(root.resolve("pending-parks"),"Fixture parks","FPS Boost","1.20.1","Fabric");
+        var parks=settled(new Engine.Profile(root.resolve("pending-parks"),"Fixture parks","FPS Boost","1.20.1","Fabric"));
         put(mods(parks),"my-sodium.jar",mod("sodium","0.5.0",""));
         Engine.save(Content.stateFile(parks),controls);
         Content.change(parks,own,false,false);
@@ -178,7 +184,7 @@ class ModScannerTest {
         for(String version:List.of(Engine.MC,"1.20.1")){
             var p=new Engine.Profile(root.resolve("replaced-"+version),"Fixture replaced","FPS Boost",version,"Fabric");
             put(mods(p),"my-sodium.jar",mod("sodium","0.8.10",""));
-            var settings=new Properties();settings.setProperty("extras","iris");Engine.save(ProfileUpgrade.settings(p.dir(),"vesper.properties"),settings);
+            var settings=new Properties();settings.setProperty("name",p.name());settings.setProperty("kind",p.kind());settings.setProperty("extras","iris");Engine.save(ProfileUpgrade.settings(p.dir(),"vesper.properties"),settings);
             var state=new Properties();state.setProperty("mods/"+PINNED,ModActions.RESOLVER_OFF);Engine.save(Content.stateFile(p),state);
             var chosen=engine.chosen(p,engine.extras(p));
             var iris=chosen.stream().filter(m->m.slug().equals("iris")).findFirst().orElseThrow();
@@ -624,7 +630,7 @@ class ModScannerTest {
         check(!initial.equals(RepairLog.inventory(trial)),"cleanup staged");
         Modpack.removeTree(trial.dir());
         try(var files=Files.walk(p.dir())){
-            check(files.filter(Files::isRegularFile).count()==3&&initial.equals(RepairLog.inventory(p))
+            check(files.filter(Files::isRegularFile).count()==4&&initial.equals(RepairLog.inventory(p))
                 &&Arrays.equals(bytes,Files.readAllBytes(p.game().resolve("config/keep"))),"cancel leaves entire profile intact");
         }
     }
@@ -707,7 +713,7 @@ class ModScannerTest {
         for(String path:List.of(".minecraft/config/x.jar",".minecraft/saves/w/level.dat",".minecraft/mods/../saves/x.jar","../other/x.jar","vesper.properties")){
             var p=profile(root,"repair-path-"+n++);
             Path target=p.dir().resolve(path).normalize();
-            put(target.getParent(),target.getFileName().toString(),new byte[]{7});
+            put(target.getParent(),target.getFileName().toString(),"\7=x\nname=Fixture\nkind=Custom\n".getBytes(StandardCharsets.UTF_8)); // also valid as profile settings
             Path dir=ModActions.undoDir(p),saved=put(dir.resolve("repair-1"),"0.original",new byte[]{9});
             var book=new Properties();
             for(String[] e:new String[][]{{"repair","1"},{"steps","1"},{"complete","true"},{"step.0.path",path},
@@ -826,6 +832,7 @@ class ModScannerTest {
     static Engine.Profile trialFor(Path root,Engine.Profile p)throws Exception{
         put(mods(p),"a.jar",new byte[]{1});put(mods(p),"b.jar",new byte[]{2});put(mods(p),"same.jar",new byte[]{9});
         Files.writeString(Content.stateFile(p),"mods/x.jar=disabled\n");
+        Files.writeString(p.dir().resolve("vesper.properties"),"name="+p.name()+"\nkind="+p.kind()+"\n"); // A launch needs both.
         var trial=Compatibility.snapshot(p,root.resolve(p.dir().getFileName()+"-trial"));
         put(mods(trial),"a.jar",new byte[]{11});Files.move(mods(trial).resolve("b.jar"),parked(trial).resolve("b.jar"));
         put(mods(trial),"c.jar",new byte[]{3});

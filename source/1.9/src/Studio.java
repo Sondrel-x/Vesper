@@ -150,12 +150,12 @@ final class Studio {
     static JPanel damagedTile(Engine.Damaged d,Vesper app){
         var tile=new HomePage.Card();
         var head=new JPanel(new BorderLayout(12,0));head.setOpaque(false);head.add(Vesper.label(d.name(),19,true));
-        head.add(HomePage.chip("Damaged"),BorderLayout.EAST);tile.add(head,BorderLayout.NORTH);
+        head.add(HomePage.chip(d.locked()?"In use":"Damaged"),BorderLayout.EAST);tile.add(head,BorderLayout.NORTH);
         String reason=d.reason().replace("&","&amp;").replace("<","&lt;");
-        tile.body.add(HomePage.muted("<html><body style='width:200px'>"+reason+"<br>Vesper left the folder as it is. Repair or replace the file, then restart Vesper.</body></html>",12));
+        tile.body.add(HomePage.muted("<html><body style='width:200px'>"+reason+"<br>Vesper left the folder as it is. "+(d.locked()?"Close the program that is using the file":"Repair or replace the file")+", then restart Vesper.</body></html>",12));
         var open=Vesper.action("Open folder",()->Desktop.getDesktop().open(d.dir().toFile()),app);
         open.getAccessibleContext().setAccessibleName("Open folder of "+d.name());tile.add(open,BorderLayout.SOUTH);
-        tile.putClientProperty("filter",(d.name()+" damaged").toLowerCase(Locale.ROOT));
+        tile.putClientProperty("filter",(d.name()+(d.locked()?" in use":" damaged")).toLowerCase(Locale.ROOT));
         return tile;
     }
     JPanel play(Engine.Profile p)throws Exception{
@@ -343,8 +343,8 @@ final class Studio {
                 },app));
             }
             var apply=Vesper.action(theme==i?"Selected":"Apply theme",()->{
-                var file=app.e.base.resolve("launcher.properties");var prefs=Engine.read(file);
-                prefs.setProperty("studioTheme",titles[n]);Engine.save(file,prefs);app.refresh();
+                var prefs=Engine.launcherSettings(app.e.base);
+                prefs.setProperty("studioTheme",titles[n]);Engine.saveLauncher(app.e.base,prefs);app.refresh();
             },app);apply.setEnabled(theme!=i);actions.add(apply);bar.add(actions,BorderLayout.EAST);
             card.add(bar,BorderLayout.SOUTH);cards.add(card);
         }
@@ -425,7 +425,7 @@ final class Studio {
         choices.add(menuFix);
         var laptop=new JCheckBox("Laptop mode · lighter settings when unplugged",Battery.laptopMode);laptop.setOpaque(false);
         laptop.setToolTipText("When you launch on battery, caps FPS at 60, view distance at 8 and simulation distance at 6. Your own settings come back the next time you launch plugged in.");
-        laptop.addActionListener(ev->app.safe(()->{var f=app.e.base.resolve("launcher.properties");var pr=Engine.read(f);pr.setProperty("laptopMode",Boolean.toString(laptop.isSelected()));Engine.save(f,pr);Battery.laptopMode=laptop.isSelected();
+        laptop.addActionListener(ev->app.safe(()->{var pr=Engine.launcherSettings(app.e.base);pr.setProperty("laptopMode",Boolean.toString(laptop.isSelected()));Engine.saveLauncher(app.e.base,pr);Battery.laptopMode=laptop.isSelected();
             if(laptop.isSelected())return;
             var failed=new ArrayList<String>();
             for(var each:app.e.profiles())try{Battery.restore(each);}catch(Exception ex){failed.add(each.name()+": "+Vesper.message(ex));}

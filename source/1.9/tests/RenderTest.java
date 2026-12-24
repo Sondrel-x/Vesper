@@ -3,6 +3,7 @@ import com.google.gson.*;
 class RenderTest{
     public static void main(String[] args)throws Exception{
         var p=new Engine.Profile(Path.of(args[0]),"Test","Custom",Engine.MC,"Fabric");
+        Files.writeString(p.dir().resolve("vesper.properties"),"name=Test\nkind=Custom\n");
         Path folder=p.game().resolve("mods"),file=folder.resolve("osmium-1.0.0.jar");
         if(!Engine.hash(file).equals(RenderCompatibility.BROKEN))throw new AssertionError();
         var launch=RenderCompatibility.launchMods(p);

@@ -12,6 +12,7 @@ enum RenderBackend {
     }
     static void write(Engine.Profile p,RenderBackend backend)throws IOException{
         if(!p.hud()||p.kind().equals("Custom"))return;
+        Engine.checkSettings(p);
         var file=ProfileUpgrade.settings(p.dir(),"vesper.properties");
         var props=Engine.read(file);
         props.setProperty("renderBackend",backend.name().toLowerCase(Locale.ROOT));

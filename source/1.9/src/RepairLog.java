@@ -206,6 +206,7 @@ final class RepairLog {
         }catch(IOException ignored){}
     }
     static Changes apply(Engine.Profile p,Engine.Profile trial,Map<String,String> before,ModActions.Probe probe)throws IOException{
+        Engine.checkSettings(p);
         var after=inventory(trial);
         var names=new TreeSet<>(before.keySet());
         names.addAll(after.keySet());
