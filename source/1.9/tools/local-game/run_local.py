@@ -80,7 +80,8 @@ def test_javas():
     pids = []
     for line in out.splitlines():
         pid, _, cmd = line.partition("\t")
-        if pid.strip().isdigit() and marker in cmd.lower().replace("/", "\\") and "vesperlocaltest" in cmd.lower():
+        if pid.strip().isdigit() and ("-dvesper.local.fixture=true" in cmd.lower() or
+                (marker in cmd.lower().replace("/", "\\") and "vesperlocaltest" in cmd.lower())):
             pids.append(int(pid))
     return pids
 
@@ -540,14 +541,15 @@ def install_timer(run, cp):
 
 
 @contextmanager
-def sample_game(a):
+def sample_game(a, server=None):
     if not a.sample_out:
         yield
         return
     script = Path(__file__).resolve().parents[1] / "bench-matrix" / "sampler.py"
     started = time.monotonic()
     sampler = subprocess.Popen([sys.executable, str(script), "--out", str(a.sample_out),
-                                "--wait", "600", "--max", str(a.seconds + 60), "--skip", "25"],
+                                "--wait", "600", "--max", str(a.seconds + 60), "--skip", "25"] +
+                               (["--fixture-pid", str(server.server.pid)] if server else []),
                                stdout=subprocess.DEVNULL)
     try:
         yield
@@ -629,7 +631,9 @@ def _run_locked(a, spec, exclude):
     status = "unknown"
     ensure_no_test_instance()
     import fixture
-    with fixture.dedicated(a.fixture, run, cmd[0]) as server, sample_game(a):
+    with fixture.dedicated(a.fixture, run, cmd[0]) as server, sample_game(a, server):
+        fixture_error = None
+        client = fixture.LogTail(run / "local-run.log")
         if server:
             cmd.insert(1, f"-Dvesper.bench.loopback={server.address}")
             cmd.insert(1, f"-Dvesper.bench.fixture={a.fixture}")
@@ -641,17 +645,20 @@ def _run_locked(a, spec, exclude):
             while child.poll() is None:
                 time.sleep(.2 if server else 1)
                 if server:
-                    server.tick((run / "local-run.log").read_text(encoding="utf8", errors="replace"))
+                    fixture_error = fixture.check(server.tick, client)
+                    if fixture_error:
+                        break
                 now = time.time()
                 cur = (run / "local-run.log").stat().st_size
                 if cur != size: size, grew = cur, now
                 if now - start >= a.seconds: status = "timeout"; break
                 if now - grew >= a.freeze: status = "frozen"; break
         finally:
+            aborted = bool(fixture_error and child.poll() is None)
             fixture.close_child(child)
             log.close()
-        if server:
-            server.verify((run / "local-run.log").read_text(encoding="utf8", errors="replace"))
+        if server and not fixture_error:
+            fixture_error = fixture.check(server.verify, client)
         if status == "unknown": status = "exited" if child.returncode == 0 else f"failed (exit {child.returncode})"
         if test_javas() and child.poll() is None: raise SystemExit("own test instance did not exit")
     print(f"Status {status}, exit code {child.returncode} after {time.time() - start:.0f} s; no test instance left running")
@@ -669,8 +676,10 @@ def _run_locked(a, spec, exclude):
     rows = [r for r in after[len(before):] if r.strip() and not r.startswith("time,")]  # a fresh file starts with its header
     header = after[0] if after else ""
     invalid = []
-    if any(p.startswith("vesper.bench.auto") for p in a.prop):
+    if fixture_error or any(p.startswith("vesper.bench.auto") for p in a.prop):
         reasons = [reason for row in (rows or [""]) for reason in validity(header, row)]
+        if fixture_error:
+            reasons.append(fixture_error)
         if rows and "gamemode" not in header.split(","):
             reasons.append("missing dry creative confirmation or player died")
         reasons.extend(line.split("Vesper benchmark invalid: ", 1)[1] for line in text.splitlines()
@@ -697,11 +706,13 @@ def _run_locked(a, spec, exclude):
         else:
             print("World template NOT saved (no new level.dat or the run did not exit cleanly).")
     dest = archive(run, a.label, a.setup, start, rows, status)
+    if server:
+        shutil.copy2(server.log.path, dest / "fixture-console.log")
     print("Saved results to", dest)
     rc = 0 if status == "exited" else (3 if status.startswith("invalid") else 1)
     if made is False: rc = 1
-    if rc == 3 and not rows and status != "exited" and child.returncode not in (0, None): rc = 1
-    findings = crash_doctor(run, start, dest) if rc == 1 or (rc == 3 and not rows) else []
+    if rc == 3 and child.returncode and not aborted and (fixture_error or not rows): rc = 1
+    findings = crash_doctor(run, start, dest) if fixture_error or rc == 1 or (rc == 3 and not rows) else []
     if not findings and status in ("frozen", "timeout"):
         # A hang has no exception, so CrashDoctor sees nothing: record where the log stopped instead.
         tail = [l for l in (run / "local-run.log").read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()][-12:]

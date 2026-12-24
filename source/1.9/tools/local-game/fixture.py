@@ -72,9 +72,34 @@ def close_child(child):
             child.wait(10)
 
 
+class LogTail:
+    def __init__(self, path):
+        self.path = path
+        self.offset = 0
+        self.partial = b""
+
+    def read(self):
+        with self.path.open("rb") as stream:
+            stream.seek(self.offset)
+            data = self.partial + stream.read()
+            self.offset = stream.tell()
+        lines, _, self.partial = data.rpartition(b"\n")
+        return lines.decode("utf8", errors="replace")
+
+
+def check(action, client):
+    try:
+        action(client.read())
+    except (RuntimeError, OSError) as exc:
+        return f"fixture: {exc}"
+
+
 class Fixture:
     def __init__(self, driver, server, log):
-        self.server, self.log = server, log
+        self.server, self.log = server, LogTail(log)
+        self.summons = 0
+        self.joined = False
+        self.complete = False
         self.setup, self.events = plan(driver)
         self.expected = 21 * (1 + len(self.events))
         self.started = None
@@ -83,7 +108,10 @@ class Fixture:
     def output(self):
         if self.server.poll() is not None:
             raise RuntimeError("fixture server exited")
-        return self.log.read_text(encoding="utf8", errors="replace")
+        out = self.log.read()
+        self.summons += out.count("Summoned new Husk")
+        self.joined |= PLAYER + " joined the game" in out
+        return out
 
     def ready(self):
         deadline = time.monotonic() + 120
@@ -97,8 +125,9 @@ class Fixture:
         self.server.stdin.flush()
 
     def tick(self, client_log):
-        out = self.output()
-        if not self.sent and PLAYER + " joined the game" in out:
+        self.output()
+        self.complete |= "Vesper fixture complete" in client_log
+        if not self.sent and self.joined:
             self.send(self.setup)
             self.sent = True
         if self.sent and self.started is None and "Vesper fixture measuring" in client_log:
@@ -110,9 +139,10 @@ class Fixture:
                 self.events.pop(0)
 
     def verify(self, client_log):
-        out = self.output()
-        if (self.started is None or self.events or "Vesper fixture complete" not in client_log
-                or out.count("Summoned new Husk") < self.expected):
+        self.output()
+        self.complete |= "Vesper fixture complete" in client_log
+        if (self.started is None or self.events or not self.complete
+                or self.summons < self.expected):
             raise RuntimeError("incomplete fixture evidence")
 
 
@@ -131,7 +161,7 @@ def dedicated(driver, root, java):
     (directory / "eula.txt").write_text("eula=true\n")
     log = directory / "console.log"
     with log.open("wb") as stream:
-        server = subprocess.Popen([java, "-Xmx2G", "-jar", str(jar), "nogui"],
+        server = subprocess.Popen([java, "-Dvesper.local.fixture=true", "-Xmx2G", "-jar", str(jar), "nogui"],
                                   cwd=directory, stdin=subprocess.PIPE, stdout=stream, stderr=subprocess.STDOUT)
         try:
             fixture = Fixture(driver, server, log)

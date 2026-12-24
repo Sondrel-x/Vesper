@@ -53,14 +53,50 @@ class Campaign(unittest.TestCase):
         with patch.object(f, "properties", return_value="changed seed"):
             self.assertNotEqual(original, f.signature("combat"))
 
+    def test_evidence_errors(self):
+        from unittest.mock import Mock
+        f = matrix.fixture
+        scene = f.Fixture("multiplayer", Mock(), Mock())
+        client = Mock()
+        client.read.return_value = ""
+        scene.server.poll.return_value = 1
+        self.assertIn("server exited", f.check(scene.tick, client))
+        scene.server.poll.return_value = None
+        scene.log = client
+        self.assertIn("incomplete", f.check(scene.verify, client))
+
+    def test_tail_and_snapshot(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "test.jar"
+            path.write_bytes(b"one\npart")
+            tail = matrix.fixture.LogTail(path)
+            self.assertEqual(tail.read(), "one")
+            with path.open("ab") as stream:
+                stream.write(b"ial\n")
+            self.assertEqual(tail.read(), "partial")
+            cfg = {"hud": str(path), "mod_jars": [str(path)]}
+            arm, = matrix.snapshot_configs([cfg], Path(root))
+            path.write_bytes(b"changed")
+            self.assertEqual(matrix.snapshot_configs([cfg], Path(root)), [arm])
+            self.assertEqual(Path(arm["hud"]).read_bytes(), b"one\npartial\n")
+            self.assertEqual(arm["mod_jars"], [arm["hud"]])
+
+    def test_nine_arm_order(self):
+        arms = list(range(9))
+        for rnd in range(1, 6):
+            state = {"balanced": True, "runs": [{}]}
+            self.assertEqual(matrix.round_order(arms, rnd, state), arms if rnd % 2 else arms[::-1])
+
     def test_script(self):
         from unittest.mock import Mock
         f = matrix.fixture
         server = Mock()
         server.poll.return_value = None
-        log = Mock()
-        log.read_text.return_value = f.PLAYER + " joined the game"
-        scene = f.Fixture("multiplayer", server, log)
+        scene = f.Fixture("multiplayer", server, Mock())
+        scene.log = Mock()
+        scene.log.read.return_value = f.PLAYER + " joined the game"
         with patch.object(f.time, "monotonic", return_value=0) as clock:
             scene.tick("Vesper fixture measuring")
             self.assertEqual(server.stdin.write.call_count, 1)
@@ -70,7 +106,7 @@ class Campaign(unittest.TestCase):
                 self.assertIn(f" {t*32} -60 ".encode(), server.stdin.write.call_args.args[0])
         with self.assertRaises(RuntimeError):
             scene.verify("Vesper fixture complete")
-        log.read_text.return_value += "Summoned new Husk\n" * 189
+        scene.log.read.return_value = "Summoned new Husk\n" * 189
         scene.verify("Vesper fixture complete")
 
     def test_startup_timeout_reaps_server(self):

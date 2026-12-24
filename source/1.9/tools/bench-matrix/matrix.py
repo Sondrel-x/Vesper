@@ -295,6 +295,31 @@ def require_terrain(world):
     if b"\x08\x00\x04type\x00\x0eminecraft:flat" in data or b"minecraft:noise" not in data:
         raise SystemExit("Expected a normal terrain template, not a flat or unknown generator.")
 
+def snapshot_configs(configs, batch):
+    import hashlib
+
+    def snapshot(jar):
+        src = (HERE / jar).resolve()
+        key = hashlib.sha256(str(src).encode()).hexdigest()
+        dest = batch.resolve() / "jars" / key / src.name
+        if not dest.exists():
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            stage = dest.with_suffix(".tmp")
+            shutil.copy2(src, stage)
+            stage.replace(dest)
+        return str(dest)
+
+    result = []
+    for cfg in configs:
+        arm = cfg.copy()
+        if arm.get("hud"):
+            arm["hud"] = snapshot(arm["hud"])
+        if arm.get("mod_jars"):
+            arm["mod_jars"] = list(map(snapshot, arm["mod_jars"]))
+        result.append(arm)
+    return result
+
+
 def balanced_order(configs, rnd):
     # For three arms, balance every position over six rounds, keeping off/on alternating.
     if len(configs) == 3:
@@ -615,6 +640,7 @@ def main():
     # Snapshot the HUD jar so a rebuild during the batch cannot change what is measured.
     if args.hud and Path(args.hud).exists() and not (batch / "hud.jar").exists():
         shutil.copy2(args.hud, batch / "hud.jar")
+    configs = snapshot_configs(configs, batch)
     args.hud = batch / "hud.jar" if (batch / "hud.jar").exists() else None
     if state["runs"] and state.get("validation_shot", False) != args.validation_shot:
         sys.exit("Use a separate batch for screenshot validation")

@@ -132,7 +132,7 @@ public final class Benchmark{
         var mc=Hud.game();var p=mc.field_1724;if(p==null||running())return;
         if(TEST_SAVE!=null&&(!prepared||tester!=p||!creative(mc)||water(p)))return;
         startedWet=water(p);pending=false;owner=new WeakReference<>(p);
-        spin="spin".equals(System.getProperty("vesper.bench.path"))&&local(mc);
+        spin="spin".equals(System.getProperty("vesper.bench.path"))&&(local(mc)||fixtureClient(mc));
         menus=COMBAT?fixtureClient(mc):"menus".equals(System.getProperty("vesper.bench.path"))&&local(mc);
         bursts=switches=0;
         fly="fly".equals(System.getProperty("vesper.bench.path"))&&local(mc);
@@ -150,7 +150,7 @@ public final class Benchmark{
     }
     private static void stop(){
         var mc=Hud.game();var p=owner.get();
-        if(spin&&p!=null&&p==mc.field_1724&&local(mc)){p.method_36456(yaw);p.method_36457(pitch);}
+        if(spin&&p!=null&&p==mc.field_1724&&(local(mc)||fixtureClient(mc))){p.method_36456(yaw);p.method_36457(pitch);}
         if((measuring||previewing)&&f3)mc.field_61504.method_72770(previousF3);
         synchronized(Benchmark.class){windowStart=0;}
         particles=null;
