@@ -1,0 +1,147 @@
+{
+  "rounds": 6,
+  "real_terrain": true,
+  "note": "Supply the same isolated normal terrain seed template via --world for every run. HUD records measured-window GC count and time. Require flight summary and at most 10% terrain wait.",
+  "configs": [
+    {
+      "name": "vulkan-fly-off",
+      "setup_file": "lineups/vulkan-preset.json",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "mod_jars": [
+        "../../build/vesper-engine.jar"
+      ],
+      "props": {
+        "vesper.render": "off",
+        "vesper.render.startup": "on",
+        "vesper.bench.path": "fly",
+        "vesper.engine.regionscan": "off",
+        "vesper.engine.cullreuse": "off",
+        "vesper.engine.taskbudget": "off",
+        "vesper.engine.lightscan": "off",
+        "vesper.engine.lightbudget": "off",
+        "vesper.engine.farbudget": "off",
+        "vesper.engine.entityvis": "off",
+        "vesper.engine.renderstack": "off",
+        "vesper.engine.frameclock": "off",
+        "vesper.engine.entityglow": "off",
+        "vesper.engine.uploadbudget": "off",
+        "vesper.engine.latencyprobe": "off"
+      },
+      "exclude": [
+        "AANobbMI",
+        "EIa1eiMm",
+        "ONZm0H7Y",
+        "PtjYWJkn",
+        "SfMw2IZN",
+        "YL57xq9U",
+        "alhWWxax",
+        "fxxUqruK",
+        "hoTWysuQ",
+        "znQnhrkQ"
+      ]
+    },
+    {
+      "name": "vulkan-fly-on",
+      "setup_file": "lineups/vulkan-preset.json",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "mod_jars": [
+        "../../build/vesper-engine.jar"
+      ],
+      "props": {
+        "vesper.render": "off",
+        "vesper.render.startup": "on",
+        "vesper.bench.path": "fly",
+        "vesper.engine.regionscan": "on",
+        "vesper.engine.cullreuse": "on",
+        "vesper.engine.taskbudget": "on",
+        "vesper.engine.lightscan": "on",
+        "vesper.engine.lightbudget": "on",
+        "vesper.engine.farbudget": "on",
+        "vesper.engine.entityvis": "on",
+        "vesper.engine.renderstack": "on",
+        "vesper.engine.frameclock": "on",
+        "vesper.engine.entityglow": "on",
+        "vesper.engine.uploadbudget": "off",
+        "vesper.engine.latencyprobe": "off"
+      },
+      "baseline": "vulkan-fly-off",
+      "expect_on": [
+        "taskbudget",
+        "frameclock",
+        "entityglow"
+      ],
+      "allow_off": {
+        "regionscan": "requires Sodium",
+        "cullreuse": "requires Sodium",
+        "renderstack": "requires Sodium",
+        "farbudget": "requires distant terrain tuning",
+        "lightbudget": "",
+        "lightscan": "",
+        "entityvis": ""
+      },
+      "exclude": [
+        "AANobbMI",
+        "EIa1eiMm",
+        "ONZm0H7Y",
+        "PtjYWJkn",
+        "SfMw2IZN",
+        "YL57xq9U",
+        "alhWWxax",
+        "fxxUqruK",
+        "hoTWysuQ",
+        "znQnhrkQ"
+      ]
+    },
+    {
+      "name": "vulkan-fly-on-without-entityglow",
+      "setup_file": "lineups/vulkan-preset.json",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "mod_jars": [
+        "../../build/vesper-engine.jar"
+      ],
+      "props": {
+        "vesper.render": "off",
+        "vesper.render.startup": "on",
+        "vesper.bench.path": "fly",
+        "vesper.engine.regionscan": "on",
+        "vesper.engine.cullreuse": "on",
+        "vesper.engine.taskbudget": "on",
+        "vesper.engine.lightscan": "on",
+        "vesper.engine.lightbudget": "on",
+        "vesper.engine.farbudget": "on",
+        "vesper.engine.entityvis": "on",
+        "vesper.engine.renderstack": "on",
+        "vesper.engine.frameclock": "on",
+        "vesper.engine.entityglow": "off",
+        "vesper.engine.uploadbudget": "off",
+        "vesper.engine.latencyprobe": "off"
+      },
+      "baseline": "vulkan-fly-on",
+      "expect_on": [
+        "taskbudget",
+        "frameclock"
+      ],
+      "allow_off": {
+        "regionscan": "requires Sodium",
+        "cullreuse": "requires Sodium",
+        "renderstack": "requires Sodium",
+        "farbudget": "requires distant terrain tuning",
+        "lightbudget": "",
+        "lightscan": "",
+        "entityvis": ""
+      },
+      "exclude": [
+        "AANobbMI",
+        "EIa1eiMm",
+        "ONZm0H7Y",
+        "PtjYWJkn",
+        "SfMw2IZN",
+        "YL57xq9U",
+        "alhWWxax",
+        "fxxUqruK",
+        "hoTWysuQ",
+        "znQnhrkQ"
+      ]
+    }
+  ]
+}

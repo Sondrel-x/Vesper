@@ -1,0 +1,212 @@
+{
+ "rounds": 5,
+ "note": "Use separate --world batches for standard creative fly and fixed real-terrain creative. Run --validate-shots in a separate batch first and inspect each attempt's PNG and STANDALONE terrain draws. Measure five fresh rounds without that flag. Run analyze.py normally for Sodium and again with --alternate-baseline for same-scene vanilla.",
+ "configs": [
+  {
+   "name": "vanilla-fly",
+   "setup": "vanilla",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.lift": "true",
+    "vesper.bench.path": "fly",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.frameclock": "off",
+    "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off",
+    "vesper.engine.entityglow": "off",
+    "vesper.engine.vkvisibilityprobe": "off",
+    "vesper.engine.terrainbatch": "off",
+    "vesper.engine.environment": "off",
+    "vesper.engine.vesperterrain": "off"
+   },
+   "expect_environment": {
+    "profile": "standalone"
+   }
+  },
+  {
+   "name": "sodium-fly",
+   "setup": "vanilla",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.lift": "true",
+    "vesper.bench.path": "fly",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.frameclock": "off",
+    "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off",
+    "vesper.engine.entityglow": "off",
+    "vesper.engine.vkvisibilityprobe": "off",
+    "vesper.engine.terrainbatch": "off",
+    "vesper.engine.environment": "off",
+    "vesper.engine.vesperterrain": "off"
+   },
+   "setup_file": "lineups/sodium-only.json",
+   "baseline": "vanilla-fly"
+  },
+  {
+   "name": "vesper-fly",
+   "setup": "vanilla",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.lift": "true",
+    "vesper.bench.path": "fly",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.frameclock": "off",
+    "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off",
+    "vesper.engine.entityglow": "off",
+    "vesper.engine.vkvisibilityprobe": "off",
+    "vesper.engine.terrainbatch": "off",
+    "vesper.engine.environment": "off",
+    "vesper.engine.vesperterrain": "on"
+   },
+   "expect_on": [
+    "vesperterrain"
+   ],
+   "baseline": "sodium-fly",
+   "expect_environment": {
+    "profile": "standalone"
+   },
+   "alternate_baseline": "vanilla-fly"
+  },
+  {
+   "name": "vanilla-spin",
+   "setup": "vanilla",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.lift": "true",
+    "vesper.bench.path": "spin",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.frameclock": "off",
+    "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off",
+    "vesper.engine.entityglow": "off",
+    "vesper.engine.vkvisibilityprobe": "off",
+    "vesper.engine.terrainbatch": "off",
+    "vesper.engine.environment": "off",
+    "vesper.engine.vesperterrain": "off"
+   },
+   "expect_environment": {
+    "profile": "standalone"
+   }
+  },
+  {
+   "name": "sodium-spin",
+   "setup": "vanilla",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.lift": "true",
+    "vesper.bench.path": "spin",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.frameclock": "off",
+    "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off",
+    "vesper.engine.entityglow": "off",
+    "vesper.engine.vkvisibilityprobe": "off",
+    "vesper.engine.terrainbatch": "off",
+    "vesper.engine.environment": "off",
+    "vesper.engine.vesperterrain": "off"
+   },
+   "setup_file": "lineups/sodium-only.json",
+   "baseline": "vanilla-spin"
+  },
+  {
+   "name": "vesper-spin",
+   "setup": "vanilla",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.lift": "true",
+    "vesper.bench.path": "spin",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.cullreuse": "off",
+    "vesper.engine.taskbudget": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.lightbudget": "off",
+    "vesper.engine.farbudget": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.frameclock": "off",
+    "vesper.engine.uploadbudget": "off",
+    "vesper.engine.latencyprobe": "off",
+    "vesper.engine.entityglow": "off",
+    "vesper.engine.vkvisibilityprobe": "off",
+    "vesper.engine.terrainbatch": "off",
+    "vesper.engine.environment": "off",
+    "vesper.engine.vesperterrain": "on"
+   },
+   "expect_on": [
+    "vesperterrain"
+   ],
+   "baseline": "sodium-spin",
+   "expect_environment": {
+    "profile": "standalone"
+   },
+   "alternate_baseline": "vanilla-spin"
+  }
+ ]
+}

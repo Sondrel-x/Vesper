@@ -18,15 +18,17 @@ class Disturbance(unittest.TestCase):
         self.assertIsNone(sampler.disturbance([[None, 0, 0]] * 5)["disturbed"])
 
 class Matrix(unittest.TestCase):
-    def run_with(self, bg, status="valid"):
-        d = Path(tempfile.mkdtemp()); (d / "resources.json").write_text(json.dumps({"background": bg}))
+    def run_with(self, bg, status="valid", samples=1):
+        d = Path(tempfile.mkdtemp()); (d / "resources.json").write_text(json.dumps({"background": bg, "samples": samples}))
         return matrix.mark_disturbed({"status": status, "out": str(d)})
     def test_disturbed_valid_run_is_rerun(self):
         r = self.run_with({"disturbed": True, "reasons": ["x"]})
         self.assertEqual(r["status"], "disturbed"); self.assertEqual(r["reasons"], ["x"])
-    def test_clean_and_unknown_stay_valid(self):
+    def test_only_clean_is_valid(self):
         self.assertEqual(self.run_with({"disturbed": False})["status"], "valid")
-        self.assertEqual(self.run_with(None)["status"], "valid")
+        self.assertEqual(self.run_with(None)["status"], "invalid")
+        self.assertEqual(self.run_with({"disturbed": None})["status"], "invalid")
+        self.assertEqual(self.run_with({"disturbed": False}, samples=0)["status"], "invalid")
     def test_invalid_stays_invalid(self):
         self.assertEqual(self.run_with({"disturbed": True, "reasons": []}, "invalid")["status"], "invalid")
 

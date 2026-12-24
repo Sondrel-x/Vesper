@@ -37,7 +37,7 @@ class Profiles(unittest.TestCase):
             self.assertTrue(self.check(**change))
 
     def test_no_engine_archive(self):
-        configs = json.loads((matrix.HERE / "configs-vulkanram.json").read_text())["configs"]
+        configs = json.loads((matrix.HERE / "archive" / "configs-vulkanram.json").read_text())["configs"]
         cfg = next(c for c in configs if c["name"] == "vulkan-fly-noengine")
         run = dict(config=cfg["name"], status="valid", out=str(self.out))
         (self.out / "state.json").write_text(json.dumps(dict(configs=[cfg], runs=[run])))
@@ -46,7 +46,7 @@ class Profiles(unittest.TestCase):
         self.assertTrue(matrix.profile_errors(dict(cfg, mod_jars=["vesper-engine.jar"]), self.out))
 
     def test_cpu_pair(self):
-        off, on = json.loads((matrix.HERE / "configs-cpubound.json").read_text())["configs"]
+        off, on = json.loads((matrix.HERE / "archive" / "configs-cpubound.json").read_text())["configs"]
         self.assertEqual(on["expect_on"], ["cullreuse"])
         self.assertEqual(off["props"]["vesper.engine.cullreuse"], "off")
         self.assertEqual(on["props"], dict(off["props"], **{"vesper.engine.cullreuse": "on"}))
@@ -69,7 +69,7 @@ class Profiles(unittest.TestCase):
         self.assertEqual(state["runs"][0]["status"], "invalid")
 
     def test_cpu_scene(self):
-        spec = json.loads((matrix.HERE / "configs-cullreuse-cpubound.json").read_text())
+        spec = json.loads((matrix.HERE / "archive" / "configs-cullreuse-cpubound.json").read_text())
         self.assertEqual((spec["rounds"], len(spec["configs"])), (8, 6))
         self.cfg = spec["configs"][0]
         self.env.update(fpsBoost=False, versions={"sodium": "1"}, overlay={})
@@ -86,7 +86,7 @@ class Profiles(unittest.TestCase):
 
     def test_cpu_scene_vanilla(self):
         """Vanilla-renderer arms at RD32: the Sodium traversal timer has nothing to hook (samples 0), frames must be > 0."""
-        spec = json.loads((matrix.HERE / "configs-candidate3.json").read_text())
+        spec = json.loads((matrix.HERE / "archive" / "configs-candidate3.json").read_text())
         vanilla = next(c for c in spec["configs"] if c["name"] == "c3-vanilla-fly")
         sodium = next(c for c in spec["configs"] if c["name"] == "c3-sodium-fly")
         self.assertFalse(matrix.sodium_renderer(vanilla))
@@ -114,7 +114,7 @@ class Profiles(unittest.TestCase):
         self.assertFalse(self.check())
 
     def test_candidate3(self):
-        spec = json.loads((matrix.HERE / "configs-candidate3.json").read_text())
+        spec = json.loads((matrix.HERE / "archive" / "configs-candidate3.json").read_text())
         configs = spec["configs"]
         self.assertEqual(spec["rounds"], 1)
         self.assertFalse([p for c in configs for p in matrix.validate_config(c)])
@@ -150,7 +150,7 @@ class Profiles(unittest.TestCase):
 
     def candidate3_problems(self, name, mdi=None, hiz=None):
         """check_modules of one arm against a healthy report with the given vesperterrain.mdi / vesperhiz changes."""
-        spec = json.loads((matrix.HERE / "configs-candidate3.json").read_text())
+        spec = json.loads((matrix.HERE / "archive" / "configs-candidate3.json").read_text())
         cfg = next(c for c in spec["configs"] if c["name"] == name)
         modules = {m: dict(state=v, reason=f"explicit {v}") for m, v in matrix.toggled_modules(cfg).items()}
         modules["vesperterrain"]["mdi"] = {"state": "engaged", "mdiCalls": 5000, **(mdi or {})}
@@ -177,7 +177,7 @@ class Profiles(unittest.TestCase):
 
     def test_candidate3_plan(self):
         """What --dry-run validates, plus the runner command each arm would launch (nothing is started)."""
-        spec = json.loads((matrix.HERE / "configs-candidate3.json").read_text())
+        spec = json.loads((matrix.HERE / "archive" / "configs-candidate3.json").read_text())
         configs = matrix.apply_expectations(spec["configs"], spec.get("expectations", {}))
         self.assertEqual(len(configs) * int(spec["rounds"]), 10)
         for cfg in configs:

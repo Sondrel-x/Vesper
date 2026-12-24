@@ -15,6 +15,7 @@ Prints the end of latest.log, Vesper lines, vesper-render.json and new benchmark
 """
 import argparse, csv, hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request
 from pathlib import Path
+from contextlib import contextmanager
 
 HERE = Path(__file__).resolve().parent
 BASE = HERE.parent.parent                      # source/1.9
@@ -96,6 +97,23 @@ def ensure_no_test_instance(wait=900):
 GPU_LOCK = CACHE / "local-game" / ".gpu.lock"
 _lock_handle = None
 
+def legacy_holder(pid, written_ns):
+    """CIM creation time is in microseconds. Fail closed if Windows cannot identify a live process."""
+    if pid <= 0:
+        return False
+    ps = (f'$ErrorActionPreference="Stop"; Get-CimInstance Win32_Process -Filter "ProcessId={pid}" | '
+          'ForEach-Object { '
+          '"$($_.CreationDate.ToUniversalTime().ToFileTimeUtc())`t$($_.CommandLine)" }')
+    result = subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                            capture_output=True, text=True, timeout=20, check=True)
+    if not result.stdout.strip():
+        return False
+    ticks, cmd = result.stdout.split("\t", 1)
+    started_ns = (int(ticks) - 116444736000000000) * 100
+    return started_ns <= written_ns and (not cmd.strip() or bool(re.search(
+        r'(?i)(?:^|[\\/"\s])run_local\.py(?=["\s]|$)', cmd)))
+
+
 def take_lock(wait=1800):
     """Shared GPU lock for every session: an OS byte-range lock on local-game/.gpu.lock (msvcrt), held for the whole
     run and released by Windows if the process dies, so there is no stale-lock takeover race. While a runner from
@@ -121,8 +139,23 @@ def take_lock(wait=1800):
             break
         except FileExistsError:
             try:
-                old = int(LOCK.read_text().strip() or 0)
-                alive = old > 0 and str(old) in subprocess.run(["tasklist", "/FI", f"PID eq {old}", "/NH"], capture_output=True, text=True).stdout
+                with LOCK.open() as owner:
+                    snapshot = os.fstat(owner.fileno())
+                    raw = owner.read().strip()
+                    # Allow an older runner time to write its PID after exclusive creation.
+                    if not raw and 0 <= time.time_ns() - snapshot.st_mtime_ns < 2_000_000_000:
+                        if time.time() >= end:
+                            f.close()
+                            raise SystemExit("Legacy GPU lock is still being initialized.")
+                        time.sleep(0.1)
+                        continue
+                    old = int(raw or "0")
+                alive = legacy_holder(old, snapshot.st_mtime_ns)
+                current = LOCK.stat()
+                if not os.path.samestat(snapshot, current) or current.st_mtime_ns != snapshot.st_mtime_ns:
+                    continue
+            except FileNotFoundError:
+                continue
             except Exception:
                 old, alive = 0, True
             if not alive:
@@ -151,8 +184,9 @@ PERF_OPTIONS = {  # identical for every run, re-applied before each launch; maxi
     "particles": "0", "entityDistanceScaling": "1.0", "fov": "70", "guiScale": "0", "biomeBlendRadius": "2",
 }
 
-def apply_options(path, distance=12):
+def apply_options(path, distance=12, overrides=None):
     options = dict(PERF_OPTIONS, renderDistance=str(distance))
+    options.update(overrides or {})
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
     seen, out = set(), []
     for line in lines:
@@ -396,6 +430,7 @@ def main():
     ap.add_argument("--collector", choices=["balanced", "low-latency", "plain", "legacy"], default="balanced",
                     help="JVM flags from the launcher's Tuning.jvm (default balanced, what players get); legacy = old -Xmx + G1")
     ap.add_argument("--jvm-arg", action="append", default=[], help="extra raw JVM flag, appended after the collector flags (repeatable)")
+    ap.add_argument("--sample-out", type=Path, help="resource sampler output prefix (matrix runs)")
     ap.add_argument("--lock-wait", type=int, default=1800, help="seconds to wait for the shared GPU lock (default 1800)")
     ap.add_argument("--repair", type=int, default=0, help="after a diagnosed crash, turn off the named mod in the TEST folder and retry, up to N times")
     ap.add_argument("--quickplay", action="store_true", help="join with --quickPlaySingleplayer instead of from the title screen")
@@ -420,7 +455,17 @@ def main():
             argv.append("--jvm-arg=" + sys.argv[i + 2]); i += 2
         else:
             argv.append(sys.argv[i + 1]); i += 1
+    ap.add_argument("--option", action="append", default=[], metavar="KEY=VALUE",
+                    help="override a fixed test options.txt setting for this run")
     a = ap.parse_args(argv)
+    a.overrides = {}
+    for option in a.option:
+        key, _, value = option.partition("=")
+        if key not in PERF_OPTIONS or not value or len(value.splitlines()) != 1 or "\n" in value or "\r" in value:
+            ap.error("expected a fixed test option KEY=VALUE")
+        if a.cpu_scene and key == "renderDistance" and value != "32":
+            ap.error("--cpu-scene requires renderDistance=32")
+        a.overrides[key] = value
     if a.cpu_scene and a.make_world is None and (
             a.no_hud or not a.world or not (Path(a.world) / "vesper-normal-world-rd32").is_file()):
         ap.error("--cpu-scene requires HUD and a template made with --cpu-scene --make-world SEED")
@@ -491,6 +536,27 @@ def install_timer(run, cp):
                 jar.write(path, path.relative_to(tmp))
 
 
+@contextmanager
+def sample_game(a):
+    if not a.sample_out:
+        yield
+        return
+    script = Path(__file__).resolve().parents[1] / "bench-matrix" / "sampler.py"
+    started = time.monotonic()
+    sampler = subprocess.Popen([sys.executable, str(script), "--out", str(a.sample_out),
+                                "--wait", "600", "--max", str(a.seconds + 60), "--skip", "25"],
+                               stdout=subprocess.DEVNULL)
+    try:
+        yield
+    finally:
+        try:
+            # Before the skip interval ends there can be no usable samples.
+            sampler.wait(2 if time.monotonic() - started < 25 else 15)
+        except subprocess.TimeoutExpired:
+            sampler.kill()
+            sampler.wait()
+
+
 def _run_locked(a, spec, exclude):
     run = CACHE / "local-game" / a.setup
     (run / "mods").mkdir(parents=True, exist_ok=True)
@@ -525,7 +591,7 @@ def _run_locked(a, spec, exclude):
         shutil.copytree(a.world, dest, ignore=shutil.ignore_patterns("session.lock"))
     (run / "assets" / "indexes").mkdir(parents=True, exist_ok=True)
     (run / "assets" / "indexes" / "local.json").write_text('{"objects":{}}')
-    apply_options(run / "options.txt", 32 if a.cpu_scene else 12)  # same settings every run; no throttling when unfocused/idle
+    apply_options(run / "options.txt", 32 if a.cpu_scene else 12, a.overrides)  # same settings every run; no throttling when unfocused/idle
     # Per-run reports: delete the last run's copy so a run whose engine never wrote one archives nothing (not a stale file).
     for f in ("benchmark-scene.json", "vesper-render.json", "vesper-engine.json"):
         (run / f).unlink(missing_ok=True)
@@ -558,8 +624,8 @@ def _run_locked(a, spec, exclude):
     before = bench.read_text(encoding="utf-8").splitlines() if bench.exists() else []
     print(f"Running {a.setup} ({len(list((run / 'mods').glob('*.jar')))} mods) in {run}", flush=True)
     status = "unknown"
-    if True:
-        ensure_no_test_instance()
+    ensure_no_test_instance()
+    with sample_game(a):
         log = open(run / "local-run.log", "w", encoding="utf-8", errors="replace")
         child = subprocess.Popen(cmd, cwd=run, stdout=log, stderr=subprocess.STDOUT)
         start = time.time(); grew = start; size = 0

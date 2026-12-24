@@ -36,8 +36,10 @@ Otherwise the run is marked "failed (engine modules)" with the reasons.
 
 Exit code: 0 only when every config has at least one valid run; otherwise 1, after all runs, naming the configs.
 """
+import gzip, base64, random
 import argparse, csv, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
+import uuid
 
 HERE = Path(__file__).resolve().parent
 BASE = HERE.parent.parent
@@ -55,7 +57,14 @@ def runner_flags():
 
 def load_state(batch):
     p = batch / "state.json"
-    return json.loads(p.read_text()) if p.exists() else {"runs": []}
+    state = json.loads(p.read_text()) if p.exists() else {"runs": []}
+    for run in state["runs"]:
+        if run.get("out"):
+            out = Path(run["out"])
+            # Matrix attempts always live directly under runs, even after a batch moves.
+            if out.parent.name == "runs":
+                run["out"] = str(batch.resolve() / "runs" / out.name)
+    return state
 
 def save_state(batch, state):
     tmp = batch / "state.json.tmp"
@@ -129,8 +138,9 @@ def profile_errors(cfg, out):
     lineup_name = Path(cfg.get("setup_file") or "").stem
     sodium = lineup_name == "sodium-only"
     lux = lineup_name == "sodium-scalablelux"
-    vulkan = lineup_name == "vulkan-preset"
+    vulkan = lineup_name in ("vulkan-preset", "vulkan-only")
     expected = dict(cfg.get("expect_environment", {}))
+    declared = expected.copy()
     if vulkan:
         expected["profile"] = "vulkanmod"
     if boost or sodium or lux:
@@ -140,11 +150,12 @@ def profile_errors(cfg, out):
     mode = props.get("vesper.engine.environment")
     if mode in ("on", "off"):
         expected["overridesHonoured"] = mode == "on"
-    errors = []
+    errors = [f"conflicting declaration for {k}" for k, v in declared.items() if expected[k] != v]
     try:
         no_engine = (Path(cfg.get("hud") or "").name == "vesper-hud-noengine.jar"
                      and not cfg.get("mod_jars") and not cfg.get("expect_environment")
-                     and not cfg.get("expect_on") and not any(k.startswith("vesper.engine.") for k in props))
+                     and not cfg.get("expect_on") and not any(k.startswith("vesper.engine.") and k != "vesper.engine.benchshots"
+                                                         for k in props))
         if expected and not no_engine:
             env = json.loads((out / "vesper-engine.json").read_text(encoding="utf8"))["environment"]
             for key, value in expected.items():
@@ -174,6 +185,64 @@ def profile_errors(cfg, out):
     return errors
 
 
+def round_order(configs, rnd, state=None):
+    if state is None or (len(configs) == 3 and "order_seed" not in state and "start_offset" not in state):
+        return balanced_order(configs, rnd)
+    order = list(configs)
+    if "order_seed" in state:
+        random.Random(f"{state['order_seed']}:{rnd}").shuffle(order)
+        return order
+    # Preserve the original rotation when resuming a legacy batch.
+    offset = (state.get("start_offset", 0) + rnd - 1) % len(order)
+    return order[offset:] + order[:offset]
+
+def wants_shot(cfg):
+    props = cfg.get("props", {})
+    legacy = props.get("vesper.engine.benchshots")
+    return (not cfg.get("no_hud") and legacy != "off"
+            and str(props.get("vesper.bench.shot", legacy == "on")).lower() == "true")
+
+def smaller_png(src):
+    # Windows runners have System.Drawing. Resize only after the measured process exits.
+    script = """
+    $ErrorActionPreference = 'Stop'
+    Add-Type -AssemblyName System.Drawing
+    $img = [Drawing.Image]::FromFile($env:VESPER_SHOT)
+    try {
+        $scale = [Math]::Sqrt(450000.0 / ($img.Width * $img.Height))
+        $w = [Math]::Max(1, [int]($img.Width * $scale))
+        $h = [Math]::Max(1, [int]($img.Height * $scale))
+        $small = [Drawing.Bitmap]::new($img, $w, $h)
+        $stream = [IO.MemoryStream]::new()
+        $small.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
+        [Console]::Write([Convert]::ToBase64String($stream.ToArray()))
+    } finally {
+        if ($null -ne $stream) { $stream.Dispose() }
+        if ($null -ne $small) { $small.Dispose() }
+        $img.Dispose()
+    }
+    """
+    return base64.b64decode(subprocess.check_output(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+        env=dict(os.environ, VESPER_SHOT=str(src)), timeout=30))
+
+def archive_shot(run_dir, out, label, since):
+    # The HUD sanitizes its label. Never pick up a manual screenshot or a previous retry.
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", label)
+    src = run_dir / "screenshots" / f"vesper-bench-{safe}.png"
+    try:
+        stat = src.stat()
+        if stat.st_mtime < since:
+            return False
+        data = src.read_bytes() if stat.st_size < 2_000_000 else smaller_png(src)
+        if len(data) >= 2_000_000: return False
+        if not data.startswith(b"\x89PNG\r\n\x1a\n") or not data.endswith(b"IEND\xaeB`\x82"):
+            return False
+        (out / "screenshot.png").write_bytes(data)
+        return True
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False
+
 def command(cfg, world, hud, seconds, label, flags):
     cmd = [sys.executable, str(RUNNER), "--setup", cfg.get("setup", "vanilla"), "--label", label, "--seconds", str(seconds)]
     if world: cmd += ["--world", str(world)]
@@ -191,6 +260,7 @@ def command(cfg, world, hud, seconds, label, flags):
     props = dict(COMMON); props.update(cfg.get("props", {}))
     if cfg.get("no_hud"):
         props = {k: v for k, v in props.items() if not k.startswith("vesper.")}
+    else: props["vesper.bench.shot"] = str(wants_shot(cfg)).lower()
     for k, v in props.items():
         cmd += ["--prop", f"{k}={v}"]
     cmd += [str(x) for x in cfg.get("runner_args", [])]  # e.g. ["--collector", "low-latency"]
@@ -207,9 +277,34 @@ def unsafe_player(out, require=False):
         and not (not require and len(row) == 29 and row[-3:] == ["creative", "true", "false"])
         for row in rows if require or len(row) >= 29)
 
+def require_terrain(world):
+    # Modern level.dat stores the overworld generator as a named NBT string.
+    try:
+        with gzip.open(Path(world) / "level.dat") as f:
+            data = f.read()
+    except (OSError, EOFError) as exc:
+        raise SystemExit(f"Cannot verify benchmark world: {exc}")
+    legacy = re.search(rb"\x08\x00\x0dgeneratorName\x00(.)", data, re.S)
+    if legacy:
+        start = legacy.end()
+        if data[start:start + legacy[1][0]].lower() in (b"default", b"default_1_1", b"largebiomes", b"amplified"):
+            return
+    if b"\x08\x00\x04type\x00\x0eminecraft:flat" in data or b"minecraft:noise" not in data:
+        raise SystemExit("Expected a normal terrain template, not a flat or unknown generator.")
+
+def balanced_order(configs, rnd):
+    # For three arms, balance every position over six rounds, keeping off/on alternating.
+    if len(configs) == 3:
+        a, b, c = configs
+        return [[a,b,c], [c,b,a], [c,a,b], [b,a,c], [a,c,b], [b,c,a]][(rnd - 1) % 6]
+    # Reverse the entire lineup so every pair swaps precedence, even in large matrices.
+    return configs if rnd % 2 else configs[::-1]
+
 def run_one(cfg, rnd, batch, args, flags):
     label = f"{args.tag}-{cfg['name']}"
-    cmd = command(cfg, args.world, args.hud, args.seconds, label, flags)
+    if args.validation_shot or wants_shot(cfg):
+        label = re.sub("[^A-Za-z0-9._-]", "_", label) + "-" + uuid.uuid4().hex[:12]
+    cmd = command(cfg, args.world, args.hud, cfg.get("seconds", args.seconds), label, flags)
     if cmd is None:
         return {"status": "skipped: runner lacks --setup-file", "exit": None, "dir": None}
     # One fresh folder per attempt: a retry must never see (or be validated by) files an earlier attempt copied.
@@ -217,13 +312,11 @@ def run_one(cfg, rnd, batch, args, flags):
     while (batch / "runs" / f"{cfg['name']}-r{rnd}-a{n}").exists(): n += 1
     out = batch / "runs" / f"{cfg['name']}-r{rnd}-a{n}"
     out.mkdir(parents=True)
-    sampler = subprocess.Popen([sys.executable, str(HERE / "sampler.py"), "--out", str(out / "resources"),
-                                "--wait", "600", "--max", str(args.seconds + 60), "--skip", "25"],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    cmd += ["--sample-out", str((out / "resources").resolve())]
+    if args.validation_shot:
+        cmd = ["vesper.bench.shot=true" if x == "vesper.bench.shot=false" else x for x in cmd]
     t0 = time.time()
     proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    try: sampler.wait(120)
-    except subprocess.TimeoutExpired: sampler.kill()
     (out / "runner.txt").write_text(proc.stdout + proc.stderr, encoding="utf-8")
     m = re.search(r"Saved results to (.+)", proc.stdout)
     saved = Path(m.group(1).strip()) if m else None
@@ -232,12 +325,20 @@ def run_one(cfg, rnd, batch, args, flags):
         spec = lineup(cfg)
         setup = re.sub(r"[^a-z0-9-]+", "-", spec.get("name", "custom").lower()).strip("-") or "custom"
     run_dir = CACHE / "local-game" / setup
+    if args.validation_shot:
+        shot = run_dir / "screenshots" / f"vesper-bench-{label}.png"
+        if shot.is_file() and shot.stat().st_size:
+            shutil.copy2(shot, out / "validation.png")
     for name in EXTRA:
         src = run_dir / name
         if src.exists() and src.stat().st_mtime >= t0:  # only reports written during this attempt
             shutil.copy2(src, out / name)
     if saved and saved.exists():
-        for f in ("benchmark-rows.csv", "status.txt"):
+        if proc.returncode:
+            for pattern in ("diagnosis.json", "latest.log", "crash-*.txt", "hs_err_pid*.log"):
+                for src in saved.glob(pattern):
+                    if src.is_file(): shutil.copy2(src, out / src.name)
+        for f in ("benchmark-rows.csv", "status.txt", "local-run.log", "profile.jfr"):
             if (saved / f).exists(): shutil.copy2(saved / f, out / f)
         # Fallback: run_local.py archived this attempt's reports too (same mtime rule). Covers a game folder that was
         # already reused by the next run, or a setup name this script derived differently.
@@ -248,7 +349,17 @@ def run_one(cfg, rnd, batch, args, flags):
     status = {0: "valid", 3: "invalid"}.get(proc.returncode, f"failed (exit {proc.returncode})")
     res = {"status": status, "exit": proc.returncode, "dir": str(saved) if saved else None, "out": str(out),
            "seconds": round(time.time() - t0), "engine": engine_summary(out / "vesper-engine.json")}
+    if wants_shot(cfg):
+        res["screenshot"] = archive_shot(run_dir, out, label, t0)
+        if not res["screenshot"]:
+            print(f"Missing, stale, incomplete or oversized screenshot for {out.name}", flush=True)
+            if status == "valid":
+                res.update(status="invalid", reasons=["missing benchmark screenshot"])
+                return res
     if status == "valid":
+        if args.validation_shot and not (out / "validation.png").exists():
+            res.update(status="invalid", reasons=["missing validation screenshot"])
+            return res
         if not cfg.get("no_hud") and unsafe_player(out, require=True):
             res.update(status="invalid", reasons=["missing dry creative confirmation or player died"])
             return res
@@ -294,8 +405,9 @@ def engaged_label(summary):
 def toggled_modules(cfg):
     """vesper.engine.<id> module switches. Module sub-options (vesper.engine.<id>.<option>) are passed through as plain
     properties and are not module switches."""
+    # benchshots controls the HUD, not a registered engine module.
     p = "vesper.engine."
-    return {k[len(p):]: v for k, v in cfg.get("props", {}).items() if k.startswith(p) and "." not in k[len(p):]}
+    return {k[len(p):]: v for k, v in cfg.get("props", {}).items() if k != "vesper.engine.benchshots" and k.startswith(p) and "." not in k[len(p):]}
 
 def apply_expectations(configs, expectations):
     """Copy expect_on / allow_off from the configs file's top-level "expectations" into configs that name one."""
@@ -335,7 +447,7 @@ REQUIRE_EXTRAS = "vesper.bench.requireExtras"
 
 def configs_without_valid_runs(configs, runs):
     """{config name: its attempt statuses} for every config of this batch that has no valid run."""
-    valid = {r["config"] for r in runs if r["status"] == "valid"}
+    valid = {r["config"] for r in runs if r["status"] in ("valid", "validated")}
     return {c["name"]: [r["status"] for r in runs if r["config"] == c["name"]] for c in configs if c["name"] not in valid}
 
 def check_modules(cfg, report_path, since=None):
@@ -392,9 +504,18 @@ def check_modules(cfg, report_path, since=None):
 
 def mark_disturbed(res):
     """A valid run during which other work used the PC (see sampler.py) is not comparable: mark it to be rerun."""
-    try: bg = json.loads((Path(res["out"]) / "resources.json").read_text()).get("background") or {}
-    except (OSError, ValueError, KeyError, TypeError): return res
-    if res["status"] == "valid" and bg.get("disturbed"):
+    if res["status"] != "valid":
+        return res
+    try:
+        data = json.loads((Path(res["out"]) / "resources.json").read_text())
+        samples = data["samples"]
+        bg = data["background"]
+        if type(samples) is not int or samples <= 0 or not isinstance(bg["disturbed"], bool):
+            raise ValueError
+    except (OSError, ValueError, KeyError, TypeError):
+        res.update(status="invalid", reasons=["missing or invalid resource samples or disturbance verdict"])
+        return res
+    if bg["disturbed"]:
         res.update(status="disturbed", reasons=bg.get("reasons", []))
     return res
 
@@ -414,62 +535,111 @@ def main():
     ap.add_argument("--world", required=True); ap.add_argument("--hud", default=str(BASE / "build" / "vesper-hud.jar"))
     ap.add_argument("--rounds", type=int, default=None,
                     help="rounds per config (default: the configs file's top-level \"rounds\", else 3)")
+    ap.add_argument("--scenario", help="select one campaign scenario per world template")
     ap.add_argument("--only", default="")
     ap.add_argument("--seconds", type=int, default=200); ap.add_argument("--retries", type=int, default=1)
     ap.add_argument("--disturbed-retries", type=int, default=2, help="extra attempts for runs disturbed by other work on the PC")
     ap.add_argument("--fresh-retries", action="store_true",
                     help="on resume, give every unfinished slot a new retry budget (earlier attempts stay in the batch)")
     ap.add_argument("--gap", type=float, default=12, help="seconds to wait between runs (lets other sessions take the GPU lock)"); ap.add_argument("--batch", default=""); ap.add_argument("--tag", default="mx")
+    ap.add_argument("--validation-shot", "--validate-shots", action="store_true",
+                    help="validation only: enable vesper.bench.shot=true (one-frame stall), exclude from timing results")
+    ap.add_argument("--seed", type=int, help="optional shuffle seed (default: rotate)")
     ap.add_argument("--dry-run", action="store_true", help="validate and print the run plan without starting a batch")
     args = ap.parse_args()
     spec = json.loads(Path(args.configs).read_text())
+    if spec.get("single_attempt") is True:
+        args.retries = args.disturbed_retries = 0
     if args.rounds is None: args.rounds = int(spec.get("rounds", 3))
     configs = apply_expectations(spec["configs"], spec.get("expectations", {}))
+    names = {cfg["name"] for cfg in configs}
+    if len(names) != len(configs):
+        sys.exit("Duplicate config names would collapse run slots.")
+    if args.scenario:
+        configs = [c for c in configs if c.get("scenario") == args.scenario]
     if args.only:
         want = args.only.split(","); configs = [c for c in configs if c["name"] in want]
     if not configs or args.rounds <= 0 or args.retries < 0:
         sys.exit("Batch plans 0 runs. Check --configs, --only, --rounds and --retries.")
     bad = [f"{c['name']}: {p}" for c in configs for p in validate_config(c)]
     if bad: sys.exit("Config errors (no runs started):\n  " + "\n  ".join(bad))
+    if args.validation_shot:
+        if any(c.get("no_hud") for c in configs):
+            sys.exit("--validation-shot requires the HUD for every selected config")
+        print("Validation only: vesper.bench.shot=true")
+    batch = Path(args.batch) if args.batch else CACHE / "local-game" / "matrix" / time.strftime("%Y%m%d-%H%M%S")
+    state = load_state(batch)
+    if args.seed is not None and "start_offset" not in state and not state["runs"] and "order_seed" not in state:
+        state["order_seed"] = args.seed
+    drivers = sorted({c["requires_driver"] for c in configs if c.get("requires_driver")})
+    if not args.dry_run and drivers:
+        sys.exit("Plan only. Missing scenario drivers: " + ", ".join(drivers))
+    if not args.dry_run and len({c.get("scenario") for c in configs}) > 1:
+        sys.exit("Select one --scenario per world template and batch.")
+    if spec.get("real_terrain") and not args.dry_run:
+        require_terrain(args.world)
     if args.dry_run:
         print(f"{len(configs) * args.rounds} planned runs ({args.rounds} rounds)")
-        for cfg in configs:
-            print(cfg["name"], cfg.get("setup_file") or cfg.get("setup", ""))
+        if drivers: print("Plan only. Missing scenario drivers:", *drivers)
+        for rnd in range(1, args.rounds + 1):
+            for cfg in round_order(configs, rnd, state):
+                print(cfg["name"], cfg.get("setup_file") or cfg.get("setup", ""), rnd, "shot", wants_shot(cfg))
         return
+    if state["runs"] and (state.get("configs", configs) != configs or state.get("world", args.world) != args.world):
+        sys.exit("Config or world changed. Use a fresh batch.")
     keep_awake()
-    batch = Path(args.batch) if args.batch else CACHE / "local-game" / "matrix" / time.strftime("%Y%m%d-%H%M%S")
     batch.mkdir(parents=True, exist_ok=True)
     # Snapshot the HUD jar so a rebuild during the batch cannot change what is measured.
     if args.hud and Path(args.hud).exists() and not (batch / "hud.jar").exists():
         shutil.copy2(args.hud, batch / "hud.jar")
     args.hud = batch / "hud.jar" if (batch / "hud.jar").exists() else None
-    state = load_state(batch)
+    if state["runs"] and state.get("validation_shot", False) != args.validation_shot:
+        sys.exit("Use a separate batch for screenshot validation")
+    state["validation_shot"] = args.validation_shot
+    for run in state["runs"]:
+        if run["status"] == "valid" and mark_disturbed(run)["status"] != "valid":
+            run["was"] = "valid"
+            print(f"Resume {run['config']} r{run['round']}: valid -> {run['status']} ({run['reasons']})", flush=True)
+    from analyze import validate_terrain
+    if not state["runs"]:
+        state["real_terrain"] = bool(spec.get("real_terrain"))
+    validate_terrain(state)
     state.setdefault("configs", configs); state["world"] = str(args.world); save_state(batch, state)
     flags = runner_flags()
-    done = {(r["config"], r["round"]) for r in state["runs"] if r["status"] in ("valid",) or r["status"].startswith("skipped")}
+    done = {(r["config"], r["round"]) for r in state["runs"] if r["status"] in ("valid", "validated") or r["status"].startswith("skipped")}
     tries, disturbed = {}, {}
     for r in state["runs"] if not args.fresh_retries else []:
         tries[(r["config"], r["round"])] = tries.get((r["config"], r["round"]), 0) + 1
         if r["status"] == "disturbed": disturbed[(r["config"], r["round"])] = True
     print(f"Batch {batch}: {len(configs)} configs x {args.rounds} rounds", flush=True)
-    for rnd in range(1, args.rounds + 1):
-        order = configs[(rnd - 1) % len(configs):] + configs[:(rnd - 1) % len(configs)]
-        for cfg in order:
-            key = (cfg["name"], rnd)
-            while key not in done and tries.get(key, 0) <= args.retries + (args.disturbed_retries if disturbed.get(key) else 0):
-                tries[key] = tries.get(key, 0) + 1
-                res = run_one(cfg, rnd, batch, args, flags)
-                res.update(config=cfg["name"], round=rnd, time=time.strftime("%Y-%m-%dT%H:%M:%S"))
-                state["runs"].append(res); save_state(batch, state)
-                print(f"  round {rnd} {cfg['name']}: {res['status']} ({res.get('seconds', 0)} s)"
-                      + (f" engaged={engaged_label(res.get('engine'))}" if "engine" in res else "")
-                      + (f" - {'; '.join(res['reasons'])}" if res.get("reasons") else ""), flush=True)
-                if res["status"] == "disturbed": disturbed[key] = True
-                time.sleep(args.gap)  # the GPU lock is not FIFO: give other sessions' waiting runs a chance
-                if res["status"] == "valid" or res["status"].startswith("skipped"):
-                    done.add(key)
-                elif res["status"].startswith("failed"):
-                    break  # a crash is a result in itself; don't burn GPU time retrying it
+    # Requeue previously completed slots when later evidence invalidates them.
+    slots = {(cfg["name"], rnd): cfg for rnd in range(1, args.rounds + 1) for cfg in round_order(configs, rnd, state)}
+    from collections import deque
+    pending = deque(slots)
+    while pending:
+        key = pending.popleft()
+        cfg, rnd = slots[key], key[1]
+        while key not in done and tries.get(key, 0) <= args.retries + (args.disturbed_retries if disturbed.get(key) else 0):
+            tries[key] = tries.get(key, 0) + 1
+            res = run_one(cfg, rnd, batch, args, flags)
+            res.update(config=cfg["name"], round=rnd, time=time.strftime("%Y-%m-%dT%H:%M:%S"))
+            state["runs"].append(res)
+            for rejected in validate_terrain(state):
+                if rejected in done and rejected in slots:
+                    done.remove(rejected)
+                    pending.append(rejected)
+            if args.validation_shot and res["status"] == "valid":
+                res["status"] = "validated"
+            save_state(batch, state)
+            print(f"  round {rnd} {cfg['name']}: {res['status']} ({res.get('seconds', 0)} s)"
+                  + (f" engaged={engaged_label(res.get('engine'))}" if "engine" in res else "")
+                  + (f" - {'; '.join(res['reasons'])}" if res.get("reasons") else ""), flush=True)
+            if res["status"] == "disturbed": disturbed[key] = True
+            time.sleep(args.gap)  # the GPU lock is not FIFO: give other sessions' waiting runs a chance
+            if res["status"] in ("valid", "validated") or res["status"].startswith("skipped"):
+                done.add(key)
+            elif res["status"].startswith("failed"):
+                break  # a crash is a result in itself; don't burn GPU time retrying it
     print(f"Done. Report: py {HERE / 'analyze.py'} {batch}  (pairs each config with its declared or matching -off "
           f"baseline; writes rows.csv and report.json into the batch)", flush=True)
     missing = configs_without_valid_runs(configs, state["runs"])

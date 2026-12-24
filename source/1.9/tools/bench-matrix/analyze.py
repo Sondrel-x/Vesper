@@ -13,7 +13,8 @@ last "-on" token in the name replaced by "-off": far-fly-on -> far-fly-off). --b
 instead (only when X has valid runs; otherwise a warning and the per-config pairing). Off configs are baselines.
 
 Also writes <batch>/rows.csv (one line per attempt, every status, with an engaged_modules column) and
-<batch>/report.json unless --rows / --json name other files.
+<batch>/report.json unless --rows / --json name other files. With --alternate-baseline, each
+declared alternate_baseline takes precedence and defaults become rows-alternate.csv and report-alternate.json.
 """
 import re
 import itertools, math, random
@@ -21,11 +22,11 @@ import argparse, csv, json, statistics as st, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from matrix import valid_traversal, profile_errors, engine_summary, engaged_label, unsafe_player  # one definition of "engaged" for the matrix and the report
+from matrix import load_state, valid_traversal, profile_errors, engine_summary, engaged_label, unsafe_player  # one definition of "engaged" for the matrix and the report
 
 METRICS = [("average_fps", "avg FPS", +1), ("low_1_percent", "1% low", +1), ("low_0_1_percent", "0.1% low", +1),
            ("p99_ms", "p99 ms", -1), ("p999_ms", "p99.9 ms", -1), ("frame_time_spread_ms", "spread ms", -1),
-           ("gc_ms", "GC ms", -1)]
+           ("gc_count", "GC count", -1), ("gc_ms", "GC ms", -1), ("median_fps", "median FPS", +1)]
 RES = [("cpu_pct", "CPU %"), ("ram_ws_mib", "RAM MiB"), ("gpu_pct", "GPU %")]
 
 def num(v):
@@ -52,7 +53,6 @@ def run_metrics(d):
     rows = [dict(zip(header, row)) for row in csv.reader(text) if row and row[0] != "time"]
     # The independent sampling unit is a run, even with multiple benchmark rows.
     run = {k: med([num(row.get(k)) for row in rows]) for k, _, _ in METRICS}
-    run["median_fps"] = med([num(row.get("median_fps")) for row in rows])
     return run if run["average_fps"] is not None else None
 
 def read_json(p):
@@ -65,8 +65,67 @@ def run_engine(r):
         return engine_summary(Path(r["out"]) / "vesper-engine.json")
     return r.get("engine") or {"report": False, "engaged": [], "refused": {}}
 
+def validate_terrain(state):
+    """Only new opt-in batches. Return newly invalidated slots for bounded retries."""
+    if not state.get("real_terrain"): return []
+    rejected = []
+    props = {c["name"]: c.get("props", {}) for c in state.get("configs", [])}
+    def reject(run, reason):
+        run.update(status="invalid", reasons=[reason])
+        rejected.append((run["config"], run.get("round")))
+
+    groups = {}
+    for r in state["runs"]:
+        if r["status"] != "valid" or not r.get("out"): continue
+        if "measurements" not in r:
+            d = Path(r["out"])
+            m = run_metrics(d) or {}
+            report = read_json(d / "vesper-engine.json") or {}
+            modules = report.get("modules") if isinstance(report, dict) else None
+            for module in modules.values() if isinstance(modules, dict) else ():
+                if not isinstance(module, dict) or module.get("state") != "on": continue
+                if num(module.get("sectionsAdmitted")) is not None:
+                    m["sectionsAdmitted"] = num(module["sectionsAdmitted"])
+            settings = props.get(r["config"], {})
+            if settings.get("vesper.bench.path") == "fly":
+                # HUD checks the client chunk two chunks ahead before advancing.
+                # Distance includes warmup, held time only covers measurement.
+                try:
+                    logfile = d / "local-run.log"
+                    if not logfile.exists(): logfile = Path(r["dir"]) / "local-run.log"
+                    log = logfile.read_text(encoding="utf-8", errors="replace")
+                except (OSError, KeyError, TypeError):
+                    log = ""
+                match = re.search(r"Vesper benchmark fly: (\d+) blocks, waited (\d+\.\d+) s for terrain", log)
+                if match:
+                    m.update(fly_blocks=int(match[1]), terrain_wait_s=float(match[2]))
+                length = float(settings.get("vesper.bench.length", 45))
+                speed = float(settings.get("vesper.bench.flySpeed", 16))
+                if not match or m["fly_blocks"] < .9 * speed * length or m["terrain_wait_s"] > .1 * length:
+                    reject(r, "missing flight summary or more than 10% of measured route lost to terrain waits")
+            r["measurements"] = m
+        if r["status"] == "valid":
+            groups.setdefault(r["config"], []).append(r)
+    # Freeze each reference at the first three comparable samples. Neither
+    # rejections nor replacement attempts should move an established cutoff.
+    for name, runs in groups.items():
+        centers = state.setdefault("terrain_centers", {}).setdefault(name, {})
+        for key in ("sectionsAdmitted", "average_fps"):
+            samples = [(r, r["measurements"].get(key)) for r in runs if r["status"] == "valid"]
+            samples = [(r, v) for r, v in samples if v is not None]
+            if key not in centers:
+                if len(samples) < 3: continue
+                centers[key] = med([v for _, v in samples[:3]])
+            center = centers[key]
+            if center <= 0: continue
+            for r, v in samples:
+                if (v > 1.5 * center if key == "average_fps" else v < 0.5 * center):
+                    reject(r, f"possible terrain streaming failure: {key} {v:g}, config median {center:g}")
+    return rejected
+
 def collect(batch):
-    state = json.loads((batch / "state.json").read_text())
+    state = load_state(batch)
+    validate_terrain(state)
     out = {}
     configs = {c["name"]: c for c in state.get("configs", [])}
     for r in state["runs"]:
@@ -93,8 +152,8 @@ def collect(batch):
     return state, out
 
 ROW_COLS = ["config", "round", "attempt", "status", "baseline", "average_fps", "low_1_percent", "low_0_1_percent",
-            "median_fps", "p99_ms", "frame_time_spread_ms", "startup_s", "ram_ws_mib", "engine_report", "engaged_modules",
-            "refused_modules", "reasons", "traversal_samples", "traversal_ms_per_frame"]
+            "median_fps", "p99_ms", "p999_ms", "frame_time_spread_ms", "startup_s", "ram_ws_mib", "vram_game_mib", "engine_report", "engaged_modules",
+            "refused_modules", "gc_count", "gc_ms", "fly_blocks", "terrain_wait_s", "sectionsAdmitted", "reasons", "traversal_samples", "traversal_ms_per_frame"]
 
 def attempt_rows(state, baselines):
     """One row per attempt (every status), so invalid and failed attempts stay visible next to the valid ones."""
@@ -102,6 +161,7 @@ def attempt_rows(state, baselines):
     for r in state.get("runs", []):
         d = Path(r["out"]) if r.get("out") else None
         m = (run_metrics(d) if d else None) or {}
+        m.update(r.get("measurements", {}))
         eng = run_engine(r)
         startup = startup_ms(read_json(d / "vesper-startup.json") or {}) if d else None
         res = (read_json(d / "resources.json") or {}) if d else {}
@@ -112,9 +172,11 @@ def attempt_rows(state, baselines):
                      "attempt": d.name if d else "", "status": r.get("status", ""),
                      "baseline": baselines.get(r.get("config")) or "",
                      **{k: cell(m.get(k)) for k in ("average_fps", "low_1_percent", "low_0_1_percent", "median_fps",
-                                                     "p99_ms", "frame_time_spread_ms")},
+                                                     "p99_ms", "p999_ms", "frame_time_spread_ms", "gc_ms", "gc_count",
+                                                     "fly_blocks", "terrain_wait_s", "sectionsAdmitted")},
                      "startup_s": cell(startup / 1000 if startup is not None else None),
                      "ram_ws_mib": cell(num((res.get("ram_ws_mib") or {}).get("avg")) if isinstance(res.get("ram_ws_mib"), dict) else None),
+                     "vram_game_mib": cell(num(res.get("vram_game_mib"))),
                      "engine_report": "yes" if eng.get("report") else "no",
                      "engaged_modules": engaged_label(eng),
                      "refused_modules": "; ".join(f"{k}: {v}" for k, v in sorted((eng.get("refused") or {}).items())),
@@ -130,7 +192,7 @@ def off_twin(name):
     i = len(toks) - 1 - toks[::-1].index("on"); toks[i] = "off"
     return "-".join(toks)
 
-def baselines_for(names, cfgs, available, forced=""):
+def baselines_for(names, cfgs, available, forced="", alternate=False):
     """{config: baseline name or None}. forced (when it has valid runs) wins; else the config's declared "baseline";
     else its off twin. A config is never its own baseline. Off configs (no "on" token, nothing declared) get None."""
     out = {}
@@ -139,7 +201,7 @@ def baselines_for(names, cfgs, available, forced=""):
         if forced and forced in available:
             pick = forced
         else:
-            pick = cfg.get("baseline") or off_twin(name)
+            pick = (cfg.get("alternate_baseline") if alternate else None) or cfg.get("baseline") or off_twin(name)
         out[name] = pick if pick and pick != name else None
     return out
 
@@ -176,6 +238,9 @@ def per_run_startup(c):
 def per_run_ram(c):
     return {"rows": [{"ram_ws_mib": v} for v in (num((r.get("ram_ws_mib") or {}).get("avg")) for r in c["res"]
                                                     if isinstance(r.get("ram_ws_mib"), dict)) if v is not None]}
+
+def per_run_vram(c):
+    return {"rows": [{"vram_game_mib": num(r.get("vram_game_mib"))} for r in c["res"]]}
 
 def reload_ms(doc):
     r = (doc.get("latest") or {}).get("reloadsMs") or []
@@ -298,7 +363,9 @@ def recommend(configs, baseline):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("batch")
-    ap.add_argument("--baseline", default="", help="compare every config with this one (default: per-config pairing)")
+    pairing = ap.add_mutually_exclusive_group()
+    pairing.add_argument("--alternate-baseline", action="store_true", help="prefer each config's alternate_baseline when declared")
+    pairing.add_argument("--baseline", default="", help="compare every config with this one (default: per-config pairing)")
     ap.add_argument("--json", default="", help="report file (default <batch>/report.json)")
     ap.add_argument("--rows", default="", help="per-attempt CSV (default <batch>/rows.csv)")
     ap.add_argument("--recommend", action="store_true")
@@ -310,9 +377,9 @@ def main():
     cfgs = {c["name"]: c for c in state.get("configs", [])}
     if a.baseline and a.baseline not in summ:
         print(f"Baseline '{a.baseline}' has no valid runs in this batch: comparing each config with its own baseline.")
-    baselines = baselines_for(names, cfgs, summ, a.baseline)
+    baselines = baselines_for(names, cfgs, summ, a.baseline, a.alternate_baseline)
     cols = (["config", "runs", "baseline"] + [n for _, n, _ in METRICS] + [n for _, n in RES]
-            + ["VRAM MiB", "startup s", "reload s", "menu FPS", "engaged (reports/runs: common modules)"])
+            + ["VRAM MiB (GPU-wide peak minus idle)", "startup s", "reload s", "menu FPS", "engaged (reports/runs: common modules)"])
     print("| " + " | ".join(cols) + " |"); print("|" + "---|" * len(cols))
     forced = a.baseline if a.baseline in summ else ""
     report = {"baseline": forced or "per-config", "configs": {}}
@@ -340,13 +407,16 @@ def main():
                     s[key + "_change"] = 100 * result["difference"] / base[key] if base[key] else None
             cells.append(cell)
         if base:  # startup and RAM per run (the Vulkan question), same CI / permutation test as the frame metrics
-            for key, values in (("startup_ms", per_run_startup), ("ram_ws_mib", per_run_ram)):
+            for key, values in (("startup_ms", per_run_startup), ("ram_ws_mib", per_run_ram),
+                                ("vram_game_mib", per_run_vram)):
                 result = compare(values(data[bname]), values(data[name]), key)
                 s["comparisons"][key] = result
                 if result and base.get(key): s[key + "_change"] = 100 * result["difference"] / base[key]
         for key, _ in RES:
             cells.append("-" if s[key] is None else f"{s[key]:.0f}")
-        cells += ["-" if s["vram_game_mib"] is None else f"{s['vram_game_mib']:.0f}",
+        cells += ["-" if s["vram_game_mib"] is None else f"{s['vram_game_mib']:.0f}"
+                  + (f" ({format_change(s['comparisons']['vram_game_mib'], base['vram_game_mib'])})"
+                     if base and s["comparisons"].get("vram_game_mib") else ""),
                   "-" if s["startup_ms"] is None else f"{s['startup_ms'] / 1000:.1f}"
                   + (f" ({format_change(s['comparisons'].get('startup_ms'), base['startup_ms'])})"
                      if base and s["comparisons"].get("startup_ms") else ""),
@@ -373,9 +443,12 @@ def main():
         recommend(report["configs"], forced)
     rows = attempt_rows(state, {n: (report["configs"].get(n) or {}).get("baseline") or baselines.get(n) for n in
                                 set(names) | {r.get("config") for r in state.get("runs", [])}})
-    with open(a.rows or batch / "rows.csv", "w", newline="", encoding="utf-8") as f:
+    suffix = "-alternate" if a.alternate_baseline else ""
+    with open(a.rows or batch / f"rows{suffix}.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=ROW_COLS); w.writeheader(); w.writerows(rows)
-    Path(a.json or batch / "report.json").write_text(json.dumps(report, indent=1))
+    Path(a.json or batch / f"report{suffix}.json").write_text(json.dumps(report, indent=1))
+    if not any(c["rows"] for c in data.values()):
+        sys.exit("No valid benchmark rows in batch.")
 
 if __name__ == "__main__":
     main()
