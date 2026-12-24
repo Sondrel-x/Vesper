@@ -72,8 +72,8 @@ public final class UploadBudgetCheck {
         check(q.isEmpty()&&b.urgentDrains==1&&b.pending==0);
         for(int i=160;i<225;i++)q.add(i);
         b.run(d,5,upload);
-        check(q.size()==65&&b.pressureDrains==0&&b.peakPending==65);
-        check(b.maxFrameSections==32&&b.worstFrameSections==32);
+        check(q.size()==64&&b.excessSections==1&&b.peakPending==65);
+        check(b.maxFrameSections==33&&b.worstFrameSections==33);
         q.add(225);
         d.directResult();
         b.run(d,5,upload);
@@ -85,23 +85,37 @@ public final class UploadBudgetCheck {
         check(q.size()==1&&b.pending==1);
         b.run(d,7,upload);
         check(q.isEmpty()&&b.pending==0);
-        // A fresh 97-result burst gets nine extra slots, once per frame.
+        // Drain the entire excess above the deferred limit.
         for(int i=227;i<324;i++)q.add(i);
         b.run(d,8,upload);
-        check(q.size()==72&&b.pending==72&&b.pressureDrains==1);
+        check(q.size()==64&&b.pending==64&&b.excessSections==18);
         long deferred=b.uploadsDeferred;
         b.run(d,8,upload);
-        check(q.size()==72&&b.uploadsDeferred==deferred&&b.peakPending==81);
+        check(q.size()==64&&b.uploadsDeferred==deferred&&b.peakPending==81);
         for(int f=9;f<=13;f++)b.run(d,f,upload);
         check(q.isEmpty()&&next[0]==324);
         for(int i=324;i<484;i++)q.add(i);
         b.run(d,14,upload);
-        check(q.size()==128&&b.pressureDrains==2);
+        check(q.size()==64&&b.excessSections==98);
         b.run(d,15,()->{ now[0]+=UploadBudget.LIMIT_NS; upload.run(); });
-        check(q.size()==112&&b.pressureDrains==2);
-        b.run(d,16,()->{});
+        check(q.size()==48&&b.excessSections==98);
+        var pool=new FramePool(60);
+        pool.rollover(now[0]-1,now[0]);
+        pool.span(FrameClock.UPLOAD,now[0],true);
+        pool.span(FrameClock.UPLOAD,++now[0],false);
+        pool.span(FrameClock.FAR,now[0],true);
+        now[0]+=UploadBudget.LIMIT_NS;
+        pool.span(FrameClock.FAR,now[0],false);
+        check(pool.remaining(now[0])==0);
+        for(int frame=16;frame<48;frame++){
+            for(int i=0;i<96;i++)q.add(484+(frame-16)*96+i);
+            b.run(d,frame,upload,pool);
+            check(q.size()==64&&b.pending==64);
+        }
+        check(next[0]==484+32*96-64);
+        b.run(d,48,()->{});
         check(b.failed);
-        b.run(d,17,upload);
+        b.run(d,49,upload);
         check(q.isEmpty());
     }
 }

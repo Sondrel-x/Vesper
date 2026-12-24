@@ -21,7 +21,7 @@ public final class ThreadPlanCheck {
         var six=new ThreadPlan(6,pools);
         for(String pool:pools){
             // C2ME's pool has a share but no hook: its size is never changed.
-            check(six.apply(pool,12)==12);
+            check(six.apply(pool,12)==(pool.equals("c2me-base")?12:2));
             check(six.apply(pool,1)==1);
         }
         var plan=new ThreadPlan(11,pools);

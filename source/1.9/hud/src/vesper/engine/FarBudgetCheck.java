@@ -17,6 +17,8 @@ final class FarBudgetCheck {
         System.clearProperty(tuning);
         check(!Modules.state(module,mods::contains).on());
         System.setProperty(tuning,"4");
+        var dual=Modules.state(module,Set.of("voxy","sodium","distanthorizons")::contains);
+        check(!dual.on()&&dual.reason().contains("multiple LOD"));
         check(!Modules.state(module,"voxy"::equals).on());
         check(!Modules.state(module,"sodium"::equals).on());
         check(!Modules.state(module,id->true).on()); // VulkanMod

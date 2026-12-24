@@ -82,7 +82,7 @@ final class AutoRules {
         Map.entry("uploadbudget", new Rule(false, "Sodium", f -> f.renderer().equals("Sodium"))),
         Map.entry("latencyprobe", new Rule(false, "all (observe only)", f -> true)),
         Map.entry("entityglow", new Rule(false, "all GPUs", f -> true)),
-        Map.entry("framepool", new Rule(false, "requires both terrain budgets", f -> true)),
+        Map.entry("framepool", new Rule(false, "requires frameclock and both terrain budgets", f -> true)),
         Map.entry("particlewrite", new Rule(false, "vanilla billboard writer", f -> true)),
         Map.entry("vkvisibilityprobe", new Rule(false, "VulkanMod without Sodium (observe only)",
                 f -> f.renderer().equals("VulkanMod") && !f.loaded().test("sodium"))),

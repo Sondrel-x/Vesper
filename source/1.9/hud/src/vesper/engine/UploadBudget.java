@@ -13,12 +13,12 @@ public final class UploadBudget {
     private long frame, spent, start;
     volatile long uploadsDeferred, maxFrameUploadNs, sectionsAdmittedLate, admitted;
     volatile int pending, peakPending;
-    volatile long pressureDrains, urgentDrains;
+    volatile long excessSections, urgentDrains;
     volatile boolean failed, seen;
     private int frameSections;
     volatile int maxFrameSections, worstFrameSections;
 
-    private boolean pressureUsed, poolLimited;
+    private boolean poolLimited;
     private FramePool pool;
     private Drain current;
 
@@ -27,7 +27,7 @@ public final class UploadBudget {
     // Keep backlog counts local to the manager, without retaining old worlds.
     public static final class Drain {
         private int remaining, late, accepted;
-        private boolean polled;
+        private boolean polled, relieved;
         private boolean urgent, classified;
 
         public void blocking(int count) {
@@ -58,15 +58,14 @@ public final class UploadBudget {
             // Workers append behind the deferred prefix. Only Sodium removes it.
             int depth=results.size();
             peakPending=Math.max(peakPending,depth);
-            // Share one pressure allowance across all native calls in this
-            // frame. Collection time is known here, GPU submission cost only
-            // after uploadChunks returns. Never replay the native batch.
+            // Bound the deferred snapshot even after time or pool exhaustion.
+            // Leave concurrent arrivals for the next call so producers cannot
+            // keep the render thread collecting indefinitely.
             int excess=depth-PRESSURE_THRESHOLD;
-            if(excess>0&&!poolLimited&&!pressureUsed&&frameSections+d.accepted==FRAME_LIMIT
-                    &&spent+time.getAsLong()-start<LIMIT_NS) {
-                pressureUsed=true;
-                pressureDrains++;
-                d.remaining=Math.min(FRAME_LIMIT,1+(excess-1)/2);
+            if(excess>0&&!d.relieved) {
+                d.relieved=true;
+                excessSections+=excess;
+                d.remaining=excess;
             } else {
                 if(poolLimited&&frameSections+d.accepted<FRAME_LIMIT)pool.uploadStops++;
                 pending=depth;
@@ -99,7 +98,6 @@ public final class UploadBudget {
             frame=stamp;
             spent=0;
             frameSections=0;
-            pressureUsed=false;
         }
         current=d;
         pool=shared;
@@ -115,6 +113,7 @@ public final class UploadBudget {
             int limit=poolLimited?8:FRAME_LIMIT;
             d.remaining=flush?Integer.MAX_VALUE:
                     spent>=LIMIT_NS?0:Math.max(0,limit-frameSections);
+            d.relieved=false;
             d.polled=false;
             d.accepted=0;
             int carried=d.late;
@@ -151,7 +150,7 @@ public final class UploadBudget {
         entry.addProperty("sectionsAdmitted",LIVE.admitted);
         entry.addProperty("pendingUploads",LIVE.pending);
         entry.addProperty("peakPendingUploads",LIVE.peakPending);
-        entry.addProperty("pressureDrains",LIVE.pressureDrains);
+        entry.addProperty("excessSections",LIVE.excessSections);
         entry.addProperty("urgentDrains",LIVE.urgentDrains);
         if(!state.on())return state;
         var clock=FrameClock.counters();

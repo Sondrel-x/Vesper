@@ -47,7 +47,7 @@ public final class Hud {
         var mc=game();var player=mc.field_1724;if(player==null)return List.of();
         switch(w){
             case SPEED:{var v=player.method_18798();double speed=20*Math.hypot(v.field_1352,v.field_1350);
-                return List.of(!preview&&trial()?work.speed(speed,FAST&&!BOARD):HudWork.format(speed));}
+                return List.of(!preview&&(FAST||trial())?work.speed(speed,FAST&&(!BOARD||!trial())):HudWork.format(speed));}
             case PLAYERS:{var net=mc.method_1562();return List.of("Players  "+(net==null?1:net.method_2880().size()));}
             case ADDRESS:{var server=mc.method_1558();return List.of(server==null?"Local world":server.field_3761);}
             case HEARTS:return List.of("Hearts  "+Math.ceil(player.method_6032())/2);
@@ -98,7 +98,7 @@ public final class Hud {
                 result.add(new Row(objective.method_1114(),null,null,null,TEXT));
                 var format=objective.method_55380(class_9025.field_47567);
                 var scores=board.method_1184(objective);
-                var top=!preview&&trial()&&BOARD
+                var top=!preview&&(FAST||trial()&&BOARD)
                     ?work.select(scores,entry->!entry.method_55385(),SCORE_ORDER,FAST)
                     :scores.stream().filter(entry->!entry.method_55385()).sorted(SCORE_ORDER).limit(15);
                 top.forEach(entry->result.add(new Row(class_268.method_1142(board.method_1164(entry.comp_2127()),entry.method_55387()),entry.method_55386(format),null,null,TEXT)));

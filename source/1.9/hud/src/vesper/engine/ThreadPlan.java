@@ -77,7 +77,6 @@ public final class ThreadPlan {
         versions.forEach((id,v)->{if(v.equals(version.apply(id)))supported.add(id);});
         if(supported.size()<2)return false;
         int capacity=cores.getAsInt();
-        if(capacity<=6)return false; // Preserve native pool sizes on small CPUs.
         current=new ThreadPlan(capacity,supported);
         System.out.println("Vesper engine threadplan caps "+current.caps);
         return true;
@@ -100,7 +99,7 @@ public final class ThreadPlan {
 
     synchronized int apply(String pool,int original){
         Integer cap=caps.get(pool);
-        if(capacity<=6||cap==null||original<=0||UNCAPPED.contains(pool))return original;
+        if(cap==null||original<=0||UNCAPPED.contains(pool))return original;
         int result=Math.min(cap,original);
         applied.put(pool,result);
         return result;

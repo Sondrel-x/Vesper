@@ -8,7 +8,9 @@ import org.spongepowered.asm.mixin.extensibility.*;
 
 public final class EngineMixinPlugin implements IMixinConfigPlugin{
     private static final String PREFIX="vesper.engine.mixin.";
-    private Map<String,Modules.State> states=Map.of();
+    private Map<String,Modules.State> states;
+    public EngineMixinPlugin(){this(Map.of());}
+    EngineMixinPlugin(Map<String,Modules.State> decisions){states=decisions;}
     private Environment.Profiles profiles=null;
     private final Set<String> warned=new HashSet<>();
     @Override public void onLoad(String pkg){

@@ -47,6 +47,15 @@ public final class Modules{
     static Map<String,State> snapshot(List<Module> modules,java.util.function.Function<Module,State> resolve){
         Map<String,State> states=new LinkedHashMap<>();
         for(Module m:modules)if(states.put(m.id(),resolve.apply(m))!=null)throw new IllegalArgumentException(m.id());
+        if(states.containsKey("framepool")&&states.get("framepool").on()){
+            for(String id:List.of("frameclock","uploadbudget","farbudget")){
+                State dependency=states.get(id);
+                if(dependency==null||!dependency.on()){
+                    states.put("framepool",new State(false,"requires "+id));
+                    break;
+                }
+            }
+        }
         return Collections.unmodifiableMap(states);
     }
     static Optional<Module> module(String id){return ALL.stream().filter(m->m.id().equals(id)).findFirst();}
@@ -62,7 +71,7 @@ public final class Modules{
         State result=state(m,id->FabricLoader.getInstance().isModLoaded(id));
         if(result.on()&&m.id().equals(ThreadPlan.ID)
                 &&!ThreadPlan.start(id->Environment.installedVersion(id).orElse("")))
-            return new State(false,"requires two supported terrain worker pools and more than six core equivalents");
+            return new State(false,"requires two supported terrain worker pools");
         if(result.on()&&(m.id().equals("terrainbatch")||m.id().equals("particlewrite"))&&!Environment.installedVersion("minecraft").orElse("").equals("1.21.11"))
             return new State(false,"requires Minecraft 1.21.11");
         if(result.on()&&m.id().equals(VesperTerrainPlan.ID)&&!Environment.installedVersion("minecraft").orElse("").equals("1.21.11"))

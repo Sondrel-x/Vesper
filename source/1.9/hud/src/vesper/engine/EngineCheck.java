@@ -102,6 +102,23 @@ public final class EngineCheck{
             ProfileCheck.run(plugin);
             AdapterCheck.run();
             ParticleWriteCheck.main(args);
+            check(new EngineMixinPlugin().getMixins().isEmpty());
+            check(new EngineMixinPlugin(Map.of("particlewrite",on)).getMixins()
+                    .equals(List.of("particlewrite.BillboardMixin")));
+            Module writer=Modules.module("particlewrite").orElseThrow();
+            System.setProperty("vesper.engine.particlewrite","on");
+            try{
+                check(Modules.state(writer,id->false).on());
+                for(String conflict:Set.of("immediatelyfast","particle_core","particlecore","iris","sodium",
+                        "vulkanmod","nvidium","optifabric","canvas"))
+                    check(!Modules.state(writer,conflict::equals).on());
+            }finally{System.clearProperty("vesper.engine.particlewrite");}
+            for(String missing:List.of("frameclock","uploadbudget","farbudget","")){
+                var pool=Modules.snapshot(Modules.ALL,candidate->candidate.id().equals(missing)?new Modules.State(false,"off"):on)
+                        .get("framepool");
+                check(pool.on()==missing.isEmpty());
+                if(!pool.on())check(pool.reason().equals("requires "+missing));
+            }
             VkVisibilityCheck.run(plugin);
             Module terrain=Modules.module("terrainbatch").orElseThrow();
             System.setProperty(master+".terrainbatch","on");
@@ -170,8 +187,7 @@ public final class EngineCheck{
                 "voxy","0.2.16-beta");
         for(String pool:pins.keySet())
             check(!ThreadPlan.start(id->id.equals(pool)?pins.get(id):pins.get(id)+"-other"));
-        check(!ThreadPlan.start(pins::get,()->6));
-        check(ThreadPlan.start(pins::get,()->11));
+        check(ThreadPlan.start(pins::get,()->6));
         check(ThreadPlan.supports(prefix+"SodiumMixin"));
         check(!ThreadPlan.supports(prefix+"C2MEMixin"));
         check(ThreadPlan.supports(prefix+"VoxyMixin"));
