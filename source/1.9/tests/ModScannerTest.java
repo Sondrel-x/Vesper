@@ -881,14 +881,39 @@ class ModScannerTest {
         Files.write(manifest.resolveSibling(manifest.getFileName().toString().replace(".properties","")).resolve(step+".original"),new byte[]{66});
         blocked(spoiled);
         check(Files.readAllBytes(mods(spoiled).resolve("a.jar"))[0]==11,"the damaged original is not installed");
+        // Half-repaired mods with a damaged step list: nothing is touched, the record stays, and the launch stays blocked.
+        for(String damage:List.of("steps=0","steps=-1","step.0.path","step.0.old","step.0.new")){
+            var p=profile(root,"spoiled-steps-"+damage.replace('=','-'));
+            var stage=trialFor(root,p);var original=RepairLog.inventory(p);
+            killedRepair(p,stage,original,"installed",STEPS-1);
+            var half=RepairLog.inventory(p);
+            Path record=ModActions.history(p).getFirst().manifest();
+            byte[] intact=Files.readAllBytes(record);
+            var broken=Engine.read(record);
+            if(damage.startsWith("steps="))broken.setProperty("steps",damage.substring(6));else broken.remove(damage);
+            Engine.save(record,broken);
+            byte[] kept=Files.readAllBytes(record);
+            for(int again=0;again<2;again++){
+                boolean refused=false;
+                try{engine.prepare(p,s->{});}catch(RepairLog.Blocked ex){refused=true;}
+                check(refused,"launch "+again+" is blocked with "+damage);
+                rejected(()->ModActions.undo(p,record));
+                check(half.equals(RepairLog.inventory(p)),"no mod is touched with "+damage);
+                check(Arrays.equals(kept,Files.readAllBytes(record)),"the record is preserved with "+damage);
+            }
+            Files.write(record,intact);
+            check(RepairLog.recover(p)&&original.equals(RepairLog.inventory(p)),"the originals were kept and still roll back after "+damage);
+        }
         int n=0;
         for(String content:List.of("","repair=1\n","repair=1\nsteps=1\ntime=never\n","repair=1\nsteps=x\ntime=2026-12-24T00:00:00Z\n",
+                "repair=1\nsteps=0\ntime=2026-12-24T00:00:00Z\n","repair=1\nsteps=-1\ntime=2026-12-24T00:00:00Z\n",
                 "repair=1\nsteps=1\ntime=2026-12-24T00:00:00Z\n","repair=\\uZZZZ\n")){
             var p=profile(root,"spoiled-record-"+n++);
             put(mods(p),"a.jar",new byte[]{1});var before=RepairLog.inventory(p);
             put(ModActions.undoDir(p),"repair-1.properties",content.getBytes(StandardCharsets.UTF_8));
             blocked(p);
             check(before.equals(RepairLog.inventory(p)),"a damaged record changes nothing: "+content);
+            check(Files.readString(ModActions.undoDir(p).resolve("repair-1.properties")).equals(content),"a damaged record is preserved: "+content);
             Files.move(ModActions.undoDir(p).resolve("repair-1.properties"),p.dir().resolve("kept.properties"));
             check(!RepairLog.recover(p),"moving the record away keeps the mods as they are");
         }

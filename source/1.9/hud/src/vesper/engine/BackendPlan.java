@@ -112,6 +112,8 @@ final class BackendPlan{
         o.addProperty("vesperVulkanPresentsGameFrames",false);
         JsonObject vk=modules!=null&&modules.has(VkTerrain.ID)?modules.getAsJsonObject(VkTerrain.ID):null;
         boolean engaged=vk!=null&&"on".equals(vk.get("state").getAsString());
+        // window = its own test window; inset/full = copied over the OpenGL frame. Neither is the game's frame in Vulkan.
+        if(vk!=null&&vk.has("output"))o.add("vulkanOutput",vk.get("output"));
         o.addProperty("vulkanTestWindow",engaged?"drawing terrain":"not drawing"+(vk==null?"":": "+vk.get("reason").getAsString()));
         if(request.equals(VULKAN)&&!engaged)o.addProperty("fallback","the screen stays with "+row.submitter());
         JsonArray missing=new JsonArray();

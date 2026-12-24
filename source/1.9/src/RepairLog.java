@@ -112,8 +112,10 @@ final class RepairLog {
                 try{
                     var book=Engine.read(f);
                     if(!book.containsKey("repair")||!book.containsKey("steps"))throw new IOException("The repair record is damaged.");
-                    if(!book.containsKey("complete")&&!book.containsKey("undone"))
+                    if(!book.containsKey("complete")&&!book.containsKey("undone")){
+                        steps(book);
                         open.add(Map.entry(Instant.parse(book.getProperty("time","")),f));
+                    }
                 }catch(IOException|RuntimeException ex){throw new Blocked(p,f,"The repair record cannot be read: "+ex.getMessage(),ex);}
             }
         }catch(Blocked ex){throw ex;}
@@ -129,6 +131,19 @@ final class RepairLog {
         }
         if(!open.isEmpty())sweepParts(p);
         return !open.isEmpty();
+    }
+    /**
+     * The recorded step count, checked before any file is touched. A record is first written with step 1, so a smaller
+     * count or a step without its fields is damage: rolling it back would skip changes and still mark them undone.
+     */
+    private static int steps(Properties book)throws IOException{
+        int steps;
+        try{steps=Integer.parseInt(book.getProperty("steps",""));}
+        catch(NumberFormatException ex){throw new IOException("The repair record is damaged.",ex);}
+        if(steps<1)throw new IOException("The repair record is damaged.");
+        for(int i=0;i<steps;i++)for(String field:List.of("path","old","new"))
+            if(book.getProperty("step."+i+"."+field)==null)throw new IOException("The repair record is damaged.");
+        return steps;
     }
     /** Copies the interrupted repair had not renamed into place yet. Fabric ignores them; they only take up space. */
     private static void sweepParts(Engine.Profile p){
@@ -273,7 +288,7 @@ final class RepairLog {
         Path data=manifest.resolveSibling(file.substring(0,file.lastIndexOf('.')));
         var done=new ArrayList<String>();
         var pending=new ArrayList<String>();
-        for(int i=Integer.parseInt(book.getProperty("steps"))-1;i>=0;i--){
+        for(int i=steps(book)-1;i>=0;i--){
             String k="step."+i+".";
             if(book.containsKey(k+"undone"))continue;
             String name=book.getProperty(k+"path"),old=book.getProperty(k+"old"),fresh=book.getProperty(k+"new");

@@ -71,6 +71,10 @@ final class VkTerrainCheck{
                 }catch(IllegalArgumentException expected){}
                 VkTerrain.readAtlas(()->{throw new OutOfMemoryError("simulated direct allocation failure");});
             }
+            case "output"->{
+                VkTerrain.refuseOutput(new IllegalStateException("the OpenGL driver has no GL_EXT_semaphore"));
+                check(VkTerrain.failure.contains("GL_EXT_semaphore")&&VkTerrain.output==null,"refusal says why");
+            }
             default->throw new IllegalArgumentException(args[0]);
         }
         check(state.stop.get()&&f.closed()&&f.drain().isEmpty()&&f.queuedBytes()==0
@@ -98,6 +102,7 @@ final class VkTerrainCheck{
         options();
         producerInertWhenOff();
         engagement();
+        VkTerrainOutputCheck.run();
         System.out.println("Vesper engine vkterrain verified.");
     }
 

@@ -2,9 +2,11 @@ package vesper.engine;
 
 import com.google.gson.JsonObject;
 import java.nio.ByteBuffer;
+import java.util.function.Function;
 import vesper.engine.bridge.SodiumBridge;
 import vesper.engine.bridge.TerrainBridge;
 import vesper.engine.vulkan.GlfwHost;
+import vesper.engine.vulkan.OutputMode;
 import vesper.engine.vulkan.PresentState;
 import vesper.engine.vulkan.RecoveringPresenter;
 import vesper.engine.vulkan.TerrainFeed;
@@ -43,6 +45,11 @@ import vesper.engine.vulkan.VkPresenter;
  * second copy of the meshes, so once that scene is up the render thread empties the feed, reads the atlas again and has
  * the game rebuild its chunks (WorldRenderer.reload), which publishes every mesh again. Scene counters start over.
  *
+ * Output: vesper.vkterrain.output = window (default, the test window) | inset | full. The last two show the picture in the
+ * game's own window: SharedPresenter draws into images shared with OpenGL and GlShare copies the newest one over the
+ * finished OpenGL frame right before the buffer swap (VkTerrainOutput). Windows only; when the driver or GPU cannot share
+ * images, or anything fails later, the copy stops and the game's own frame is what stays on screen.
+ *
  * Properties: vesper.vkterrain.vertexMb (256), sortedMb (32), queueMb (64), cull (back | none), multiDraw (true); the
  * window/device options are vkdevice's (vesper.vkdevice.presentMode, validation, maxFps, gpu, closeTimeoutMs).
  *
@@ -61,6 +68,9 @@ public final class VkTerrain{
     static final VkDevice DEVICE=new VkDevice(Long.getLong("vesper.vkdevice.closeTimeoutMs",3000L));
     static final TerrainFeed FEED=new TerrainFeed(mb("vesper.vkterrain.queueMb",64,8,1024));
     static volatile TerrainScene scene;
+    static final OutputMode OUTPUT=OutputMode.of(System.getProperty("vesper.vkterrain.output"));
+    /** Set once the game-window output has been opened (OUTPUT inset or full). */
+    static volatile VkTerrainOutput output;
     static volatile String failure;
     static volatile String cameraStatus="no frustum yet", atlasStatus="not read";
     static volatile boolean frameHooked, cameraHooked;
@@ -129,10 +139,14 @@ public final class VkTerrain{
 
     // ---- mixin entry points (main/render thread); never throw into Minecraft ----
     public static void afterWindow(){
+        if(OUTPUT.inGame()){DEVICE.hooked=true;return;}   // needs the game's OpenGL context: opened at the first frame
         try{DEVICE.start(new Window(new GlfwHost()),VkTerrain::presenter);}catch(RuntimeException|LinkageError e){fault("start",e);}
     }
     public static void frame(){
         frameHooked=true;
+        if(OUTPUT.inGame()&&output==null&&failure==null){
+            try{VkTerrainGame.openOutput(OUTPUT);}catch(RuntimeException|LinkageError e){refuseOutput(e);}
+        }
         try{DEVICE.tick();}catch(RuntimeException|LinkageError e){fault("frame",e);}
         PresentState ps=DEVICE.state;
         // The presenter never started (window creation failed) or has ended: nothing will drain the feed.
@@ -146,6 +160,21 @@ public final class VkTerrain{
             try{VkTerrainGame.resupply();}catch(RuntimeException|LinkageError e){fault("resupply",e);return;}
         }
         readAtlas(()->VkTerrainGame.atlas(FEED));
+        VkTerrainOutput o=output;
+        if(o!=null&&failure==null)try{o.show();}catch(RuntimeException|LinkageError e){fault("game-window output",e);}
+    }
+
+    /** Builds one presenter session for a scene. */
+    interface SessionFor{RecoveringPresenter.Session create(PresentState state,TerrainScene scene);}
+    static void startOutput(VkTerrainOutput o,SessionFor sessions){
+        output=o;
+        DEVICE.start(o,(window,host,state)->feeding(state,s->sessions.create(state,s)));
+    }
+    /** The game keeps its own picture; no test window opens instead, because that is not what was asked for. */
+    static void refuseOutput(Throwable e){
+        stopIngest();
+        failure="output "+OUTPUT.id()+" is not possible here: "+(e.getMessage()!=null?e.getMessage():e.toString());
+        System.err.println("Vesper engine: vkterrain: "+failure);
     }
     static void readAtlas(Runnable read){
         try{read.run();}catch(RuntimeException|LinkageError|OutOfMemoryError e){atlasStatus="readback failed: "+e;fault("atlas",e);}
@@ -186,12 +215,17 @@ public final class VkTerrain{
             state.teardown="nothing created";
             state.done=true;
         };
+        return feeding(state,s->new VkPresenter(window,extensions,surface,VkDevice.options(),state,s)::session);
+    }
+
+    /** Presenter sessions, each with a fresh scene, that the mesh producer feeds until the last one ends. */
+    private static Runnable feeding(PresentState state,Function<TerrainScene,RecoveringPresenter.Session> sessions){
         Runnable presenter=RecoveringPresenter.live(state,attempt->{
             TerrainScene s=new TerrainScene(FEED,sceneOptions());
             resupply=false;
             scene=s;
             if(attempt>0)resupply=true;
-            return new VkPresenter(window,extensions,surface,VkDevice.options(),state,s)::session;
+            return sessions.apply(s);
         });
         // Meshes flow only while the presenter can consume them.
         TerrainBridge.sink(SINK);
@@ -252,7 +286,16 @@ public final class VkTerrain{
     }
 
     // ---- report ----
-    static Modules.State report(JsonObject entry,Modules.State state){return snapshot(entry,state,DEVICE,scene,FEED,failure);}
+    static Modules.State report(JsonObject entry,Modules.State state){
+        entry.addProperty("output",OUTPUT.id());
+        VkTerrainOutput o=output;
+        if(o!=null)o.json(entry);
+        return shown(o,snapshot(entry,state,DEVICE,scene,FEED,failure));
+    }
+    /** With output in the game's window, terrain counts as drawn only once OpenGL has shown it there. */
+    static Modules.State shown(VkTerrainOutput o,Modules.State state){
+        return o!=null&&state.on()&&o.framesShown==0?new Modules.State(false,"nothing shown in the game's window yet"):state;
+    }
 
     /** Counters (vesper-engine.json) and the engagement decision; see the class comment for what "engaged" means. */
     static Modules.State snapshot(JsonObject e,Modules.State st,VkDevice device,TerrainScene s,TerrainFeed feed,String fault){

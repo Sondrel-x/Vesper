@@ -180,18 +180,24 @@ public final class VkPresenter implements Runnable{
     }
 
     private void openLoader(){
+        gipa=loader();
+        if(gipa==0)throw new Failure("no Vulkan loader library");
+    }
+
+    /** vkGetInstanceProcAddr of the system's Vulkan loader, 0 when none is installed. */
+    static long loader(){
         for(String name:VkNative.defaultLibraries()){
             try{
                 // APIUtil.apiCreateLibrary: plain OS loader lookup, the same call VkNative uses.
                 SharedLibrary lib=(SharedLibrary)Class.forName("org.lwjgl.system.APIUtil").getMethod("apiCreateLibrary",String.class).invoke(null,name);
                 long fn=lib.getFunctionAddress("vkGetInstanceProcAddr");
-                if(fn!=0){gipa=fn;return;}
+                if(fn!=0)return fn;
                 lib.free();
             }catch(ReflectiveOperationException|RuntimeException|LinkageError next){
                 // Not installed under this name: try the next one.
             }
         }
-        throw new Failure("no Vulkan loader library");
+        return 0;
     }
 
     private void createInstance(){
@@ -511,10 +517,16 @@ public final class VkPresenter implements Runnable{
     private void release(long p){c.release(p);}
 
     private void createRenderPass(int format){
+        renderPass=renderPass(c,device,fnCreateRenderPass,format,LAYOUT_PRESENT_SRC,depthFormat);
+        renderPassFormat=format;
+    }
+
+    /** One subpass: colour cleared and stored, ending in finalLayout; with depthFormat != 0 also a cleared depth buffer. */
+    static long renderPass(VkCalls c,long device,long fnCreate,int format,int finalLayout,int depthFormat){
         boolean depth=depthFormat!=0;
         int attachments=depth?2:1;
         long attachment=c.alloc((long)AD_SIZE*attachments), reference=c.alloc(2L*AR_SIZE), subpass=c.alloc(SD_SIZE),
-                dependency=c.alloc(DEP_SIZE), info=c.alloc(RPCI_SIZE);
+                dependency=c.alloc(DEP_SIZE), info=c.alloc(RPCI_SIZE), out=c.alloc(8);
         try{
             MemoryUtil.memPutInt(attachment+AD_FORMAT,format);
             MemoryUtil.memPutInt(attachment+AD_SAMPLES,SAMPLES_1);
@@ -523,7 +535,7 @@ public final class VkPresenter implements Runnable{
             MemoryUtil.memPutInt(attachment+AD_STENCIL_LOAD,LOAD_OP_DONT_CARE);
             MemoryUtil.memPutInt(attachment+AD_STENCIL_STORE,STORE_OP_DONT_CARE);
             MemoryUtil.memPutInt(attachment+AD_INITIAL,LAYOUT_UNDEFINED);
-            MemoryUtil.memPutInt(attachment+AD_FINAL,LAYOUT_PRESENT_SRC);
+            MemoryUtil.memPutInt(attachment+AD_FINAL,finalLayout);
             MemoryUtil.memPutInt(reference+AR_ATTACHMENT,0);
             MemoryUtil.memPutInt(reference+AR_LAYOUT,LAYOUT_COLOR_ATTACHMENT);
             MemoryUtil.memPutInt(subpass+SD_BIND_POINT,BIND_POINT_GRAPHICS);
@@ -564,11 +576,10 @@ public final class VkPresenter implements Runnable{
             MemoryUtil.memPutAddress(info+RPCI_SUBPASSES,subpass);
             MemoryUtil.memPutInt(info+RPCI_DEP_COUNT,1);
             MemoryUtil.memPutAddress(info+RPCI_DEPS,dependency);
-            check(c.ppppi(device,info,0,pHandle,fnCreateRenderPass),"vkCreateRenderPass");
-            renderPass=MemoryUtil.memGetLong(pHandle);
-            renderPassFormat=format;
+            check(c.ppppi(device,info,0,out,fnCreate),"vkCreateRenderPass");
+            return MemoryUtil.memGetLong(out);
         }finally{
-            release(info);release(dependency);release(subpass);release(reference);release(attachment);
+            c.release(out);c.release(info);c.release(dependency);c.release(subpass);c.release(reference);c.release(attachment);
         }
     }
 
