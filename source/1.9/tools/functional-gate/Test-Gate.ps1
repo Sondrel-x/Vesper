@@ -4,6 +4,19 @@ function Assert-Gate($ok, $label) { if (!$ok) { throw $label } }
 $plan = Get-GatePlan
 Assert-Gate (($plan.providers.name -join ',') -ceq 'vanilla,standalone,sodium,sodium-engine,vulkanmod,vulkanmod-engine,boost-engine,conflict') 'providers'
 Assert-Gate ($plan.rounds -eq 1 -and $plan.restart.reuse -eq 'standalone' -and 9*$plan.timeoutSeconds -lt 1500) 'budget'
+# The plan must match the build: AutoRules has one row per registered module (AutoRulesCheck), true means on by default.
+$rules = Get-Content -Raw -LiteralPath "$PSScriptRoot/../../hud/src/vesper/engine/AutoRules.java"
+$rows = [regex]::Matches($rules, 'Map\.entry\((?:"(\w+)"|ThreadPlan\.ID), new Rule\((true|false)')
+$known = @($rows | ForEach-Object { if ($_.Groups[1].Success) { $_.Groups[1].Value } else { 'threadplan' } })
+$defaults = @($rows | Where-Object { $_.Groups[2].Value -ceq 'true' } | ForEach-Object { $_.Groups[1].Value })
+Assert-Gate ($rows.Count -eq [regex]::Matches($rules, 'Map\.entry\(').Count) 'every AutoRules row parsed'
+Assert-Gate ((($known | Sort-Object) -join ',') -ceq (($plan.modules | Sort-Object) -join ',')) 'module list matches AutoRules'
+foreach ($step in ($plan.providers + $plan.restart)) {
+    # An empty list is a control with the engine disabled.
+    if (@($step.on | Where-Object { $_ }).Count) {
+        foreach ($id in $defaults) { Assert-Gate ($step.on -ccontains $id) "$($step.name) expects default $id" }
+    }
+}
 $root = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 $img = [Drawing.Bitmap]::new(10,10)
 function Assert-ExitCode($expected) {
@@ -22,6 +35,7 @@ try {
           failedRenderer='GL';worldReady=$true} | ConvertTo-Json | Set-Content "$dir/run.json"
         if ($step.refusal) { continue }
         $modules = @{extra=@{state='off'}}
+        foreach ($id in $plan.modules) { $modules[$id]=@{state='off'} }
         foreach ($id in $step.on) { $modules[$id]=@{state='on'} }
         if ($step.renderer) { $modules.vesperterrain.drawsSubmitted=1 }
         if ($step.reuse) {
@@ -37,6 +51,17 @@ try {
     $lines = @(Invoke-GateEvaluation $root)
     Assert-Gate ($lines[-1] -eq 0 -and $lines -contains 'PASS standalone hud 1/100 differing pixels' -and !($lines -match 'fps')) "threshold $($lines -match '^FAIL')"
     Assert-ExitCode 0
+    # A report cut short is a failure, whether the missing module was expected on or off.
+    foreach ($case in @('sodium','vesperterrain'),@('sodium-engine','entityocclusion'),@('boost-engine','videosettings')) {
+        $path = "$root/$($case[0])/vesper-engine.json"
+        $whole = Get-Content -Raw -LiteralPath $path
+        $report = Read-GateObject $path
+        $report.modules.psobject.Properties.Remove($case[1])
+        $report | ConvertTo-Json -Depth 5 | Set-Content $path
+        $lines = @(Invoke-GateEvaluation $root)
+        Assert-Gate ($lines[-1] -eq 1 -and $lines -contains "FAIL $($case[0]) modules") "missing $($case[1])"
+        $whole | Set-Content $path
+    }
     $img.SetPixel(0,1,[Drawing.Color]::Red)
     $img.Save("$root/standalone/hud.png",[Drawing.Imaging.ImageFormat]::Png)
     $lines = @(Invoke-GateEvaluation $root)

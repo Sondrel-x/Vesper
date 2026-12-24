@@ -31,7 +31,9 @@ final class Engine {
         }
     }
     static Properties read(Path p)throws IOException{
-        Properties props=new Properties(); if(Files.exists(p))try(var in=Files.newInputStream(p)){props.load(in);}return props;
+        Properties props=new Properties(); if(Files.exists(p))try(var in=Files.newInputStream(p)){props.load(in);}
+        catch(IllegalArgumentException ex){throw new IOException(p.getFileName()+" is damaged and cannot be read: "+ex.getMessage(),ex);}
+        return props;
     }
     static void commit(Path temp,Path target)throws IOException{
         try{Files.move(temp,target,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
@@ -41,14 +43,45 @@ final class Engine {
         Path temp=Files.createTempFile(p.getParent(),"settings",".part");
         try{try(var out=Files.newOutputStream(temp)){props.store(out,null);}commit(temp,p);}finally{Files.deleteIfExists(temp);}
     }
-    List<Profile> profiles()throws Exception{
-        List<Profile> list=new ArrayList<>();
+    /** A profile folder whose settings cannot be read. It is only listed: nothing in it is launched, changed or removed. */
+    record Damaged(Path dir,String name,String reason){}
+    record Library(List<Profile> profiles,List<Damaged> damaged){}
+    List<Profile> profiles()throws Exception{return library().profiles();}
+    /** Every settings file the launcher pages and a launch depend on. One unreadable file means the profile is damaged. */
+    static void checkSettings(Path dir)throws IOException{
+        for(String name:RestorePoints.PROFILE_FILES)
+            read(name.equals("vesper.properties")?ProfileUpgrade.settings(dir,name):dir.resolve(name));
+        var personal=read(dir.resolve("personal.properties"));
+        try{
+            if(personal.getProperty("ram") instanceof String ram)Integer.parseInt(ram);
+            if(personal.getProperty("accent") instanceof String accent)java.awt.Color.decode(accent);
+        }catch(NumberFormatException ex){throw new IOException("personal.properties has a value that cannot be read: "+ex.getMessage(),ex);}
+    }
+    /** The name line of a settings file that cannot be parsed, or the folder's name. */
+    private static String savedName(Path dir,Path file){
+        try{
+            for(String line:Files.readAllLines(file,StandardCharsets.ISO_8859_1))
+                if(line.startsWith("name=")&&!line.contains("\\")&&!line.substring(5).isBlank())return line.substring(5).strip();
+        }catch(IOException unreadable){/* The folder name still identifies it. */}
+        return dir.getFileName().toString();
+    }
+    Library library()throws Exception{
+        List<Profile> list=new ArrayList<>();List<Damaged> damaged=new ArrayList<>();
         for(Path parent:List.of(root.resolve("instances"),base.resolve("Prism/instances"))){
             if(!Files.isDirectory(parent))continue;
             try(var dirs=Files.list(parent)){for(var dir:dirs.filter(Files::isDirectory).toList()){
-                var file=ProfileUpgrade.settings(dir,"vesper.properties");var props=read(file);
-                if(!props.containsKey("kind"))continue;
-                list.add(new Profile(dir,props.getProperty("name"),props.getProperty("kind"),props.getProperty("version",MC),props.getProperty("loader","Fabric")));
+                var file=ProfileUpgrade.settings(dir,"vesper.properties");
+                if(!Files.exists(file))continue;
+                try{
+                    var props=read(file);
+                    for(String key:List.of("kind","name"))if(props.getProperty(key,"").isBlank())
+                        throw new IOException(file.getFileName()+" is damaged: the profile's "+key+" is missing.");
+                    checkSettings(dir);
+                    list.add(new Profile(dir,props.getProperty("name"),props.getProperty("kind"),props.getProperty("version",MC),props.getProperty("loader","Fabric")));
+                }catch(IOException ex){
+                    damaged.add(new Damaged(dir,savedName(dir,file),ex instanceof FileSystemException blocked&&blocked.getFile()!=null
+                        ?Path.of(blocked.getFile()).getFileName()+" could not be opened.":ex.getMessage()));
+                }
             }}
         }
         Set<String> used=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
@@ -61,10 +94,12 @@ final class Engine {
             String title=next;
             for(int n=2;!used.add(title);n++)title=next+" ("+n+")";
             Path file=ProfileUpgrade.settings(p.dir,"vesper.properties");
-            var props=read(file);props.setProperty("name",title);save(file,props);
+            // One folder that cannot be written keeps its old name for now; the other profiles still load.
+            try{var props=read(file);props.setProperty("name",title);save(file,props);}catch(IOException ex){continue;}
             list.set(i,new Profile(p.dir,title,p.kind,p.version,p.loader));
         }
-        list.sort(Comparator.comparing(Profile::name,String.CASE_INSENSITIVE_ORDER));return list;
+        list.sort(Comparator.comparing(Profile::name,String.CASE_INSENSITIVE_ORDER));
+        damaged.sort(Comparator.comparing(Damaged::name,String.CASE_INSENSITIVE_ORDER));return new Library(list,damaged);
     }
     Path deletedProfiles(){return base.resolve("deleted-profiles");}
 
@@ -268,7 +303,9 @@ final class Engine {
         }
     }
     void prepare(Profile p,Consumer<String> status)throws Exception{
-        // Every launch comes through here. First of all: anything below would build on half-changed mods.
+        // Every launch comes through here. Settings damaged since the launcher started stop it before anything is changed.
+        checkSettings(p.dir());
+        // Then, before the rest: anything below would build on half-changed mods.
         if(RepairLog.recover(p))status.accept("An interrupted Auto-Fix was undone. Your mods are as they were before it.");
         SharedPacks.apply(this,p);
         var controls=read(Content.stateFile(p));

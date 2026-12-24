@@ -1,15 +1,21 @@
 {
   "rounds": 1, "timeoutSeconds": 150, "reviewFraction": 0.01,
   "shots": ["opaque","water-glass","leaves","particles","entities","hud","far-terrain"],
+  "modules": [
+    "videosettings","threadplan","regionscan","cullreuse","taskbudget","lightscan","lightbudget","farbudget","entityvis",
+    "renderstack","frameclock","uploadbudget","latencyprobe","entityglow","framepool","particlewrite","vkvisibilityprobe",
+    "terrainbatch","vesperterrain","vesperhiz","terraincontract","vkprobe","vkdevice","vkterrain","sodiumbridge",
+    "environment","entityocclusion"
+  ],
   "providers": [
     {"name":"vanilla","profile":"standalone","on":[]},
-    {"name":"standalone","profile":"standalone","renderer":"vesperterrain","on":["taskbudget","frameclock","vesperterrain"]},
+    {"name":"standalone","profile":"standalone","renderer":"vesperterrain","on":["videosettings","taskbudget","frameclock","vesperterrain"]},
     {"name":"sodium","profile":"sodium","setup":"sodium-only","on":[]},
-    {"name":"sodium-engine","profile":"sodium","setup":"sodium-only","on":["taskbudget","frameclock"]},
+    {"name":"sodium-engine","profile":"sodium","setup":"sodium-only","on":["videosettings","taskbudget","frameclock"]},
     {"name":"vulkanmod","profile":"vulkanmod","setup":"vulkan-only","on":[]},
-    {"name":"vulkanmod-engine","profile":"vulkanmod","setup":"vulkan-only","on":["taskbudget","frameclock"]},
-    {"name":"boost-engine","profile":"sodium","setup":"fps-boost-preset","on":["taskbudget","frameclock"]},
+    {"name":"vulkanmod-engine","profile":"vulkanmod","setup":"vulkan-only","on":["videosettings","taskbudget","frameclock"]},
+    {"name":"boost-engine","profile":"sodium","setup":"fps-boost-preset","on":["videosettings","taskbudget","frameclock"]},
     {"name":"conflict","setup":["sodium-only","vulkan-only"],"refusal":"sodium-vulkanmod-incompatible"}
   ],
-  "restart":{"name":"restart","reuse":"standalone","forceFailure":"gate simulated GL failure","fallback":"vanilla","profile":"standalone","on":["taskbudget","frameclock"]}
+  "restart":{"name":"restart","reuse":"standalone","forceFailure":"gate simulated GL failure","fallback":"vanilla","profile":"standalone","on":["videosettings","taskbudget","frameclock"]}
 }

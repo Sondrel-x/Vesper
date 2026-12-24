@@ -79,6 +79,7 @@ class ModScannerTest {
             tamperedBackups(root);
             unfinishedRepair(root);
             blockedRecovery(root);
+            lowStepCount(root);
         }finally{
             try(var walk=Files.walk(root)){for(Path f:walk.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(f);}
         }
@@ -976,6 +977,51 @@ class ModScannerTest {
             for(int again=0;again<2;again++)check(blocked(locked).getMessage().contains("still using .minecraft/mods/a.jar"),"a locked file blocks the launch and names the file");
         }
         check(RepairLog.recover(locked)&&before.equals(RepairLog.inventory(locked)),"the next launch finishes the rollback");
+    }
+    /** A step count that is too low would skip changes and delete their originals: blocked, with and without a checksum. */
+    static void lowStepCount(Path root)throws Exception{
+        var engine=new Engine(root.resolve("low-steps-engine"));
+        for(boolean old:List.of(false,true))for(boolean finished:List.of(false,true)){
+            for(int low=1;low<=STEPS;low++){
+                String where=(old?"old":"new")+(finished?"-finished-":"-killed-")+low;
+                var p=profile(root,"low-steps-"+where);
+                var stage=trialFor(root,p);var original=RepairLog.inventory(p);
+                if(finished)RepairLog.publish(p,stage,original);else killedRepair(p,stage,original,"installed",STEPS-1);
+                Path record=ModActions.history(p).getFirst().manifest();
+                var book=Engine.read(record);
+                check(book.getProperty("steps").equals(""+STEPS)&&book.containsKey("check"),"a new record has a checksum at "+where);
+                if(old)book.remove("check"); // as written before the checksum existed
+                Engine.save(record,book);byte[] valid=Files.readAllBytes(record);
+                if(low<STEPS){
+                    book.setProperty("steps",""+low);Engine.save(record,book);
+                    var before=tree(p.dir());
+                    rejected(()->ModActions.undo(p,record));
+                    if(!finished){
+                        blocked(p);boolean refused=false;
+                        try{engine.prepare(p,s->{});}catch(RepairLog.Blocked ex){refused=true;}
+                        check(refused,"the launch is blocked at "+where);
+                    }
+                    check(before.equals(tree(p.dir())),"no file is touched at "+where);
+                    Files.write(record,valid);
+                }
+                var result=ModActions.undo(p,record);
+                check(result.pending().isEmpty()&&original.equals(RepairLog.inventory(p)),"the valid record still rolls back at "+where+": "+result);
+            }
+        }
+        // Old records stopped at any point have a count below the planned steps. That is valid.
+        for(String phase:List.of("recorded","removed","installed"))for(int step=0;step<STEPS;step++){
+            var p=profile(root,"old-record-"+phase+"-"+step);
+            var stage=trialFor(root,p);var original=RepairLog.inventory(p);
+            try{RepairLog.apply(p,stage,original,killAt(phase,step));if(phase.equals("removed"))continue;}catch(Killed expected){}
+            Path record=ModActions.history(p).getFirst().manifest();
+            var book=Engine.read(record);book.remove("check");Engine.save(record,book);
+            check(RepairLog.recover(p)&&original.equals(RepairLog.inventory(p)),"an old record stopped at "+phase+" "+step+" rolls back");
+        }
+    }
+    static Map<String,String> tree(Path dir)throws Exception{
+        var out=new TreeMap<String,String>();
+        try(var walk=Files.walk(dir)){for(Path f:walk.filter(Files::isRegularFile).toList())out.put(dir.relativize(f).toString(),ModScanner.sha512(f));}
+        return out;
     }
     /** Scanner preferences survive staged repair and Undo. */
     static void stagedRepair(Path root)throws Exception{

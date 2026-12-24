@@ -35,6 +35,9 @@ function Get-GatePlan {
     if ($config.rounds -ne 1 -or $steps.Count * $config.timeoutSeconds -ge 1500) {
         throw 'Invalid gate budget'
     }
+    if (!$config.modules -or @($steps | ForEach-Object { $_.on } | Where-Object { $_ -and $_ -cnotin $config.modules }).Count) {
+        throw 'Invalid gate module list'
+    }
     return $config
 }
 
@@ -81,6 +84,10 @@ function Invoke-GateEvaluation($root) {
             ($name -ne 'boost-engine' -or ($envInfo.fpsBoost -is [bool] -and $envInfo.fpsBoost -and $envInfo.preset -ceq 'fps-boost')))
         $mods = $report.modules.psobject.Properties
         $valid = $report.modules -is [pscustomobject] -and @($mods).Count -gt 0
+        # A truncated report must not pass: every module of this build has to be listed.
+        foreach ($id in $plan.modules) {
+            if (@($mods | ForEach-Object { $_.Name }) -cnotcontains $id) { $valid = $false }
+        }
         foreach ($id in $step.on) {
             if ($report.modules.$id.state -cne 'on') { $valid = $false }
         }
