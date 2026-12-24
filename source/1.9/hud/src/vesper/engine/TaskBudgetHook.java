@@ -49,11 +49,10 @@ public final class TaskBudgetHook implements IntSupplier {
             class_634 handler=mc.method_1562();
             boolean playing=mc.field_1687!=null&&mc.field_1755==null&&mc.method_18506()==null&&!mc.method_1493()
                     &&handler!=null&&handler.method_76760()&&handler.method_48106();
-            return hook.budget.stop(first,empty,playing,System::nanoTime,hook);
+            return hook.budget.guarded(first,empty,playing,System::nanoTime,hook);
         } catch(RuntimeException|LinkageError e) {
             active=null;
-            hook.budget.failure="packet guard unavailable: "+e;
-            System.err.println("Vesper engine: taskbudget off, "+hook.budget.failure);
+            hook.budget.fail(e);
             return empty;
         }
     }

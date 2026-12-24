@@ -54,12 +54,12 @@ final class VkDeviceCheck{
         check(!Modules.state(m,id->false).on(),"off with no property");
         System.setProperty(key,"auto");
         var auto=Modules.state(m,id->false);
-        check(!auto.on()&&auto.reason().startsWith("auto "+VkDevice.ID)&&auto.reason().contains("unverified"),"auto stays off: "+auto);
+        check(!auto.on()&&auto.reason().startsWith("auto "+VkDevice.ID)&&auto.reason().contains("experimental"),"auto stays off: "+auto);
         System.setProperty(key,"on");
         var on=Modules.state(m,id->false);
         check(on.on(),"explicit on");
         // Its own window and instance: no conflict with the game's renderer stack.
-        check(Modules.state(m,Set.of("vulkanmod","sodium","iris")::contains).on(),"on next to other renderers");
+        check(Modules.state(m,Set.of("sodium","iris")::contains).on()&&Modules.state(m,"vulkanmod"::equals).on(),"on next to other renderers");
         System.setProperty(key,"off");
         check(!Modules.state(m,id->false).on(),"explicit off");
         for(String mixin:List.of(VkDevice.WINDOW_MIXIN,VkDevice.FRAME_MIXIN)){

@@ -19,7 +19,7 @@ import com.google.gson.JsonObject;
  * after it. The window is closed at the end of renderWorld and again at the start of every client frame, so a cancelled
  * or failed renderWorld can never leave it open across a tick. Calls outside the window, from other threads, or on
  * objects without the per-entity slot run vanilla. If any mixin does not apply the window never opens: fail-open.
- * Off by default until measured.
+ * On by default with Sodium and VulkanMod (AutoRules); its effect is not measured.
  */
 public final class EntityGlow {
     private EntityGlow() {}
@@ -41,6 +41,7 @@ public final class EntityGlow {
 
     /** Start of a world-render pass: a fresh epoch makes every earlier answer stale. */
     public static void open() {
+        if (failed) return;
         owner = Thread.currentThread();
         epoch = nextEpoch++;
         frames++;
@@ -55,18 +56,30 @@ public final class EntityGlow {
     public static int lookup(Object entity) {
         long e = epoch;
         if (e == 0 || Thread.currentThread() != owner) { outside++; return MISS; }
-        if (!(entity instanceof Slot slot)) { outside++; return MISS; }
-        long stamp = slot.vesper$glowStamp();
-        if (stamp >>> 1 == e) { hits++; return (int) (stamp & 1); }
-        misses++;
+        try {
+            if (!(entity instanceof Slot slot)) { outside++; return MISS; }
+            long stamp = slot.vesper$glowStamp();
+            if (stamp >>> 1 == e) { hits++; return (int) (stamp & 1); }
+            misses++;
+        } catch (RuntimeException | LinkageError error) {
+            ModuleGuard.fail("entityglow", "outline memo failed", error);
+        }
         return MISS;
     }
+
+    /** No window opens any more, so every call runs the game's own check. */
+    private static volatile boolean failed;
+    static void stop() { failed = true; epoch = 0; }
 
     /** Remember vanilla's answer for the rest of this pass. */
     public static void store(Object entity, boolean outline) {
         long e = epoch;
-        if (e == 0 || Thread.currentThread() != owner || !(entity instanceof Slot slot)) return;
-        slot.vesper$glowStamp(e << 1 | (outline ? 1 : 0));
+        try {
+            if (e == 0 || Thread.currentThread() != owner || !(entity instanceof Slot slot)) return;
+            slot.vesper$glowStamp(e << 1 | (outline ? 1 : 0));
+        } catch (RuntimeException | LinkageError error) {
+            ModuleGuard.fail("entityglow", "outline memo failed", error);
+        }
     }
 
     /** Engaged only once the world-pass hook opened at least one window (passes > 0). */

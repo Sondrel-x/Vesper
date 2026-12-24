@@ -82,6 +82,8 @@ function Invoke-GateEvaluation($root) {
         $envInfo = $report.environment
         Write-GateCheck 'profile' ($null -eq $envInfo.failure -and $envInfo.profile -is [string] -and $envInfo.profile -ceq $step.profile -and
             ($name -ne 'boost-engine' -or ($envInfo.fpsBoost -is [bool] -and $envInfo.fpsBoost -and $envInfo.preset -ceq 'fps-boost')))
+        # The engine as a whole: off in the controls, on at its defaults in the setup steps.
+        if ($step.engine) { Write-GateCheck 'engine' ($report.engine.state -ceq $step.engine) }
         $mods = $report.modules.psobject.Properties
         $valid = $report.modules -is [pscustomobject] -and @($mods).Count -gt 0
         # A truncated report must not pass: every module of this build has to be listed.

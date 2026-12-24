@@ -73,7 +73,9 @@ public final class EngineCheck{
         var profiles=Modules.profiles(mods::contains,config);
         for(String hook:List.of("ReportMixin","VideoMixin","OptionsMixin"))
             check(plugin.applies(prefix+hook,states,profiles)==on);
-        for(Module m:Modules.ALL)check(states.get(m.id()).on()==(on&&m==video));
+        // The file the engine wrote itself says "auto" everywhere, so it follows the setup's defaults.
+        for(Module m:Modules.ALL)
+            check(states.get(m.id()).on()==(m==video?on:mods.contains("vulkanmod")&&EngineOnCheck.VULKANMOD.contains(m.id())));
         EngineMixinPlugin.startVideo(states,()->{
             try{vesper.engine.settings.VideoStore.startup(game,game.resolve("config"),mods::contains);}
             catch(java.io.IOException e){throw new java.io.UncheckedIOException(e);}
@@ -94,6 +96,7 @@ public final class EngineCheck{
     public static void main(String[] args) throws java.io.IOException {
         for(String scenario:List.of("minimized","producer","atlas"))isolated(VkTerrainCheck.class.getName(),scenario);
         isolated(vesper.engine.bridge.SodiumBridgeCheck.class.getName(),"failure");
+        isolated(EngineOnCheck.class.getName(),"all");
         Module m=new Module("particles","Particles",Set.of("particle_core"),true,Optional.empty());
         String master="vesper.engine",key=master+"."+m.id();
         Properties original=System.getProperties();
@@ -119,7 +122,8 @@ public final class EngineCheck{
             System.setProperty(key,"on");
             var on=Modules.state(m,id->false);
             check(on.equals(new Modules.State(true,"explicit on")));
-            check(Modules.state(m,id->true).equals(new Modules.State(false,"conflicts with particle_core")));
+            check(Modules.state(m,id->!id.equals("vulkanmod")).equals(new Modules.State(false,"conflicts with particle_core")));
+            check(Modules.state(m,id->true).equals(new Modules.State(false,AutoRules.BOTH)));
             System.setProperty(master,"off");
             check(!Modules.state(m,id->false).on());
 
@@ -136,10 +140,9 @@ public final class EngineCheck{
             check(EngineReport.json(Map.of()).equals(JsonParser.parseString("{\"modules\":{}}")));
 
             System.clearProperty(master);
-            // With no property set only the video settings screen is on; every rendering and timing module is off.
+            // Without a supported setup (neither renderer mod, or both) only the settings screen is on. The two setups: EngineOnCheck.
             for(Module module:Modules.ALL){
                 boolean video=module.id().equals("videosettings");
-                check(module.defaultOn()==video);
                 check(Modules.state(module,id->true).on()==video&&Modules.state(module,id->false).on()==video);
             }
             Module task=Modules.ALL.stream().filter(module->module.id().equals("taskbudget")).findFirst().orElseThrow();

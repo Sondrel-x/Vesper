@@ -96,6 +96,8 @@ public final class EngineReport implements ClientModInitializer{
             if(id.equals(Environment.ID)&&state.on())state=Modules.ENVIRONMENT.report(entry,state);
             // Engaged only when all four hooks fired, at least one entity pass used the section set, and no fallback tripped.
             if(id.equals(EntityOcclusion.ID)&&state.on())state=EntityOcclusion.report(entry,state);
+            // A failure since the start (or of a module this one needs) beats whatever the counters say.
+            state=ModuleGuard.apply(id,state);
             entry.addProperty("state",state.label());
             entry.addProperty("reason",state.reason());
             modules.add(id,entry);
@@ -103,43 +105,31 @@ public final class EngineReport implements ClientModInitializer{
         vesper.engine.settings.VideoStats.report(root);
         return root;
     }
+    interface Install<T>{T run() throws ReflectiveOperationException;}
+    /** Installs one module's hook if it is on. A failure switches off this module only; the others install as usual. */
+    static <T> T install(Map<String,Modules.State> states,String id,String what,Install<T> hook){
+        if(!states.get(id).on())return null;
+        try{
+            return hook.run();
+        }catch(ReflectiveOperationException|RuntimeException|LinkageError e){
+            ModuleGuard.fail(id,what+" unavailable",e);
+            states.replaceAll(ModuleGuard::apply);
+            return null;
+        }
+    }
     @Override public void onInitializeClient(){
-        var states=new LinkedHashMap<>(Modules.STARTUP);
+        var states=ModuleGuard.apply(Modules.STARTUP);
         Path path=FabricLoader.getInstance().getGameDir().resolve("vesper-engine.json");
-        if(states.get("cullreuse").on()){
-            try{
-                CullReuseHook.install();
-            }catch(ReflectiveOperationException|RuntimeException|LinkageError e){
-                states.put("cullreuse",new Modules.State(false,"culler hook unavailable: "+e));
-            }
-        }
-        TaskBudget budget=null;
-        if(states.get("taskbudget").on()){
-            try{
-                budget=TaskBudgetHook.install();
-            }catch(ReflectiveOperationException|RuntimeException|LinkageError e){
-                states.put("taskbudget",new Modules.State(false,"packet hook unavailable: "+e));
-            }
-        }
-        LightBudget light=null;
-        if(states.get("lightbudget").on()){
-            try{
-                light=LightBudgetHook.install();
-            }catch(ReflectiveOperationException|RuntimeException|LinkageError e){
-                states.put("lightbudget",new Modules.State(false,"light hook unavailable: "+e));
-            }
-        }
-        if(states.get("farbudget").on()){
-            try{
-                FarBudgetHook.install();
-            }catch(ReflectiveOperationException|RuntimeException|LinkageError e){
-                states.put("farbudget",new Modules.State(false,"Voxy hook unavailable: "+e));
-            }
-        }
+        install(states,"cullreuse","culler hook",()->{CullReuseHook.install();return null;});
+        TaskBudget budget=install(states,"taskbudget","packet hook",()->TaskBudgetHook.install());
+        LightBudget light=install(states,"lightbudget","light hook",()->LightBudgetHook.install());
+        install(states,"farbudget","Voxy hook",()->{FarBudgetHook.install();return null;});
         // Observe only: counters, no decisions. uploadbudget reads its frame stamp.
         if(states.get("frameclock").on()||states.get("uploadbudget").on())FrameClock.install();
         StringJoiner line=new StringJoiner(", ");
         states.forEach((id,s)->line.add(id+"="+s.label()+" ("+s.reason()+")"));
+        var engine=Modules.engine();
+        System.out.println("Vesper engine "+engine.label()+": "+engine.reason());
         System.out.println("Vesper engine: "+line.setEmptyValue("no modules"));
         var env=Modules.ENVIRONMENT;
         System.out.println("Vesper engine environment: profile="+env.profiles.detected().id+", fpsBoost="+env.fpsBoost
@@ -177,14 +167,22 @@ public final class EngineReport implements ClientModInitializer{
             root.add("environment",failed);
         }
     }
+    /** Root "engine" section: whether the engine as a whole runs in this setup, and why not. */
+    static void engine(JsonObject root,Modules.State state){
+        JsonObject o=new JsonObject();
+        o.addProperty("state",state.label());
+        o.addProperty("reason",state.reason());
+        root.add("engine",o);
+    }
     private static void write(Path path,Map<String,Modules.State> states,TaskBudget budget,LightBudget light){
         try{
             JsonObject root=json(states,budget,light);
+            engine(root,Modules.engine());
             environment(root,Modules.ENVIRONMENT);
             BackendPlan.report(root);
             EngineConfig.current().report(root);
             Files.writeString(path,root.toString());
-        }catch(IOException|SecurityException e){
+        }catch(IOException|RuntimeException|LinkageError e){ // Runs during game start: a report is never worth a crash.
             System.err.println("Vesper engine: cannot write report: "+e);
         }
     }

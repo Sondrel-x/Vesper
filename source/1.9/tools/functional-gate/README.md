@@ -6,16 +6,27 @@ For a future authorized check, collect a fresh directory per machine and build.
 Use one isolated creative test user, serial steps, one round, 150 seconds per
 step including setup and shutdown (nine slots, 22.5 minutes planned).
 Use setup names from ../bench-matrix/lineups. Load the engine reporter even
-for controls, with the engine disabled for empty on lists. Otherwise enable
-only the listed modules and leave other defaults untouched. videosettings
-is on by default, so every step with the engine enabled lists it. Pass
-`-Dvesper.preset=fps-boost` for boost-engine. On restart keep standalone's
+for controls. Start each provider step without an old
+config/vesper-engine.properties.
+
+- engine "off" (vanilla, sodium, vulkanmod): pass `-Dvesper.engine=off` and no
+  module switches. The settings screen stays available and reports on once it
+  was opened, so do not open it in these steps.
+- defaults true (sodium-engine, vulkanmod-engine, boost-engine): pass no engine
+  or module switches. The on list is what the build turns on by itself in that
+  setup. Load a world, then open the video settings screen once: several
+  modules report on only after they ran. regionscan needs Sodium 0.8.12.
+- standalone: switch on the listed modules with `-Dvesper.engine.<module>=on`
+  and open the settings screen once. Its report says engine off, because
+  neither supported renderer is loaded. The gate does not check that value.
+
+Pass `-Dvesper.preset=fps-boost` for boost-engine. On restart keep standalone's
 four modules enabled. The restart on list describes the expected report
 after fallback, when vesperterrain reports off.
 
 modules in configs-gate.json is the complete module list of the build. A
 report that lacks any of them fails. Test-Gate.ps1 compares that list and
-the defaults with AutoRules.java, so update both together.
+the defaults of both setups with AutoRules.java, so update both together.
 
 Each provider directory uses its name from the plan. Include latest.log,
 any crash-reports files and run.json with integer crashReports (new reports),

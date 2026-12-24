@@ -6,6 +6,11 @@ import java.util.*;
 import java.util.function.Predicate;
 import net.fabricmc.loader.api.FabricLoader;
 
+/**
+ * What "auto" means for each module, separately for the two supported setups: Sodium (OpenGL) and VulkanMod (Vulkan).
+ * On means finished, reviewed and compatible with that setup. It is not a performance claim, and no reason may read
+ * like one. Off rows carry the reason that vesper-engine.json and the settings screen show.
+ */
 final class AutoRules {
     private AutoRules() {}
 
@@ -40,64 +45,95 @@ final class AutoRules {
         }
     }
 
+    /** Diagnostic facts appended to every reason in square brackets. They never decide anything. */
     record Facts(int processors, Gpu previousGpu, Predicate<String> loaded) {
-        String renderer() {
-            return loaded.test("vulkanmod") ? "VulkanMod" : loaded.test("sodium") ? "Sodium" : "other";
-        }
-
-        /** Environment profile (standalone/sodium/vulkanmod/both/bridge); diagnostic in the reason, never an override. */
-        String profile() {
-            return Environment.classify(loaded).id;
+        Environment.Profile profile() { return Environment.classify(loaded); }
+        String text() {
+            return " [profile=" + profile().id + ", logical CPUs=" + processors
+                    + ", previous GPU=" + previousGpu.vendor() + "/" + previousGpu.type() + "]";
         }
     }
 
-    record Rule(boolean verified, String requirement, Predicate<Facts> matches) {
+    static final String SCREEN = "videosettings";
+    static final String BOTH = "the engine is off: Sodium and VulkanMod are both loaded, and only one renderer can draw the game";
+    static final String NO_SETUP = "the engine's default setups are Sodium and VulkanMod, and neither is loaded";
+
+    /** sodium, vulkanmod: on by default in that setup. why, whyVulkanMod: the reason where it is off. */
+    record Rule(boolean sodium, boolean vulkanmod, String why, String whyVulkanMod) {
+        Rule(boolean sodium, boolean vulkanmod, String why) { this(sodium, vulkanmod, why, why); }
+        boolean anywhere() { return sodium || vulkanmod; }
+
         Modules.State decide(String id, Facts facts) {
-            boolean match = matches.test(facts);
-            String reason = "auto " + id + " (" + requirement + "): "
-                    + (!match ? "unmatched" : verified ? "verified" : "unverified")
-                    + ", renderer=" + facts.renderer() + ", profile=" + facts.profile() + ", logical CPUs=" + facts.processors()
-                    + ", previous GPU=" + facts.previousGpu().vendor() + "/" + facts.previousGpu().type();
-            return new Modules.State(match && verified, reason);
+            boolean on = false;
+            String text;
+            if (id.equals(SCREEN)) {
+                on = true;
+                text = "on in every setup, so the engine can always be configured";
+            } else switch (facts.profile()) {
+                case SODIUM -> { on = sodium; text = on ? ON + "Sodium" : "off, " + why; }
+                case VULKANMOD -> { on = vulkanmod; text = on ? ON + "VulkanMod" : "off, " + whyVulkanMod; }
+                case BOTH, BRIDGE -> text = BOTH;
+                default -> text = "off, " + (anywhere() ? NO_SETUP : why);
+            }
+            return new Modules.State(on, "auto " + id + ": " + text + facts.text());
+        }
+
+        /** For the config file's comments. */
+        String summary() {
+            if (sodium == vulkanmod) return sodium ? "on" : "off";
+            return "on with " + (sodium ? "Sodium, off with VulkanMod" : "VulkanMod, off with Sodium");
         }
     }
+    private static final String ON = "on, finished and reviewed for ";
+    private static final String OBSERVE = "it only measures and changes nothing in the game";
+    private static final String STANDALONE = "it belongs to Vesper's own terrain renderer, which is experimental and does not run with another renderer";
+    private static final String VULKAN = "Vesper's own Vulkan renderer is experimental";
 
-    // Previous GPU is diagnostic only (optional, possibly stale render report).
-    // GPU-specific rules must require positive current evidence and fail closed on UNKNOWN.
-    // Candidate populations only. Verification requires evidence before enabling any row.
-    // Every registered module needs a row (AutoRulesCheck). Rendering and timing rows stay unverified, so "auto" is off.
+    // One row per registered module (AutoRulesCheck). Test-Gate.ps1 reads the two switches of each row from this source.
     static final Map<String, Rule> TABLE = Map.ofEntries(
-        // On by default: a settings screen and the choices it keeps, not a rendering change that needs a benchmark.
-        Map.entry("videosettings", new Rule(true, "all renderers", f -> true)),
-        Map.entry(ThreadPlan.ID, new Rule(false, "at least two terrain pools", f ->
-                List.of("sodium", "c2me-base", "voxy").stream().filter(f.loaded()).count() >= 2)),
-        Map.entry("regionscan", new Rule(false, "Sodium", f -> f.renderer().equals("Sodium"))),
-        Map.entry("cullreuse", new Rule(false, "Sodium", f -> f.renderer().equals("Sodium"))),
-        Map.entry("taskbudget", new Rule(false, "all CPUs", f -> true)),
-        Map.entry("lightscan", new Rule(false, "all CPUs", f -> true)),
-        Map.entry("lightbudget", new Rule(false, "ScalableLux", f -> f.loaded().test("scalablelux"))),
-        Map.entry("farbudget", new Rule(false, "Sodium + Voxy", f -> f.renderer().equals("Sodium") && f.loaded().test("voxy"))),
-        Map.entry("entityvis", new Rule(false, "all GPUs", f -> true)),
-        Map.entry("renderstack", new Rule(false, "Sodium", f -> f.renderer().equals("Sodium"))),
-        Map.entry("frameclock", new Rule(false, "all (observe only)", f -> true)),
-        Map.entry("uploadbudget", new Rule(false, "Sodium", f -> f.renderer().equals("Sodium"))),
-        Map.entry("latencyprobe", new Rule(false, "all (observe only)", f -> true)),
-        Map.entry("entityglow", new Rule(false, "all GPUs", f -> true)),
-        Map.entry("framepool", new Rule(false, "requires frameclock and both terrain budgets", f -> true)),
-        Map.entry("particlewrite", new Rule(false, "vanilla billboard writer", f -> true)),
-        Map.entry("vkvisibilityprobe", new Rule(false, "VulkanMod without Sodium (observe only)",
-                f -> f.renderer().equals("VulkanMod") && !f.loaded().test("sodium"))),
-        Map.entry("terrainbatch", new Rule(false, "standalone (observe only)", f -> f.profile().equals("standalone"))),
-        Map.entry("vesperterrain", new Rule(false, "standalone (vanilla renderer)", f -> f.profile().equals("standalone"))),
-        Map.entry("vesperhiz", new Rule(false, "standalone + vesperterrain", f -> f.profile().equals("standalone"))),
-        Map.entry("terraincontract", new Rule(false, "standalone (vanilla renderer)", f -> f.profile().equals("standalone"))),
-        Map.entry("vkprobe", new Rule(false, "all GPUs (startup probe, observe only)", f -> true)),
-        Map.entry("vkdevice", new Rule(false, "Vulkan test window (test only)", f -> true)),
-        Map.entry("vkterrain", new Rule(false, "Vulkan terrain test window (test only)", f -> true)),
-        Map.entry("sodiumbridge", new Rule(false, "Sodium + vkterrain (test only)", f -> f.renderer().equals("Sodium"))),
-        Map.entry("environment", new Rule(false, "all (startup record)", f -> true)),
-        Map.entry("entityocclusion", new Rule(false, "standalone (vanilla section graph)", f -> f.profile().equals("standalone")))
+        Map.entry("videosettings", new Rule(true, true, "")),
+        // Same result as the original code, or (taskbudget) terrain packets at most one frame later, with its own cap.
+        Map.entry("taskbudget", new Rule(true, true, "")),
+        Map.entry("lightscan", new Rule(true, true, "")),
+        Map.entry("entityvis", new Rule(true, true, "")),
+        Map.entry("entityglow", new Rule(true, true, "")),
+        Map.entry("regionscan", new Rule(true, false, "", "it hooks Sodium's section cache, which VulkanMod does not use")),
+        Map.entry("renderstack", new Rule(true, false, "", "it hooks Sodium's entity model renderer, which VulkanMod does not use")),
+        // Waiting for evidence.
+        Map.entry("cullreuse", new Rule(false, false, "it changes which sections Sodium draws and still needs a visual check in the game",
+                "it hooks Sodium's culling, which VulkanMod does not use")),
+        Map.entry("uploadbudget", new Rule(false, false, "an earlier version made the worst stutters longer and the corrected one has no results yet",
+                "it hooks Sodium's mesh uploads, which VulkanMod does not use")),
+        Map.entry("framepool", new Rule(false, false, "it needs frameclock, uploadbudget and farbudget, which are off",
+                "it needs Sodium's and Voxy's terrain budgets, which do not run with VulkanMod")),
+        Map.entry(ThreadPlan.ID, new Rule(false, false, "it lowers the number of terrain worker threads, and its effect on chunk loading has no results yet",
+                "it needs two supported terrain worker pools, Sodium's among them")),
+        Map.entry("lightbudget", new Rule(false, false, "it delays ScalableLux light updates and still needs a visual check in the game")),
+        Map.entry("farbudget", new Rule(false, false, "it replaces the distant terrain thread control and still needs a check in the game",
+                "Voxy's distant terrain does not run with VulkanMod")),
+        Map.entry("particlewrite", new Rule(false, false, "it works only with the game's own particle renderer, not with Sodium or VulkanMod")),
+        // Measuring tools.
+        Map.entry("frameclock", new Rule(false, false, OBSERVE)),
+        Map.entry("latencyprobe", new Rule(false, false, OBSERVE)),
+        Map.entry("vkvisibilityprobe", new Rule(false, false, OBSERVE)),
+        Map.entry("terrainbatch", new Rule(false, false, OBSERVE)),
+        Map.entry("environment", new Rule(false, false, "it only allows manual test overrides of the detected setup")),
+        // Vesper's own renderers.
+        Map.entry("vesperterrain", new Rule(false, false, STANDALONE)),
+        Map.entry("vesperhiz", new Rule(false, false, STANDALONE)),
+        Map.entry("terraincontract", new Rule(false, false, STANDALONE)),
+        Map.entry("entityocclusion", new Rule(false, false, "it needs the game's own section list, which Sodium and VulkanMod replace")),
+        Map.entry("vkprobe", new Rule(false, false, VULKAN)),
+        Map.entry("vkdevice", new Rule(false, false, VULKAN)),
+        Map.entry("vkterrain", new Rule(false, false, VULKAN)),
+        Map.entry("sodiumbridge", new Rule(false, false, "private test code, not part of released files"))
     );
+
+    /** A module's default for the config file's comments. */
+    static String summary(Module module) {
+        Rule rule = TABLE.get(module.id());
+        return rule == null ? module.defaultOn() ? "on" : "off" : rule.summary();
+    }
 
     private static class Startup {
         static final Gpu GPU = Gpu.previous();

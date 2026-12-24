@@ -113,7 +113,7 @@ final class VkTerrainCheck{
         check(!Modules.state(m,id->false).on(),"off with no property");
         System.setProperty(key,"auto");
         var auto=Modules.state(m,id->false);
-        check(!auto.on()&&auto.reason().startsWith("auto "+VkTerrain.ID)&&auto.reason().contains("unverified"),"auto stays off: "+auto);
+        check(!auto.on()&&auto.reason().startsWith("auto "+VkTerrain.ID)&&auto.reason().contains("experimental"),"auto stays off: "+auto);
         System.setProperty(key,"on");
         var on=Modules.state(m,id->false);
         check(on.on(),"explicit on");

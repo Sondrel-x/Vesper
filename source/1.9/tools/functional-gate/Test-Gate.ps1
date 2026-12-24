@@ -4,18 +4,33 @@ function Assert-Gate($ok, $label) { if (!$ok) { throw $label } }
 $plan = Get-GatePlan
 Assert-Gate (($plan.providers.name -join ',') -ceq 'vanilla,standalone,sodium,sodium-engine,vulkanmod,vulkanmod-engine,boost-engine,conflict') 'providers'
 Assert-Gate ($plan.rounds -eq 1 -and $plan.restart.reuse -eq 'standalone' -and 9*$plan.timeoutSeconds -lt 1500) 'budget'
-# The plan must match the build: AutoRules has one row per registered module (AutoRulesCheck), true means on by default.
+# The plan must match the build: AutoRules has one row per registered module (AutoRulesCheck), its two switches are the Sodium and VulkanMod defaults.
 $rules = Get-Content -Raw -LiteralPath "$PSScriptRoot/../../hud/src/vesper/engine/AutoRules.java"
-$rows = [regex]::Matches($rules, 'Map\.entry\((?:"(\w+)"|ThreadPlan\.ID), new Rule\((true|false)')
+$rows = [regex]::Matches($rules, 'Map\.entry\((?:"(\w+)"|ThreadPlan\.ID), new Rule\((true|false), (true|false)')
 $known = @($rows | ForEach-Object { if ($_.Groups[1].Success) { $_.Groups[1].Value } else { 'threadplan' } })
-$defaults = @($rows | Where-Object { $_.Groups[2].Value -ceq 'true' } | ForEach-Object { $_.Groups[1].Value })
+$defaults = @{
+    sodium = @($rows | Where-Object { $_.Groups[2].Value -ceq 'true' } | ForEach-Object { $_.Groups[1].Value })
+    vulkanmod = @($rows | Where-Object { $_.Groups[3].Value -ceq 'true' } | ForEach-Object { $_.Groups[1].Value })
+}
 Assert-Gate ($rows.Count -eq [regex]::Matches($rules, 'Map\.entry\(').Count) 'every AutoRules row parsed'
 Assert-Gate ((($known | Sort-Object) -join ',') -ceq (($plan.modules | Sort-Object) -join ',')) 'module list matches AutoRules'
 foreach ($step in ($plan.providers + $plan.restart)) {
-    # An empty list is a control with the engine disabled.
-    if (@($step.on | Where-Object { $_ }).Count) {
-        foreach ($id in $defaults) { Assert-Gate ($step.on -ccontains $id) "$($step.name) expects default $id" }
+    if ($step.refusal) { continue }
+    $on = @($step.on | Where-Object { $_ })
+    if ($step.defaults) {
+        # No module switches: exactly what AutoRules turns on in this setup.
+        $expected = ($defaults[$step.profile] | Sort-Object) -join ','
+        Assert-Gate ($step.engine -ceq 'on' -and $expected -and (($on | Sort-Object) -join ',') -ceq $expected) "$($step.name) expects the $($step.profile) defaults"
+    } elseif ($on.Count) {
+        Assert-Gate ($on -ccontains 'videosettings') "$($step.name) expects videosettings"
+    } else {
+        Assert-Gate ($step.engine -ceq 'off') "$($step.name) is a control with the engine off"
     }
+}
+foreach ($setup in 'sodium','vulkanmod') {
+    $steps = @($plan.providers | Where-Object { $_.profile -ceq $setup })
+    Assert-Gate (@($steps | Where-Object { $_.defaults }).Count -ge 1 -and
+        @($steps | Where-Object { $_.engine -ceq 'off' }).Count -eq 1) "$setup has steps with the engine on and off"
 }
 $root = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 $img = [Drawing.Bitmap]::new(10,10)
@@ -42,7 +57,8 @@ try {
             $modules.vesperterrain=@{state='off';failure='gate simulated GL failure'
                 reason='fell back to vanilla: gate simulated GL failure';fallbacks=2}
         }
-        @{environment=@{profile=$step.profile;fpsBoost=$true;preset='fps-boost'}
+        @{engine=@{state=if ($step.engine) {$step.engine} else {'off'}}
+          environment=@{profile=$step.profile;fpsBoost=$true;preset='fps-boost'}
           modules=$modules} | ConvertTo-Json -Depth 5 | Set-Content "$dir/vesper-engine.json"
         foreach ($scene in $plan.shots) { $img.Save("$dir/$scene.png",[Drawing.Imaging.ImageFormat]::Png) }
     }
@@ -75,13 +91,14 @@ try {
     finally { $small.Dispose() }
     Rename-Item "$root/vulkanmod-engine" 'missing'
     New-Item -ItemType File -Force "$root/vanilla/crash-reports/crash.txt" | Out-Null
-    foreach ($provider in 'standalone','boost-engine','sodium-engine','restart','vanilla') {
+    foreach ($provider in 'standalone','boost-engine','sodium-engine','sodium','restart','vanilla') {
         $path = "$root/$provider/vesper-engine.json"
         $report = Read-GateObject $path
         switch ($provider) {
             standalone { $report.modules.vesperterrain.drawsSubmitted=0 }
             boost-engine { $report.environment.preset='default' }
-            sodium-engine { $report.modules.taskbudget.state='off' }
+            sodium-engine { $report.modules.taskbudget.state='off'; $report.engine.state='off' }
+            sodium { $report.engine.state='on' }
             restart { $report.modules.vesperterrain.fallbacks=1 }
             vanilla { $report.environment | Add-Member NoteProperty failure 'detection failed' }
         }
@@ -89,7 +106,7 @@ try {
     }
     Assert-ExitCode 1
     $lines = @(Invoke-GateEvaluation $root)
-    foreach ($failure in 'standalone renderer','boost-engine profile','sodium-engine modules','restart fallback',
+    foreach ($failure in 'standalone renderer','boost-engine profile','sodium-engine modules','sodium-engine engine','sodium engine','restart fallback',
         'vanilla profile','vanilla no crash report','sodium entities','vulkanmod hud','vulkanmod-engine boot') {
         Assert-Gate ($lines -contains "FAIL $failure") $failure
     }

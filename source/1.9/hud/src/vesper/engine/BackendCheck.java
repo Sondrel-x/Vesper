@@ -79,7 +79,8 @@ final class BackendCheck{
     private static void modules(){
         List<Predicate<String>> stacks=List.of(mods(),mods("sodium"),mods("vulkanmod"),mods("sodium","vulkanmod"));
         for(Predicate<String> stack:stacks)for(Module m:Modules.ALL){
-            boolean defaultOn=m.id().equals("videosettings");
+            // renderer.backend changes the Vulkan modules only: the setup's own defaults stay as they are.
+            boolean defaultOn=(stack==stacks.get(1)?EngineOnCheck.SODIUM:stack==stacks.get(2)?EngineOnCheck.VULKANMOD:EngineOnCheck.SCREEN).contains(m.id());
             check(state(m.id(),stack).on()==defaultOn&&state(m.id(),stack,"renderer.backend=auto").on()==defaultOn,m.id()+" under auto");
             check(state(m.id(),stack,"renderer.backend=opengl").on()==defaultOn,m.id()+" under opengl");
             boolean on=state(m.id(),stack,"renderer.backend=vulkan").on();
@@ -100,7 +101,8 @@ final class BackendCheck{
         check(state(BackendPlan.BRIDGE,mods("sodium"),both).on(),"bridge on Sodium");
         check(state(BackendPlan.BRIDGE,mods("sodium"),"sodiumbridge=on").reason().equals("requires vkterrain"),"bridge needs vkterrain");
         check(state(BackendPlan.BRIDGE,mods(),both).reason().equals("requires Sodium"),"bridge needs Sodium");
-        for(String other:List.of("vulkanmod","iris","nvidium"))
+        check(state(BackendPlan.BRIDGE,mods("sodium","vulkanmod"),both).reason().equals(AutoRules.BOTH),"bridge refused with both renderers");
+        for(String other:List.of("iris","nvidium"))
             check(state(BackendPlan.BRIDGE,mods("sodium",other),both).reason().equals("conflicts with "+other),"bridge refused with "+other);
         check(!state(BackendPlan.BRIDGE,mods("sodium"),"sodiumbridge=on","vkterrain=on","environment=on","environment.profile=bridge").on(),"override");
         check(EngineConfig.template(Modules.ALL).contains("# renderer.backend=auto|opengl|vulkan\n"),"template");

@@ -99,9 +99,9 @@ final class EntityGlowCheck {
         check(EntityGlow.lookup(new Object()) == EntityGlow.MISS, "non-slot objects fall through");
         EntityGlow.close();
 
-        // Mixin selection follows the module state; off by default.
+        // Mixin selection follows the module state; on by default in the two supported setups only.
         Module mod = Modules.ALL.stream().filter(x -> x.id().equals("entityglow")).findFirst().orElseThrow();
-        check(!mod.defaultOn(), "off by default");
+        check(mod.defaultOn(), "on by default");
         for (String name : new String[]{"EntityStampMixin", "OutlineMixin", "WorldPassMixin"}) {
             String mixin = "vesper.engine.mixin.entityglow." + name;
             check(plugin.applies(mixin, Map.of("entityglow", new Modules.State(true, "explicit on"))), "applies when on");
@@ -110,7 +110,8 @@ final class EntityGlowCheck {
         String saved = System.getProperty("vesper.engine.entityglow");
         try {
             System.clearProperty("vesper.engine.entityglow");
-            check(!Modules.state(mod, id -> false).on(), "auto is off");
+            check(!Modules.state(mod, id -> false).on(), "auto is off without Sodium or VulkanMod");
+            check(Modules.state(mod, "sodium"::equals).on() && Modules.state(mod, "vulkanmod"::equals).on(), "auto is on in both setups");
             System.setProperty("vesper.engine.entityglow", "on");
             check(Modules.state(mod, id -> false).on(), "explicit on");
         } finally {

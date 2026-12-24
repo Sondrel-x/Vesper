@@ -77,6 +77,22 @@ final class TaskBudget {
         limited=true;
     }
 
+    /** stop(), or the game's own loop test from the first fault on: the queue then drains in full every frame. */
+    boolean guarded(boolean first,boolean empty,boolean playing,LongSupplier clock,IntSupplier safeTail) {
+        if(failure!=null)return empty;
+        try {
+            return stop(first,empty,playing,clock,safeTail);
+        } catch(RuntimeException|LinkageError e) {
+            fail(e);
+            return empty;
+        }
+    }
+
+    void fail(Throwable e) {
+        failure="packet guard unavailable: "+e;
+        ModuleGuard.fail("taskbudget",failure);
+    }
+
     /** The entry polled right after this test was deferred at deferredSince: its wait ends now. */
     private void waited(long now) {
         long wait=now-deferredSince;

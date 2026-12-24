@@ -11,7 +11,7 @@ import java.util.Map;
  * EntityType. An entity's type never changes, so the answer only changes when the renderer table is rebuilt (resource
  * reload assigns a new map). The cache stores (table, renderer) and is valid only while the dispatcher still holds that
  * exact table instance: reloads invalidate it with no event hook. Players and mannequins are never cached (their
- * renderer follows the skin model). Off by default until measured.
+ * renderer follows the skin model). On by default with Sodium and VulkanMod (AutoRules); its effect is not measured.
  */
 public final class EntityVis {
     private EntityVis() {}
@@ -30,16 +30,30 @@ public final class EntityVis {
 
     /** Cached renderer for this entity and table, or null to let vanilla decide. */
     public static Object lookup(Object entity, Map<?,?> table) {
-        if (!(entity instanceof Slot slot)) { uncacheable++; return null; }
-        Entry e = slot.vesper$renderer();
-        if (e != null && e.table() == table) { hits++; return e.renderer(); }
-        misses++;
-        return null;
+        if (failed) return null;
+        try {
+            if (!(entity instanceof Slot slot)) { uncacheable++; return null; }
+            Entry e = slot.vesper$renderer();
+            if (e != null && e.table() == table) { hits++; return e.renderer(); }
+            misses++;
+            return null;
+        } catch (RuntimeException | LinkageError e) {
+            ModuleGuard.fail("entityvis", "renderer cache failed", e);
+            return null;
+        }
     }
 
     public static void store(Object entity, Map<?,?> table, Object renderer) {
-        if (renderer != null && table != null && entity instanceof Slot slot) slot.vesper$renderer(new Entry(table, renderer));
+        if (failed) return;
+        try {
+            if (renderer != null && table != null && entity instanceof Slot slot) slot.vesper$renderer(new Entry(table, renderer));
+        } catch (RuntimeException | LinkageError e) {
+            ModuleGuard.fail("entityvis", "renderer cache failed", e);
+        }
     }
+
+    private static volatile boolean failed;
+    static void stop() { failed = true; }
 
     static void report(JsonObject entry) {
         entry.addProperty("hits", hits);
