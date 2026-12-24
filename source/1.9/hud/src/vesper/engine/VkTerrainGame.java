@@ -13,10 +13,15 @@ import net.minecraft.class_290;
 import net.minecraft.class_310;
 import net.minecraft.class_4604;
 import org.joml.Matrix4f;
+import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
 import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL21C;
+import vesper.engine.vulkan.GlShare;
+import vesper.engine.vulkan.OutputMode;
+import vesper.engine.vulkan.SharedImages;
+import vesper.engine.vulkan.SharedPresenter;
 import vesper.engine.vulkan.TerrainFeed;
 
 /**
@@ -60,6 +65,18 @@ final class VkTerrainGame{
         if(clip==null)return;
         VkTerrain.FEED.camera(new TerrainFeed.Camera(clip,x,y,z));
         VkTerrain.cameraStatus="ok";
+    }
+
+    // ---- output in the game's window ----
+    /** Render thread, game context current. Throws IllegalStateException with the reason when the driver cannot do it. */
+    static void openOutput(OutputMode mode){
+        String problem=GlShare.problem();
+        if(problem!=null)throw new IllegalStateException(problem);
+        SharedPresenter.GlDevice gpu=GlShare.device();
+        SharedImages.Exchange exchange=new SharedImages.Exchange();
+        long window=GLFW.glfwGetCurrentContext();
+        VkTerrain.startOutput(new VkTerrainOutput(mode,new GlShare(exchange),(w,h)->GLFW.glfwGetFramebufferSize(window,w,h)),
+                (state,scene)->new SharedPresenter(VkDevice.options(),state,scene,gpu,exchange)::session);
     }
 
     // ---- vertex format ----

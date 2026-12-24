@@ -1,7 +1,7 @@
 # Vesper's Vulkan path: what it does, what it cannot do
 
-Everything here is off by default and test only. The game's own frames are never drawn by Vesper's Vulkan path: it
-draws terrain into a separate test window while the normal renderer keeps the screen.
+Everything here is off by default and test only. OpenGL still draws every game frame. Vesper's Vulkan path draws terrain
+only, into a separate test window or, when asked, as a picture copied over the finished frame in the game's window.
 
 ## The switch
 
@@ -16,7 +16,35 @@ draws terrain into a separate test window while the normal renderer keeps the sc
 If the path is refused, or fails later, the screen is unaffected and the `backend` section of `vesper-engine.json` says
 why.
 
+## Where the picture goes
+
+`-Dvesper.vkterrain.output=...`, read when `vkterrain` is on:
+
+| Value | Effect |
+| --- | --- |
+| `window` (default) | The separate test window. |
+| `inset` | The top right corner of the game's window, a third of its size. |
+| `full` | All of the game's window. Hides everything Vulkan does not draw yet, menus included. |
+
+How `inset` and `full` work:
+
+- `SharedPresenter` draws into three images whose memory and semaphores are exported as Windows handles. It has no window
+  or swapchain.
+- `GlShare` imports them (`GL_EXT_memory_object_win32`, `GL_EXT_semaphore_win32`) and copies the newest finished one over
+  framebuffer 0 right before the buffer swap. It puts back the OpenGL state it touches.
+- `SharedRing` decides which image either side may use and which semaphore the next Vulkan submission waits for.
+- A frame is handed over only when the GPU has finished it, so OpenGL never waits for Vulkan work that could still fail.
+  The picture is therefore a little behind the game, and it runs at its own rate (`vesper.vkdevice.maxFps`, 60).
+- Vulkan has to run on the GPU the game's OpenGL context uses. It is matched by device and driver UUID, and
+  `vesper.vkdevice.gpu` is ignored.
+
+It needs Windows and those extensions. If they are missing, the GPU does not match, or anything fails later, nothing is
+copied and the game's own frame stays on screen. The `vkterrain` entry of `vesper-engine.json` gives the reason. No test
+window opens instead.
+
 ## Provider matrix (`BackendPlan`, checked by `BackendCheck`)
+
+"Test window" means whichever output is set above.
 
 | Mods | Who draws the game | `opengl` | `vulkan` |
 | --- | --- | --- | --- |
@@ -47,6 +75,26 @@ why.
 6. The block atlas from somewhere other than an OpenGL readback.
 7. An answer for mods that draw with OpenGL directly.
 
+### Order of work
+
+**First: Vulkan terrain inside the real frame, OpenGL for the rest.** The shared images make this possible without items
+1, 2, 3, 5 and 7:
+
+1. Share a depth image as well, so OpenGL's entities, particles and water sort correctly against Vulkan's terrain.
+2. Draw on demand with the current frame's camera and wait for that frame, instead of running at a separate rate.
+3. The real lightmap, fog, chunk fade and animated textures (item 4 above).
+4. Hand the image over where the game draws terrain, and skip the game's own terrain only when a finished image is there.
+
+**Then: Vulkan as the only renderer.** That is all seven items above. Items 1 and 2 are a complete graphics backend for the
+game and by far the largest part.
+
+### In 2.2
+
+Vulkan will not be the visible renderer in 2.2. What exists should ship as experimental and off by default, or not be
+mentioned to players at all. Terrain inside the real frame could be an experimental 2.2 option only if its four steps are
+finished and tested in the game; until then nobody can say whether it is faster, because OpenGL and Vulkan then share
+every frame and have to wait for each other.
+
 ## Sodium and VulkanMod
 
 Read from the shipped jars (Sodium 0.8.12+mc1.21.11, VulkanMod 0.6.8+1.21.11) with `tools/interop-scan`:
@@ -73,5 +121,11 @@ acceptable has not been reviewed, and it should be before this is ever more than
 - `vesper.engine.EngineCheck` runs `RecoveryCheck`, `BackendCheck` and `SodiumBridgeCheck` (no game, Sodium or GPU).
 - `tools/interop-scan/SodiumMeshConformance` compares the decoder and the bridge with the real Sodium jar. It needs that
   jar, the mapped game jar and the game's libraries on the classpath. Run it before accepting another Sodium version.
-- Not yet run anywhere: the test window with Sodium in a real game, the mixins applied by a real launch, and a real or
-  simulated device loss on a GPU.
+- `VkTerrainOutputCheck` (part of `EngineCheck`) covers the hand-over rules without a driver.
+- `vesper.engine.vulkan.SharedProbe` runs the hand-over on the machine's real drivers without the game, in a hidden window,
+  and checks the pixels OpenGL gets: orientation, inset, restored state, 300 frames, a resize, a simulated device loss and
+  the refusal of another GPU. Passed on 2026-12-24 on an RTX 5060 (driver 621.47, Windows 11). Run it on AMD and Intel
+  before relying on `inset` or `full` there. The validation layer was not installed, so API misuse that this driver
+  tolerates would not have been noticed.
+- Not yet run anywhere: `inset` and `full` in a real game, the test window with Sodium in a real game, the mixins applied
+  by a real launch, and a real device loss.
