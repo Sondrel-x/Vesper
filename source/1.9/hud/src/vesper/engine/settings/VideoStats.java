@@ -27,6 +27,9 @@ public final class VideoStats {
         entry.addProperty("sodiumPageOpens",sodiumPageOpens);
         entry.addProperty("videoReplacements",replacements);
         entry.addProperty("failures",failures);
+        if(VideoStore.active!=null)entry.addProperty("backend",VideoStore.active.id);
+        entry.addProperty("choicesCarried",VideoStore.carried);
+        if(VideoStore.error!=null)entry.addProperty("carryError",VideoStore.error);
         if(opens==0||failures!=0){
             entry.addProperty("state","off");
             entry.addProperty("reason",failures!=0?"settings failed":"no settings screen built");

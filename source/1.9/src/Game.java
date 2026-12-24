@@ -171,6 +171,10 @@ final class Game {
     static boolean validBench(String key,String value){
         return key!=null&&value!=null&&key.matches("vesper\\.bench\\.[a-zA-Z.]{1,40}")&&value.matches("[A-Za-z0-9._-]{1,64}");
     }
+    /** The singleplayer world to open, used once. A benchmark launch never quick-plays a stale world. */
+    static String takeQuickPlayWorld(boolean benchmark){
+        String world=quickPlayWorld;quickPlayWorld=null;return benchmark?null:world;
+    }
     static boolean validServer(String s){return s!=null&&s.matches("[A-Za-z0-9.:\\[\\]-]{1,255}")&&!s.startsWith("-");}
     Process launch(Engine.Profile profile,Accounts.Session user,int memory,Consumer<String> status)throws Exception{
         Path executable=runtime(status);Files.createDirectories(root);Path libs=root.resolve("libraries"),assets=root.resolve("assets");
@@ -218,7 +222,8 @@ final class Game {
         args(cmd,fabric.getAsJsonObject("arguments").getAsJsonArray("jvm"),vars,this,user.demo());
         cmd.add(Net.str(log,"argument").replace("${path}",logAsset.path.toString()));
         cmd.add(Net.str(fabric,"mainClass"));args(cmd,vanilla.getAsJsonObject("arguments").getAsJsonArray("game"),vars,this,user.demo());args(cmd,fabric.getAsJsonObject("arguments").getAsJsonArray("game"),vars,this,user.demo());
-        String world=quickPlayWorld;quickPlayWorld=null;if(world!=null&&!world.isBlank()){cmd.add("--quickPlaySingleplayer");cmd.add(world);}
+        String world=takeQuickPlayWorld(!bench.isEmpty());
+        if(world!=null&&!world.isBlank()){cmd.add("--quickPlaySingleplayer");cmd.add(world);}
         if((world==null||world.isBlank())&&joinServer!=null){cmd.add("--quickPlayMultiplayer");cmd.add(joinServer);}
         status.accept("Starting Minecraft…");Files.createDirectories(profile.game().resolve("logs"));
         // Java argfiles avoid Windows' command-line length limit for long profile paths. Only JVM arguments go in this file.

@@ -17,7 +17,8 @@ import vesper.engine.bridge.TerrainContract.SectionMesh;
 /**
  * terraincontract + vkmeshreplay without a game: contract keys, regions and validation; the single-submitter claim;
  * the mesh store; the span allocator; the replay end to end (every indirect command walked back to world positions
- * equal to the source's); and the module's upload/frame/report flow. Called from EngineCheck.main.
+ * equal to the source's); and the module's upload/frame/report flow, with a mesh sink (vkterrain's seam) recording
+ * what it is handed. Called from EngineCheck.main.
  */
 public final class TerrainContractCheck {
     private TerrainContractCheck() {}
@@ -94,6 +95,23 @@ public final class TerrainContractCheck {
         check(!s.release("vkmeshreplay")&&"vanilla".equals(s.active()),"only the holder releases");
         check(s.release(new String("vanilla"))&&s.active()==null,"release by equal id");
         check(s.claim("vkmeshreplay")&&!s.claim("vanilla")&&s.refused()==2,"exactly one at a time");
+        // A failed holder hands over in one step; nobody else can give the screen away.
+        var h=new TerrainContract.Submitters();
+        check(!h.handOver("vesperterrain","vanilla")&&h.active()==null,"no holder, no hand-over");
+        check(h.claim("vesperterrain")&&!h.handOver("vkterrain","vkterrain")&&"vesperterrain".equals(h.active()),"only the holder hands over");
+        check(h.handOver(new String("vesperterrain"),"vanilla")&&"vanilla".equals(h.active()),"hand-over to vanilla");
+        check(!h.handOver("vesperterrain","vanilla")&&!h.claim("vesperterrain"),"a failed submitter does not get the screen back");
+        // Which decisions give whom the screen: the Vulkan consumers never get it, whatever else is on.
+        var on=new Modules.State(true,"on");
+        var off=new Modules.State(false,"off");
+        check(TerrainBridge.screenFor(Map.of()).equals("vanilla"),"vanilla by default");
+        check(TerrainBridge.screenFor(Map.of("vkterrain",on,"vkdevice",on,TerrainBridge.ID,on,"vesperterrain",off)).equals("vanilla"),
+                "Vulkan consumers never hold the screen");
+        check(TerrainBridge.screenFor(Map.of("vkterrain",on,TerrainBridge.ID,on,"vesperterrain",on)).equals("vesperterrain"),"M16 holds it when on");
+        String holder=TerrainBridge.SUBMITTERS.active();
+        TerrainBridge.screenToVanilla("vkterrain");
+        check(Objects.equals(TerrainBridge.SUBMITTERS.active(),holder)&&!TerrainBridge.holdsScreen("vkterrain")
+                &&!TerrainBridge.holdsScreen(null),"a consumer cannot move the live claim");
     }
 
     private static void store() {
@@ -485,7 +503,39 @@ public final class TerrainContractCheck {
         check(TerrainBridge.widen(shorts,7,2)==null&&TerrainBridge.widen(shorts,6,3)==null&&TerrainBridge.widen(null,6,2)==null,"widen refusals");
     }
 
-    /** The module flow with the game's own entry points (offscreen replay on), then its engagement rules. */
+    /** Records what the contract hands a mesh sink (vkterrain's seam), reading the buffers during the call only. */
+    static class RecordingSink implements TerrainBridge.MeshSink {
+        final List<long[]> uploads=new ArrayList<>(), drops=new ArrayList<>();
+        final List<int[]> resorts=new ArrayList<>();
+        final List<long[][]> frames=new ArrayList<>();
+        int repeats;
+        boolean holdsLists=true;
+        String stopped;
+        public void uploaded(long key, int layer, int stride, int positionOffset, int vertices, int indexCount,
+                             ByteBuffer vertexBytes, ByteBuffer sortedInts) {
+            uploads.add(new long[]{key,layer,stride,positionOffset,vertices,indexCount,vertexBytes.remaining(),
+                    sortedInts==null?-1:sortedInts.getInt(sortedInts.position())});
+        }
+        public void resorted(long key, int indexCount, ByteBuffer sortedInts) {
+            resorts.add(new int[]{(int)key,indexCount,sortedInts.getInt(sortedInts.position()),
+                    sortedInts.getInt(sortedInts.position()+(indexCount-1)*4)});
+        }
+        public void dropped(long key, int layer) { drops.add(new long[]{key,layer}); }
+        public void visible(long serial, long[] solid, long[] cutout, long[] translucent) {
+            frames.add(new long[][]{{serial},solid,cutout,translucent});
+        }
+        public boolean repeated(long serial) {
+            if (holdsLists) repeats++;
+            return holdsLists;
+        }
+        public void producerStopped(String why) { stopped=why; }
+        boolean dropped(long key, Layer layer) {
+            for (long[] d:drops) if (d[0]==key&&d[1]==layer.ordinal()) return true;
+            return false;
+        }
+    }
+
+    /** The module flow with the game's own entry points (offscreen replay on, a mesh sink registered), then its engagement rules. */
     private static void module() {
         var on=new Modules.State(true,"explicit on");
         var off=new Modules.State(false,"explicit off");
@@ -514,7 +564,11 @@ public final class TerrainContractCheck {
         System.clearProperty(extras);
         System.setProperty(key,"true");
         System.setProperty(mb,"16");
+        TerrainBridge.MeshSink oldSink=TerrainBridge.sink();
+        RecordingSink sink=new RecordingSink();
+        TerrainBridge.sink(sink);
         try {
+            check(!TerrainBridge.unsink(new RecordingSink())&&TerrainBridge.sink()==sink,"only the registered sink unregisters");
             check(TerrainBridge.replayState(true,null,null).equals("awaiting first mesh"),"replay awaits a mesh");
             Object ta=new Object(), tb=new Object(), tt=new Object();
             var a=new SectionMesh(0,0,0,Layer.SOLID,BLOCK,4,6,Indices.SHARED_QUADS,TerrainBridge.nextVersion());
@@ -533,11 +587,18 @@ public final class TerrainContractCheck {
             TerrainBridge.resorted(tt,t.key(),ints(0,1,2,2,3,0,4,5,6,6,7,4),4);
             TerrainBridge.endUpload(Layer.TRANSLUCENT,tt);
             check(TerrainBridge.uploads==3&&TerrainBridge.uploadsSkipped==1&&TerrainBridge.keyed==3&&TerrainBridge.resortsSeen==0,"uploads published");
+            // The sink got every published upload with its bytes, and the unpublishable one as a drop.
+            check(sink.uploads.size()==3&&sink.uploads.get(0)[0]==a.key()&&sink.uploads.get(0)[1]==0&&sink.uploads.get(0)[2]==32
+                    &&sink.uploads.get(0)[4]==4&&sink.uploads.get(0)[6]==4L*32&&sink.uploads.get(1)[0]==bk
+                    &&sink.uploads.get(2)[1]==2&&sink.uploads.get(2)[5]==12&&sink.uploads.get(2)[7]==0,"sink uploads");
+            check(sink.dropped(bk,Layer.SOLID)&&!sink.dropped(a.key(),Layer.SOLID)&&sink.resorts.isEmpty(),"sink drop of the unpublishable upload");
             ByteBuffer shortsResort=ByteBuffer.allocateDirect(24).order(ByteOrder.nativeOrder());
             int[] order={4,5,6,6,7,4,0,1,2,2,3,0};
             for (int i=0; i<12; i++) shortsResort.putShort(i*2,(short)order[i]);
             TerrainBridge.resorted(tt,t.key(),shortsResort,2);
             check(TerrainBridge.resortsSeen==1&&TerrainBridge.resortsReplayed==1,"re-sort replayed");
+            check(sink.resorts.size()==1&&sink.resorts.get(0)[1]==12&&sink.resorts.get(0)[2]==4&&sink.resorts.get(0)[3]==0,
+                    "sink re-sort widened to ints");
             EnumMap<Layer,List<Object>> draws=new EnumMap<>(Layer.class);
             draws.put(Layer.SOLID,Arrays.asList(ta,tb));
             draws.put(Layer.TRANSLUCENT,List.of(tt));
@@ -547,6 +608,11 @@ public final class TerrainContractCheck {
             check(last!=null&&last.serial()==1&&last.submitter()!=null,"frames published");
             check(TerrainBridge.frames==TerrainBridge.SWEEP_FRAMES&&TerrainBridge.framesReused==TerrainBridge.SWEEP_FRAMES-1,"unchanged frames reused");
             check(TerrainBridge.lastSections==2&&TerrainBridge.lastUnknown==1&&TerrainBridge.lastRegions==2,"b dropped: unknown draw, not a stale mesh");
+            // The sink gets the lists once; unchanged frames are only announced (no per-frame copies).
+            check(sink.frames.size()==1&&sink.repeats==TerrainBridge.SWEEP_FRAMES-1,"sink lists sent once, then repeated");
+            long[][] sf=sink.frames.get(0);
+            check(sf[0][0]==1&&Arrays.equals(sf[1],new long[]{a.key()})&&sf[2]==null&&Arrays.equals(sf[3],new long[]{t.key()}),
+                    "sink visible keys per layer (null = not drawn)");
             JsonObject entry=new JsonObject();
             var state=TerrainBridge.report(entry,on);
             check(state==on,"module engaged: "+state.reason());
@@ -562,11 +628,28 @@ public final class TerrainContractCheck {
             swapped.remove(Layer.SOLID);
             check(!TerrainBridge.unchangedForCheck(swapped),"missing layer seen");
             check(entry.get("sectionsResolved").getAsLong()==2L*TerrainBridge.SWEEP_FRAMES&&entry.get("unknownDraws").getAsLong()==TerrainBridge.SWEEP_FRAMES,"contract counters");
+            JsonObject ms=entry.getAsJsonObject("meshSink");
+            check(ms.get("registered").getAsBoolean()&&ms.get("uploads").getAsLong()==3&&ms.get("frames").getAsLong()==1
+                    &&ms.get("framesRepeated").getAsLong()==TerrainBridge.SWEEP_FRAMES-1&&!ms.has("failure"),"sink counters "+ms);
+            // Unchanged frame, but the sink no longer holds the lists, or it is another sink: the full lists again.
+            sink.holdsLists=false;
+            TerrainBridge.frame(draws,token->false);
+            sink.holdsLists=true;
+            check(sink.frames.size()==2&&Arrays.equals(sink.frames.get(1)[1],sf[1]),"a sink without the lists gets them again");
+            RecordingSink late=new RecordingSink();
+            TerrainBridge.sink(late);
+            TerrainBridge.frame(draws,token->false);
+            check(late.frames.size()==1&&late.repeats==0&&Arrays.equals(late.frames.get(0)[1],sf[1]),"a new sink starts with full lists");
+            TerrainBridge.sink(sink);
+            TerrainBridge.frame(draws,token->false);
+            check(sink.frames.size()==3,"a returning sink starts with full lists");
             // A sweep of closed tokens drops their meshes and replay slots.
             TerrainBridge.frame(draws,token->token==ta);
             check(TerrainBridge.lastSections==2,"sweeps only run every SWEEP_FRAMES frames");
             for (int i=1; i<TerrainBridge.SWEEP_FRAMES; i++) TerrainBridge.frame(draws,token->token==ta);
             check(TerrainBridge.swept==1&&TerrainBridge.lastSections==1&&TerrainBridge.lastUnknown==2,"closed buffer swept");
+            check(sink.dropped(a.key(),Layer.SOLID)&&sink.frames.size()==4&&sink.frames.get(3)[1].length==0,
+                    "a swept mesh is dropped from the sink and its lists");
             check(entry.get("translucentOrder").getAsString().equals("unknown")&&entry.get("translucentWithheld").getAsLong()==0,
                     "a one-section translucent list needs no order");
 
@@ -576,12 +659,14 @@ public final class TerrainContractCheck {
             TerrainBridge.report(refused,on);
             JsonObject rr=refused.getAsJsonObject("vkmeshreplay");
             check(rr.get("resortsDropped").getAsLong()==1&&rr.get("resortsReplayed").getAsLong()==1,"refused re-sort counted once: "+rr.get("resortsDropped"));
+            check(sink.resorts.size()==2&&sink.resorts.get(1)[3]==9,"the sink gets the re-sort as published (it validates its own)");
 
             // A stopped replay frees its buffers at the next render-thread entry; the contract keeps running.
             check(TerrainBridge.deviceBytes()>0,"replay holds its buffers while running");
             TerrainBridge.replayFail("check: forced stop");
             TerrainBridge.frame(draws,token->false);
             check(TerrainBridge.deviceBytes()==0,"stopped replay released its buffers");
+            check(TerrainBridge.sink()==sink&&sink.stopped==null,"a stopped replay leaves the sink registered");
             JsonObject stopped=new JsonObject();
             var after=TerrainBridge.report(stopped,on);
             JsonObject sr=stopped.getAsJsonObject("vkmeshreplay");
@@ -597,7 +682,17 @@ public final class TerrainContractCheck {
             TerrainBridge.beginUpload(Layer.SOLID,a.key(),a,vertices(4,BLOCK,1),null);
             TerrainBridge.endUpload(Layer.SOLID,new Object());
             check(TerrainBridge.uploads==uploadsBefore+1&&TerrainBridge.deviceBytes()==0,"contract publishes on, replay stays released");
+            check(sink.uploads.size()==4&&TerrainBridge.resortsWanted(),"the sink keeps receiving after the replay stopped");
+
+            // A sink that throws is unregistered; the contract keeps running.
+            TerrainBridge.sink(new RecordingSink(){
+                @Override public void visible(long serial, long[] s, long[] c, long[] tr) { throw new IllegalStateException("check: sink fault"); }
+            });
+            TerrainBridge.frame(draws,token->false);
+            check(TerrainBridge.sink()==null&&TerrainBridge.active(),"a throwing sink is removed, the contract keeps running");
+            check(!TerrainBridge.resortsWanted(),"no replay, no sink: re-sorts not captured");
         } finally {
+            TerrainBridge.sink(oldSink);
             if (oldKey==null) System.clearProperty(key); else System.setProperty(key,oldKey);
             if (oldMb==null) System.clearProperty(mb); else System.setProperty(mb,oldMb);
             if (oldExtras==null) System.clearProperty(extras); else System.setProperty(extras,oldExtras);

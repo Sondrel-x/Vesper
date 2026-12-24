@@ -97,10 +97,11 @@ final class ProfileCheck {
         for(Predicate<String> loaded:List.of(mods(),mods("sodium"),mods("vulkanmod"),mods("sodium","vulkanmod"))) {
             check(!Modules.state(env,loaded,config()).on(),"environment off by default");
             check(Modules.state(env,loaded,config("environment=on")).equals(new Modules.State(true,"config on")),"environment on");
-            // Every module stays off by default in every profile, the environment overrides included.
+            // Only the video settings screen is on by default, in every profile, the environment overrides included.
             for(Module m:Modules.ALL) {
-                check(!Modules.state(m,loaded,config()).on(),m.id()+" off by default");
-                check(!Modules.state(m,loaded,config("environment=on","environment.profile=sodium")).on()||m.id().equals(Environment.ID),
+                boolean video=m.id().equals("videosettings");
+                check(Modules.state(m,loaded,config()).on()==video,m.id()+" default");
+                check(!Modules.state(m,loaded,config("environment=on","environment.profile=sodium")).on()||video||m.id().equals(Environment.ID),
                         m.id()+" not switched on by a profile override");
             }
         }

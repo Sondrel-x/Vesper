@@ -1,0 +1,33 @@
+{
+ "configs": [
+  {
+   "setup": "fps-boost",
+   "name": "soak-fpsboost-noengine",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "spin",
+    "vesper.bench.length": "600"
+   },
+   "note": "10-minute spin soak on the seed world: memory growth, throttling, late-run frame pacing. build both jars with tools/build-engine.sh (branch claude/engine-standalone or later)"
+  },
+  {
+   "setup": "fps-boost",
+   "name": "soak-fpsboost-engine",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "spin",
+    "vesper.engine.taskbudget": "on",
+    "vesper.engine.lightbudget": "on",
+    "vesper.bench.length": "600"
+   },
+   "note": "10-minute spin soak on the seed world: memory growth, throttling, late-run frame pacing. build both jars with tools/build-engine.sh (branch claude/engine-standalone or later)"
+  }
+ ]
+}

@@ -1,0 +1,19 @@
+{
+  "name": "vulkan-only",
+  "slugs": [
+    "fabric-api",
+    "vulkanmod"
+  ],
+  "exclude": [
+    "AANobbMI",
+    "EIa1eiMm",
+    "ONZm0H7Y",
+    "PtjYWJkn",
+    "SfMw2IZN",
+    "YL57xq9U",
+    "alhWWxax",
+    "fxxUqruK",
+    "hoTWysuQ",
+    "znQnhrkQ"
+  ]
+}

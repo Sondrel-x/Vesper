@@ -86,6 +86,12 @@ public final class EngineReport implements ClientModInitializer{
             if(id.equals(VkVisibilityProbe.ID)&&state.on())state=VkVisibilityProbe.report(entry,state);
             // Engaged only when the window hook ran the probe and it finished without a fault or timeout.
             if(id.equals(VkProbe.ID)&&state.on())state=VkProbe.report(entry,state);
+            // Engaged only when the test window hook ran and at least one Vulkan frame was presented without a failure.
+            if(id.equals(VkDevice.ID)&&state.on())state=VkDevice.report(entry,state);
+            // Engaged only when Vulkan frames were presented and contract terrain was drawn (vkDrawCalls>0) without a failure.
+            if(id.equals(VkTerrain.ID)&&state.on())state=VkTerrain.report(entry,state);
+            // Engaged only when Sodium meshes were handed over and a frame listed sections that have one, with no failure.
+            if(id.equals(vesper.engine.bridge.SodiumBridge.ID)&&state.on())state=vesper.engine.bridge.SodiumBridge.report(entry,state);
             // Engaged only when the startup record was built without a failure and with the overrides honoured.
             if(id.equals(Environment.ID)&&state.on())state=Modules.ENVIRONMENT.report(entry,state);
             // Engaged only when all four hooks fired, at least one entity pass used the section set, and no fallback tripped.
@@ -147,6 +153,8 @@ public final class EngineReport implements ClientModInitializer{
         counting|=states.get(vesper.engine.bridge.TerrainBridge.ID).on();
         // vkprobe runs at window creation, after this first write: the final report carries its result.
         counting|=states.get(VkProbe.ID).on();
+        // vkdevice and vkterrain present frames after this first write: the final report carries their counters.
+        counting|=states.get(VkDevice.ID).on()||states.get(VkTerrain.ID).on();
         counting|=states.get("videosettings").on()||states.get(ThreadPlan.ID).on();
         if(counting){
             TaskBudget counters=budget;
@@ -173,6 +181,7 @@ public final class EngineReport implements ClientModInitializer{
         try{
             JsonObject root=json(states,budget,light);
             environment(root,Modules.ENVIRONMENT);
+            BackendPlan.report(root);
             EngineConfig.current().report(root);
             Files.writeString(path,root.toString());
         }catch(IOException|SecurityException e){

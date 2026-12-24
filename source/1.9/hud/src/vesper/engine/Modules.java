@@ -6,9 +6,10 @@ import vesper.engine.bridge.TerrainBridge;
 
 public final class Modules{
     private Modules(){}
-    // Every module is off by default: defaultOn=false, and "auto" goes through AutoRules, whose rows are all unverified.
+    // Only the video settings screen is on by default. "auto" goes through AutoRules, whose other rows are unverified;
+    // defaultOn must agree with the row (AutoRulesCheck).
     public static final List<Module> ALL=List.of(
-        new Module("videosettings","Video settings",Set.of(),false,Optional.empty()),
+        new Module("videosettings","Video settings",Set.of(),true,Optional.empty()),
         new Module(ThreadPlan.ID,"Shared terrain worker limits",Set.of(),false,Optional.empty()),
         new Module("regionscan","Sodium region and section cache checks",Set.of(),false,Optional.empty()),
         new Module("cullreuse","Sodium rotation culling cache",Set.of("iris","nvidium","vulkanmod"),false,Optional.empty()),
@@ -30,6 +31,9 @@ public final class Modules{
         new Module(VesperHizCull.ID,"Hierarchical-Z region occlusion on the Vesper terrain path (standalone)",VesperHizCull.CONFLICTS,false,Optional.empty()),
         new Module(TerrainBridge.ID,"Terrain contract and offscreen Vulkan mesh replay (standalone)",VesperTerrainPlan.CONFLICTS,false,Optional.empty()),
         new Module(VkProbe.ID,"Vulkan GPU probe before window creation (observe only)",Set.of(),false,Optional.empty()),
+        new Module(VkDevice.ID,"Vulkan device, swapchain and presented frames in a separate test window (test only)",Set.of(),false,Optional.empty()),
+        new Module(VkTerrain.ID,"Vulkan terrain pipeline drawing the contract meshes in a separate test window (test only)",Set.of("vulkanmod"),false,Optional.empty()),
+        new Module(BackendPlan.BRIDGE,"Sodium section meshes for the Vulkan terrain test window (test only)",Set.of("vulkanmod","iris","nvidium"),false,Optional.empty()),
         new Module(Environment.ID,"Environment profile overrides (startup record)",Set.of(),false,Optional.empty()),
         EntityOcclusion.MODULE
     );
@@ -88,7 +92,27 @@ public final class Modules{
             String v=Environment.installedVersion("sodium").orElse("");
             if(!v.equals("0.8.12")&&!v.startsWith("0.8.12+"))return new State(false,"unsupported Sodium "+v);
         }
+        // renderer.backend=vulkan next to Sodium: no test window without its mesh producer (wrong Sodium build, or off).
+        if(result.on()&&m.id().equals(VkTerrain.ID)&&result.reason().startsWith(BackendPlan.KEY)
+                &&FabricLoader.getInstance().isModLoaded("sodium")){
+            State bridge=state(module(BackendPlan.BRIDGE).orElseThrow());
+            if(!bridge.on())return new State(false,result.reason()+" refused: "+BackendPlan.BRIDGE+" "+bridge.reason());
+        }
         return Environment.adapt(m.id(),result,Environment::installedVersion);
+    }
+    /** Settings screen: why this module cannot run in this environment even when switched on, or null if it can. */
+    public static String refusal(Module m){
+        try{
+            return refusal(m,id->FabricLoader.getInstance().isModLoaded(id),Environment::installedVersion);
+        }catch(RuntimeException|LinkageError e){return null;}
+    }
+    static String refusal(Module m,Predicate<String> loaded,java.util.function.Function<String,Optional<String>> versionOf){
+        // Every module on, so a module that only waits for another one is not reported as impossible.
+        List<String> keys=new ArrayList<>(List.of(EngineConfig.MASTER));
+        for(Module other:ALL)keys.add(other.id());
+        State s=state(m,loaded,EngineConfig.parse(null,keys.stream().map(k->k+"=on").toList(),keys));
+        s=Environment.adapt(m.id(),s,versionOf);
+        return s.on()?null:s.reason();
     }
     static State state(Module m,Predicate<String> loaded){return state(m,loaded,EngineConfig.current());}
     static State state(Module m,Predicate<String> loaded,EngineConfig config){
@@ -97,8 +121,11 @@ public final class Modules{
         var choice=config.choice(m.id());
         String mode=choice.value(),how=choice.fromFile()?"config":"explicit";
         if(mode.equals("off"))return new State(false,how+" off");
-        boolean force=mode.equals("on");
-        State decision=force?new State(true,how+" on"):AutoRules.decide(m,loaded);
+        // renderer.backend: opengl refuses the Vulkan modules; vulkan switches on this stack's Vulkan terrain path.
+        State backend=BackendPlan.gate(m.id(),mode.equals("on"),loaded,config);
+        if(backend!=null&&!backend.on())return backend;
+        boolean force=mode.equals("on")||backend!=null;
+        State decision=backend!=null?backend:force?new State(true,how+" on"):AutoRules.decide(m,loaded);
         if(!decision.on())return decision;
         if(m.id().equals("farbudget")){
             if(Integer.getInteger("vesper.adaptiveTerrain",0)<=0)return new State(false,"requires distant terrain tuning");
@@ -127,6 +154,13 @@ public final class Modules{
         // terraincontract publishes the M16 path's meshes: same profile as vesperterrain.
         if(m.id().equals(TerrainBridge.ID)&&!profiles(loaded,config).effective().equals(Set.of(Environment.Profile.STANDALONE)))
             return new State(false,"requires standalone terrain");
+        // sodiumbridge reads Sodium's own meshes while Sodium draws, for vkterrain's test window.
+        if(m.id().equals(BackendPlan.BRIDGE)){
+            if(!loaded.test("sodium"))return new State(false,"requires Sodium");
+            if(!profiles(loaded,config).effective().equals(Set.of(Environment.Profile.SODIUM)))
+                return new State(false,"requires the sodium profile only");
+            if(!state(module(VkTerrain.ID).orElseThrow(),loaded,config).on())return new State(false,"requires vkterrain");
+        }
         // vkvisibilityprobe observes VulkanMod's own renderer: plain VulkanMod profile only, refused under Sodium.
         if(Environment.VULKANMOD_ONLY.contains(m.id())){
             State only=Environment.vulkanModOnly(m.id(),loaded,profiles(loaded,config));

@@ -1,0 +1,26 @@
+{
+ "configs": [
+  {
+   "name": "task-off",
+   "setup": "fps-boost",
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly",
+    "vesper.engine.taskbudget": "off"
+   },
+   "note": "shipped FPS Boost on Sodium (OpenGL)"
+  },
+  {
+   "name": "task-on",
+   "setup": "fps-boost",
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly",
+    "vesper.engine.taskbudget": "on"
+   },
+   "note": "shipped FPS Boost on Sodium (OpenGL)"
+  }
+ ]
+}

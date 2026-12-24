@@ -112,7 +112,8 @@ public final class TerrainContractHook {
 
     /** HEAD of ChunkRenderData.uploadIndexBuffer(layer, buffer, sectionPos): a translucent re-sort. */
     public static void beforeIndexUpload(Object renderData, class_11515 layer, class_9799.class_9800 buffer, long sectionPos) {
-        if (layer!=LAYERS[Layer.TRANSLUCENT.ordinal()]||!TerrainBridge.replayRunning()||!renderThread()) return;
+        // Wanted by the replay or by a mesh sink (vkterrain draws translucent sections with their latest sort).
+        if (layer!=LAYERS[Layer.TRANSLUCENT.ordinal()]||!TerrainBridge.resortsWanted()||!renderThread()) return;
         try {
             class_10896 buffers=((class_11517)renderData).method_72034(layer);
             if (buffers==null) return;

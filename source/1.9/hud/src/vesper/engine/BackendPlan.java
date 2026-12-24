@@ -1,0 +1,135 @@
+package vesper.engine;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import java.util.*;
+import java.util.function.Predicate;
+
+/**
+ * The provider matrix: for each render stack (Environment profile) and each renderer.backend request, who draws the
+ * game's frames, whether Vesper's Vulkan path can run next to it, and why not. One submitter owns the screen in every
+ * row, and it is never Vesper's Vulkan path: that path draws terrain into its own test window (see MISSING).
+ *
+ * renderer.backend (config/vesper-engine.properties, or -Dvesper.engine.renderer.backend):
+ *   auto    default, changes nothing: the module switches alone decide
+ *   opengl  Vesper's Vulkan modules stay off, even when forced on
+ *   vulkan  switches on the Vulkan terrain path of this row (a module set to off stays off). Refused rows, and any
+ *           failure later on, leave the screen with its own renderer; vesper-engine.json says why under "backend"
+ */
+final class BackendPlan{
+    private BackendPlan(){}
+    static final String KEY="renderer.backend", AUTO="auto", OPENGL="opengl", VULKAN="vulkan";
+    static final Set<String> VALUES=Collections.unmodifiableSet(new LinkedHashSet<>(List.of(AUTO,OPENGL,VULKAN)));
+    static final String BRIDGE=vesper.engine.bridge.SodiumBridge.ID, CONTRACT=vesper.engine.bridge.TerrainBridge.ID;
+    /** Modules that create Vulkan objects or feed them. terraincontract is neutral (it also runs without Vulkan). */
+    static final Set<String> VULKAN_MODULES=Set.of(VkDevice.ID,VkTerrain.ID,BRIDGE);
+
+    enum Provider{
+        STANDALONE_GL("standalone-gl"), STANDALONE_VULKAN("standalone-vulkan"), SODIUM("sodium"), SODIUM_VULKAN("sodium-vulkan"),
+        VULKANMOD("vulkanmod"), SODIUM_VULKANMOD("sodium+vulkanmod"), BRIDGE("bridge"), UNKNOWN("unknown");
+        final String id;
+        Provider(String id){this.id=id;}
+    }
+    enum Support{
+        /** Works as asked. */ SUPPORTED("supported"),
+        /** Runs next to the screen's renderer, in a separate window; not the game's frames. */ TEST_WINDOW("test-window"),
+        /** Not possible here; the screen keeps the submitter named in the row. */ REFUSED("refused");
+        final String id;
+        Support(String id){this.id=id;}
+    }
+    /** submitter: who draws the game's frames. modules: what this row switches on. */
+    record Row(Provider provider,Support support,String submitter,Set<String> modules,String reason){}
+
+    /** What Vesper's Vulkan path still lacks before it could present the game's own frames. */
+    static final List<String> MISSING=List.of(
+        "a Vulkan implementation of Minecraft's GpuDevice/CommandEncoder: every game texture, buffer and render pass is OpenGL",
+        "Vulkan versions of the game's shader pipelines (GLSL to SPIR-V, uniforms, samplers)",
+        "everything that is not terrain: entities, block entities, particles, sky, clouds, weather, hand, GUI, text",
+        "vanilla's lightmap, fog, chunk fade and animated atlas sprites (the test window approximates light, freezes sprites)",
+        "the main window without an OpenGL context, and a swapchain on it",
+        "a block atlas source other than OpenGL readback",
+        "mods that draw with OpenGL directly");
+
+    static String request(EngineConfig config){
+        String v=config.choice(KEY).value();
+        return VALUES.contains(v)?v:AUTO;
+    }
+
+    static Row row(String request,Environment.Profiles profiles,Predicate<String> loaded){
+        boolean vulkan=request.equals(VULKAN), opengl=request.equals(OPENGL);
+        if(profiles.failure()!=null)
+            return new Row(Provider.UNKNOWN,Support.REFUSED,"unknown",Set.of(),"environment detection failed ("+profiles.failure()+")");
+        switch(profiles.detected()){
+            case BOTH->{
+                return new Row(Provider.SODIUM_VULKANMOD,Support.REFUSED,"undefined",Set.of(),
+                        "Sodium and VulkanMod cannot run together: Sodium declares VulkanMod incompatible and both replace the same terrain methods");
+            }
+            case BRIDGE->{
+                return new Row(Provider.BRIDGE,Support.REFUSED,"undefined",Set.of(),"no working Sodium bridge for VulkanMod exists");
+            }
+            case VULKANMOD->{
+                return new Row(Provider.VULKANMOD,vulkan||opengl?Support.REFUSED:Support.SUPPORTED,"vulkanmod",Set.of(),
+                        opengl?"VulkanMod replaces the OpenGL device; remove it to use OpenGL"
+                        :vulkan?"VulkanMod already draws the game with Vulkan; Vesper's own Vulkan path needs the OpenGL renderer it reads from"
+                        :"VulkanMod draws the game");
+            }
+            default->{ /* below */ }
+        }
+        boolean sodium=profiles.detected()==Environment.Profile.SODIUM;
+        String screen=sodium?"sodium":"vanilla";
+        if(!vulkan)return new Row(sodium?Provider.SODIUM:Provider.STANDALONE_GL,Support.SUPPORTED,screen,Set.of(),screen+" draws the game with OpenGL");
+        Provider p=sodium?Provider.SODIUM_VULKAN:Provider.STANDALONE_VULKAN;
+        String why=null;
+        if(profiles.effective().size()>1)why=Environment.PROFILE_KEY+"="+profiles.override().id+" excludes it";
+        for(String id:List.of("iris","nvidium"))if(why==null&&loaded.test(id))why=id+" changes the terrain renderer this path reads from";
+        if(why!=null)return new Row(p,Support.REFUSED,screen,Set.of(),why);
+        return new Row(p,Support.TEST_WINDOW,screen,Set.of(VkTerrain.ID,sodium?BRIDGE:CONTRACT),
+                "Vulkan terrain from "+(sodium?"Sodium's":"vanilla's")+" meshes in a separate test window; "+screen+" keeps drawing the game with OpenGL");
+    }
+
+    /** What the setting decides for a module that is not set to off: on, off, or null (its own switch decides). */
+    static Modules.State gate(String module,boolean forced,Predicate<String> loaded,EngineConfig config){
+        String request=request(config);
+        if(request.equals(AUTO))return null;
+        if(request.equals(OPENGL))return VULKAN_MODULES.contains(module)?new Modules.State(false,KEY+"="+OPENGL):null;
+        if(forced||!VULKAN_MODULES.contains(module)&&!module.equals(CONTRACT)||module.equals(VkDevice.ID))return null;
+        Row row=row(request,Modules.profiles(loaded,config),loaded);
+        if(row.modules().contains(module))return new Modules.State(true,KEY+"="+VULKAN);
+        return module.equals(VkTerrain.ID)?new Modules.State(false,KEY+"="+VULKAN+" refused: "+row.reason()):null;
+    }
+
+    /**
+     * Root "backend" section of vesper-engine.json. modules: the report's modules section, whose vkterrain entry says
+     * whether Vulkan terrain was really drawn.
+     */
+    static JsonObject json(String request,Row row,JsonObject modules){
+        JsonObject o=new JsonObject();
+        o.addProperty("requested",request);
+        o.addProperty("provider",row.provider().id);
+        o.addProperty("support",row.support().id);
+        o.addProperty("reason",row.reason());
+        o.addProperty("screenSubmitter",row.submitter());
+        o.addProperty("vesperVulkanPresentsGameFrames",false);
+        JsonObject vk=modules!=null&&modules.has(VkTerrain.ID)?modules.getAsJsonObject(VkTerrain.ID):null;
+        boolean engaged=vk!=null&&"on".equals(vk.get("state").getAsString());
+        o.addProperty("vulkanTestWindow",engaged?"drawing terrain":"not drawing"+(vk==null?"":": "+vk.get("reason").getAsString()));
+        if(request.equals(VULKAN)&&!engaged)o.addProperty("fallback","the screen stays with "+row.submitter());
+        JsonArray missing=new JsonArray();
+        MISSING.forEach(missing::add);
+        o.add("missingForGameFrames",missing);
+        return o;
+    }
+    static void report(JsonObject root){
+        try{
+            EngineConfig config=EngineConfig.current();
+            String request=request(config);
+            Environment.Profiles profiles=Modules.ENVIRONMENT.profiles;
+            Predicate<String> loaded=Modules.ENVIRONMENT.versions::containsKey;
+            root.add("backend",json(request,row(request,profiles,loaded),root.getAsJsonObject("modules")));
+        }catch(RuntimeException|LinkageError e){
+            JsonObject failed=new JsonObject();
+            failed.addProperty("failure","backend report failed: "+e);
+            root.add("backend",failed);
+        }
+    }
+}

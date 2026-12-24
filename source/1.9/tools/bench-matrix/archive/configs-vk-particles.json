@@ -1,0 +1,29 @@
+{
+ "configs": [
+  {
+   "name": "fpsboost",
+   "setup": "fps-boost",
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.scene": "particles"
+   },
+   "note": "shipped FPS Boost on Sodium (OpenGL)"
+  },
+  {
+   "name": "vulkan-plus",
+   "setup_file": "lineups/vulkan-preset.json",
+   "exclude": [
+    "AANobbMI",
+    "EIa1eiMm",
+    "PtjYWJkn"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.scene": "particles"
+   },
+   "note": "FPS Boost without Sodium, Sodium Extra, SSPB, plus VulkanMod"
+  }
+ ]
+}

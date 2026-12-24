@@ -105,7 +105,8 @@ final class BenchmarkAdvisor {
         return changes==1;
     }
     static List<String> recommend(List<Row> rows){
-        var setups=groups(rows).stream().filter(g->eligible(g.setup)).toList();
+        // Backend-trial runs report their own, stricter verdict (BackendTrial); keep them out of these pairings.
+        var setups=groups(rows).stream().filter(g->eligible(g.setup)&&!g.setup.label.startsWith("backend-trial-")).toList();
         var lines=new ArrayList<String>();
         int needed=6;
         for(int i=0;i<setups.size();i++){

@@ -20,13 +20,14 @@ public final class EngineConfig{
     private static final int MAX_REPORTED=32;
     private static final Set<String> VALUES=Set.of("on","off","auto");
     /**
-     * Settings that are not module switches: key -> allowed values. Honoured only while the environment module is on
-     * (see Environment); "auto" means detected. Always known to the parser, so a file using them never reports them as
+     * Settings that are not module switches: key -> allowed values. The environment ones are honoured only while the
+     * environment module is on (see Environment; "auto" means detected); renderer.backend always (BackendPlan). Always known to the parser, so a file using them never reports them as
      * unknown, whichever module list it was parsed against.
      */
     static final Map<String,Set<String>> SETTINGS=Map.of(
             Environment.PROFILE_KEY,Environment.PROFILE_VALUES,
-            Environment.FPSBOOST_KEY,Environment.FPSBOOST_VALUES);
+            Environment.FPSBOOST_KEY,Environment.FPSBOOST_VALUES,
+            BackendPlan.KEY,BackendPlan.VALUES);
     private static volatile EngineConfig current=new EngineConfig(null,"defaults",Map.of(),List.of(),null,List.of());
 
     final Path path;
@@ -118,6 +119,7 @@ public final class EngineConfig{
             if(eq<0){ignored.add("line "+n+": no '=' ("+shorten(line)+")");continue;}
             String key=line.substring(0,eq).strip().toLowerCase(Locale.ROOT);
             String value=line.substring(eq+1).strip().toLowerCase(Locale.ROOT);
+            if(key.startsWith("video."))continue; // choices kept by settings.VideoStore, not engine switches
             if(!keys.contains(key)){ignored.add("line "+n+": unknown key "+shorten(key));continue;}
             Set<String> allowed=SETTINGS.getOrDefault(key,VALUES);
             if(!allowed.contains(value)){
@@ -146,6 +148,9 @@ public final class EngineConfig{
         out.append("# Environment overrides, used only while environment=on. A profile override can switch hooks off, never on.\n");
         out.append("# ").append(Environment.PROFILE_KEY).append("=").append(String.join("|",Environment.PROFILE_VALUES)).append("\n");
         out.append("# ").append(Environment.FPSBOOST_KEY).append("=").append(String.join("|",Environment.FPSBOOST_VALUES.stream().sorted().toList())).append("\n");
+        out.append("# Test only: opengl keeps every Vesper Vulkan module off, vulkan opens the Vulkan terrain test window where supported.\n");
+        out.append("# The game's own frames keep their renderer either way.\n");
+        out.append("# ").append(BackendPlan.KEY).append("=").append(String.join("|",BackendPlan.VALUES)).append("\n");
         return out.toString();
     }
 

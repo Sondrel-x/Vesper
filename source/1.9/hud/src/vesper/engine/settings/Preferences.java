@@ -21,11 +21,17 @@ final class Preferences {
         return new ArrayList<>(text.lines().toList());
     }
 
-    private static String value(String raw,String key){
+    /** Any value of this key, lower case; null when the line is about something else. */
+    private static String any(String raw,String key){
         int i=raw.indexOf('=');
         if(i<0)i=raw.indexOf(':');
         if(i<0||!raw.substring(0,i).strip().equalsIgnoreCase(key))return null;
-        String v=raw.substring(i+1).strip().toLowerCase(Locale.ROOT);
+        return raw.substring(i+1).strip().toLowerCase(Locale.ROOT);
+    }
+
+    private static String value(String raw,String key){
+        String v=any(raw,key);
+        if(v==null)return null;
         return switch(v){case "on","off","auto" -> v; default -> null;};
     }
 
@@ -37,17 +43,40 @@ final class Preferences {
         return "auto";
     }
 
+    /** Last value of a key that is not a module switch, or null. */
+    String raw(String key){
+        for(int i=lines.size()-1;i>=0;i--){
+            String v=any(lines.get(i),key);
+            if(v!=null)return v;
+        }
+        return null;
+    }
+
     void cycle(String key) throws IOException {
-        List<String> fresh=read();
-        if(!fresh.equals(lines))throw new IOException("Config changed, reopen settings");
+        List<String> fresh=fresh();
         String next=switch(get(key)){case "auto" -> "on"; case "on" -> "off"; default -> "auto";};
         fresh.removeIf(line->value(line,key)!=null);
         fresh.add(key+"="+next);
-        Path tmp=Files.createTempFile(path.getParent(),"video-", ".tmp");
-        try{
-            Files.write(tmp,fresh,ISO_8859_1);
-            Files.move(tmp,path,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);
-            lines=fresh;
-        }finally{Files.deleteIfExists(tmp);}
+        save(fresh);
+    }
+
+    /** Sets several keys in one write; no write when every value is already there. */
+    void put(Map<String,String> values) throws IOException {
+        if(values.entrySet().stream().allMatch(e->e.getValue().equals(raw(e.getKey()))))return;
+        List<String> fresh=fresh();
+        fresh.removeIf(line->values.keySet().stream().anyMatch(key->any(line,key)!=null));
+        values.forEach((key,value)->fresh.add(key+"="+value));
+        save(fresh);
+    }
+
+    private List<String> fresh() throws IOException {
+        List<String> fresh=read();
+        if(!fresh.equals(lines))throw new IOException("Config changed, reopen settings");
+        return fresh;
+    }
+
+    private void save(List<String> fresh) throws IOException {
+        VideoStore.replace(path,(String.join("\n",fresh)+"\n").getBytes(ISO_8859_1));
+        lines=fresh;
     }
 }

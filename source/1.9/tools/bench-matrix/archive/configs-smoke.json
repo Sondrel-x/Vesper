@@ -40,7 +40,7 @@
         "vesper.engine.vkprobe": "off",
         "vesper.engine.entityocclusion": "off"
       },
-      "setup_file": "configs-smoke.json"
+      "setup_file": "archive/configs-smoke.json"
     },
     {
       "name": "smoke-vanilla-on",
@@ -86,7 +86,7 @@
         "vkprobe",
         "entityocclusion"
       ],
-      "setup_file": "configs-smoke.json",
+      "setup_file": "archive/configs-smoke.json",
       "expect_positive": [
         "vesperterrain.vanillaDrawsReplaced",
         "vesperterrain.translucentDrawsReplaced",

@@ -28,11 +28,34 @@ public final class VideoScreen extends class_437 {
         prefs=loaded;
     }
 
-    private void button(int x,int y,int width,String text,Runnable action){
+    private void button(int x,int y,int width,String text,Runnable action){button(x,y,width,text,null,action);}
+    private void button(int x,int y,int width,String text,String note,Runnable action){
         class_4185 b=class_4185.method_46430(class_2561.method_43470(text),ignored->action.run())
                 .method_46434(x,y,width,20).method_46431();
         b.field_22763=action!=null;
+        note(b,note);
         method_37063(b);
+    }
+    private static void note(class_339 widget,String note){
+        if(note!=null)widget.method_47400(class_7919.method_47407(class_2561.method_43470(note)));
+    }
+
+    private static class_7172<?> option(class_315 o,VideoOption option){
+        return switch(option){
+            case RENDER_DISTANCE -> o.method_42503();
+            case SIMULATION_DISTANCE -> o.method_42510();
+            case BRIGHTNESS -> o.method_42473();
+            case MAX_FPS -> o.method_42524();
+            case VSYNC -> o.method_42433();
+            case CLOUDS -> o.method_42528();
+            case SMOOTH_LIGHTING -> o.method_41792();
+            case ENTITY_SHADOWS -> o.method_42435();
+            case BIOME_BLEND -> o.method_41805();
+            case ENTITY_DISTANCE -> o.method_42517();
+            case PARTICLES -> o.method_42475();
+            case INACTIVITY_LIMIT -> o.method_61970();
+            case CHUNK_UPDATES -> o.method_41798();
+        };
     }
 
     @Override protected void method_25426(){
@@ -54,7 +77,11 @@ public final class VideoScreen extends class_437 {
                 String key=index==0?"engine":Modules.ALL.get(index-1).id();
                 String override=System.getProperty(key.equals("engine")?"vesper.engine":"vesper.engine."+key);
                 String v=override!=null?"JVM "+override:prefs==null?"unavailable":prefs.get(key);
-                button(right,y+22*row,196,key+"   "+v,override!=null||error?null:()->{
+                // The saved value is kept, so it applies again on a backend that supports the module.
+                String refused=index==0||override!=null?null:Modules.refusal(Modules.ALL.get(index-1));
+                String note=index==0?"Turns every Vesper engine module on or off."
+                        :Modules.ALL.get(index-1).name()+(refused==null?"":"\nNot available here: "+refused);
+                button(right,y+22*row,196,key+"   "+(refused==null?v:"unavailable"),note,override!=null||error||refused!=null?null:()->{
                     try{prefs.cycle(key);}catch(IOException|RuntimeException e){error=true;VideoStats.failures++;}
                     method_41843();
                 });
@@ -63,15 +90,21 @@ public final class VideoScreen extends class_437 {
             button(right+100,y+110,96,"Next",(page+1)*5>=count?null:()->{page++;method_41843();});
             button(right,y+132,196,error?"Config error - reopen":"Saved on change - restart required",null);
         }else{
-            class_7172<?>[] options=switch(tab){
-                case 0 -> new class_7172<?>[]{o.method_42503(),o.method_42510(),o.method_42473(),o.method_42524(),o.method_42433()};
-                case 1 -> new class_7172<?>[]{o.method_42528(),o.method_41792(),o.method_42435(),o.method_41805()};
-                case 2 -> new class_7172<?>[]{o.method_42517(),o.method_42475(),o.method_61970()};
-                default -> new class_7172<?>[]{o.method_41798()};
-            };
-            for(int i=0;i<options.length;i++)method_37063(options[i].method_18520(o,right,y+i*22,196));
+            VideoBackend backend=VideoBackend.detect(FabricLoader.getInstance()::isModLoaded,false);
+            int row=0;
+            for(VideoOption option:VideoOption.onTab(tab)){
+                int top=y+22*row++;
+                var support=option.on(backend);
+                if(!support.editable()){
+                    button(right,top,196,option.label+": see "+backend.label,support.note(),null);
+                    continue;
+                }
+                class_339 widget=option(o,option).method_18520(o,right,top,196);
+                note(widget,support.note());
+                method_37063(widget);
+            }
             if(tab==3){
-                button(right,y+22,196,"Renderer: change in launcher",null);
+                button(right,y+22,196,"Renderer: "+backend.label,"Change the renderer in the Vesper launcher.",null);
                 button(right,y+44,196,"Low latency: change in launcher",null);
             }
             button(right,y+132,196,original instanceof class_446?"More video settings":"VulkanMod settings",

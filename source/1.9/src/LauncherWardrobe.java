@@ -15,7 +15,21 @@ import javax.swing.event.DocumentListener;
  * slots. Recolouring and the 3D preview live in game (Right Shift → Wardrobe).
  */
 final class LauncherWardrobe {
-    private record Item(String id,String name,String slotName,String collection,String slot){}
+    record Item(String id,String name,String slotName,String collection,String slot,List<String> legacy){}
+
+    /** The pieces this account may wear; owner-locked capes are left out for everyone else. */
+    static List<Item> items(String account)throws IOException{
+        var items=new ArrayList<Item>();
+        try(var input=LauncherWardrobe.class.getResourceAsStream("/wardrobe.tsv");
+            var reader=new BufferedReader(new InputStreamReader(input,StandardCharsets.UTF_8))){
+            for(String line:reader.lines().toList()){
+                var p=line.split("\t",-1);
+                if(p.length<6||!CapeAccess.allows(p[0],account))continue;
+                items.add(new Item(p[0],p[1],p[2],p[3],p[5],p.length<7||p[6].isBlank()?List.of():List.of(p[6].split(","))));
+            }
+        }
+        return items;
+    }
 
     static JPanel page(Vesper app,Engine.Profile profile)throws Exception{
         var body=app.studio.sheet();
@@ -25,17 +39,7 @@ final class LauncherWardrobe {
         }
         Path file=profile.game().resolve("config/vesper-cosmetics.properties");
         String account=app.accounts.profile().getProperty("uuid","");
-        var items=new ArrayList<Item>();
-        try(var input=LauncherWardrobe.class.getResourceAsStream("/wardrobe.tsv");
-            var reader=new BufferedReader(new InputStreamReader(input,StandardCharsets.UTF_8))){
-            for(String line:reader.lines().toList()){
-                var p=line.split("\t",-1);
-                if(p.length<6||!CapeAccess.allows(p[0],account))continue;
-                items.add(new Item(p[0],p[1],p[2],p[3],p[5]));
-            }
-        }
-        var bySlot=new HashMap<String,String>();
-        for(var it:items)bySlot.put(it.id(),it.slot());
+        var items=items(account);
 
         // ---- filters: All, Equipped, Favourites, then slots, then collections
         var filters=new DefaultListModel<String>();
@@ -57,7 +61,7 @@ final class LauncherWardrobe {
         Runnable[] refresh=new Runnable[1];
         refresh[0]=()->{
             var live=read(file);
-            var equipped=equipped(live,bySlot);
+            var equipped=equipped(live,items);
             var favourites=new HashSet<>(Arrays.asList(live.getProperty("favourites","").split(",")));
             String f=list.getSelectedValue()==null?"All":list.getSelectedValue();
             String q=search.getText().strip().toLowerCase(Locale.ROOT);
@@ -74,7 +78,7 @@ final class LauncherWardrobe {
                     +(it.collection().isEmpty()?"":" · "+esc(it.collection()))+"</span></html>";
                 var card=Vesper.action(text,()->{
                     if(!app.editable(profile))return;
-                    toggle(file,it,bySlot);
+                    toggle(file,it,items);
                     refresh[0].run();
                 },app);
                 card.setHorizontalAlignment(SwingConstants.LEFT);
@@ -147,10 +151,14 @@ final class LauncherWardrobe {
     private static void save(Path file,Properties p)throws IOException{Files.createDirectories(file.getParent());Engine.save(file,p);}
 
     /** Equipped item id -> its full token (with any in-game customisation). */
-    private static Map<String,String> equipped(Properties p,Map<String,String> bySlot){
+    static Map<String,String> equipped(Properties p,List<Item> items){
         var out=new LinkedHashMap<String,String>();
-        if(!p.containsKey("look")){   // a 2.1 install: start from the old outfit's catalog ids
-            for(String id:p.getProperty("style","").split(","))if(bySlot.containsKey(id))out.put(id,id);
+        if(!p.containsKey("look")){   // a 2.1 install: the old outfit, with 2.1 ids mapped like the game's Look.legacy
+            var worn=new HashSet<String>();
+            for(String id:p.getProperty("style","").split(",")){
+                var hit=items.stream().filter(i->i.id().equals(id)).findFirst().or(()->items.stream().filter(i->i.legacy().contains(id)).findFirst());
+                if(hit.isPresent()&&worn.add(hit.get().slot()))out.put(hit.get().id(),hit.get().id());
+            }
             return out;
         }
         for(String token:p.getProperty("look","").split(",")){
@@ -161,10 +169,11 @@ final class LauncherWardrobe {
     }
 
     /** Wear or take off one piece: one piece per slot, other slots keep their tokens untouched. */
-    private static void toggle(Path file,Item item,Map<String,String> bySlot)throws IOException{
+    static void toggle(Path file,Item item,List<Item> items)throws IOException{
+        var bySlot=new HashMap<String,String>();for(var it:items)bySlot.put(it.id(),it.slot());
         var live=read(file);
         live.remove("customPixels");
-        var tokens=equipped(live,bySlot);
+        var tokens=equipped(live,items);
         boolean remove=tokens.containsKey(item.id());
         tokens.keySet().removeIf(id->item.slot().equals(bySlot.get(id)));
         if(!remove)tokens.put(item.id(),item.id());

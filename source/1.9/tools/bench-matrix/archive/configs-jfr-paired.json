@@ -1,0 +1,233 @@
+{
+  "rounds": 2,
+  "configs": [
+    {
+      "name": "sodium-off",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "mod_jars": [
+        "../../build/vesper-engine.jar"
+      ],
+      "props": {
+        "vesper.render": "off",
+        "vesper.render.startup": "on",
+        "vesper.bench.path": "fly",
+        "vesper.engine.regionscan": "off",
+        "vesper.engine.cullreuse": "off",
+        "vesper.engine.taskbudget": "off",
+        "vesper.engine.lightscan": "off",
+        "vesper.engine.lightbudget": "off",
+        "vesper.engine.farbudget": "off",
+        "vesper.engine.entityvis": "off",
+        "vesper.engine.renderstack": "off",
+        "vesper.engine.frameclock": "off",
+        "vesper.engine.uploadbudget": "off",
+        "vesper.engine.latencyprobe": "off",
+        "vesper.engine.entityglow": "off",
+        "vesper.engine.environment": "off"
+      },
+      "expect_on": [],
+      "setup_file": "lineups/sodium-only.json",
+      "runner_args": [
+        "--jfr"
+      ]
+    },
+    {
+      "name": "sodium-on",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "mod_jars": [
+        "../../build/vesper-engine.jar"
+      ],
+      "props": {
+        "vesper.render": "off",
+        "vesper.render.startup": "on",
+        "vesper.bench.path": "fly",
+        "vesper.engine.regionscan": "on",
+        "vesper.engine.cullreuse": "on",
+        "vesper.engine.taskbudget": "on",
+        "vesper.engine.lightscan": "on",
+        "vesper.engine.lightbudget": "on",
+        "vesper.engine.farbudget": "on",
+        "vesper.engine.entityvis": "on",
+        "vesper.engine.renderstack": "on",
+        "vesper.engine.frameclock": "on",
+        "vesper.engine.uploadbudget": "on",
+        "vesper.engine.latencyprobe": "on",
+        "vesper.engine.entityglow": "on",
+        "vesper.engine.environment": "on"
+      },
+      "expect_on": [
+        "regionscan",
+        "cullreuse",
+        "taskbudget",
+        "lightscan",
+        "renderstack",
+        "frameclock",
+        "entityglow",
+        "latencyprobe",
+        "environment",
+        "uploadbudget"
+      ],
+      "setup_file": "lineups/sodium-only.json",
+      "runner_args": [
+        "--jfr"
+      ],
+      "allow_off": {
+        "lightbudget": "requires ScalableLux",
+        "farbudget": "requires distant terrain tuning",
+        "entityvis": ""
+      }
+    },
+    {
+      "name": "fpsboost-off",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "mod_jars": [
+        "../../build/vesper-engine.jar"
+      ],
+      "props": {
+        "vesper.render": "off",
+        "vesper.render.startup": "on",
+        "vesper.bench.path": "fly",
+        "vesper.engine.regionscan": "off",
+        "vesper.engine.cullreuse": "off",
+        "vesper.engine.taskbudget": "off",
+        "vesper.engine.lightscan": "off",
+        "vesper.engine.lightbudget": "off",
+        "vesper.engine.farbudget": "off",
+        "vesper.engine.entityvis": "off",
+        "vesper.engine.renderstack": "off",
+        "vesper.engine.frameclock": "off",
+        "vesper.engine.uploadbudget": "off",
+        "vesper.engine.latencyprobe": "off",
+        "vesper.engine.entityglow": "off",
+        "vesper.engine.environment": "off"
+      },
+      "expect_on": [],
+      "setup_file": "lineups/fps-boost-preset.json",
+      "runner_args": [
+        "--jfr"
+      ]
+    },
+    {
+      "name": "fpsboost-on",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "mod_jars": [
+        "../../build/vesper-engine.jar"
+      ],
+      "props": {
+        "vesper.render": "off",
+        "vesper.render.startup": "on",
+        "vesper.bench.path": "fly",
+        "vesper.engine.regionscan": "on",
+        "vesper.engine.cullreuse": "on",
+        "vesper.engine.taskbudget": "on",
+        "vesper.engine.lightscan": "on",
+        "vesper.engine.lightbudget": "on",
+        "vesper.engine.farbudget": "on",
+        "vesper.engine.entityvis": "on",
+        "vesper.engine.renderstack": "on",
+        "vesper.engine.frameclock": "on",
+        "vesper.engine.uploadbudget": "on",
+        "vesper.engine.latencyprobe": "on",
+        "vesper.engine.entityglow": "on",
+        "vesper.engine.environment": "on"
+      },
+      "expect_on": [
+        "regionscan",
+        "cullreuse",
+        "taskbudget",
+        "lightbudget",
+        "renderstack",
+        "frameclock",
+        "entityglow",
+        "latencyprobe",
+        "environment",
+        "uploadbudget"
+      ],
+      "setup_file": "lineups/fps-boost-preset.json",
+      "runner_args": [
+        "--jfr"
+      ],
+      "allow_off": {
+        "farbudget": "requires distant terrain tuning",
+        "lightscan": "",
+        "entityvis": ""
+      }
+    },
+    {
+      "name": "vulkan-off",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "mod_jars": [
+        "../../build/vesper-engine.jar"
+      ],
+      "props": {
+        "vesper.render": "off",
+        "vesper.render.startup": "on",
+        "vesper.bench.path": "fly",
+        "vesper.engine.regionscan": "off",
+        "vesper.engine.cullreuse": "off",
+        "vesper.engine.taskbudget": "off",
+        "vesper.engine.lightscan": "off",
+        "vesper.engine.lightbudget": "off",
+        "vesper.engine.farbudget": "off",
+        "vesper.engine.entityvis": "off",
+        "vesper.engine.renderstack": "off",
+        "vesper.engine.frameclock": "off",
+        "vesper.engine.uploadbudget": "off",
+        "vesper.engine.latencyprobe": "off",
+        "vesper.engine.entityglow": "off",
+        "vesper.engine.environment": "off"
+      },
+      "expect_on": [],
+      "setup_file": "lineups/vulkan-preset.json",
+      "runner_args": [
+        "--jfr"
+      ]
+    },
+    {
+      "name": "vulkan-on",
+      "hud": "../../build/vesper-hud-noengine.jar",
+      "mod_jars": [
+        "../../build/vesper-engine.jar"
+      ],
+      "props": {
+        "vesper.render": "off",
+        "vesper.render.startup": "on",
+        "vesper.bench.path": "fly",
+        "vesper.engine.regionscan": "on",
+        "vesper.engine.cullreuse": "on",
+        "vesper.engine.taskbudget": "on",
+        "vesper.engine.lightscan": "on",
+        "vesper.engine.lightbudget": "on",
+        "vesper.engine.farbudget": "on",
+        "vesper.engine.entityvis": "on",
+        "vesper.engine.renderstack": "on",
+        "vesper.engine.frameclock": "on",
+        "vesper.engine.uploadbudget": "on",
+        "vesper.engine.latencyprobe": "on",
+        "vesper.engine.entityglow": "on",
+        "vesper.engine.environment": "on"
+      },
+      "expect_on": [
+        "taskbudget",
+        "frameclock",
+        "latencyprobe",
+        "environment"
+      ],
+      "setup_file": "lineups/vulkan-preset.json",
+      "runner_args": [
+        "--jfr"
+      ],
+      "allow_off": {
+        "regionscan": "requires Sodium",
+        "cullreuse": "requires Sodium",
+        "renderstack": "requires Sodium",
+        "farbudget": "requires distant terrain tuning",
+        "lightbudget": "",
+        "lightscan": "",
+        "entityvis": "",
+        "entityglow": "",
+        "uploadbudget": "requires Sodium"
+      }
+    }
+  ]
+}

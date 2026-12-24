@@ -18,7 +18,7 @@ import java.util.List;
  *
  * Runs only in the plain VulkanMod profile (Environment.vulkanModOnly): Sodium and VulkanMod together cannot load,
  * and a bridge is a later step. Per frame (MinecraftClient.render HEAD to the next HEAD, render thread only) it records
- * the summed update time, the number of update calls, and the section counts left by the last update in the frame:
+ * the summed sampled time, all update calls, and section counts from the last sampled update in the frame:
  *   sectionsVisited = SectionGraph.sectionQueue.size() (BFS queue, every section the traversal enqueued),
  *   sectionsVisible = SectionGraph.nonEmptyChunks (non-empty sections queued for drawing).
  * Those two field names come from VulkanMod's LGPL source and are not confirmed against the 0.6.8 jar; the startup
@@ -34,7 +34,7 @@ public final class VkVisibilityProbe {
     static final String VISIBLE_FIELD="nonEmptyChunks", QUEUE_FIELD="sectionQueue";
     /** Counts go into the nanosecond histogram shifted left by this, so its 12.5% buckets also cover small counts. */
     static final int COUNT_SHIFT=10;
-    static final VkVisibilityProbe LIVE=new VkVisibilityProbe();
+    static final VkVisibilityProbe LIVE=new VkVisibilityProbe(Integer.getInteger("vesper.engine.vkvisibilityprobe.sampleEvery",16));
 
     // ---- Startup scan of SectionGraph (written once from the mixin plugin, before any frame). ----
     volatile String hookTarget=TARGET;
@@ -59,7 +59,12 @@ public final class VkVisibilityProbe {
     private MethodHandle visibleGetter, queueGetter, queueSize;
     volatile String visibleSource="not resolved", visitedSource="not resolved";
 
-    VkVisibilityProbe() {}
+    /** One update in sampleEvery is timed and read (1 = all); the others only count, without a clock read. */
+    private final int sampleEvery;
+    private int remaining;
+    private boolean sampling, sampledFrame;
+
+    VkVisibilityProbe(int interval) { sampleEvery=interval>0?interval:16; }
 
     // ---- Startup scan results (VkVisibilityTarget). ----
 
@@ -92,16 +97,16 @@ public final class VkVisibilityProbe {
     }
     public static void updateStart() {
         var p=LIVE;
-        if(p.failure==null)try { p.start(System.nanoTime(),Thread.currentThread()); } catch(RuntimeException|LinkageError e) { p.fail(e); }
+        if(p.failure==null)try { p.start(p.remaining==0&&p.depth==0?System.nanoTime():0,Thread.currentThread()); } catch(RuntimeException|LinkageError e) { p.fail(e); }
     }
     public static void updateEnd(Object graph) {
         var p=LIVE;
-        if(p.failure==null)try { p.end(System.nanoTime(),Thread.currentThread(),graph); } catch(RuntimeException|LinkageError e) { p.fail(e); }
+        if(p.failure==null)try { p.end(p.sampling&&p.depth==1?System.nanoTime():0,Thread.currentThread(),graph); } catch(RuntimeException|LinkageError e) { p.fail(e); }
     }
 
     /** RETURN of the outermost update: time first (field reads are not part of updateMs), then the two counts. */
     void end(long now,Thread thread,Object graph) {
-        if(thread!=owner||depth!=1) { end(now,thread,-1,-1); return; }
+        if(thread!=owner||depth!=1||!sampling) { end(now,thread,-1,-1); return; }
         resolve(graph);
         end(now,thread,readVisited(graph),readVisible(graph));
     }
@@ -123,13 +128,14 @@ public final class VkVisibilityProbe {
         if(!owned(thread))return;
         if(frameStart!=0&&now>=frameStart) {
             updatesPerFrame[Math.min(frameUpdates,4)]++;
-            frameUpdateNsHist.record(frameUpdateNs);
+            if(sampledFrame||sampleEvery==1)frameUpdateNsHist.record(frameUpdateNs);
             if(frameVisited>=0)visited.record((long)frameVisited<<COUNT_SHIFT);
             if(frameVisible>=0)visible.record((long)frameVisible<<COUNT_SHIFT);
             frames++;
         }
         // An update still open at a frame boundary lost its RETURN (VulkanMod threw): drop it.
         depth=0;
+        sampledFrame=false;
         frameUpdates=0;
         frameUpdateNs=0;
         frameVisited=-1;
@@ -140,17 +146,21 @@ public final class VkVisibilityProbe {
     void start(long now,Thread thread) {
         if(!owned(thread)) { offThreadCalls++; return; }
         if(depth++>0) { reentrantCalls++; return; }
-        updateStart=now;
+        sampling=remaining==0;
+        if(sampling)updateStart=now;
     }
 
     /** visitedCount / visibleCount: -1 when the field is unavailable. */
     void end(long now,Thread thread,int visitedCount,int visibleCount) {
         if(thread!=owner||depth==0)return;
         if(--depth>0)return;
-        long spent=Math.max(0,now-updateStart);
         updates++;
-        updateNs.record(spent);
         frameUpdates++;
+        if(!sampling) { remaining--; return; }
+        remaining=sampleEvery-1;
+        sampledFrame=true;
+        long spent=Math.max(0,now-updateStart);
+        updateNs.record(spent);
         frameUpdateNs+=spent;
         if(visitedCount>=0)frameVisited=visitedCount;
         if(visibleCount>=0)frameVisible=visibleCount;
@@ -246,8 +256,10 @@ public final class VkVisibilityProbe {
         e.add("targetFields",array(targetFields));
         e.addProperty("frames",frames);
         e.addProperty("updates",updates);
+        e.addProperty("sampleEvery",sampleEvery);
+        e.addProperty("sampledUpdates",updateNs.count());
         e.add("updateMs",updateNs.json(false));
-        e.add("updateMsPerFrame",frameUpdateNsHist.json(true));
+        e.add(sampleEvery==1?"updateMsPerFrame":"sampledUpdateMsPerFrame",frameUpdateNsHist.json(true));
         JsonObject perFrame=new JsonObject();
         for(int i=0;i<updatesPerFrame.length;i++)perFrame.addProperty(i<4?String.valueOf(i):"4+",updatesPerFrame[i]);
         e.add("updatesPerFrame",perFrame);

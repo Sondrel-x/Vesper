@@ -15,8 +15,8 @@ import net.minecraft.class_7924;
 
 final class BenchWorld {
     private BenchWorld() {}
-    /** Must match BackendTrial.WORLD in the launcher. */
-    static final String TRIAL_WORLD = "vesper-backend-trial";
+    /** Must match BackendTrial.PREFIX in the launcher: one fresh world per trial. */
+    static final String TRIAL_WORLD = "vesper-backend-trial-[a-z0-9]{4,16}";
 
     /** Return false only when BenchJoin should continue with QuickPlay. */
     static boolean createIfMissing(class_310 mc, String name) {
@@ -28,7 +28,7 @@ final class BenchWorld {
             String cache = System.getenv("VESPER_DEV_CACHE");
             Path game = mc.field_1697.toPath().toRealPath();
             // The launcher's "Find the fastest setup" trial may create exactly one world, inside the profile it launched.
-            boolean trial = Boolean.getBoolean("vesper.bench.trial") && TRIAL_WORLD.equals(name);
+            boolean trial = Boolean.getBoolean("vesper.bench.trial") && name.matches(TRIAL_WORLD);
             if (!trial) {
                 Path root = (cache == null ? Path.of(System.getProperty("user.home"), ".cache", "vesper-dev")
                                            : Path.of(cache)).resolve("local-game").toRealPath();

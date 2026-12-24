@@ -12,7 +12,7 @@ import java.util.*;
  * and turning, which reads like physics at a fraction of the cost.
  */
 public final class Animation {
-    private record Track(String bone,float[] times,float[] values){}   // values: rx ry rz per key, degrees
+    private record Track(String bone,float[] times,float[] values,boolean loop){}  // values: rx ry rz per key, degrees
     private record Clip(float length,Track[] tracks){}
     private record Follow(String bone,int lag,float pitchForward,float pitchVertical,float yawTurn,float rollTurn,float limit){}
 
@@ -47,7 +47,11 @@ public final class Animation {
                     t[i]=k.get(0).getAsFloat();
                     for(int j=0;j<3;j++)v[i*3+j]=k.get(j+1).getAsFloat();
                 }
-                tracks.add(new Track(e.getKey(),t,v));
+                // Duplicate endpoints share a tangent across the loop seam, so the motion doesn't stop there.
+                int last=t.length-1;
+                boolean loop=last>=3&&t[0]==0&&t[last]==c.get("length").getAsFloat()
+                    &&Arrays.equals(v,0,3,v,last*3,last*3+3);
+                tracks.add(new Track(e.getKey(),t,v,loop));
             }
             clips[s]=new Clip(c.get("length").getAsFloat(),tracks.toArray(Track[]::new));
         }
@@ -113,7 +117,8 @@ public final class Animation {
             int k2=Math.min(n-1,k+1);
             float span=track.times[k2]-track.times[k];
             float u=span<=0?0:(t-track.times[k])/span;
-            int k0=Math.max(0,k-1),k3=Math.min(n-1,k2+1);
+            int k0=k>0?k-1:track.loop?n-2:0;
+            int k3=k2+1<n?k2+1:track.loop?1:n-1;
             rx=cr(track.values[k0*3],track.values[k*3],track.values[k2*3],track.values[k3*3],u);
             ry=cr(track.values[k0*3+1],track.values[k*3+1],track.values[k2*3+1],track.values[k3*3+1],u);
             rz=cr(track.values[k0*3+2],track.values[k*3+2],track.values[k2*3+2],track.values[k3*3+2],u);

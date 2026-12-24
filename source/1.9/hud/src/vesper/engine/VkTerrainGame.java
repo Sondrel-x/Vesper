@@ -1,0 +1,182 @@
+package vesper.engine;
+
+import com.mojang.blaze3d.textures.GpuTexture;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormatElement;
+import java.lang.reflect.Field;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import net.minecraft.class_1044;
+import net.minecraft.class_1059;
+import net.minecraft.class_10868;
+import net.minecraft.class_290;
+import net.minecraft.class_310;
+import net.minecraft.class_4604;
+import org.joml.Matrix4f;
+import org.lwjgl.opengl.GL11C;
+import org.lwjgl.opengl.GL12C;
+import org.lwjgl.opengl.GL15C;
+import org.lwjgl.opengl.GL21C;
+import vesper.engine.vulkan.TerrainFeed;
+
+/**
+ * vkterrain's game-side inputs (Minecraft 1.21.11, render thread only): the culling frustum's camera-relative clip
+ * matrix, the camera position, the terrain vertex format and the block atlas pixels. Kept apart from VkTerrain so the
+ * unit check never loads a Minecraft or GL class. Every failure here is reported by VkTerrain and stops the module.
+ */
+final class VkTerrainGame{
+    private VkTerrainGame(){}
+
+    // ---- camera ----
+    /** Frustum.positionProjectionMatrix (projection * view rotation; camera-relative positions to GL clip space). */
+    private static Field frustumMatrix;
+    private static boolean frustumFieldMissing;
+    private static float[] pendingClip;
+
+    /** WorldRenderer.updateCamera HEAD: this frame's culling frustum. */
+    static void frustum(Object frustum){
+        VkTerrain.cameraHooked=true;
+        if(frustumFieldMissing||!(frustum instanceof class_4604))return;
+        try{
+            if(frustumMatrix==null){
+                Field f=class_4604.class.getDeclaredField("field_40824");
+                f.setAccessible(true);
+                frustumMatrix=f;
+            }
+            Matrix4f m=(Matrix4f)frustumMatrix.get(frustum);
+            if(m==null)return;
+            float[] clip=new float[16];
+            m.get(clip);
+            pendingClip=clip;
+        }catch(ReflectiveOperationException|RuntimeException e){
+            frustumFieldMissing=true;
+            VkTerrain.cameraStatus="frustum matrix unavailable: "+e;
+        }
+    }
+
+    /** WorldRenderer.renderBlockLayers HEAD: the camera position the sections are drawn relative to. */
+    static void camera(double x,double y,double z){
+        float[] clip=pendingClip;
+        if(clip==null)return;
+        VkTerrain.FEED.camera(new TerrainFeed.Camera(clip,x,y,z));
+        VkTerrain.cameraStatus="ok";
+    }
+
+    // ---- vertex format ----
+    /**
+     * The game's terrain vertex layout with this stride and position offset: the 1.21.11 formats with position, color,
+     * uv0 and uv2 (POSITION_COLOR_TEXTURE_LIGHT and ..._NORMAL), whichever matches; null if none does.
+     */
+    static TerrainFeed.Layout layout(int stride,int position){
+        for(VertexFormat f:new VertexFormat[]{class_290.field_20888,class_290.field_1590}){
+            TerrainFeed.Layout l=layoutOf(f);
+            if(l!=null&&l.stride()==stride&&l.position()==position)return l;
+        }
+        return null;
+    }
+
+    static TerrainFeed.Layout layoutOf(VertexFormat f){
+        if(f==null)return null;
+        VertexFormatElement pos=VertexFormatElement.POSITION, color=VertexFormatElement.COLOR, uv0=VertexFormatElement.UV0,
+                uv2=VertexFormatElement.UV2;
+        if(!f.contains(pos)||!f.contains(color)||!f.contains(uv0)||!f.contains(uv2))return null;
+        if(pos.type()!=VertexFormatElement.Type.FLOAT||pos.count()!=3)return null;
+        if(color.type()!=VertexFormatElement.Type.UBYTE||color.count()!=4)return null;
+        if(uv0.type()!=VertexFormatElement.Type.FLOAT||uv0.count()!=2)return null;
+        if(uv2.type()!=VertexFormatElement.Type.SHORT||uv2.count()!=2)return null;
+        try{
+            return new TerrainFeed.Layout(f.getVertexSize(),f.getOffset(pos),f.getOffset(color),f.getOffset(uv0),f.getOffset(uv2));
+        }catch(IllegalArgumentException e){
+            return null;
+        }
+    }
+
+    // ---- block atlas ----
+    static final int CHECK_EVERY=32, MAX_LEVELS=16;
+    private static int atlasGlId=-1;
+    static void invalidateAtlas(){atlasGlId=-1;ticks=0;}
+    static boolean needsAtlas(int id){return id>0&&id!=atlasGlId;}
+    static void atlasRead(int id){atlasGlId=id;}
+
+    static int atlasBytes(long texels){
+        if(texels<=0||texels>(128L<<20)/4)throw new IllegalArgumentException("atlas exceeds 128 MiB readback budget");
+        return (int)(texels*4);
+    }
+    private static long ticks;
+
+    /**
+     * A recovered presenter has nothing: read the atlas again on the next check and rebuild the chunks, as F3+A does
+     * (WorldRenderer.reload; Sodium hooks the same method). swapBuffers HEAD, outside world rendering.
+     */
+    static void resupply(){
+        invalidateAtlas();
+        class_310 client=class_310.method_1551();
+        if(client!=null&&client.field_1687!=null&&client.field_1769!=null)client.field_1769.method_3279();
+    }
+
+    /**
+     * Every CHECK_EVERY frames: if the block atlas has a GL texture the scene has not seen, read its mip chain back
+     * (RGBA8) and hand it to the feed. GL state touched here (texture binding, pack buffer, pack pixel store) is
+     * restored exactly, so Blaze3D's cached state stays true.
+     */
+    static void atlas(TerrainFeed feed){
+        if(ticks++%CHECK_EVERY!=0)return;
+        class_310 client=class_310.method_1551();
+        if(client==null||client.method_1531()==null)return;
+        class_1044 texture=client.method_1531().method_4619(class_1059.field_5275);
+        if(texture==null)return;
+        GpuTexture gpu=texture.method_68004();
+        if(!(gpu instanceof class_10868 gl))return;
+        int id=gl.method_68427();
+        if(!needsAtlas(id))return;
+        int boundTexture=GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
+        int packBuffer=GL11C.glGetInteger(GL21C.GL_PIXEL_PACK_BUFFER_BINDING);
+        int alignment=GL11C.glGetInteger(GL11C.GL_PACK_ALIGNMENT), rowLength=GL11C.glGetInteger(GL11C.GL_PACK_ROW_LENGTH),
+                skipRows=GL11C.glGetInteger(GL11C.GL_PACK_SKIP_ROWS), skipPixels=GL11C.glGetInteger(GL11C.GL_PACK_SKIP_PIXELS);
+        int[] widths, heights;
+        ByteBuffer pixels;
+        try{
+            GL15C.glBindBuffer(GL21C.GL_PIXEL_PACK_BUFFER,0);
+            GL11C.glPixelStorei(GL11C.GL_PACK_ALIGNMENT,4);
+            GL11C.glPixelStorei(GL11C.GL_PACK_ROW_LENGTH,0);
+            GL11C.glPixelStorei(GL11C.GL_PACK_SKIP_ROWS,0);
+            GL11C.glPixelStorei(GL11C.GL_PACK_SKIP_PIXELS,0);
+            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D,id);
+            int maxLevel=Math.max(0,Math.min(MAX_LEVELS-1,GL11C.glGetTexParameteri(GL11C.GL_TEXTURE_2D,GL12C.GL_TEXTURE_MAX_LEVEL)));
+            int[] w=new int[maxLevel+1], h=new int[maxLevel+1];
+            int levels=0;
+            long texels=0;
+            for(int level=0;level<=maxLevel;level++){
+                int lw=GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D,level,GL11C.GL_TEXTURE_WIDTH);
+                int lh=GL11C.glGetTexLevelParameteri(GL11C.GL_TEXTURE_2D,level,GL11C.GL_TEXTURE_HEIGHT);
+                if(lw<=0||lh<=0)break;
+                w[level]=lw;
+                h[level]=lh;
+                texels+=(long)lw*lh;
+                atlasBytes(texels);
+                levels++;
+            }
+            if(levels==0){VkTerrain.atlasStatus="atlas texture "+id+" has no level 0";return;}
+            widths=java.util.Arrays.copyOf(w,levels);
+            heights=java.util.Arrays.copyOf(h,levels);
+            pixels=ByteBuffer.allocateDirect(atlasBytes(texels)).order(ByteOrder.nativeOrder());
+            long at=0;
+            for(int level=0;level<levels;level++){
+                pixels.position((int)(at*4));
+                GL11C.glGetTexImage(GL11C.GL_TEXTURE_2D,level,GL11C.GL_RGBA,GL11C.GL_UNSIGNED_BYTE,pixels);
+                at+=(long)widths[level]*heights[level];
+            }
+            pixels.position(0);
+        }finally{
+            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D,boundTexture);
+            GL15C.glBindBuffer(GL21C.GL_PIXEL_PACK_BUFFER,packBuffer);
+            GL11C.glPixelStorei(GL11C.GL_PACK_ALIGNMENT,alignment);
+            GL11C.glPixelStorei(GL11C.GL_PACK_ROW_LENGTH,rowLength);
+            GL11C.glPixelStorei(GL11C.GL_PACK_SKIP_ROWS,skipRows);
+            GL11C.glPixelStorei(GL11C.GL_PACK_SKIP_PIXELS,skipPixels);
+        }
+        feed.atlas(widths,heights,pixels);
+        atlasRead(id);
+        VkTerrain.atlasStatus="read "+widths[0]+"x"+heights[0]+" with "+widths.length+" level(s) from GL texture "+id;
+    }
+}

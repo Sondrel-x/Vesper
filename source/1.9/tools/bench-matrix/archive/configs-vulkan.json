@@ -1,0 +1,6 @@
+{"configs": [
+ {"name": "vanilla", "setup": "vanilla", "props": {"vesper.render": "off", "vesper.render.startup": "on"}, "note": "Fabric API + HUD, OpenGL"},
+ {"name": "vulkan", "setup_file": "lineups/vulkan-only.json", "props": {"vesper.render": "off", "vesper.render.startup": "on"}, "note": "Fabric API + VulkanMod 0.6.8 + HUD"},
+ {"name": "fpsboost", "setup": "fps-boost", "props": {"vesper.render": "off", "vesper.render.startup": "on"}, "note": "shipped FPS Boost on Sodium (OpenGL)"},
+ {"name": "vulkan-plus", "setup_file": "lineups/vulkan-preset.json", "exclude": ["AANobbMI", "EIa1eiMm", "PtjYWJkn"], "props": {"vesper.render": "off", "vesper.render.startup": "on"}, "note": "FPS Boost without Sodium, Sodium Extra, SSPB, plus VulkanMod"}
+]}

@@ -158,7 +158,8 @@ def main(check_only=False):
     slot_names = {s['id']: s['name'] for s in catalog['slots']}
     col_names = {c['id']: c['name'] for c in catalog['collections']}
     (ROOT / 'resources/wardrobe.tsv').write_text(''.join(
-        f"{i['id']}\t{i['name']}\t{slot_names[i['slot']]}\t{col_names.get(i.get('collection', ''), '')}\t{i.get('owner', '')}\t{i['slot']}\n"
+        f"{i['id']}\t{i['name']}\t{slot_names[i['slot']]}\t{col_names.get(i.get('collection', ''), '')}\t{i.get('owner', '')}\t{i['slot']}"
+        + (f"\t{','.join(i['legacy'])}" if i.get('legacy') else '') + '\n'  # 2.1 ids, so the launcher keeps an old outfit
         for i in catalog['items']))
     if not check_only:
         contact_sheets(catalog)

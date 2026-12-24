@@ -15,8 +15,7 @@ on average or 25% at the 95th percentile, or when someone used the PC with anoth
 """
 import argparse, csv, ctypes, ctypes.wintypes as wt, json, os, subprocess, time
 
-k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-psapi = ctypes.WinDLL("psapi", use_last_error=True)
+
 PROCESS_QUERY_LIMITED_INFORMATION, SYNCHRONIZE = 0x1000, 0x00100000
 
 class PMC(ctypes.Structure):
@@ -54,8 +53,8 @@ class Apps:
     sampler, the kernel (System/Idle) and the desktop compositor. Unlike "total busy minus game", this does not count the
     driver and kernel work that the game itself causes at high frame rates, so it measures only genuine background apps."""
     SKIP = {"system", "idle", "registry", "memory compression", "secure system", "dwm.exe"}
-    def __init__(self, game):
-        self.exclude = {0, 4, game, os.getpid()}; self.handles = {}; self.last = {}; self.next_scan = 0
+    def __init__(self, game, fixture_pid=None):
+        self.exclude = {0, 4, game, fixture_pid, os.getpid()}; self.handles = {}; self.last = {}; self.next_scan = 0
     def _name(self, h):
         buf = ctypes.create_unicode_buffer(260); n = wt.DWORD(260)
         return os.path.basename(buf.value).lower() if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)) else ""
@@ -84,7 +83,7 @@ class Apps:
 
 class LASTINPUT(ctypes.Structure):
     _fields_ = [("cbSize", wt.UINT), ("dwTime", wt.DWORD)]
-u32 = ctypes.WinDLL("user32", use_last_error=True)
+
 
 def system_times():
     i, k, u = wt.FILETIME(), wt.FILETIME(), wt.FILETIME()
@@ -140,10 +139,15 @@ def stats(values):
     return {"avg": round(sum(v) / len(v), 1), "p95": round(v[min(len(v) - 1, int(len(v) * 0.95))], 1), "max": round(v[-1], 1)}
 
 def main():
+    global k32, psapi, u32
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    psapi = ctypes.WinDLL("psapi", use_last_error=True)
+    u32 = ctypes.WinDLL("user32", use_last_error=True)
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True); ap.add_argument("--match", default="VesperLocalTest")
     ap.add_argument("--wait", type=int, default=180); ap.add_argument("--max", type=int, default=900)
     ap.add_argument("--skip", type=int, default=0, help="ignore the first N seconds after the game appears (loading)")
+    ap.add_argument("--fixture-pid", type=int)
     a = ap.parse_args()
     idle = gpu()[1]
     end = time.time() + a.wait; pid = None
@@ -156,7 +160,7 @@ def main():
         h = k32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, False, pid)
         t0 = time.time(); last_t, last_cpu = t0, cpu_times(h)
         last_sys, last_in = system_times(), last_input()
-        apps = Apps(pid); apps.seconds(); apps_t = time.time()
+        apps = Apps(pid, a.fixture_pid); apps.seconds(); apps_t = time.time()
         while alive(h) and time.time() - t0 < a.max:
             time.sleep(1)
             now, c = time.time(), cpu_times(h)

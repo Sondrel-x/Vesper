@@ -15,12 +15,69 @@ public final class EngineCheck{
                     var states=Map.of(video.id(),Modules.state(video,mods::contains));
                     var profiles=Modules.profiles(mods::contains,EngineConfig.current());
                     for(String hook:List.of("ReportMixin","VideoMixin","OptionsMixin"))
-                        check(plugin.applies(prefix+hook,states,profiles)==mode.equals("on"));
+                        check(plugin.applies(prefix+hook,states,profiles)==!mode.equals("off"));
                 }
             }
             // The live OptionsMixin gate requires Fabric. Test the disabled decision offline.
             check(!plugin.applies(prefix+"OptionsMixin",Map.of()));
         }finally{System.clearProperty(key);}
+        checkDefaultProfile(plugin,video,prefix);
+        // Settings screen: modules this backend cannot run are explained; the others stay switchable.
+        java.util.function.Function<String,Optional<String>> none=id->Optional.empty();
+        check(Modules.refusal(video,id->false,none)==null&&Modules.refusal(video,"vulkanmod"::equals,none)==null);
+        Module hiz=Modules.module(VesperHizCull.ID).orElseThrow(), stack=Modules.module("renderstack").orElseThrow();
+        check(Modules.refusal(hiz,id->false,none)==null);
+        check(Modules.refusal(hiz,"vulkanmod"::equals,none).equals("conflicts with vulkanmod"));
+        check(Modules.refusal(stack,id->false,none).equals("requires Sodium"));
+        check(Modules.refusal(stack,"sodium"::equals,id->Optional.of("0.9.0")).equals("unsupported Sodium 0.9.0"));
+        // Stored video choices share the file with the switches and are not reported as unknown keys.
+        var shared=EngineConfig.parse(null,List.of("video.backend=vulkanmod","video.ao=off","videosettings=on"),List.of(video.id()));
+        check(shared.ignored.isEmpty()&&shared.values.equals(Map.of(video.id(),"on")));
+    }
+    /**
+     * An ordinary profile: no JVM flags, only the config file the engine writes itself. The replacement menu's hooks are
+     * selected and choices follow a backend switch, from the first start on; "off" in the file still stops both.
+     */
+    private static void checkDefaultProfile(EngineMixinPlugin plugin,Module video,String prefix) throws java.io.IOException {
+        var game=java.nio.file.Files.createTempDirectory("vesper-default-profile");
+        try{
+            var config=game.resolve("config");
+            var file=config.resolve(EngineConfig.FILE);
+            var options=java.nio.file.Files.writeString(game.resolve("options.txt"),"ao:false\n");
+            check(System.getProperty("vesper.engine")==null&&System.getProperty("vesper.engine."+video.id())==null);
+            // Start 1 creates the file; start 2 reads it back after the switch to VulkanMod.
+            start(plugin,video,prefix,game,Set.of(),"created",true);
+            check(java.nio.file.Files.readString(file).contains("video.backend=standalone"));
+            var vulkan=java.nio.file.Files.writeString(config.resolve("vulkanmod_settings.json"),"{\"ambientOcclusion\":1}");
+            start(plugin,video,prefix,game,Set.of("vulkanmod"),"file",true);
+            check(JsonParser.parseString(java.nio.file.Files.readString(vulkan)).getAsJsonObject().get("ambientOcclusion").getAsInt()==0);
+            check(java.nio.file.Files.readString(file).contains("video.backend=vulkanmod"));
+            // Switched off by the person: no hooks, and no file is touched at the next switch.
+            String off=java.nio.file.Files.readString(file).replace(video.id()+"=auto",video.id()+"=off");
+            java.nio.file.Files.writeString(file,off);
+            java.nio.file.Files.writeString(options,"ao:true\n");
+            start(plugin,video,prefix,game,Set.of(),"file",false);
+            check(java.nio.file.Files.readString(file).equals(off)&&java.nio.file.Files.readString(options).equals("ao:true\n"));
+        }finally{
+            try(var walk=java.nio.file.Files.walk(game)){
+                for(var f:walk.sorted(Comparator.reverseOrder()).toList())java.nio.file.Files.deleteIfExists(f);
+            }
+        }
+    }
+    /** One game start as the plugin does it, with the profile folder and mod list given. */
+    private static void start(EngineMixinPlugin plugin,Module video,String prefix,java.nio.file.Path game,Set<String> mods,
+            String source,boolean on){
+        var config=EngineConfig.load(game.resolve("config").resolve(EngineConfig.FILE),Modules.ALL);
+        check(config.source.equals(source)&&config.ignored.isEmpty());
+        var states=Modules.snapshot(Modules.ALL,m->Modules.state(m,mods::contains,config));
+        var profiles=Modules.profiles(mods::contains,config);
+        for(String hook:List.of("ReportMixin","VideoMixin","OptionsMixin"))
+            check(plugin.applies(prefix+hook,states,profiles)==on);
+        for(Module m:Modules.ALL)check(states.get(m.id()).on()==(on&&m==video));
+        EngineMixinPlugin.startVideo(states,()->{
+            try{vesper.engine.settings.VideoStore.startup(game,game.resolve("config"),mods::contains);}
+            catch(java.io.IOException e){throw new java.io.UncheckedIOException(e);}
+        });
     }
     public static void main(String[] args) throws java.io.IOException {
         Module m=new Module("particles","Particles",Set.of("particle_core"),true,Optional.empty());
@@ -34,6 +91,7 @@ public final class EngineCheck{
             // Resolve every registered module against fake loaders in its own check, even if the
             // launching shell has enabled an experiment via JAVA_TOOL_OPTIONS.
             for(Module module:Modules.ALL)System.clearProperty(master+"."+module.id());
+            System.clearProperty(master+"."+BackendPlan.KEY);
             check(EngineConfig.current().path==null&&EngineConfig.current().error==null);
             var offlineVideo=EngineReport.json(Map.of("videosettings",new Modules.State(true,"on")))
                     .getAsJsonObject("modules").getAsJsonObject("videosettings");
@@ -64,10 +122,11 @@ public final class EngineCheck{
             check(EngineReport.json(Map.of()).equals(JsonParser.parseString("{\"modules\":{}}")));
 
             System.clearProperty(master);
-            // Integration build: every registered module is off by default, under "auto" and with no property set.
+            // With no property set only the video settings screen is on; every rendering and timing module is off.
             for(Module module:Modules.ALL){
-                check(!module.defaultOn());
-                check(!Modules.state(module,id->true).on()&&!Modules.state(module,id->false).on());
+                boolean video=module.id().equals("videosettings");
+                check(module.defaultOn()==video);
+                check(Modules.state(module,id->true).on()==video&&Modules.state(module,id->false).on()==video);
             }
             Module task=Modules.ALL.stream().filter(module->module.id().equals("taskbudget")).findFirst().orElseThrow();
             String taskMixin="vesper.engine.mixin.taskbudget.PacketApplyBatcherMixin";
@@ -152,11 +211,16 @@ public final class EngineCheck{
                     .getAsJsonObject("modules").getAsJsonObject(contract.id()).get("state").getAsString().equals("off"));
             vesper.engine.bridge.TerrainContractCheck.run();
             VkProbeCheck.run(plugin);
+            VkDeviceCheck.run(plugin);
+            VkTerrainCheck.run(plugin);
+            RecoveryCheck.run();
+            BackendCheck.run(plugin);
+            vesper.engine.bridge.SodiumBridgeCheck.run();
             EntityOcclusionCheck.run(plugin);
             check(Modules.ALL.stream().map(Module::id).toList().equals(List.of(
                     "videosettings","threadplan","regionscan","cullreuse","taskbudget","lightscan","lightbudget","farbudget",
                     "entityvis","renderstack","frameclock","uploadbudget","latencyprobe","entityglow","framepool","particlewrite","vkvisibilityprobe",
-                    "terrainbatch","vesperterrain","vesperhiz","terraincontract","vkprobe","environment","entityocclusion")));
+                    "terrainbatch","vesperterrain","vesperhiz","terraincontract","vkprobe","vkdevice","vkterrain","sodiumbridge","environment","entityocclusion")));
             // Last because a successful start installs a process-wide plan.
             checkNoC2meMixin();
             checkThreadPlan(plugin);

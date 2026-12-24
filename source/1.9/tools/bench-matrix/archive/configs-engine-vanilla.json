@@ -1,0 +1,31 @@
+{
+ "configs": [
+  {
+   "name": "vanilla-noengine",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly"
+   },
+   "setup": "vanilla",
+   "note": "build both jars with tools/build-engine.sh (branch claude/engine-standalone or later)"
+  },
+  {
+   "name": "vanilla-engine",
+   "hud": "../../build/vesper-hud-noengine.jar",
+   "mod_jars": [
+    "../../build/vesper-engine.jar"
+   ],
+   "props": {
+    "vesper.render": "off",
+    "vesper.render.startup": "on",
+    "vesper.bench.path": "fly",
+    "vesper.engine.taskbudget": "on",
+    "vesper.engine.lightbudget": "on"
+   },
+   "setup": "vanilla",
+   "note": "build both jars with tools/build-engine.sh (branch claude/engine-standalone or later)"
+  }
+ ]
+}

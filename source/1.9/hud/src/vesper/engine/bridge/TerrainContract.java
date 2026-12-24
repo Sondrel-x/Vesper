@@ -143,6 +143,12 @@ public final class TerrainContract {
             String current=active.get();
             return current!=null&&current.equals(id)&&active.compareAndSet(current,null);
         }
+        /** The holder `from` gives the screen to `to` in one step (never free in between). False = from is not the holder. */
+        public boolean handOver(String from, String to) {
+            Objects.requireNonNull(to);
+            String current=active.get();
+            return current!=null&&current.equals(from)&&active.compareAndSet(current,to);
+        }
         public String active() { return active.get(); }
         public long refused() { return refused.get(); }
     }
