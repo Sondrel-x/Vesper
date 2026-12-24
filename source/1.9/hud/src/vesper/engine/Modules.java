@@ -94,6 +94,8 @@ public final class Modules{
         if(m.id().equals("farbudget")){
             if(Integer.getInteger("vesper.adaptiveTerrain",0)<=0)return new State(false,"requires distant terrain tuning");
             if(!loaded.test("voxy")||!loaded.test("sodium"))return new State(false,"requires Voxy and Sodium");
+            // Voxy's request budget does not describe what is drawn when Distant Horizons also draws far terrain.
+            if(ProviderPolicy.multipleLods(loaded))return new State(false,"multiple LOD providers (voxy and distanthorizons)");
         }
         if(m.id().equals("renderstack")&&!loaded.test("sodium"))return new State(false,"requires Sodium");
         if(m.id().equals("lightbudget")&&!loaded.test("scalablelux"))

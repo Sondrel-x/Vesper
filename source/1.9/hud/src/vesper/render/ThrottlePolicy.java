@@ -32,6 +32,12 @@ public final class ThrottlePolicy<K>{
         long[] s=stats.get(entry);
         return s==null||s[0]<WARMUP||s[1]<liveNanos;
     }
+    /** Only warmed cheap entries may skip recording, never during a full refresh. */
+    public boolean needsRecording(K entry){
+        if(refresh)return true;
+        long[] s=stats.get(entry);
+        return s==null||s[0]<WARMUP||s[1]>=liveNanos;
+    }
     /** Records how long a live gather of this entry took. */
     public void timed(K entry,long nanos){
         long[] s=stats.computeIfAbsent(entry,k->new long[2]);
