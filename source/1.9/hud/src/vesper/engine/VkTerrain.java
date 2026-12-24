@@ -2,9 +2,11 @@ package vesper.engine;
 
 import com.google.gson.JsonObject;
 import java.nio.ByteBuffer;
+import vesper.engine.bridge.SodiumBridge;
 import vesper.engine.bridge.TerrainBridge;
 import vesper.engine.vulkan.GlfwHost;
 import vesper.engine.vulkan.PresentState;
+import vesper.engine.vulkan.RecoveringPresenter;
 import vesper.engine.vulkan.TerrainFeed;
 import vesper.engine.vulkan.TerrainScene;
 import vesper.engine.vulkan.TestWindowHost;
@@ -24,8 +26,8 @@ import vesper.engine.vulkan.VkPresenter;
  *            section mesh it publishes (meshUploaded), every mesh that leaves it (meshDropped), translucent re-sorts
  *            (meshResorted) and each frame's per-layer visible sections in draw order (sectionsVisible, or
  *            sectionsRepeated when the lists did not change: only the camera is new then, nothing is copied).
- *            terraincontract is standalone-only, so meshes arrive only with it on in the standalone profile; otherwise
- *            the scene clears and the report says "awaiting terrain meshes" with the reason.
+ *            terraincontract is standalone-only; with Sodium the sodiumbridge module feeds the same sink instead. With
+ *            neither on, the scene clears and the report says "awaiting terrain meshes" with the reason.
  *   camera   the game's culling frustum (WorldRenderer.updateCamera) and the camera position (renderBlockLayers), via
  *            this module's own mixins (VkTerrainGame).
  *   atlas    the block atlas, read back from GL with its mip chain at the first swapBuffers it exists, again when its GL
@@ -36,6 +38,10 @@ import vesper.engine.vulkan.VkPresenter;
  *
  * Shutdown: when the presenter ends for any reason (window closed, failure, game exit) or this module faults, the sink
  * is unregistered and the feed is closed, which releases everything queued; no producer call queues anything after.
+ *
+ * Lost device or surface: the presenter starts a new session with an empty scene (RecoveringPresenter). Nothing keeps a
+ * second copy of the meshes, so once that scene is up the render thread empties the feed, reads the atlas again and has
+ * the game rebuild its chunks (WorldRenderer.reload), which publishes every mesh again. Scene counters start over.
  *
  * Properties: vesper.vkterrain.vertexMb (256), sortedMb (32), queueMb (64), cull (back | none), multiDraw (true); the
  * window/device options are vkdevice's (vesper.vkdevice.presentMode, validation, maxFps, gpu, closeTimeoutMs).
@@ -58,6 +64,9 @@ public final class VkTerrain{
     static volatile String failure;
     static volatile String cameraStatus="no frustum yet", atlasStatus="not read";
     static volatile boolean frameHooked, cameraHooked;
+    /** Set by a recovered session: its scene is empty and needs every mesh and the atlas again. */
+    private static volatile boolean resupply;
+    static volatile long resupplies;
 
     static long mb(String key,long dflt,long min,long max){return Math.max(min,Math.min(max,Long.getLong(key,dflt)))<<20;}
 
@@ -109,7 +118,7 @@ public final class VkTerrain{
         @Override public boolean repeated(long serial){return sectionsRepeated(serial);}
         @Override public void producerStopped(String why){
             if(failure==null){
-                failure="terraincontract (the mesh producer) stopped: "+why;
+                failure="the mesh producer stopped: "+why;
                 System.err.println("Vesper engine: vkterrain: "+failure);
             }
             FEED.close();
@@ -127,6 +136,13 @@ public final class VkTerrain{
         // The presenter never started (window creation failed) or has ended: nothing will drain the feed.
         if(DEVICE.failure!=null||ps!=null&&ps.done){stopIngest();return;}
         if(failure!=null||ps==null)return;
+        TerrainScene s=scene;
+        if(resupply&&s!=null&&s.started){
+            resupply=false;
+            resupplies++;
+            FEED.restart();
+            try{VkTerrainGame.resupply();}catch(RuntimeException|LinkageError e){fault("resupply",e);return;}
+        }
         try{VkTerrainGame.atlas(FEED);}catch(RuntimeException|LinkageError e){atlasStatus="readback failed: "+e;fault("atlas",e);}
     }
     public static void close(){
@@ -142,6 +158,7 @@ public final class VkTerrain{
     public static void camera(double x,double y,double z){
         if(failure!=null)return;
         try{VkTerrainGame.camera(x,y,z);}catch(RuntimeException|LinkageError e){fault("camera",e);}
+        SodiumBridge.armFrame();   // Sodium's lists for this frame go out after its camera
     }
 
     /** The test window: vkdevice's GLFW host with this module's title and a larger default size. */
@@ -163,9 +180,13 @@ public final class VkTerrain{
             state.teardown="nothing created";
             state.done=true;
         };
-        TerrainScene s=new TerrainScene(FEED,sceneOptions());
-        scene=s;
-        Runnable presenter=new VkPresenter(window,extensions,surface,VkDevice.options(),state,s);
+        Runnable presenter=RecoveringPresenter.live(state,attempt->{
+            TerrainScene s=new TerrainScene(FEED,sceneOptions());
+            resupply=false;
+            scene=s;
+            if(attempt>0)resupply=true;
+            return new VkPresenter(window,extensions,surface,VkDevice.options(),state,s)::session;
+        });
         // Meshes flow only while the presenter can consume them.
         TerrainBridge.sink(SINK);
         return ()->{
@@ -223,9 +244,11 @@ public final class VkTerrain{
         e.addProperty("cameraHook",cameraHooked);
         e.addProperty("camera",cameraStatus);
         e.addProperty("atlasReadback",atlasStatus);
+        e.addProperty("resupplies",resupplies);
         JsonObject f=new JsonObject();
-        f.addProperty("source","terraincontract (TerrainBridge mesh sink -> VkTerrain.meshUploaded/meshResorted/meshDropped/sectionsVisible)");
-        f.addProperty("producerOn",TerrainBridge.enabled());
+        boolean producer=TerrainBridge.enabled()||SodiumBridge.enabled();
+        f.addProperty("source",SodiumBridge.enabled()?SodiumBridge.ID:TerrainBridge.ID);
+        f.addProperty("producerOn",producer);
         f.addProperty("sinkRegistered",TerrainBridge.sink()==SINK);
         f.addProperty("closed",feed.closed());
         TerrainFeed.Layout l=feed.layout();
@@ -290,12 +313,13 @@ public final class VkTerrain{
         PresentState ps=device.state;
         if(ps==null)return new Modules.State(false,"presenter not started");
         if(ps.failure!=null)return new Modules.State(false,ps.failure);
+        if(PresentState.RECOVERING.equals(ps.status))return new Modules.State(false,"recovering: "+ps.lastLoss);
         if(ps.framesPresented.get()==0)return new Modules.State(false,"no frame presented yet (status "+ps.status+")");
         if(s==null||!s.started)return new Modules.State(false,"terrain scene not started");
         if(l==null||feed.uploads.get()==0)
-            return new Modules.State(false,"awaiting terrain meshes ("+(TerrainBridge.enabled()
-                    ?"terraincontract is on, no section mesh published yet"
-                    :"the terraincontract module is off: it is the mesh producer (standalone profile only)")+")");
+            return new Modules.State(false,"awaiting terrain meshes ("+(producer
+                    ?"the producer is on, no section mesh published yet"
+                    :"no mesh producer is on: terraincontract without Sodium, sodiumbridge with it")+")");
         if(feed.views.get()==0)return new Modules.State(false,"awaiting visible-section lists (VkTerrain.sectionsVisible)");
         if(s.atlasUploads==0)return new Modules.State(false,"awaiting the block atlas ("+atlasStatus+")");
         if(s.drawCalls==0)return new Modules.State(false,"no terrain drawn yet ("+s.missingSections+" visible sections without a mesh)");

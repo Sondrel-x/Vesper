@@ -16,6 +16,7 @@ public final class EngineMixinPlugin implements IMixinConfigPlugin{
         profiles=Modules.ENVIRONMENT.profiles;
         // terraincontract: the single on-screen terrain submitter is claimed from the frozen decisions (pure Java).
         vesper.engine.bridge.TerrainBridge.startup(states);
+        vesper.engine.bridge.SodiumBridge.startup(states);
     }
     // Skip injection entirely to avoid CallbackInfo allocation in disabled hot paths.
     @Override public boolean shouldApplyMixin(String target,String name){

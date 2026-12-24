@@ -19,6 +19,9 @@ import org.lwjgl.system.SharedLibrary;
  * rules); window size and close requests come through PresentState from the main thread. Setup, each frame and teardown
  * run under PresentState.surfaceLock with bounded waits, and stop all surface/swapchain work once the main thread has
  * revoked the surface at exit. Never throws: faults end in PresentState.fail and a teardown.
+ *
+ * One instance is one session: session() reports a lost device or surface as Kind.LOST after its teardown, and
+ * RecoveringPresenter starts a fresh instance on the same window. run() is a single session without recovery.
  */
 public final class VkPresenter implements Runnable{
     static final long WAIT_NS=1_000_000_000L;
@@ -27,8 +30,11 @@ public final class VkPresenter implements Runnable{
             MAX_LAYERS=256;
     static final long IDLE_NS=50_000_000L;
 
-    /** presentMode: SwapchainPlan preference; maxFps: frame cap (0 = none); gpu: physical device index (-1 = auto). */
-    public record Options(String presentMode,boolean validation,int maxFps,int gpu){}
+    /**
+     * presentMode: SwapchainPlan preference; maxFps: frame cap (0 = none); gpu: physical device index (-1 = auto);
+     * simulateLoss: test only, pretend the device is lost once after this many frames (0 = never).
+     */
+    public record Options(String presentMode,boolean validation,int maxFps,int gpu,long simulateLoss){}
 
     private static final class Failure extends RuntimeException{
         Failure(String why){super(why,null,false,false);}
@@ -82,14 +88,24 @@ public final class VkPresenter implements Runnable{
     }
 
     @Override public void run(){
+        try{
+            RecoveringPresenter.Outcome o=session();
+            if(o.why()!=null)state.fail(o.why());
+        }finally{
+            state.done=true;
+        }
+    }
+
+    /** Sets up, presents until stopped or broken, tears everything down, then says how it ended. Never throws. */
+    public RecoveringPresenter.Outcome session(){
         long t0=System.nanoTime();
+        boolean ran=false;
+        RecoveringPresenter.Outcome out=RecoveringPresenter.Outcome.OK;
         try{
             c=new VkCalls();
         }catch(ReflectiveOperationException|RuntimeException|LinkageError e){
-            state.fail("LWJGL JNI call path unavailable: "+e);
             state.teardown="nothing created";
-            state.done=true;
-            return;
+            return new RecoveringPresenter.Outcome(RecoveringPresenter.Kind.FAILED,"LWJGL JNI call path unavailable: "+e,false);
         }
         try{
             state.surfaceLock.lock();
@@ -100,25 +116,32 @@ public final class VkPresenter implements Runnable{
                 state.surfaceLock.unlock();
             }
             state.setupNs=System.nanoTime()-t0;
-            state.status=PresentState.RUNNING;
+            state.running();
+            ran=true;
             loop();
             if(state.failure==null)state.status=PresentState.STOPPED;
+        }catch(VkLost lost){
+            out=new RecoveringPresenter.Outcome(RecoveringPresenter.Kind.LOST,lost.getMessage(),ran);
         }catch(Failure f){
-            state.fail(f.getMessage());
+            out=new RecoveringPresenter.Outcome(RecoveringPresenter.Kind.FAILED,f.getMessage(),ran);
         }catch(RuntimeException|LinkageError e){
-            state.fail("presenter fault: "+e);
+            out=new RecoveringPresenter.Outcome(RecoveringPresenter.Kind.FAILED,"presenter fault: "+e,ran);
         }finally{
             if(state.setupNs==0)state.setupNs=System.nanoTime()-t0;
             teardown();
-            state.done=true;
         }
+        return out;
     }
 
+    private static RuntimeException failed(int result,String what){
+        String why=what+" returned "+SwapchainPlan.result(result);
+        return VkLost.lost(result)?new VkLost(why):new Failure(why);
+    }
     private static void check(int result,String what){
-        if(result!=SUCCESS)throw new Failure(what+" returned "+SwapchainPlan.result(result));
+        if(result!=SUCCESS)throw failed(result,what);
     }
     private static int listed(int result,String what){
-        if(result!=SUCCESS&&result!=INCOMPLETE)throw new Failure(what+" returned "+SwapchainPlan.result(result));
+        if(result!=SUCCESS&&result!=INCOMPLETE)throw failed(result,what);
         return result;
     }
     private long proc(long handle,String name){return c.ppp(handle,c.cstr(name),gipa);}
@@ -696,6 +719,8 @@ public final class VkPresenter implements Runnable{
                 state.surfaceLock.unlock();
             }
             if(outcome==Frame.IDLE){LockSupport.parkNanos(IDLE_NS);continue;}
+            if(options.simulateLoss()>0&&state.losses.get()==0&&state.framesPresented.get()>=options.simulateLoss())
+                throw new VkLost("simulated device loss after "+state.framesPresented.get()+" frames");
             if(outcome!=Frame.PRESENTED||interval<=0)continue;
             next+=interval;
             long now=System.nanoTime();
@@ -721,7 +746,7 @@ public final class VkPresenter implements Runnable{
         SwapchainPlan.Step step=SwapchainPlan.acquired(acquired);
         if(step==SwapchainPlan.Step.RECREATE){recreate=true;return Frame.AGAIN;}
         if(step==SwapchainPlan.Step.RETRY){state.acquireTimeouts.incrementAndGet();return Frame.AGAIN;}
-        if(step==SwapchainPlan.Step.FAIL)throw new Failure("vkAcquireNextImageKHR returned "+SwapchainPlan.result(acquired));
+        if(step==SwapchainPlan.Step.FAIL)throw failed(acquired,"vkAcquireNextImageKHR");
         boolean stale=step==SwapchainPlan.Step.GO_STALE;
         int image=MemoryUtil.memGetInt(pIndex);
         if(image<0||image>=framebuffers.length)throw new Failure("vkAcquireNextImageKHR returned image "+image+" of "+framebuffers.length);
@@ -749,7 +774,7 @@ public final class VkPresenter implements Runnable{
         MemoryUtil.memPutLong(swapchainSlot,swapchain);
         int presented=c.ppi(queue,present,fnQueuePresent);
         SwapchainPlan.Step result=SwapchainPlan.presented(presented);
-        if(result==SwapchainPlan.Step.FAIL)throw new Failure("vkQueuePresentKHR returned "+SwapchainPlan.result(presented));
+        if(result==SwapchainPlan.Step.FAIL)throw failed(presented,"vkQueuePresentKHR");
         boolean shown=result==SwapchainPlan.Step.PRESENTED||result==SwapchainPlan.Step.PRESENTED_STALE;
         if(shown)state.framesPresented.incrementAndGet();
         if(result!=SwapchainPlan.Step.PRESENTED||stale)recreate=true;

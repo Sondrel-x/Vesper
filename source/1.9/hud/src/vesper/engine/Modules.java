@@ -29,7 +29,8 @@ public final class Modules{
         new Module(TerrainBridge.ID,"Terrain contract and offscreen Vulkan mesh replay (standalone)",VesperTerrainPlan.CONFLICTS,false,Optional.empty()),
         new Module(VkProbe.ID,"Vulkan GPU probe before window creation (observe only)",Set.of(),false,Optional.empty()),
         new Module(VkDevice.ID,"Vulkan device, swapchain and presented frames in a separate test window (test only)",Set.of(),false,Optional.empty()),
-        new Module(VkTerrain.ID,"Vulkan terrain pipeline drawing the contract meshes in a separate test window (test only)",Set.of(),false,Optional.empty()),
+        new Module(VkTerrain.ID,"Vulkan terrain pipeline drawing the contract meshes in a separate test window (test only)",Set.of("vulkanmod"),false,Optional.empty()),
+        new Module(BackendPlan.BRIDGE,"Sodium section meshes for the Vulkan terrain test window (test only)",Set.of("vulkanmod","iris","nvidium"),false,Optional.empty()),
         new Module(Environment.ID,"Environment profile overrides (startup record)",Set.of(),false,Optional.empty()),
         EntityOcclusion.MODULE
     );
@@ -79,6 +80,12 @@ public final class Modules{
             String v=Environment.installedVersion("sodium").orElse("");
             if(!v.equals("0.8.12")&&!v.startsWith("0.8.12+"))return new State(false,"unsupported Sodium "+v);
         }
+        // renderer.backend=vulkan next to Sodium: no test window without its mesh producer (wrong Sodium build, or off).
+        if(result.on()&&m.id().equals(VkTerrain.ID)&&result.reason().startsWith(BackendPlan.KEY)
+                &&FabricLoader.getInstance().isModLoaded("sodium")){
+            State bridge=state(module(BackendPlan.BRIDGE).orElseThrow());
+            if(!bridge.on())return new State(false,result.reason()+" refused: "+BackendPlan.BRIDGE+" "+bridge.reason());
+        }
         return Environment.adapt(m.id(),result,Environment::installedVersion);
     }
     static State state(Module m,Predicate<String> loaded){return state(m,loaded,EngineConfig.current());}
@@ -88,8 +95,11 @@ public final class Modules{
         var choice=config.choice(m.id());
         String mode=choice.value(),how=choice.fromFile()?"config":"explicit";
         if(mode.equals("off"))return new State(false,how+" off");
-        boolean force=mode.equals("on");
-        State decision=force?new State(true,how+" on"):AutoRules.decide(m,loaded);
+        // renderer.backend: opengl refuses the Vulkan modules; vulkan switches on this stack's Vulkan terrain path.
+        State backend=BackendPlan.gate(m.id(),mode.equals("on"),loaded,config);
+        if(backend!=null&&!backend.on())return backend;
+        boolean force=mode.equals("on")||backend!=null;
+        State decision=backend!=null?backend:force?new State(true,how+" on"):AutoRules.decide(m,loaded);
         if(!decision.on())return decision;
         if(m.id().equals("farbudget")){
             if(Integer.getInteger("vesper.adaptiveTerrain",0)<=0)return new State(false,"requires distant terrain tuning");
@@ -116,6 +126,13 @@ public final class Modules{
         // terraincontract publishes the M16 path's meshes: same profile as vesperterrain.
         if(m.id().equals(TerrainBridge.ID)&&!profiles(loaded,config).effective().equals(Set.of(Environment.Profile.STANDALONE)))
             return new State(false,"requires standalone terrain");
+        // sodiumbridge reads Sodium's own meshes while Sodium draws, for vkterrain's test window.
+        if(m.id().equals(BackendPlan.BRIDGE)){
+            if(!loaded.test("sodium"))return new State(false,"requires Sodium");
+            if(!profiles(loaded,config).effective().equals(Set.of(Environment.Profile.SODIUM)))
+                return new State(false,"requires the sodium profile only");
+            if(!state(module(VkTerrain.ID).orElseThrow(),loaded,config).on())return new State(false,"requires vkterrain");
+        }
         // vkvisibilityprobe observes VulkanMod's own renderer: plain VulkanMod profile only, refused under Sodium.
         if(Environment.VULKANMOD_ONLY.contains(m.id())){
             State only=Environment.vulkanModOnly(m.id(),loaded,profiles(loaded,config));

@@ -97,6 +97,17 @@ final class VkTerrainGame{
     private static long ticks;
 
     /**
+     * A recovered presenter has nothing: read the atlas again on the next check and rebuild the chunks, as F3+A does
+     * (WorldRenderer.reload; Sodium hooks the same method). swapBuffers HEAD, outside world rendering.
+     */
+    static void resupply(){
+        atlasGlId=-1;
+        ticks=0;
+        class_310 client=class_310.method_1551();
+        if(client!=null&&client.field_1687!=null&&client.field_1769!=null)client.field_1769.method_3279();
+    }
+
+    /**
      * Every CHECK_EVERY frames: if the block atlas has a GL texture the scene has not seen, read its mip chain back
      * (RGBA8) and hand it to the feed. GL state touched here (texture binding, pack buffer, pack pixel store) is
      * restored exactly, so Blaze3D's cached state stays true.

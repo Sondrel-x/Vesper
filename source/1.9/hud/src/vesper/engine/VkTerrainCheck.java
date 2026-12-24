@@ -60,7 +60,9 @@ final class VkTerrainCheck{
         System.setProperty(key,"on");
         var on=Modules.state(m,id->false);
         check(on.on(),"explicit on");
-        check(Modules.state(m,Set.of("vulkanmod","sodium","iris")::contains).on(),"own window: on next to other renderers");
+        check(Modules.state(m,Set.of("sodium","iris")::contains).on(),"own window: on next to other OpenGL renderers");
+        // The atlas and camera come from the OpenGL renderer, which VulkanMod removes.
+        check(Modules.state(m,"vulkanmod"::equals).equals(new Modules.State(false,"conflicts with vulkanmod")),"refused under VulkanMod");
         System.setProperty(key,"off");
         check(!Modules.state(m,id->false).on(),"explicit off");
         for(String mixin:List.of(VkTerrain.WINDOW_MIXIN,VkTerrain.FRAME_MIXIN,VkTerrain.CAMERA_MIXIN)){

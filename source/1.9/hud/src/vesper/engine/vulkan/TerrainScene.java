@@ -98,6 +98,7 @@ public final class TerrainScene implements Scene{
 
     private static IllegalStateException fail(String why){return new IllegalStateException(why);}
     private static void check(int result,String what){
+        if(VkLost.lost(result))throw new VkLost(what+" returned "+SwapchainPlan.result(result));
         if(result!=SUCCESS)throw fail(what+" returned "+SwapchainPlan.result(result));
     }
     private static long need(Procs p,String name){
@@ -209,7 +210,9 @@ public final class TerrainScene implements Scene{
                 MemoryUtil.memPutInt(info,ST_MEMORY_ALLOCATE_INFO);
                 MemoryUtil.memPutLong(info+MAI_BYTES,bytes);
                 MemoryUtil.memPutInt(info+MAI_TYPE,type);
-                if(c.ppppi(device,info,0,pHandle,fnAllocate)==SUCCESS){
+                int r=c.ppppi(device,info,0,pHandle,fnAllocate);
+                if(VkLost.lost(r))check(r,"vkAllocateMemory ("+what+")");
+                if(r==SUCCESS){
                     if(names!=null&&what.equals("vertices"))memoryKind=names[p];
                     return MemoryUtil.memGetLong(pHandle);
                 }

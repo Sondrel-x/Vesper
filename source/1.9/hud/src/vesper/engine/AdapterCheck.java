@@ -23,7 +23,7 @@ final class AdapterCheck {
             check(Modules.module(a.module()).isPresent(),"registered "+a.module());
             check(seen.add(a.module()+"/"+a.mod()),"duplicate adapter "+a.module());
         }
-        check(seen.equals(Set.of("regionscan/sodium","cullreuse/sodium","renderstack/sodium","farbudget/voxy",
+        check(seen.equals(Set.of("regionscan/sodium","cullreuse/sodium","renderstack/sodium","sodiumbridge/sodium","farbudget/voxy",
                 "lightbudget/scalablelux")),"adapter set");
 
         // lightbudget: the hook reads private fields of exactly this ScalableLux build (LightBudgetHook).
@@ -37,7 +37,7 @@ final class AdapterCheck {
         check(light.check("0.1.6+fabric.c25518a").on(),"verdict on");
 
         // Sodium pins agree with CullReuse.version (still checked in Modules.state for the Sodium-gated modules).
-        for(String module:List.of("regionscan","cullreuse")) {
+        for(String module:List.of("regionscan","cullreuse","sodiumbridge")) {
             var a=adapter(module);
             for(String v:List.of("0.8.12+mc1.21.11","0.8.13+mc1.21.11","0.8.11+mc1.21.11","0.8.12+mc1.21.10","0.8.12",""))
                 check(a.matches(v)==CullReuse.version(v).on(),module+" agrees with CullReuse on "+v);
@@ -64,7 +64,7 @@ final class AdapterCheck {
         Function<String,Optional<String>> newer=installed(Map.of("scalablelux","0.1.7+fabric.c25518a","sodium","0.9.0+mc1.21.11",
                 "voxy","0.2.17-beta"));
         Function<String,Optional<String>> throwing=id->{throw new IllegalStateException("loader gone");};
-        for(String module:List.of("regionscan","cullreuse","renderstack","farbudget","lightbudget")) {
+        for(String module:List.of("regionscan","cullreuse","renderstack","sodiumbridge","farbudget","lightbudget")) {
             check(Environment.adapt(module,on,good).equals(on),module+" supported");
             check(!Environment.adapt(module,on,newer).on(),module+" unsupported");
             check(!Environment.adapt(module,on,installed(Map.of())).on(),module+" missing mod");

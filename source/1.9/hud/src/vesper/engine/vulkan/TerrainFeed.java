@@ -166,6 +166,15 @@ public final class TerrainFeed{
         atlas.set(null);
     }
     public boolean closed(){return closed;}
+    /**
+     * The consumer lost its GPU copy and started again empty: forget everything queued and held (the producer sends it
+     * all again), keep the vertex layout. Render thread, like every producer call.
+     */
+    public void restart(){
+        release();
+        view=null;
+        atlas.set(null);
+    }
     private void release(){drain();}
 
     /** Same shape rules as the terrain contract: whole quads, indices for whole quads only. */

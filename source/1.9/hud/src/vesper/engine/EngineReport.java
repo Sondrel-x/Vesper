@@ -85,6 +85,8 @@ public final class EngineReport implements ClientModInitializer{
             if(id.equals(VkDevice.ID)&&state.on())state=VkDevice.report(entry,state);
             // Engaged only when Vulkan frames were presented and contract terrain was drawn (vkDrawCalls>0) without a failure.
             if(id.equals(VkTerrain.ID)&&state.on())state=VkTerrain.report(entry,state);
+            // Engaged only when Sodium meshes were handed over and a frame listed sections that have one, with no failure.
+            if(id.equals(vesper.engine.bridge.SodiumBridge.ID)&&state.on())state=vesper.engine.bridge.SodiumBridge.report(entry,state);
             // Engaged only when the startup record was built without a failure and with the overrides honoured.
             if(id.equals(Environment.ID)&&state.on())state=Modules.ENVIRONMENT.report(entry,state);
             // Engaged only when all four hooks fired, at least one entity pass used the section set, and no fallback tripped.
@@ -174,6 +176,7 @@ public final class EngineReport implements ClientModInitializer{
         try{
             JsonObject root=json(states,budget,light);
             environment(root,Modules.ENVIRONMENT);
+            BackendPlan.report(root);
             EngineConfig.current().report(root);
             Files.writeString(path,root.toString());
         }catch(IOException|SecurityException e){

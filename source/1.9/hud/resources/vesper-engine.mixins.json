@@ -8,5 +8,6 @@
 "vkprobe.WindowMixin",
 "vkdevice.WindowMixin","vkdevice.FrameMixin",
 "vkterrain.WindowMixin","vkterrain.FrameMixin","vkterrain.CameraMixin",
+"sodiumbridge.UploadMixin","sodiumbridge.SectionMixin",
 "entityocclusion.WorldRendererMixin","entityocclusion.EntityRendererMixin",
 "latencyprobe.KeyMixin","latencyprobe.MouseMixin","latencyprobe.FrameMixin","latencyprobe.ArrivalMixin","latencyprobe.EntryMixin"],"injectors":{"defaultRequire":0}}

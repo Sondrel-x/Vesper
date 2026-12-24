@@ -34,6 +34,7 @@ public final class EngineCheck{
             // Resolve every registered module against fake loaders in its own check, even if the
             // launching shell has enabled an experiment via JAVA_TOOL_OPTIONS.
             for(Module module:Modules.ALL)System.clearProperty(master+"."+module.id());
+            System.clearProperty(master+"."+BackendPlan.KEY);
             check(EngineConfig.current().path==null&&EngineConfig.current().error==null);
             var offlineVideo=EngineReport.json(Map.of("videosettings",new Modules.State(true,"on")))
                     .getAsJsonObject("modules").getAsJsonObject("videosettings");
@@ -136,11 +137,14 @@ public final class EngineCheck{
             VkProbeCheck.run(plugin);
             VkDeviceCheck.run(plugin);
             VkTerrainCheck.run(plugin);
+            RecoveryCheck.run();
+            BackendCheck.run(plugin);
+            vesper.engine.bridge.SodiumBridgeCheck.run();
             EntityOcclusionCheck.run(plugin);
             check(Modules.ALL.stream().map(Module::id).toList().equals(List.of(
                     "videosettings","threadplan","regionscan","cullreuse","taskbudget","lightscan","lightbudget","farbudget",
                     "entityvis","renderstack","frameclock","uploadbudget","latencyprobe","entityglow","vkvisibilityprobe",
-                    "terrainbatch","vesperterrain","vesperhiz","terraincontract","vkprobe","vkdevice","vkterrain","environment","entityocclusion")));
+                    "terrainbatch","vesperterrain","vesperhiz","terraincontract","vkprobe","vkdevice","vkterrain","sodiumbridge","environment","entityocclusion")));
             // Last because a successful start installs a process-wide plan.
             checkNoC2meMixin();
             checkThreadPlan(plugin);

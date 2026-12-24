@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import java.util.concurrent.atomic.AtomicBoolean;
 import vesper.engine.vulkan.GlfwHost;
 import vesper.engine.vulkan.PresentState;
+import vesper.engine.vulkan.RecoveringPresenter;
 import vesper.engine.vulkan.SwapchainPlan;
 import vesper.engine.vulkan.TestWindowHost;
 import vesper.engine.vulkan.VkPresenter;
@@ -21,7 +22,9 @@ import vesper.engine.vulkan.VkPresenter;
  * Off by default, test only. Properties: vesper.vkdevice.presentMode = fifo (default) | mailbox | immediate |
  * lowlatency (mailbox, else immediate, else fifo); vesper.vkdevice.validation = true enables VK_LAYER_KHRONOS_validation
  * when installed (the layer logs to stdout); vesper.vkdevice.maxFps (default 60, 0 = uncapped) caps the test window
- * so MAILBOX/IMMEDIATE cannot spin the GPU against the game; vesper.vkdevice.gpu = physical device index (default auto).
+ * so MAILBOX/IMMEDIATE cannot spin the GPU against the game; vesper.vkdevice.gpu = physical device index (default auto);
+ * vesper.vkdevice.recoveries (default 3) = new sessions per minute after a lost device or surface (RecoveringPresenter);
+ * vesper.vkdevice.simulateLoss = N pretends one loss after N frames (test only).
  *
  * Engaged only when the window hook ran, the window and presenter started, at least one frame was presented and
  * nothing failed. Counters: framesPresented, presentMode, swapchainRecreates (and the rest of PresentState).
@@ -69,13 +72,13 @@ public final class VkDevice{
             state.teardown="nothing created";
             state.done=true;
         };
-        return new VkPresenter(window,extensions,surface,options(),state);
+        return RecoveringPresenter.live(state,attempt->new VkPresenter(window,extensions,surface,options(),state)::session);
     }
 
     static VkPresenter.Options options(){
         return new VkPresenter.Options(SwapchainPlan.preference(System.getProperty("vesper.vkdevice.presentMode")),
                 Boolean.getBoolean("vesper.vkdevice.validation"),Integer.getInteger("vesper.vkdevice.maxFps",60),
-                Integer.getInteger("vesper.vkdevice.gpu",-1));
+                Integer.getInteger("vesper.vkdevice.gpu",-1),Long.getLong("vesper.vkdevice.simulateLoss",0L));
     }
 
     void fault(String where,Throwable e){
@@ -218,6 +221,7 @@ public final class VkDevice{
         PresentState s=state;
         if(s==null)return new Modules.State(false,"presenter not started");
         if(s.failure!=null)return new Modules.State(false,s.failure);
+        if(PresentState.RECOVERING.equals(s.status))return new Modules.State(false,"recovering: "+s.lastLoss);
         if(s.framesPresented.get()==0)return new Modules.State(false,"no frame presented yet (status "+s.status+")");
         return st;
     }

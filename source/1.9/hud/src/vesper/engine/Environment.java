@@ -95,6 +95,7 @@ public final class Environment {
         new Adapter("regionscan","sodium","Sodium","=0.8.12","0.8.12+mc1.21.11"),
         new Adapter("cullreuse","sodium","Sodium","=0.8.12","0.8.12+mc1.21.11"),
         new Adapter("renderstack","sodium","Sodium","0.8.x",null),
+        new Adapter(BackendPlan.BRIDGE,"sodium","Sodium","=0.8.12","0.8.12+mc1.21.11"),
         new Adapter("farbudget","voxy","Voxy","=0.2.16-beta","0.2.16-beta"),
         new Adapter("lightbudget","scalablelux","ScalableLux","=0.1.6","0.1.6+fabric.c25518a")
     );

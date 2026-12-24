@@ -15,7 +15,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * and framebuffer size here every game frame, so no GLFW call can race glfwTerminate at exit.
  */
 public final class PresentState{
-    public static final String STARTING="starting", RUNNING="running", STOPPED="stopped", FAILED="failed";
+    public static final String STARTING="starting", RUNNING="running", STOPPED="stopped", FAILED="failed",
+            RECOVERING="recovering";
 
     // main thread -> presenter
     public final AtomicBoolean stop=new AtomicBoolean();
@@ -35,6 +36,9 @@ public final class PresentState{
     public final AtomicLong framesPresented=new AtomicLong();
     public final AtomicLong swapchainRecreates=new AtomicLong();
     public final AtomicLong acquireTimeouts=new AtomicLong();
+    /** Sessions ended by a lost device or surface (RecoveringPresenter), and new sessions that presented again. */
+    public final AtomicLong losses=new AtomicLong(), recoveries=new AtomicLong();
+    public volatile String lastLoss;
     public volatile String status=STARTING;
     public volatile String gpu="", gpuType="", presentMode="", presentModeRequested="", format="", validation="off";
     public volatile List<String> presentModes=List.of();
@@ -44,6 +48,12 @@ public final class PresentState{
     public volatile boolean done;
 
     public PresentState(int width,int height){windowWidth=width;windowHeight=height;}
+
+    /** Presenter thread: a session is set up and starts presenting (after a loss: a recovery that worked). */
+    public void running(){
+        if(RECOVERING.equals(status))recoveries.incrementAndGet();
+        status=RUNNING;
+    }
 
     /** Records the first failure only (later ones are consequences). */
     public void fail(String why){
@@ -95,6 +105,9 @@ public final class PresentState{
         o.addProperty("framesPresented",framesPresented.get());
         o.addProperty("swapchainRecreates",swapchainRecreates.get());
         o.addProperty("acquireTimeouts",acquireTimeouts.get());
+        o.addProperty("losses",losses.get());
+        o.addProperty("recoveries",recoveries.get());
+        if(lastLoss!=null)o.addProperty("lastLoss",lastLoss);
         o.addProperty("swapchainImages",swapchainImages);
         o.addProperty("extent",width+"x"+height);
         o.addProperty("format",format);
