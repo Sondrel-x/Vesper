@@ -47,8 +47,13 @@ final class Engine {
     record Damaged(Path dir,String name,String reason){}
     record Library(List<Profile> profiles,List<Damaged> damaged){}
     List<Profile> profiles()throws Exception{return library().profiles();}
-    /** Every settings file the launcher pages and a launch depend on. One unreadable file means the profile is damaged. */
+    /** Every settings file the launcher pages and a launch depend on. One unreadable file, or a profile without its name or
+     *  kind, means the profile is damaged. Used both to list profiles and before each launch. */
     static void checkSettings(Path dir)throws IOException{
+        Path file=ProfileUpgrade.settings(dir,"vesper.properties");
+        var props=read(file);
+        for(String key:List.of("kind","name"))if(props.getProperty(key,"").isBlank())
+            throw new IOException(file.getFileName()+" is damaged: the profile's "+key+" is missing.");
         for(String name:RestorePoints.PROFILE_FILES)
             read(name.equals("vesper.properties")?ProfileUpgrade.settings(dir,name):dir.resolve(name));
         var personal=read(dir.resolve("personal.properties"));
@@ -73,10 +78,8 @@ final class Engine {
                 var file=ProfileUpgrade.settings(dir,"vesper.properties");
                 if(!Files.exists(file))continue;
                 try{
-                    var props=read(file);
-                    for(String key:List.of("kind","name"))if(props.getProperty(key,"").isBlank())
-                        throw new IOException(file.getFileName()+" is damaged: the profile's "+key+" is missing.");
                     checkSettings(dir);
+                    var props=read(file);
                     list.add(new Profile(dir,props.getProperty("name"),props.getProperty("kind"),props.getProperty("version",MC),props.getProperty("loader","Fabric")));
                 }catch(IOException ex){
                     damaged.add(new Damaged(dir,savedName(dir,file),ex instanceof FileSystemException blocked&&blocked.getFile()!=null

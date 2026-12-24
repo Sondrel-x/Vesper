@@ -792,7 +792,8 @@ public final class Vesper extends JFrame {
     record Watch(Map<String,String> bench,java.util.function.Consumer<Process> started,java.util.function.Consumer<Process> exited,java.util.function.Consumer<String> failed){}
     void runGame(Engine.Profile p,boolean demo,String server,Watch watch)throws Exception{
         if(p==null||busy){if(watch!=null)watch.failed().accept("The launcher is busy.");return;}
-        if(watch==null)try{String undone=BackendTrial.recover(p);if(undone!=null)status.setText(undone);} // a trial the launcher was closed during
+        // Undoing a trial writes to the profile, so settings damaged since the launcher started stop the launch first.
+        if(watch==null)try{Engine.checkSettings(p.dir());String undone=BackendTrial.recover(p);if(undone!=null)status.setText(undone);} // a trial the launcher was closed during
         catch(IOException ex){Game.quickPlayWorld=null;throw ex;} // no launch on the trial's backend; drop the one-time world choice
         if(server!=null&&!Game.validServer(server))throw new IllegalArgumentException("That server address can't be joined from here.");
         if(running.containsKey(p.dir())&&running.get(p.dir()).isAlive()){status.setText("Minecraft is already running for this profile.");if(watch!=null)watch.failed().accept("Minecraft is already running for this profile.");return;}

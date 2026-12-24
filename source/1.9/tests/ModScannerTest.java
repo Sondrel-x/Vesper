@@ -178,7 +178,7 @@ class ModScannerTest {
         for(String version:List.of(Engine.MC,"1.20.1")){
             var p=new Engine.Profile(root.resolve("replaced-"+version),"Fixture replaced","FPS Boost",version,"Fabric");
             put(mods(p),"my-sodium.jar",mod("sodium","0.8.10",""));
-            var settings=new Properties();settings.setProperty("extras","iris");Engine.save(ProfileUpgrade.settings(p.dir(),"vesper.properties"),settings);
+            var settings=new Properties();settings.setProperty("name",p.name());settings.setProperty("kind",p.kind());settings.setProperty("extras","iris");Engine.save(ProfileUpgrade.settings(p.dir(),"vesper.properties"),settings);
             var state=new Properties();state.setProperty("mods/"+PINNED,ModActions.RESOLVER_OFF);Engine.save(Content.stateFile(p),state);
             var chosen=engine.chosen(p,engine.extras(p));
             var iris=chosen.stream().filter(m->m.slug().equals("iris")).findFirst().orElseThrow();
@@ -826,6 +826,7 @@ class ModScannerTest {
     static Engine.Profile trialFor(Path root,Engine.Profile p)throws Exception{
         put(mods(p),"a.jar",new byte[]{1});put(mods(p),"b.jar",new byte[]{2});put(mods(p),"same.jar",new byte[]{9});
         Files.writeString(Content.stateFile(p),"mods/x.jar=disabled\n");
+        Files.writeString(p.dir().resolve("vesper.properties"),"name="+p.name()+"\nkind="+p.kind()+"\n"); // A launch needs both.
         var trial=Compatibility.snapshot(p,root.resolve(p.dir().getFileName()+"-trial"));
         put(mods(trial),"a.jar",new byte[]{11});Files.move(mods(trial).resolve("b.jar"),parked(trial).resolve("b.jar"));
         put(mods(trial),"c.jar",new byte[]{3});
