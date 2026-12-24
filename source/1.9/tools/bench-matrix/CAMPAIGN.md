@@ -1,5 +1,7 @@
 # Vesper 2.2 campaign
 
+Use [the frozen protocol](FROZEN.md) for the two renderer comparisons. The exploratory matrix below forces specific modules.
+
 During integration use only the offline planner and unit checks from this directory.
 
 ```

@@ -16,7 +16,7 @@
    "note": "cullreuse A/B; check modules.cullreuse counters (spin: framesFiltered/captures; fly: fullTraversals)"
   },
   {
-   "name": "cull-on-spin",
+   "name": "cull-on-spin", "expect_on":["cullreuse"],
    "setup": "fps-boost",
    "hud": "../../build/vesper-hud-noengine.jar",
    "mod_jars": [

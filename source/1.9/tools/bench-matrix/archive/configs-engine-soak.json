@@ -14,7 +14,7 @@
   },
   {
    "setup": "fps-boost",
-   "name": "soak-fpsboost-engine",
+   "name": "soak-fpsboost-engine", "expect_on":["taskbudget", "lightbudget"],
    "hud": "../../build/vesper-hud-noengine.jar",
    "mod_jars": [
     "../../build/vesper-engine.jar"

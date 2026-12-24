@@ -12,7 +12,7 @@
    "note": "build both jars with tools/build-engine.sh (branch claude/engine-standalone or later)"
   },
   {
-   "name": "vanilla-engine",
+   "name": "vanilla-engine", "expect_on":["taskbudget", "lightbudget"],
    "hud": "../../build/vesper-hud-noengine.jar",
    "mod_jars": [
     "../../build/vesper-engine.jar"

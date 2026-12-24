@@ -185,6 +185,7 @@ class Checks(unittest.TestCase):
         self.assertIn("no engine report", matrix.check_modules(on_cfg(), Path(tempfile.mkdtemp()) / "vesper-engine.json")[0])
 
 class Validation(unittest.TestCase):
+    @patch.object(matrix, 'snapshot_configs', new=lambda configs, batch: configs)
     def test_laptop_campaign_plans(self):
         # Exercise the actual round rotation without launching the runner.
         for campaign, count in (("vulkanram", 7), ("vkvisibilityprobe", 2), ("uploadbudget-heavy", 4),
@@ -245,6 +246,7 @@ class Validation(unittest.TestCase):
         states["environment"] = ("off", "auto environment (all (startup record)): unverified")
         self.assertEqual(matrix.check_modules(cfg, report(states), time.time() - 60), [])
 
+    @patch.object(matrix, 'snapshot_configs', new=lambda configs, batch: configs)
     def test_config_without_valid_run_fails_batch(self):
         # bench-1223-184225-17ad: both FPS Boost arms crashed in every attempt and the batch still ended as a success.
         def batch(status):

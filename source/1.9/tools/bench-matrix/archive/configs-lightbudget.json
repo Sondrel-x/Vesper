@@ -13,7 +13,7 @@
    "note": "shipped FPS Boost on Sodium (OpenGL)"
   },
   {
-   "name": "light-on",
+   "name": "light-on", "expect_on":["lightbudget"],
    "setup": "fps-boost",
    "props": {
     "vesper.render": "off",

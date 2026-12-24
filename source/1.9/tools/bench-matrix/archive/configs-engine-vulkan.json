@@ -23,7 +23,7 @@
     "EIa1eiMm",
     "PtjYWJkn"
    ],
-   "name": "vulkan-engine",
+   "name": "vulkan-engine", "expect_on":["taskbudget", "lightbudget"],
    "hud": "../../build/vesper-hud-noengine.jar",
    "mod_jars": [
     "../../build/vesper-engine.jar"

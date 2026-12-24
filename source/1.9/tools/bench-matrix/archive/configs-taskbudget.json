@@ -12,7 +12,7 @@
    "note": "shipped FPS Boost on Sodium (OpenGL)"
   },
   {
-   "name": "task-on",
+   "name": "task-on", "expect_on":["taskbudget"],
    "setup": "fps-boost",
    "props": {
     "vesper.render": "off",
