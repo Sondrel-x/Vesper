@@ -5,7 +5,7 @@ import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -65,7 +65,7 @@ public final class TerrainFeed{
     }
 
     private final long maxQueuedBytes;
-    private final ConcurrentLinkedQueue<Object> ops=new ConcurrentLinkedQueue<>();
+    private final LinkedBlockingQueue<Object> ops=new LinkedBlockingQueue<>(65536);
     private final AtomicLong queuedBytes=new AtomicLong();
     private volatile Layout layout;
     private volatile Camera camera;
@@ -80,6 +80,12 @@ public final class TerrainFeed{
             views=new AtomicLong(), viewsRepeated=new AtomicLong(), cameras=new AtomicLong(), atlases=new AtomicLong();
 
     public TerrainFeed(long maxQueuedBytes){this.maxQueuedBytes=Math.max(1,maxQueuedBytes);}
+
+    // Single producer. Never lose a drop silently: VkTerrain faults and stops the
+    // session if a stalled consumer exhausts the operation budget (including zero-byte drops).
+    private void requireRoom(){
+        if(ops.remainingCapacity()==0)throw new IllegalStateException("terrain operation limit reached");
+    }
 
     // ---- producer (render thread) ----
     public void layout(Layout l){layout=l;}
@@ -104,14 +110,15 @@ public final class TerrainFeed{
             return false;
         }
         long total=bytes+(sorted?(long)indexCount*4:0);
-        if(queuedBytes.addAndGet(total)>maxQueuedBytes){
-            queuedBytes.addAndGet(-total);
+        requireRoom();
+        if(total>maxQueuedBytes-queuedBytes.get()){
             refusedQueueFull.incrementAndGet();
             drop(key,layer);
             return false;
         }
         ByteBuffer v=copy(vertexBytes,(int)bytes);
         ByteBuffer i=sorted?copy(sortedInts,indexCount*4):null;
+        queuedBytes.addAndGet(total);
         ops.add(new Upload(key,layer,vertices,indexCount,v,i));
         uploads.incrementAndGet();
         uploadBytes.addAndGet(total);
@@ -132,13 +139,15 @@ public final class TerrainFeed{
             drop(key,TRANSLUCENT);
             return false;
         }
-        if(queuedBytes.addAndGet(bytes)>maxQueuedBytes){
-            queuedBytes.addAndGet(-bytes);
+        requireRoom();
+        if(bytes>maxQueuedBytes-queuedBytes.get()){
             refusedQueueFull.incrementAndGet();
             drop(key,TRANSLUCENT);
             return false;
         }
-        ops.add(new Resort(key,indexCount,copy(sortedInts,(int)bytes)));
+        Resort resort=new Resort(key,indexCount,copy(sortedInts,(int)bytes));
+        queuedBytes.addAndGet(bytes);
+        ops.add(resort);
         resorts.incrementAndGet();
         if(closed)release();
         return true;
@@ -150,6 +159,7 @@ public final class TerrainFeed{
      */
     public void drop(long key,int layer){
         if(layer<0||layer>=LAYERS||closed||layout==null)return;
+        requireRoom();
         ops.add(new Drop(key,layer));
         drops.incrementAndGet();
         if(closed)release();

@@ -54,6 +54,14 @@ final class SodiumMeshes{
 
     SodiumMeshes(Supplier<MeshSink> sinks){this.sinks=sinks;}
 
+    // Terminal failure: abandon cached buffers without calling the failing sink.
+    void discard(){
+        known.clear();
+        sink=null;
+        sent=null;
+        scratch=shared=null;
+    }
+
     int known(){return known.size();}
 
     /** The current sink, or null. A sink seen for the first time holds nothing, so neither do we. */
@@ -162,7 +170,7 @@ final class SodiumMeshes{
     private ByteBuffer indices(Entry e){
         if(e.indices!=null)return e.indices.duplicate().order(ByteOrder.nativeOrder());
         int bytes=e.vertices/4*24;
-        if(shared.capacity()<bytes)shared=SodiumMesh.quadIndices(Integer.highestOneBit(e.vertices/4)<<1);
+        if(shared==null||shared.capacity()<bytes)shared=SodiumMesh.quadIndices(Integer.highestOneBit(e.vertices/4)<<1);
         return shared.duplicate().order(ByteOrder.nativeOrder()).limit(bytes);
     }
 

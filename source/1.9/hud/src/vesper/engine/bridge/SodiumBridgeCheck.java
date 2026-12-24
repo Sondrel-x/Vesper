@@ -69,6 +69,19 @@ public final class SodiumBridgeCheck{
         return (reverse,out)->{for(int i=0;i<keys.length;i++)out.accept(keys[reverse?keys.length-1-i:i]);};
     }
 
+    /** Run in a fresh JVM: bridge failure is terminal for the session. */
+    public static void main(String[] args){
+        run();
+        Recorder r=new Recorder();
+        TerrainBridge.sink(r);
+        built(SodiumBridge.MESHES,1,1,0,1,Order.SORTED,ints(0,1,2,2,3,0));
+        check(SodiumBridge.MESHES.known()==1,"cached sorted section");
+        r.take();
+        SodiumBridge.uploading(null); // force the upload hook's failure path
+        check(SodiumBridge.MESHES.known()==0&&TerrainBridge.sink()==null&&r.take().equals("stopped"),
+                "failed bridge releases sections and detaches without replaying drops");
+    }
+
     public static void run(){
         decoder();
         meshes();

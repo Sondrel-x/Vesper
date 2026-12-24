@@ -94,6 +94,14 @@ final class VkTerrainGame{
     // ---- block atlas ----
     static final int CHECK_EVERY=32, MAX_LEVELS=16;
     private static int atlasGlId=-1;
+    static void invalidateAtlas(){atlasGlId=-1;ticks=0;}
+    static boolean needsAtlas(int id){return id>0&&id!=atlasGlId;}
+    static void atlasRead(int id){atlasGlId=id;}
+
+    static int atlasBytes(long texels){
+        if(texels<=0||texels>(128L<<20)/4)throw new IllegalArgumentException("atlas exceeds 128 MiB readback budget");
+        return (int)(texels*4);
+    }
     private static long ticks;
 
     /**
@@ -101,8 +109,7 @@ final class VkTerrainGame{
      * (WorldRenderer.reload; Sodium hooks the same method). swapBuffers HEAD, outside world rendering.
      */
     static void resupply(){
-        atlasGlId=-1;
-        ticks=0;
+        invalidateAtlas();
         class_310 client=class_310.method_1551();
         if(client!=null&&client.field_1687!=null&&client.field_1769!=null)client.field_1769.method_3279();
     }
@@ -121,7 +128,7 @@ final class VkTerrainGame{
         GpuTexture gpu=texture.method_68004();
         if(!(gpu instanceof class_10868 gl))return;
         int id=gl.method_68427();
-        if(id<=0||id==atlasGlId)return;
+        if(!needsAtlas(id))return;
         int boundTexture=GL11C.glGetInteger(GL11C.GL_TEXTURE_BINDING_2D);
         int packBuffer=GL11C.glGetInteger(GL21C.GL_PIXEL_PACK_BUFFER_BINDING);
         int alignment=GL11C.glGetInteger(GL11C.GL_PACK_ALIGNMENT), rowLength=GL11C.glGetInteger(GL11C.GL_PACK_ROW_LENGTH),
@@ -146,13 +153,13 @@ final class VkTerrainGame{
                 w[level]=lw;
                 h[level]=lh;
                 texels+=(long)lw*lh;
+                atlasBytes(texels);
                 levels++;
             }
             if(levels==0){VkTerrain.atlasStatus="atlas texture "+id+" has no level 0";return;}
-            if(texels*4>Integer.MAX_VALUE){VkTerrain.atlasStatus="atlas too large: "+texels+" texels";atlasGlId=id;return;}
             widths=java.util.Arrays.copyOf(w,levels);
             heights=java.util.Arrays.copyOf(h,levels);
-            pixels=ByteBuffer.allocateDirect((int)(texels*4)).order(ByteOrder.nativeOrder());
+            pixels=ByteBuffer.allocateDirect(atlasBytes(texels)).order(ByteOrder.nativeOrder());
             long at=0;
             for(int level=0;level<levels;level++){
                 pixels.position((int)(at*4));
@@ -168,8 +175,8 @@ final class VkTerrainGame{
             GL11C.glPixelStorei(GL11C.GL_PACK_SKIP_ROWS,skipRows);
             GL11C.glPixelStorei(GL11C.GL_PACK_SKIP_PIXELS,skipPixels);
         }
-        atlasGlId=id;
         feed.atlas(widths,heights,pixels);
+        atlasRead(id);
         VkTerrain.atlasStatus="read "+widths[0]+"x"+heights[0]+" with "+widths.length+" level(s) from GL texture "+id;
     }
 }

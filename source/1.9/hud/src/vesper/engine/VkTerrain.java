@@ -102,6 +102,8 @@ public final class VkTerrain{
 
     /** No consumer any more: stop receiving meshes and release whatever is queued. Any thread; idempotent. */
     static void stopIngest(){
+        PresentState state=DEVICE.state;
+        if(state!=null)state.stop.set(true);
         TerrainBridge.unsink(SINK);
         FEED.close();
     }
@@ -121,7 +123,7 @@ public final class VkTerrain{
                 failure="the mesh producer stopped: "+why;
                 System.err.println("Vesper engine: vkterrain: "+failure);
             }
-            FEED.close();
+            stopIngest();
         }
     };
 
@@ -143,8 +145,12 @@ public final class VkTerrain{
             FEED.restart();
             try{VkTerrainGame.resupply();}catch(RuntimeException|LinkageError e){fault("resupply",e);return;}
         }
-        try{VkTerrainGame.atlas(FEED);}catch(RuntimeException|LinkageError e){atlasStatus="readback failed: "+e;fault("atlas",e);}
+        readAtlas(()->VkTerrainGame.atlas(FEED));
     }
+    static void readAtlas(Runnable read){
+        try{read.run();}catch(RuntimeException|LinkageError|OutOfMemoryError e){atlasStatus="readback failed: "+e;fault("atlas",e);}
+    }
+    public static void atlasReloaded(){VkTerrainGame.invalidateAtlas();}
     public static void close(){
         try{DEVICE.stop();}catch(RuntimeException|LinkageError e){fault("close",e);}
         stopIngest();
@@ -209,14 +215,14 @@ public final class VkTerrain{
                 if(l!=null)FEED.layout(l);
             }
             FEED.upload(sectionKey,layer,stride,positionOffset,vertices,indexCount,vertexBytes,sortedInts);
-        }catch(RuntimeException|LinkageError e){
+        }catch(RuntimeException|LinkageError|OutOfMemoryError e){
             fault("mesh upload",e);
         }
     }
     /** A translucent section's re-sort outside an upload: its new native int indices (same count as its mesh). */
     public static void meshResorted(long sectionKey,int indexCount,ByteBuffer sortedInts){
         if(!enabled())return;
-        try{FEED.resort(sectionKey,indexCount,sortedInts);}catch(RuntimeException|LinkageError e){fault("mesh resort",e);}
+        try{FEED.resort(sectionKey,indexCount,sortedInts);}catch(RuntimeException|LinkageError|OutOfMemoryError e){fault("mesh resort",e);}
     }
     /** The producer freed (or could not publish) a section layer's mesh. */
     public static void meshDropped(long sectionKey,int layer){

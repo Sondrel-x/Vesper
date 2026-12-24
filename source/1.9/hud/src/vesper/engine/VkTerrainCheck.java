@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.*;
+import vesper.engine.bridge.TerrainBridge;
 import vesper.engine.vulkan.PresentState;
 import vesper.engine.vulkan.Spirv;
 import vesper.engine.vulkan.TerrainCalls;
@@ -24,6 +25,45 @@ import vesper.engine.vulkan.VkCalls;
 final class VkTerrainCheck{
     private VkTerrainCheck(){}
     private static void check(boolean ok,String what){if(!ok)throw new AssertionError("vkterrain: "+what);}
+
+    /** Each case runs in a fresh JVM because the live feed closes permanently. No GPU needed. */
+    public static void main(String[] args){
+        EngineConfig.offlineCheck=true;
+        System.setProperty("vesper.engine.vkterrain","on");
+        System.setProperty("vesper.vkterrain.queueMb","8");
+        PresentState state=new PresentState(0,0);
+        VkTerrain.DEVICE.state=state;
+        TerrainBridge.sink(VkTerrain.SINK);
+        TerrainFeed f=VkTerrain.FEED;
+        f.layout(new TerrainFeed.Layout(28,0,12,16,24));
+        switch(args[0]){
+            case "minimized"->{
+                feed();
+                check(VkTerrain.enabled(),"test producer enabled");
+                ByteBuffer mesh=ByteBuffer.allocate(28*4096);
+                for(int i=0;i<100000;i++)VkTerrain.meshUploaded(i,0,28,0,4096,6144,mesh,null);
+                check(f.refusedQueueFull.get()>0&&f.drops.get()+f.uploads.get()==65536,"bounded rejected uploads without draining");
+            }
+            case "producer"->{
+                f.drop(1,0);
+                VkTerrain.SINK.producerStopped("test");
+            }
+            case "atlas"->{
+                VkTerrainGame.atlasRead(7);
+                check(!VkTerrainGame.needsAtlas(7),"unchanged atlas");
+                VkTerrain.atlasReloaded();
+                check(VkTerrainGame.needsAtlas(7),"reload with reused GL name");
+                try{
+                    VkTerrainGame.atlasBytes((128L<<18)+1);
+                    throw new AssertionError("oversized atlas accepted");
+                }catch(IllegalArgumentException expected){}
+                VkTerrain.readAtlas(()->{throw new OutOfMemoryError("simulated direct allocation failure");});
+            }
+            default->throw new IllegalArgumentException(args[0]);
+        }
+        check(state.stop.get()&&f.closed()&&f.drain().isEmpty()&&f.queuedBytes()==0
+                &&TerrainBridge.sink()==null&&VkTerrain.failure!=null,"terminal failure shuts down presenter and feed");
+    }
 
     static void run(EngineMixinPlugin plugin){
         String key="vesper.engine."+VkTerrain.ID;

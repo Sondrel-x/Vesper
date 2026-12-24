@@ -18,6 +18,11 @@ import vesper.engine.VkTerrain;
  */
 @Mixin(class_761.class)
 abstract class CameraMixin {
+    @Inject(method="method_14491(Lnet/minecraft/class_3300;)V", at=@At("RETURN"), require=1)
+    private void vesperTerrain$reload(CallbackInfo ci) {
+        VkTerrain.atlasReloaded();
+    }
+
     @Inject(method="method_74752(Lnet/minecraft/class_4184;Lnet/minecraft/class_4604;Z)V", at=@At("HEAD"), require=0, expect=0)
     private void vesperTerrain$frustum(class_4184 camera, class_4604 frustum, boolean spectator, CallbackInfo ci) {
         VkTerrain.frustum(frustum);

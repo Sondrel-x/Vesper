@@ -71,6 +71,7 @@ public final class SodiumBridge{
 
     private static void fail(String where,Throwable e){
         if(e instanceof VirtualMachineError fatal&&!(e instanceof OutOfMemoryError))throw fatal;
+        MESHES.discard();
         Throwable cause=e instanceof ExceptionInInitializerError&&e.getCause()!=null?e.getCause():e;
         failure=where+": "+cause;
         System.err.println("Vesper engine: sodiumbridge stopped: "+failure);
