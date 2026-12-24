@@ -114,23 +114,59 @@ final class BackendTrial {
     }
     static void deleteOwned(Engine.Profile p,String id)throws IOException{
         Path w=owned(p,id);if(w==null)return;
+        Path token=w.resolve(TOKEN);
         try(var walk=Files.walk(w)){ // walk does not follow links; a link inside is deleted as a link
-            for(Path f:walk.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(f);
-        }
+            // The token goes last, so a delete that stops halfway can still be recognised and finished later.
+            for(Path f:walk.sorted(Comparator.reverseOrder()).toList())if(!f.equals(w)&&!f.equals(token))Files.deleteIfExists(f);
+        }catch(java.io.UncheckedIOException e){throw e.getCause();}
+        Files.deleteIfExists(token);Files.deleteIfExists(w);
     }
-    /** Undo a trial that did not finish (launcher closed mid-trial). Safe to call any time no trial runs for p. */
-    static String recover(Engine.Profile p){
-        synchronized(ACTIVE){if(ACTIVE.contains(p.dir()))return null;}
+    static Path settings(Engine.Profile p){return ProfileUpgrade.settings(p.dir(),"vesper.properties");}
+    /** Write the recovery record. Never replaces one that is still there: it holds the only copy of the real backend. */
+    static void begin(Engine.Profile p,String id,RenderBackend original)throws IOException{
+        var props=Engine.read(settings(p));
+        if(props.containsKey(REC_ID)||props.containsKey(REC_ORIGINAL))throw new IOException("An earlier backend test has not been fully undone yet. Try again in a moment.");
+        props.setProperty(REC_ID,id);props.setProperty(REC_ORIGINAL,original.name().toLowerCase(Locale.ROOT));Engine.save(settings(p),props);
+    }
+    /**
+     * Put the backend back and remove the trial's world. The backend and its half of the record change in one save: if
+     * that fails this throws with the record intact, and once it succeeds nothing later can revert the backend again.
+     * A world that can't be deleted yet is returned as a message; the id stays recorded so it is retried.
+     */
+    private static String undo(Engine.Profile p,String id,RenderBackend original)throws IOException{
+        if(original!=null){
+            var props=Engine.read(settings(p));
+            if(p.hud()&&!p.kind().equals("Custom"))props.setProperty("renderBackend",original.name().toLowerCase(Locale.ROOT));
+            props.remove(REC_ORIGINAL);Engine.save(settings(p),props);
+        }
         try{
-            var settings=ProfileUpgrade.settings(p.dir(),"vesper.properties");
-            var props=Engine.read(settings);
-            String id=props.getProperty(REC_ID),original=props.getProperty(REC_ORIGINAL);
-            if(id==null)return null;
-            if(original!=null)RenderBackend.write(p,"vulkan".equals(original)?RenderBackend.VULKAN:RenderBackend.OPENGL);
             deleteOwned(p,id);
-            props=Engine.read(settings);props.remove(REC_ID);props.remove(REC_ORIGINAL);props.remove("backendTrialWorld");Engine.save(settings,props);
-            return "An unfinished backend test was undone; "+p.name()+" is back on "+name("vulkan".equals(original)?RenderBackend.VULKAN:RenderBackend.OPENGL)+".";
-        }catch(IOException e){return "Could not undo an unfinished backend test: "+Vesper.message(e);}
+            var props=Engine.read(settings(p));props.remove(REC_ID);props.remove("backendTrialWorld");Engine.save(settings(p),props);
+            return null;
+        }catch(IOException e){return "The backend test world could not be cleaned up yet ("+Vesper.message(e)+"). Vesper will try again later.";}
+    }
+    /**
+     * Undo a trial that did not finish (launcher closed mid-trial); returns what happened, or null if there was nothing
+     * to undo. Throws while the profile's backend is not its own (restore failed, or a trial is running): callers must
+     * then not launch, save preferences or start a trial, since a later recovery would revert them.
+     */
+    static String recover(Engine.Profile p)throws IOException{
+        synchronized(ACTIVE){if(ACTIVE.contains(p.dir()))throw new IOException("A backend test is running for "+p.name()+". Wait until it finishes.");}
+        return recover0(p);
+    }
+    // start() holds the ACTIVE reservation, so it calls this unguarded body.
+    private static String recover0(Engine.Profile p)throws IOException{
+        try{
+            var props=Engine.read(settings(p));
+            String id=props.getProperty(REC_ID),was=props.getProperty(REC_ORIGINAL);
+            if(id==null&&was==null)return null;
+            var original=was==null?null:"vulkan".equals(was)?RenderBackend.VULKAN:RenderBackend.OPENGL;
+            String leftover=undo(p,id,original);
+            if(leftover!=null)return leftover;
+            return original==null?"The leftover backend test world was cleaned up.":"An unfinished backend test was undone; "+p.name()+" is back on "+name(original)+".";
+        }catch(IOException e){
+            throw new IOException("Could not undo an unfinished backend test, so nothing else was changed: "+Vesper.message(e)+"\nClose programs that use this profile's folder and try again.",e);
+        }
     }
 
     static void start(Vesper app,Engine.Profile p){
@@ -143,6 +179,7 @@ final class BackendTrial {
         boolean started=false;
         try{
             String undone=recover0(p);if(undone!=null)app.status.setText(undone);
+            if(Engine.read(settings(p)).containsKey(REC_ID))throw new IOException(undone); // its world is still there; keep its record
             String id=Long.toString(System.currentTimeMillis(),36);
             if(Files.exists(saves(p).resolve(worldName(id)),LinkOption.NOFOLLOW_LINKS))throw new IOException("Try again in a moment.");
             var off=new ArrayList<String>();
@@ -157,17 +194,24 @@ final class BackendTrial {
                 +"<br><br>Your profile is set back to how it is now unless you choose the recommended setup.</body></html>";
             if(JOptionPane.showOptionDialog(app,text,title,JOptionPane.DEFAULT_OPTION,JOptionPane.QUESTION_MESSAGE,null,new String[]{"Start","Cancel"},"Start")!=0)return;
             var original=RenderBackend.read(p);
-            var settings=ProfileUpgrade.settings(p.dir(),"vesper.properties");
-            var props=Engine.read(settings);props.setProperty(REC_ID,id);props.setProperty(REC_ORIGINAL,original.name().toLowerCase(Locale.ROOT));Engine.save(settings,props);
+            begin(p,id,original);
             started=true;
             new Run(app,p,original,id).next();
         }catch(IOException ex){JOptionPane.showMessageDialog(app,Vesper.message(ex),title,JOptionPane.ERROR_MESSAGE);}
         finally{if(!started)synchronized(ACTIVE){ACTIVE.remove(p.dir());}}
     }
-    // recover() refuses while p is ACTIVE; start() holds the reservation, so it calls the unguarded body.
-    private static String recover0(Engine.Profile p){
-        synchronized(ACTIVE){ACTIVE.remove(p.dir());}
-        try{return recover(p);}finally{synchronized(ACTIVE){ACTIVE.add(p.dir());}}
+
+    /** One run's time limit. It counts from the game process starting, so slow sign-in or downloads neither use it up nor
+     *  let it expire before there is a process to stop. */
+    static final class RunLimit{
+        private final int ms;private final Runnable expired;private javax.swing.Timer timer;
+        RunLimit(int ms,Runnable expired){this.ms=ms;this.expired=expired;}
+        void started(Process game){
+            stop();
+            timer=new javax.swing.Timer(ms,ev->{if(game.isAlive()){expired.run();game.destroy();}});
+            timer.setRepeats(false);timer.start();
+        }
+        void stop(){if(timer!=null)timer.stop();}
     }
 
     static boolean crashEvidence(Engine.Profile p,long since){
@@ -198,13 +242,9 @@ final class BackendTrial {
             int before=rows(label(id,s),s.backend()).size();long started=System.currentTimeMillis();
             try{RenderBackend.write(p,s.backend());}catch(IOException e){finish("Could not switch backend: "+Vesper.message(e));return;}
             app.status.setText("Finding the fastest setup: run "+(index+1)+" of "+steps.size()+" ("+(s.backend()==RenderBackend.VULKAN?"VulkanMod":"OpenGL")+(s.warmup()?", warm-up":"")+")…");
-            var limit=new javax.swing.Timer((int)RUN_LIMIT_MS,ev->{
-                Process game=app.running.get(p.dir()); // registered by runGame once the game process exists
-                if(!done&&index==at&&game!=null&&game.isAlive()){timedOut=true;game.destroy();}
-            });
-            limit.setRepeats(false);
+            var limit=new RunLimit((int)RUN_LIMIT_MS,()->timedOut=true);
             try{
-                app.runGame(p,false,null,new Vesper.Watch(props(id,s),proc->{
+                app.runGame(p,false,null,new Vesper.Watch(props(id,s),limit::started,proc->{
                     limit.stop();
                     if(done||index!=at)return; // stale callback
                     boolean measured=rows(label(id,s),s.backend()).size()>before;
@@ -226,48 +266,42 @@ final class BackendTrial {
                     // A short pause so the previous game's files and GPU memory are released before the next start.
                     var t=new javax.swing.Timer(4000,ev->next());t.setRepeats(false);t.start();
                 },problem->{limit.stop();if(!done&&index==at)finish(problem);}));
-                if(!done)limit.start(); // runGame may have refused at once
             }catch(Exception e){limit.stop();finish(Vesper.message(e));}
         }
         void finish(String stopped){
             if(done)return;done=true;
-            String restoreProblem=null;
-            try{RenderBackend.write(p,original);}catch(IOException e){restoreProblem=Vesper.message(e);}
+            String restoreProblem=null,leftover=null;
+            try{leftover=undo(p,id,original);}catch(IOException e){restoreProblem=Vesper.message(e);}
             var gl=rows(label(id,new Step(RenderBackend.OPENGL,false)),RenderBackend.OPENGL);
             var vk=rows(label(id,new Step(RenderBackend.VULKAN,false)),RenderBackend.VULKAN);
-            try{
-                deleteOwned(p,id);
-                if(restoreProblem==null){
-                    var settings=ProfileUpgrade.settings(p.dir(),"vesper.properties");
-                    var props=Engine.read(settings);props.remove(REC_ID);props.remove(REC_ORIGINAL);Engine.save(settings,props);
-                }
-            }catch(IOException e){if(restoreProblem==null)restoreProblem=Vesper.message(e);}
             synchronized(ACTIVE){ACTIVE.remove(p.dir());}
             if(restoreProblem!=null)
-                JOptionPane.showMessageDialog(app,"The profile could not be fully set back ("+restoreProblem+"). Vesper will try again before the next launch.","Find the fastest setup",JOptionPane.WARNING_MESSAGE);
+                JOptionPane.showMessageDialog(app,"The profile could not be set back ("+restoreProblem+"). Vesper will try again before the next launch.","Find the fastest setup",JOptionPane.WARNING_MESSAGE);
+            else if(leftover!=null)JOptionPane.showMessageDialog(app,leftover,"Find the fastest setup",JOptionPane.WARNING_MESSAGE);
             if(stopped!=null){
                 app.status.setText("Finding the fastest setup stopped.");
                 JOptionPane.showMessageDialog(app,restoreProblem!=null?stopped:stopped+"\nNothing was changed; "+p.name()+" is set back to "+name(original)+".","Find the fastest setup",JOptionPane.INFORMATION_MESSAGE);
             }else{
                 var v=decide(gl,vk,vulkanProblem);
                 app.status.setText(v.headline());
-                show(v);
+                show(v,restoreProblem==null);
             }
-            resync();
+            if(restoreProblem==null)resync(); // otherwise the next launch restores the backend first, then prepares
         }
         /** Bring installed mods in line with the backend now chosen (the last run may have been VulkanMod). */
         void resync(){
             if(app.busy)return; // the next Play prepares the profile anyway
             app.work("Setting "+p.name()+" back…",updates->{app.e.prepare(p,updates);return p.name()+" is ready.";});
         }
-        void show(Verdict v){
+        /** restored: the recovery record no longer holds a backend, so a choice made here can't be reverted by it. */
+        void show(Verdict v,boolean restored){
             var text=new StringBuilder("<html><body style='width:440px'><b>").append(esc(v.headline())).append("</b><br><br><table cellpadding=3>")
                 .append("<tr><td></td><td>Average</td><td>1% low</td><td>0.1% low</td><td>Runs</td></tr>");
             row(text,"OpenGL (Sodium)",v.opengl());row(text,"VulkanMod",v.vulkan());
             text.append("</table>");
             for(String n:v.notes())text.append("<br>").append(esc(n));
             text.append("<br><br>Measured with your video settings in a seeded test world. Results are saved with your other benchmarks.</body></html>");
-            boolean offer=v.clear()&&v.best()!=original;
+            boolean offer=restored&&v.clear()&&v.best()!=original;
             String[] choices=offer?new String[]{"Use "+name(v.best()),"Keep "+name(original)}:new String[]{"OK"};
             int choice=JOptionPane.showOptionDialog(app,text.toString(),"Find the fastest setup",JOptionPane.DEFAULT_OPTION,JOptionPane.INFORMATION_MESSAGE,null,choices,choices[0]);
             if(offer&&choice==0){

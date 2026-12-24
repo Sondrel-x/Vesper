@@ -475,6 +475,7 @@ public final class Vesper extends JFrame {
                 status.setText("Imported "+imported+" mod JARs.");refresh();if(!errors.isEmpty())throw new IOException(String.join("\n",errors));}return;}
         if(!editable(p))return;
         // Undo an interrupted backend trial first, or the page shows its temporary backend and the next Play reverts what is saved here.
+        // If that fails it throws, and the page does not open.
         String undone=BackendTrial.recover(p);if(undone!=null)status.setText(undone);
         // Vesper 2.2 layout: presets with the one for this computer marked Recommended, the backend and
         // a few features on the simple page; every individual mod and niche feature under Advanced;
@@ -716,12 +717,14 @@ public final class Vesper extends JFrame {
     void runGame(Engine.Profile p,boolean demo)throws Exception{runGame(p,demo,null);}
     /** server: a multiplayer address to join on start (party "Join"), or null; it applies to this launch only. */
     void runGame(Engine.Profile p,boolean demo,String server)throws Exception{runGame(p,demo,server,null);}
-    /** A launch the launcher watches itself (the backend trial): benchmark properties for this run, a callback when the game
-     *  exits (on the UI thread) and one when it never started. The normal crash dialogs are skipped; the caller reports. */
-    record Watch(Map<String,String> bench,java.util.function.Consumer<Process> exited,java.util.function.Consumer<String> failed){}
+    /** A launch the launcher watches itself (the backend trial): benchmark properties for this run, callbacks when the game
+     *  process is registered and when it exits (both on the UI thread) and one when it never started. The normal crash
+     *  dialogs are skipped; the caller reports. */
+    record Watch(Map<String,String> bench,java.util.function.Consumer<Process> started,java.util.function.Consumer<Process> exited,java.util.function.Consumer<String> failed){}
     void runGame(Engine.Profile p,boolean demo,String server,Watch watch)throws Exception{
         if(p==null||busy){if(watch!=null)watch.failed().accept("The launcher is busy.");return;}
-        if(watch==null){String undone=BackendTrial.recover(p);if(undone!=null)status.setText(undone);} // a trial the launcher was closed during
+        if(watch==null)try{String undone=BackendTrial.recover(p);if(undone!=null)status.setText(undone);} // a trial the launcher was closed during
+        catch(IOException ex){Game.quickPlayWorld=null;throw ex;} // no launch on the trial's backend; drop the one-time world choice
         if(server!=null&&!Game.validServer(server))throw new IllegalArgumentException("That server address can't be joined from here.");
         if(running.containsKey(p.dir())&&running.get(p.dir()).isAlive()){status.setText("Minecraft is already running for this profile.");if(watch!=null)watch.failed().accept("Minecraft is already running for this profile.");return;}
         if(!demo&&!Files.exists(accounts.vault())&&accounts.client().isBlank()){accountSetup();if(accounts.client().isBlank()){if(watch!=null)watch.failed().accept("Sign in first.");return;}}
@@ -743,6 +746,7 @@ public final class Vesper extends JFrame {
             try { GamePresence.register(e.base,proc); } catch(Exception ex){updates.accept("Discord activity: "+message(ex));}
             SwingUtilities.invokeLater(()->{
                 running.put(p.dir(),proc);
+                if(watch!=null)watch.started().accept(proc); // before onExit, so exited always follows it
                 status.setText("Minecraft process started · "+p.name()+" · PID "+proc.pid());
                 proc.onExit().thenRun(()->SwingUtilities.invokeLater(()->{
                     if(!running.remove(p.dir(),proc)||!isDisplayable())return;
