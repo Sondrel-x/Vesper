@@ -114,6 +114,27 @@ public final class VideoSettingsCheck {
             other.write(vulkan,VULKAN.formatted(1));
             check(other.start(VideoBackend.VULKANMOD)==0&&other.vulkanAo()==1);
 
+            // Changed in VulkanMod's own menu during that first run, before the pending "off" was sent: the change wins.
+            for(VideoBackend next:new VideoBackend[]{VideoBackend.VULKANMOD,VideoBackend.STANDALONE}){
+                Profile first=Profile.create(root,"first-"+next.id);
+                first.write("options.txt","ao:false\n");
+                first.start(VideoBackend.STANDALONE);
+                first.start(VideoBackend.VULKANMOD);
+                check(first.text(store).contains("video.pending=ao"));
+                first.write(vulkan,VULKAN.formatted(2));
+                boolean stays=next==VideoBackend.VULKANMOD;
+                check(first.start(next)==(stays?0:1)&&first.vulkanAo()==2&&first.text("options.txt").equals(stays?"ao:false\n":"ao:true\n"));
+                check(first.text(store).contains("video.ao=on")&&first.text(store).contains("video.pending=none"));
+            }
+            // Switching away while VulkanMod still has its untouched default keeps the unsent "off".
+            Profile left=Profile.create(root,"left");
+            left.write("options.txt","ao:false\n");
+            left.start(VideoBackend.STANDALONE);
+            left.start(VideoBackend.VULKANMOD);
+            left.write(vulkan,VULKAN.formatted(1));
+            check(left.start(VideoBackend.STANDALONE)==0&&left.text("options.txt").equals("ao:false\n")&&left.text(store).contains("video.ao=off"));
+            check(left.start(VideoBackend.VULKANMOD)==1&&left.vulkanAo()==0);
+
             // A broken file fails without touching it or recording the switch, so the next start retries.
             saved=other.text(store);
             other.write(sodium,"{broken");

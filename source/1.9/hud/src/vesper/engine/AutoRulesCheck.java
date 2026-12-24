@@ -37,19 +37,20 @@ public final class AutoRulesCheck {
         check(plan.decide(ThreadPlan.ID, sodium).reason().contains("unverified"));
         for (Module module : Modules.ALL) {
             var rule = AutoRules.TABLE.get(module.id());
-            check(!rule.verified());
+            boolean on = module.id().equals("videosettings");
+            check(rule.verified() == on && module.defaultOn() == on);
             String key = "vesper.engine." + module.id();
             String original = System.setProperty(key, "auto");
             try {
                 var resolved = Modules.state(module, sodium.loaded());
-                check(!resolved.on() && resolved.reason().startsWith("auto " + module.id()));
+                check(resolved.on() == on && resolved.reason().startsWith("auto " + module.id()));
             } finally {
                 if (original == null) System.clearProperty(key);
                 else System.setProperty(key, original);
             }
             for (var facts : Set.of(sodium, unknown, vulkan)) {
                 var state = rule.decide(module.id(), facts);
-                check(!state.on());
+                check(state.on() == on);
                 check(state.reason().startsWith("auto " + module.id()));
                 if (facts.previousGpu().equals(AutoRules.Gpu.UNKNOWN))
                     check(state.reason().contains("previous GPU=unknown/unknown"));

@@ -6,9 +6,10 @@ import vesper.engine.bridge.TerrainBridge;
 
 public final class Modules{
     private Modules(){}
-    // Every module is off by default: defaultOn=false, and "auto" goes through AutoRules, whose rows are all unverified.
+    // Only the video settings screen is on by default. "auto" goes through AutoRules, whose other rows are unverified;
+    // defaultOn must agree with the row (AutoRulesCheck).
     public static final List<Module> ALL=List.of(
-        new Module("videosettings","Video settings",Set.of(),false,Optional.empty()),
+        new Module("videosettings","Video settings",Set.of(),true,Optional.empty()),
         new Module(ThreadPlan.ID,"Shared terrain worker limits",Set.of(),false,Optional.empty()),
         new Module("regionscan","Sodium region and section cache checks",Set.of(),false,Optional.empty()),
         new Module("cullreuse","Sodium rotation culling cache",Set.of("iris","nvidium","vulkanmod"),false,Optional.empty()),

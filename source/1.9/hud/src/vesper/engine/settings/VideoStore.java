@@ -51,12 +51,17 @@ public final class VideoStore {
     public static void startup(){
         try{
             FabricLoader loader=FabricLoader.getInstance();
-            active=VideoBackend.detect(loader::isModLoaded,false);
-            carried=sync(loader.getGameDir(),loader.getConfigDir(),active);
+            startup(loader.getGameDir(),loader.getConfigDir(),loader::isModLoaded);
         }catch(IOException|RuntimeException|LinkageError e){
             error=String.valueOf(e);
             System.err.println("Vesper engine: video choices not carried over: "+e);
         }
+    }
+
+    /** The same start for a given profile folder and mod list. */
+    public static void startup(Path game,Path config,java.util.function.Predicate<String> loaded)throws IOException{
+        active=VideoBackend.detect(loaded,false);
+        carried=sync(game,config,active);
     }
 
     /** Returns how many settings were written to the backend's own file. The backend is recorded last, so a failure retries. */
@@ -71,11 +76,10 @@ public final class VideoStore {
             String stored=prefs.raw(s.key());
             Boolean choice="on".equals(stored)?Boolean.TRUE:"off".equals(stored)?Boolean.FALSE:null;
             boolean unsent=pending.contains(s.id);
-            if(!unsent){
-                // The backend used last may have been changed in its own menu since.
-                Boolean latest=read(game,config,slot(s,before==null?now:before));
-                if(latest!=null)choice=latest;
-            }
+            // The backend used last may have been changed in its own menu since. While an "off" is still unsent, the
+            // plain default is only what the backend wrote itself; any other value was chosen there and is newer.
+            JsonPrimitive latest=raw(game,config,slot(s,before==null?now:before));
+            if(latest!=null&&(!unsent||!isDefault(latest))){choice=on(latest);unsent=false;}
             if(choice==null)continue;
             next.put(s.key(),choice?"on":"off");
             Slot target=slot(s,now);
@@ -97,22 +101,29 @@ public final class VideoStore {
     }
 
     private static Boolean read(Path game,Path config,Slot s)throws IOException{
+        JsonPrimitive value=raw(game,config,s);
+        return value==null?null:(Boolean)on(value);
+    }
+
+    /** The stored boolean or number, or null when the file or the setting is missing. */
+    private static JsonPrimitive raw(Path game,Path config,Slot s)throws IOException{
         if(s==null)return null;
         Path file=path(game,config,s);
         if(!Files.exists(file))return null;
         if(s.file()==null){
-            Boolean value=null;
+            JsonPrimitive value=null;
             for(String line:Files.readAllLines(file)){
-                if(line.equals(s.name()+":true"))value=true;
-                else if(line.equals(s.name()+":false"))value=false;
+                if(line.equals(s.name()+":true"))value=new JsonPrimitive(true);
+                else if(line.equals(s.name()+":false"))value=new JsonPrimitive(false);
             }
             return value;
         }
         JsonObject holder=holder(json(file),s);
-        if(holder==null||!(holder.get(s.name()) instanceof JsonPrimitive p))return null;
-        // VulkanMod's ambientOcclusion is a level: 0 is off.
-        return p.isBoolean()?(Boolean)p.getAsBoolean():p.isNumber()?(Boolean)(p.getAsInt()!=0):null;
+        return holder!=null&&holder.get(s.name()) instanceof JsonPrimitive p&&(p.isBoolean()||p.isNumber())?p:null;
     }
+    // VulkanMod's ambientOcclusion is a level: 0 is off, 1 is its default "on", 2 is finer.
+    private static boolean on(JsonPrimitive p){return p.isBoolean()?p.getAsBoolean():p.getAsInt()!=0;}
+    private static boolean isDefault(JsonPrimitive p){return p.isBoolean()?p.getAsBoolean():p.getAsInt()==1;}
 
     /** Only called for a setting that read() found. */
     private static void write(Path game,Path config,Slot s,boolean value)throws IOException{

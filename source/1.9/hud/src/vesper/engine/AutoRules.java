@@ -65,9 +65,10 @@ final class AutoRules {
     // Previous GPU is diagnostic only (optional, possibly stale render report).
     // GPU-specific rules must require positive current evidence and fail closed on UNKNOWN.
     // Candidate populations only. Verification requires evidence before enabling any row.
-    // Every registered module needs a row (AutoRulesCheck); all rows stay unverified, so "auto" is off everywhere.
+    // Every registered module needs a row (AutoRulesCheck). Rendering and timing rows stay unverified, so "auto" is off.
     static final Map<String, Rule> TABLE = Map.ofEntries(
-        Map.entry("videosettings", new Rule(false, "all renderers", f -> true)),
+        // On by default: a settings screen and the choices it keeps, not a rendering change that needs a benchmark.
+        Map.entry("videosettings", new Rule(true, "all renderers", f -> true)),
         Map.entry(ThreadPlan.ID, new Rule(false, "at least two terrain pools", f ->
                 List.of("sodium", "c2me-base", "voxy").stream().filter(f.loaded()).count() >= 2)),
         Map.entry("regionscan", new Rule(false, "Sodium", f -> f.renderer().equals("Sodium"))),

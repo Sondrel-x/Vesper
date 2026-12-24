@@ -17,7 +17,10 @@ public final class EngineMixinPlugin implements IMixinConfigPlugin{
         // terraincontract: the single on-screen terrain submitter is claimed from the frozen decisions (pure Java).
         vesper.engine.bridge.TerrainBridge.startup(states);
         // videosettings: carry choices to a newly selected backend before any renderer mod reads its own file.
-        if(states.get("videosettings").on())vesper.engine.settings.VideoStore.startup();
+        if(!EngineConfig.offlineCheck)startVideo(states,vesper.engine.settings.VideoStore::startup);
+    }
+    static void startVideo(Map<String,Modules.State> decisions,Runnable carry){
+        if(decisions.get("videosettings").on())carry.run();
     }
     // Skip injection entirely to avoid CallbackInfo allocation in disabled hot paths.
     @Override public boolean shouldApplyMixin(String target,String name){
