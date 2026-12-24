@@ -89,6 +89,8 @@ final class AutoRules {
         Map.entry("vesperhiz", new Rule(false, "standalone + vesperterrain", f -> f.profile().equals("standalone"))),
         Map.entry("terraincontract", new Rule(false, "standalone (vanilla renderer)", f -> f.profile().equals("standalone"))),
         Map.entry("vkprobe", new Rule(false, "all GPUs (startup probe, observe only)", f -> true)),
+        Map.entry("vkdevice", new Rule(false, "Vulkan test window (test only)", f -> true)),
+        Map.entry("vkterrain", new Rule(false, "Vulkan terrain test window (test only)", f -> true)),
         Map.entry("environment", new Rule(false, "all (startup record)", f -> true)),
         Map.entry("entityocclusion", new Rule(false, "standalone (vanilla section graph)", f -> f.profile().equals("standalone")))
     );

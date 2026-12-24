@@ -28,6 +28,8 @@ public final class Modules{
         new Module(VesperHizCull.ID,"Hierarchical-Z region occlusion on the Vesper terrain path (standalone)",VesperHizCull.CONFLICTS,false,Optional.empty()),
         new Module(TerrainBridge.ID,"Terrain contract and offscreen Vulkan mesh replay (standalone)",VesperTerrainPlan.CONFLICTS,false,Optional.empty()),
         new Module(VkProbe.ID,"Vulkan GPU probe before window creation (observe only)",Set.of(),false,Optional.empty()),
+        new Module(VkDevice.ID,"Vulkan device, swapchain and presented frames in a separate test window (test only)",Set.of(),false,Optional.empty()),
+        new Module(VkTerrain.ID,"Vulkan terrain pipeline drawing the contract meshes in a separate test window (test only)",Set.of(),false,Optional.empty()),
         new Module(Environment.ID,"Environment profile overrides (startup record)",Set.of(),false,Optional.empty()),
         EntityOcclusion.MODULE
     );

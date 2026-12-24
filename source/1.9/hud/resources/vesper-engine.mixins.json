@@ -6,5 +6,7 @@
 "vesperhiz.FrameMixin","vesperhiz.ChunkMixin","vesperhiz.ProjectionMixin","vesperhiz.DepthMixin","vesperhiz.UniformsMixin",
 "terraincontract.UploadMixin","terraincontract.FrameMixin","terraincontract.DrawMixin",
 "vkprobe.WindowMixin",
+"vkdevice.WindowMixin","vkdevice.FrameMixin",
+"vkterrain.WindowMixin","vkterrain.FrameMixin","vkterrain.CameraMixin",
 "entityocclusion.WorldRendererMixin","entityocclusion.EntityRendererMixin",
 "latencyprobe.KeyMixin","latencyprobe.MouseMixin","latencyprobe.FrameMixin","latencyprobe.ArrivalMixin","latencyprobe.EntryMixin"],"injectors":{"defaultRequire":0}}

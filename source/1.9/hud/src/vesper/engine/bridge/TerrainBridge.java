@@ -26,8 +26,9 @@ import vesper.engine.bridge.TerrainContract.SectionMesh;
  * the contract's own RETURN hook or the first line of the M16 planner (VesperTerrain.plan calls the hook before it
  * edits anything) - so the lists are vanilla's full lists, before M16 takes its sections out of them.
  * TRANSLUCENT is published in vanilla's real draw order (TranslucentOrder), learned from the draw calls.
- * Nothing here draws or changes what vanilla or M16 draw: the on-screen submitter stays the one claimed at startup
- * ("vesperterrain" when that module is on, else "vanilla"), and no other submitter can claim the screen.
+ * Nothing here draws. The on-screen submitter is the one claimed at startup ("vesperterrain" when that module is on,
+ * else "vanilla") and no other can claim the screen; the M16 planner takes nothing from vanilla without the claim
+ * (holdsScreen) and hands it to vanilla when it fails (screenToVanilla).
  *
  * Consumer: vkmeshreplay (VkMeshReplay), a debug tool, only with -Dvesper.engine.terraincontract.replay=true: every
  * published mesh is also copied into Vulkan-layout buffers on an offscreen device and every changed frame is replayed
@@ -35,7 +36,12 @@ import vesper.engine.bridge.TerrainContract.SectionMesh;
  * MAX_REPLAY_MB plus indices of RAM, so "true" is ignored in an automatic benchmark (vesper.bench.auto): a benchmark
  * that is about the replay must say =bench. A translation mismatch stops the replay (the contract keeps running).
  *
- * A frame whose draw lists and published meshes did not change is not rebuilt: the last Frame object is kept.
+ * Consumer: a MeshSink (vkterrain, Vulkan V2, registers one while its test window's presenter runs): every published
+ * upload with its bytes, every re-sort, every mesh that leaves the contract, and each frame's visible section keys. It
+ * is a consumer only: it never claims the on-screen submitter. Without a sink each hook is one null check.
+ *
+ * A frame whose draw lists and published meshes did not change is not rebuilt: the last Frame object is kept, the
+ * replay repeats its commands and the sink is told "repeated" instead of getting the lists again.
  *
  * Fail-open: any failure stops the module for the session and the report says it is not engaged. Render thread only;
  * failures may be recorded from any thread (reason only).
@@ -75,10 +81,97 @@ public final class TerrainBridge {
         if (states==null) return;
         Modules.State self=states.get(ID);
         enabled=self!=null&&self.on();
-        Modules.State m16=states.get(M16_SUBMITTER);
-        String id=m16!=null&&m16.on()?M16_SUBMITTER:VANILLA_SUBMITTER;
+        String id=screenFor(states);
         submitter=SUBMITTERS.claim(id)?id:SUBMITTERS.active();
     }
+    /** Who draws terrain on screen under these decisions. Consumers (replay, vkdevice, vkterrain) are never an answer. */
+    static String screenFor(Map<String,Modules.State> states) {
+        Modules.State m16=states.get(M16_SUBMITTER);
+        return m16!=null&&m16.on()?M16_SUBMITTER:VANILLA_SUBMITTER;
+    }
+    /** Whether id is the on-screen submitter now. The M16 planner takes sections out of vanilla's lists only then. */
+    public static boolean holdsScreen(String id) { return id!=null&&id.equals(SUBMITTERS.active()); }
+    /** The holder `from` failed and vanilla draws everything again. No effect unless from holds the screen. */
+    public static void screenToVanilla(String from) {
+        if (SUBMITTERS.handOver(from,VANILLA_SUBMITTER)) submitter=VANILLA_SUBMITTER;
+    }
+
+    // ---- mesh sink (vkterrain) ----
+    /**
+     * A consumer of everything the contract publishes, called on the render thread. Layers are Layer ordinals
+     * (0 solid, 1 cutout, 2 translucent); keys are section keys (TerrainContract.sectionKey). Buffers and arrays are
+     * valid only during the call (copy what is kept, change nothing). visible: per layer the visible keys in draw order,
+     * null = not published (translucent while its draw order is unknown). repeated: a new frame with exactly the lists
+     * of this sink's last visible call; false = the sink does not hold them, and visible follows. producerStopped: the
+     * contract stopped; nothing more will come.
+     */
+    public interface MeshSink {
+        void uploaded(long key, int layer, int stride, int positionOffset, int vertices, int indexCount,
+                      ByteBuffer vertexBytes, ByteBuffer sortedInts);
+        void resorted(long key, int indexCount, ByteBuffer sortedInts);
+        void dropped(long key, int layer);
+        void visible(long serial, long[] solid, long[] cutout, long[] translucent);
+        boolean repeated(long serial);
+        void producerStopped(String why);
+    }
+    private static final AtomicReference<MeshSink> SINK=new AtomicReference<>();
+    private static final AtomicReference<String> SINK_FAILURE=new AtomicReference<>();
+    static long sinkUploads, sinkDrops, sinkResorts, sinkFrames, sinkRepeats;
+    /** The last frame whose lists were sent, and to which sink (render thread). */
+    private static Frame sinkSent;
+    private static MeshSink sinkSentTo;
+
+    /** Registers the sink (replacing any other). Any thread. */
+    public static void sink(MeshSink s) { SINK.set(s); }
+    /** Unregisters s if it is still the sink (a sink whose consumer ended must stop receiving). Any thread. */
+    public static boolean unsink(MeshSink s) { return s!=null&&SINK.compareAndSet(s,null); }
+    public static MeshSink sink() { return SINK.get(); }
+
+    /** A sink that throws is unregistered (the contract and the replay keep running). */
+    private static void sinkFailed(MeshSink s, Throwable e) {
+        if (SINK.compareAndSet(s,null)&&SINK_FAILURE.compareAndSet(null,String.valueOf(e)))
+            System.err.println("Vesper engine: terraincontract mesh sink removed: "+e);
+    }
+    private static void sinkUpload(SectionMesh mesh, ByteBuffer vertices, ByteBuffer sortedInts) {
+        MeshSink s=SINK.get();
+        if (s==null) return;
+        try {
+            s.uploaded(mesh.key(),mesh.layer().ordinal(),mesh.format().stride(),mesh.format().positionOffset(),mesh.vertices(),
+                    mesh.indexCount(),vertices,sortedInts);
+            sinkUploads++;
+        } catch (RuntimeException|LinkageError|OutOfMemoryError e) { sinkFailed(s,e); }
+    }
+    private static void sinkDrop(long key, Layer layer) {
+        MeshSink s=SINK.get();
+        if (s==null) return;
+        try { s.dropped(key,layer.ordinal()); sinkDrops++; } catch (RuntimeException|LinkageError|OutOfMemoryError e) { sinkFailed(s,e); }
+    }
+    /** A store entry left the contract: the sink drops that section layer unless a newer mesh already replaced it. */
+    private static void sinkRemoved(MeshStore s, MeshStore.Entry e) {
+        if (SINK.get()==null||s==null) return;
+        if (s.get(e.mesh().layer(),e.mesh().key())==null) sinkDrop(e.mesh().key(),e.mesh().layer());
+    }
+    private static void sinkFrame(Frame f) {
+        MeshSink s=SINK.get();
+        if (s==null) {
+            sinkSent=null;
+            sinkSentTo=null;
+            return;
+        }
+        try {
+            if (f==sinkSent&&s==sinkSentTo&&s.repeated(frames)) { sinkRepeats++; return; }
+            s.visible(frames,keys(f,Layer.SOLID),keys(f,Layer.CUTOUT),keys(f,Layer.TRANSLUCENT));
+            sinkSent=f;
+            sinkSentTo=s;
+            sinkFrames++;
+        } catch (RuntimeException|LinkageError|OutOfMemoryError e) { sinkFailed(s,e); }
+    }
+    private static long[] keys(Frame f, Layer l) {
+        LayerView v=f.layer(l);
+        return v==null?null:v.sections();
+    }
+    /** Re-sorts are captured when the replay or a sink wants them. */
+    static boolean resortsWanted() { return active()&&(SINK.get()!=null||replayRunning()); }
 
     // ---- failure ----
     private static final AtomicReference<String> FAILURE=new AtomicReference<>(), REPLAY_FAILURE=new AtomicReference<>();
@@ -101,7 +194,8 @@ public final class TerrainBridge {
     /**
      * Render thread: once the module or the replay has stopped, the replay's buffers and the index scratch are freed
      * (a stopped replay must not keep its vertex buffer). Failures may be recorded off the render thread, so this runs
-     * at the next render-thread entry point. The replay object stays for its counters.
+     * at the next render-thread entry point. The replay object stays for its counters. A stopped module also tells its
+     * sink, once, and lets it go (its meshes would otherwise go stale with nothing to update them).
      */
     static void releaseIfStopped() {
         if (FAILURE.get()==null&&REPLAY_FAILURE.get()==null) return;
@@ -112,6 +206,12 @@ public final class TerrainBridge {
             scratch=null;
             Arrays.fill(lastTokens,null); // no vanilla buffer stays referenced
             Arrays.fill(lastCounts,-1);
+            sinkSent=null;
+            sinkSentTo=null;
+            MeshSink s=SINK.getAndSet(null);
+            if (s!=null) {
+                try { s.producerStopped(FAILURE.get()); } catch (RuntimeException|LinkageError e) { /* the sink is gone either way */ }
+            }
         }
     }
 
@@ -163,6 +263,7 @@ public final class TerrainBridge {
     /** Same tokens in the same order, same published meshes, and a translucent order that needs no more watching. */
     private static boolean unchanged(Map<Layer,? extends List<?>> draws, MeshStore s) {
         if (lastFrame==null||s.version()!=lastVersion||!ORDER.settled(draws.get(Layer.TRANSLUCENT))) return false;
+        if (!String.valueOf(submitter).equals(lastFrame.submitter())) return false; // the screen changed hands
         for (int l=0; l<LAYERS.length; l++) {
             List<?> d=draws.get(LAYERS[l]);
             int n=d==null?-1:d.size();
@@ -188,7 +289,7 @@ public final class TerrainBridge {
     public static void setVisibility(TerrainContract.Visibility v) { visibility=v; }
 
     private static MeshStore store() {
-        if (store==null) store=new MeshStore(e->{ removed++; if (replay!=null) replay.drop(e.mesh()); });
+        if (store==null) store=new MeshStore(e->{ removed++; if (replay!=null) replay.drop(e.mesh()); sinkRemoved(store,e); });
         return store;
     }
 
@@ -208,7 +309,10 @@ public final class TerrainBridge {
     static void beginUpload(Layer layer, long sectionKey, SectionMesh mesh, ByteBuffer vertices, ByteBuffer sortedInts) {
         releaseIfStopped();
         if (!active()) return;
-        if (pendingLayer!=null) unkeyed++; // the previous upload never reached its RETURN
+        if (pendingLayer!=null) {
+            unkeyed++; // the previous upload never reached its RETURN
+            sinkDrop(pendingKey,pendingLayer); // the sink got (or kept) a mesh the contract never keyed
+        }
         if (pending!=null&&replay!=null) replay.drop(pending);
         uploadActive=true;
         uploadSection=sectionKey;
@@ -217,6 +321,7 @@ public final class TerrainBridge {
         pending=mesh;
         if (mesh==null) { uploadsSkipped++; return; }
         uploads++;
+        sinkUpload(mesh,vertices,sortedInts);
         if (!replayRequested()||REPLAY_FAILURE.get()!=null) return;
         try {
             if (replay==null) {
@@ -253,6 +358,7 @@ public final class TerrainBridge {
             MeshStore.Entry old=s.get(layer,key);
             if (old!=null) s.removeToken(old.token());
             if (mesh!=null&&replay!=null) replay.drop(mesh);
+            sinkDrop(key,layer); // also when the store had nothing: the sink may hold this upload's bytes
             return;
         }
         s.put(mesh,token);
@@ -262,7 +368,8 @@ public final class TerrainBridge {
 
     /**
      * HEAD of the producer's translucent re-sort (vanilla's uploadIndexBuffer outside an upload): the replay rewrites
-     * that section's sorted indices in place. src: the producer's indices (2- or 4-byte, native order).
+     * that section's sorted indices in place, and the sink gets them. src: the producer's indices (2- or 4-byte, native
+     * order).
      */
     static void resorted(Object token, long sectionKey, ByteBuffer src, int declaredSize) {
         if (!active()||token==null) return;
@@ -270,9 +377,18 @@ public final class TerrainBridge {
         MeshStore.Entry e=store().byToken(token);
         if (e==null||e.mesh().layer()!=Layer.TRANSLUCENT) return;
         resortsSeen++;
-        if (!replayRunning()||!replay.has(e.mesh())) return;
+        MeshSink sink=SINK.get();
+        boolean replayHas=replayRunning()&&replay.has(e.mesh());
+        if (sink==null&&!replayHas) return;
         int count=e.mesh().indexCount();
         ByteBuffer ints=src==null?null:widen(src,count,indexSize(src.remaining(),count,declaredSize));
+        if (sink!=null) {
+            if (ints==null) sinkDrop(e.mesh().key(),Layer.TRANSLUCENT); // unreadable: an old blend order must not linger
+            else {
+                try { sink.resorted(e.mesh().key(),count,ints); sinkResorts++; } catch (RuntimeException|LinkageError|OutOfMemoryError x) { sinkFailed(sink,x); }
+            }
+        }
+        if (!replayHas) return;
         if (ints==null) { replay.drop(e.mesh()); resortsDropped++; } // unreadable here: the replay never saw it
         else if (replay.resort(e.mesh(),ints)) resortsReplayed++;
         // else the replay refused it: it dropped the slot and counted it (resortsRefused) itself.
@@ -307,6 +423,7 @@ public final class TerrainBridge {
         }
         sectionsResolved+=lastSections;
         unknownDraws+=lastUnknown;
+        sinkFrame(f);
         if (!replayRunning()) return;
         try {
             replay.replay(f,visibility);
@@ -399,6 +516,16 @@ public final class TerrainBridge {
         entry.addProperty("translucentOrderFlips",ORDER.flips);
         entry.addProperty("translucentWithheld",ORDER.unordered);
         entry.addProperty("offThread",OFF_THREAD.get());
+        JsonObject k=new JsonObject();
+        k.addProperty("registered",SINK.get()!=null);
+        k.addProperty("uploads",sinkUploads);
+        k.addProperty("drops",sinkDrops);
+        k.addProperty("resorts",sinkResorts);
+        k.addProperty("frames",sinkFrames);
+        k.addProperty("framesRepeated",sinkRepeats);
+        String sf=SINK_FAILURE.get();
+        if (sf!=null) k.addProperty("failure",sf);
+        entry.add("meshSink",k);
         JsonObject r=new JsonObject();
         VkMeshReplay rep=replay;
         r.addProperty("state",replayState(replayRequested(),REPLAY_FAILURE.get(),rep));

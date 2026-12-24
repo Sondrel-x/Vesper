@@ -96,6 +96,7 @@ public final class VesperHiz {
     private static long frameGeneration;
     private static volatile Thread renderThread;
     private static int program, infoLocation, sampler;
+    private static boolean released;
     private static FloatBuffer readBuffer;
     private static float[] projection;
     // This frame (set at renderBlockLayers HEAD, read by the region callback during the same call's planning).
@@ -181,7 +182,7 @@ public final class VesperHiz {
     // ---- frame start (WorldRenderer.renderBlockLayers HEAD) ----
     public static void beginBlockLayers(Matrix4fc matrix, double x, double y, double z) {
         renderThread=Thread.currentThread();
-        if (failure!=null) return;
+        if (failure!=null) { release(); return; }
         frameReady=false;
         capturing=false;
         try {
@@ -189,6 +190,8 @@ public final class VesperHiz {
             if (invalidateRequested) { invalidateRequested=false; invalidate(true); }
             frameGeneration=epoch.stamp();
             if (!installed&&!install()) return;
+            // vesperterrain's failure is final: no one asks about regions any more, so stop building pyramids.
+            if (!VesperTerrain.active()) { fail("vesperterrain stopped"); return; }
             cameraX=x; cameraY=y; cameraZ=z;
             verify();
             if (failure!=null) return;
@@ -543,6 +546,28 @@ public final class VesperHiz {
         infoLocation=location;
         sampler=s;
         return true;
+    }
+
+    /**
+     * Render thread, at the first frame start after a failure: frees the fences, tile buffers, program and sampler once.
+     * Nothing uses them again (every entry point returns while failure is set) and no binding of ours is left in place.
+     */
+    private static void release() {
+        if (released) return;
+        released=true;
+        changes.clear();
+        readBuffer=null;
+        try {
+            for (Slot s:ring) {
+                if (s.fence!=0) { GL32C.glDeleteSync(s.fence); s.fence=0; }
+                s.pending=false;
+                if (s.buffer!=0) { GL15C.glDeleteBuffers(s.buffer); s.buffer=0; s.capacity=0; }
+            }
+            if (program!=0) { GL20C.glDeleteProgram(program); program=0; }
+            if (sampler!=0) { GL33C.glDeleteSamplers(sampler); sampler=0; }
+        } catch (RuntimeException|LinkageError e) {
+            System.err.println("Vesper engine: vesperhiz release failed: "+e);
+        }
     }
 
     // ---- report ----

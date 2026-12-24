@@ -51,7 +51,8 @@ import org.lwjgl.opengl.GL32C;
  * buffer was bound into that VAO. The region draws therefore run with exactly the pipeline vanilla set for the layer
  * (CUTOUT: vanilla's alpha-cutout shader and blend/depth state) and the block atlas and sampler vanilla bound on the pass;
  * only vertex positions change, by whole-block offsets that are exact in float. Tripwire stays vanilla.
- * A failed submission (refused setup, GL error while checking) redraws the taken sections with vanilla the same frame.
+ * A failed submission (refused setup, GL error) redraws the taken sections with vanilla the same frame. GL errors are
+ * checked on every submission, not only the first frames: an unseen error would leave holes with nothing to fall back.
  *
  * Stage 1c, TRANSLUCENT (own switch -Dvesper.engine.vesperterrain.translucent=true, off by default): translucent vertices go
  * into the same arena, and each section's sorted quad indices (vanilla's sort result, from the built buffer and from
@@ -80,7 +81,7 @@ public final class VesperTerrain {
     /** Stage 1c switch: the translucent layer is only taken over with -Dvesper.engine.vesperterrain.translucent=true. */
     static final String TRANSLUCENT_KEY=VesperTerrainPlan.TRANSLUCENT_KEY;
     static final boolean TRANSLUCENT_ON=VesperTerrainPlan.translucentRequested();
-    static final int MISSED_PLAN_LIMIT=3, GL_CHECK_FRAMES=240, FENCE_LIMIT=8, SWEEP_FRAMES=64;
+    static final int MISSED_PLAN_LIMIT=3, FENCE_LIMIT=8, SWEEP_FRAMES=64;
     private static final int SOLID=VesperTerrainPlan.SOLID, CUTOUT=VesperTerrainPlan.CUTOUT,
             TRANSLUCENT=VesperTerrainPlan.TRANSLUCENT, OPAQUE=VesperTerrainPlan.OPAQUE_LAYERS;
 
@@ -483,6 +484,8 @@ public final class VesperTerrain {
     // ---- planning (RETURN of WorldRenderer.renderBlockLayers) ----
     @SuppressWarnings({"unchecked","rawtypes"})
     public static void plan(class_11532 state) {
+        // A recorded failure means vanilla draws everything from this frame on: the screen is its own again.
+        if (failure!=null) vesper.engine.bridge.TerrainBridge.screenToVanilla(VesperTerrainPlan.ID);
         // terraincontract (M15.1) must see vanilla's full lists: when this RETURN handler runs before the contract's,
         // capture them here, before anything below edits a list (the hook captures once per frame, whoever is first).
         if (vesper.engine.bridge.TerrainBridge.enabled()) {
@@ -525,6 +528,8 @@ public final class VesperTerrain {
             // Failures recorded since the last plan (possibly off the render thread) are undone here, on it.
             dropTranslucent();
             if (failure!=null) { release(); return; }
+            // One submitter at a time: without the on-screen claim nothing is taken out of vanilla's lists.
+            if (!vesper.engine.bridge.TerrainBridge.holdsScreen(VesperTerrainPlan.ID)) { planSkips++; return; }
             if (arena==null) return;
             pollFences();
             if (frames%SWEEP_FRAMES==0) sweep();
@@ -764,20 +769,21 @@ public final class VesperTerrain {
     /** After a failure, once no plan can still reference it: drop mirrors and the arena buffer. */
     private static void release() {
         if (arenaBuffer==null) return;
-        try {
-            for (Fence f:FENCES) f.fence().close();
-            FENCES.clear();
-            MIRRORS.clear();
-            arenaBuffer.close();
-            if (indexBuffer!=null) indexBuffer.close();
-            if (VesperTerrainMdi.ON) VesperTerrainMdiGl.release();
-        } catch (RuntimeException ignored) {
-        } finally {
-            arenaBuffer=null;
-            arena=null;
-            indexBuffer=null;
-            indexArena=null;
-        }
+        // Each on its own: one close that throws must not leak the rest.
+        for (Fence f:FENCES) closeQuietly(()->f.fence().close());
+        FENCES.clear();
+        MIRRORS.clear();
+        GpuBuffer vertices=arenaBuffer, sorted=indexBuffer;
+        arenaBuffer=null;
+        arena=null;
+        indexBuffer=null;
+        indexArena=null;
+        closeQuietly(vertices::close);
+        if (sorted!=null) closeQuietly(sorted::close);
+        if (VesperTerrainMdi.ON) VesperTerrainMdiGl.release();
+    }
+    private static void closeQuietly(Runnable close) {
+        try { close.run(); } catch (RuntimeException ignored) {}
     }
 
     // ---- draw (wraps SectionRenderState.renderSection's drawMultipleIndexed) ----
@@ -879,7 +885,7 @@ public final class VesperTerrain {
         var o=plan.ordered;
         List<Object> full=plan.list;
         int n=full.size();
-        boolean reversed=plan.reversed, check=translucentExecuted<GL_CHECK_FRAMES;
+        boolean reversed=plan.reversed;
         Bound b=bound;
         int ib=indexId;
         var arenaGl=(class_10859)arenaBuffer;
@@ -912,8 +918,8 @@ public final class VesperTerrain {
                 }
                 vanilla.draw(segment);
             }
-        },check);
-        if (check) translucentGlChecks++;
+        },true);
+        translucentGlChecks++;
         translucentDraws+=drawn.draws();
         translucentVanillaCalls+=drawn.vanillaCalls();
         if (drawn.failure()!=null) {
@@ -931,7 +937,6 @@ public final class VesperTerrain {
         var r=p.result;
         if (r.runs().isEmpty()) return true; // everything taken was culled by the visibility callback
         if (indices==null||type==null||arenaBuffer==null||p.uniform==null) return false;
-        boolean check=plansExecuted<GL_CHECK_FRAMES;
         try {
             Bound b=bind(pass,p.layer);
             if (b==null) return false;
@@ -962,16 +967,16 @@ public final class VesperTerrain {
             };
             // MDI switch (-Dvesper.engine.vesperterrain.mdi=true): one indirect multi-draw per region from commands kept
             // on the GPU; -1 = not drawn that way (off, unsupported, ring busy, MDI failure): stage 1 draws the layer.
-            int draws=VesperTerrainMdi.ON?VesperTerrainMdiGl.submit(p.layer,r,gpu,glType,check):-1;
-            if (draws<0) draws=VesperTerrainPlan.submit(r,gpu,check);
-            if (check) glChecks++;
-            // Counted only once every run was issued and (while checking) GL reported no error.
+            int draws=VesperTerrainMdi.ON?VesperTerrainMdiGl.submit(p.layer,r,gpu,glType,true):-1;
+            if (draws<0) draws=VesperTerrainPlan.submit(r,gpu,true);
+            glChecks++;
+            // Counted only once every run was issued and GL reported no error.
             multiDraws+=draws;
             if (p.layer==VesperTerrainPlan.CUTOUT) cutoutDraws+=draws;
             regionsDrawn+=r.regions().size();
             return true;
         } catch (VesperTerrainPlan.SubmitFailure f) {
-            if (check) glChecks++;
+            glChecks++;
             fail(f.getMessage());
             return false;
         } catch (Throwable t) {

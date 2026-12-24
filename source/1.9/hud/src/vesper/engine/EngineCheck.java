@@ -134,11 +134,13 @@ public final class EngineCheck{
                     .getAsJsonObject("modules").getAsJsonObject(contract.id()).get("state").getAsString().equals("off"));
             vesper.engine.bridge.TerrainContractCheck.run();
             VkProbeCheck.run(plugin);
+            VkDeviceCheck.run(plugin);
+            VkTerrainCheck.run(plugin);
             EntityOcclusionCheck.run(plugin);
             check(Modules.ALL.stream().map(Module::id).toList().equals(List.of(
                     "videosettings","threadplan","regionscan","cullreuse","taskbudget","lightscan","lightbudget","farbudget",
                     "entityvis","renderstack","frameclock","uploadbudget","latencyprobe","entityglow","vkvisibilityprobe",
-                    "terrainbatch","vesperterrain","vesperhiz","terraincontract","vkprobe","environment","entityocclusion")));
+                    "terrainbatch","vesperterrain","vesperhiz","terraincontract","vkprobe","vkdevice","vkterrain","environment","entityocclusion")));
             // Last because a successful start installs a process-wide plan.
             checkNoC2meMixin();
             checkThreadPlan(plugin);
