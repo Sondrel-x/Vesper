@@ -138,6 +138,12 @@ public final class TerrainPlan{
         return fresh;
     }
 
+    // Keep retired spans quarantined until in-flight frames complete.
+    void clearSlots(){
+        for(int layer=0;layer<slots.size();layer++)
+            for(long key:List.copyOf(slots.get(layer).keySet()))drop(key,layer);
+    }
+
     public boolean drop(long key,int layer){
         Slot s=slots.get(layer).remove(key);
         if(s==null)return false;

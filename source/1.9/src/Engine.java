@@ -258,6 +258,8 @@ final class Engine {
         return m.hash+"|"+attrs.size()+"|"+attrs.lastModifiedTime()+"|"+attrs.creationTime();
     }
     void prepare(Profile p,Consumer<String> status)throws Exception{
+        // Every launch comes through here. First of all: anything below would build on half-changed mods.
+        if(RepairLog.recover(p))status.accept("An interrupted Auto-Fix was undone. Your mods are as they were before it.");
         SharedPacks.apply(this,p);
         var controls=read(Content.stateFile(p));
         if(p.hud()){
@@ -281,9 +283,13 @@ final class Engine {
             }
         }
         changed|=RenderBackend.sync(controls,catalog,RenderBackend.read(p));
-        if(changed)save(Content.stateFile(p),controls);
+        // A preset mod the player turned off stays off when a preset update renames its file.
+        boolean saved=ModManager.carryPresetOffs(p,controls,chosen(p,groups));
+        if(changed&&!saved)save(Content.stateFile(p),controls);
         var selected=chosen(p,groups).stream().filter(m->Content.active(controls,m.file)).toList();
         var activeIds=new HashSet<String>();for(var m:selected)activeIds.add(m.id);
+        // Switched off because the player's own copy of the same mod is kept: the dependency is there, just not the preset's file.
+        for(var m:chosen(p,groups))if(ModActions.RESOLVER_OFF.equals(controls.getProperty("mods/"+m.file)))activeIds.add(m.id);
         for(var m:selected)for(String id:m.deps)if(!activeIds.contains(id)){
             String name=catalog.stream().filter(v->v.id.equals(id)).map(v->v.file).findFirst().orElse(id);
             throw new IOException(m.file+" needs "+name+". Enable the dependency or disable the dependent mod.");
@@ -315,7 +321,7 @@ final class Engine {
         for(String name:previous.stringPropertyNames()){
             if(wanted.contains(name)||catalogFiles.contains(name)||!RestorePoints.safe(name))continue;
             Path old=mods.resolve(name);
-            if(Files.isRegularFile(old)&&!ModFiles.move(old,p.dir.resolve("retired-mods").resolve(name)))lockedNow.add(name);
+            if(Files.isRegularFile(old)&&!ModFiles.move(old,ModActions.free(p.dir.resolve("retired-mods").resolve(name))))lockedNow.add(name);
         }
         if(!lockedNow.isEmpty()){
             // Fabric-HUD profiles launch from an explicit file list, so a locked jar can simply be left out.

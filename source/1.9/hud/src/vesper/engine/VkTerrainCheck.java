@@ -45,6 +45,13 @@ final class VkTerrainCheck{
                 check(f.refusedQueueFull.get()>0&&f.drops.get()+f.uploads.get()==65536,"bounded rejected uploads without draining");
                 check(VkTerrain.deferMesh()&&!state.stop.get()&&!f.closed()&&f.queuedBytes()==0
                         &&VkTerrain.failure==null,"overflow waits for restore without faulting");
+                var plan=new TerrainPlan(16,64);
+                plan.beginFrame(1);
+                check(plan.place(7,0,4,6)!=null,"pre-overflow slot");
+                f.drain(plan);
+                check(plan.slots()==0&&plan.vertexUnitsUsed()==4,"stale slots retired safely");
+                plan.beginFrame(1+TerrainPlan.FRAMES);
+                check(plan.vertexUnitsUsed()==0,"stale spans reclaimed");
                 return;
             }
             case "producer"->{

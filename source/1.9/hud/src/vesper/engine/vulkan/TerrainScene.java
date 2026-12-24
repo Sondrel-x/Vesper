@@ -597,7 +597,7 @@ public final class TerrainScene implements Scene{
     private void apply(){
         TerrainFeed.Layout l=feed.layout();
         if(l!=null&&!l.equals(layout))throw fail("vertex layout changed from "+layout+" to "+l);
-        List<Object> ops=feed.drain();
+        List<Object> ops=feed.drain(plan);
         for(Object op:ops){
             if(op instanceof TerrainFeed.Drop d){
                 if(plan.drop(d.key(),d.layer()))dropsApplied++;

@@ -7,8 +7,8 @@ import java.nio.ByteOrder;
  * Sodium 0.8.12's compact terrain vertex (20 bytes) to the plain float layout Vesper's Vulkan path draws (28 bytes:
  * float3 position, RGBA8 colour, float2 uv, short2 lightmap). Pure Java, no Sodium type.
  *
- * The input layout was established from the outside: tools/interop-scan/SodiumMeshConformance feeds known vertices to
- * the encoder of the real Sodium jar and compares what this class reads back. Nothing here is Sodium code.
+ * Targets Sodium 0.8.12 internals (PolyForm Shield 1.0.0). Encoder comparisons test compatibility,
+ * not provenance. Private development only pending licence review.
  *   0  uint32  position, high 10 bits per axis (x bits 0-9, y 10-19, z 20-29)
  *   4  uint32  position, low 10 bits per axis; value = q * 32 / 2^20 - 8, section-local blocks
  *   8  RGBA8   colour (ambient occlusion already applied)

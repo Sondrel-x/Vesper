@@ -64,9 +64,7 @@ metadata check does not help, because the last two points remain.
 `sodiumbridge` hands copies of the finished meshes and visible-section lists to Vesper's Vulkan test window. It changes
 nothing in Sodium, so it costs extra time and memory and saves nothing.
 
-Vesper contains no Sodium or VulkanMod code. The vertex layout was worked out from the outside, by feeding known vertices
-to Sodium's encoder and reading the result. Sodium is under Polyform Shield; whether shipping such a bridge is
-acceptable has not been reviewed, and it should be before this is ever more than a test.
+The bridge targets Sodium 0.8.12 internals. Encoder comparisons verify compatibility only and do not establish independent origin. Sodium uses PolyForm Shield 1.0.0. Pending licence review, only private development builds with VESPER_PRIVATE_SODIUM_BRIDGE=1 include the bridge.
 
 ## Checking it
 

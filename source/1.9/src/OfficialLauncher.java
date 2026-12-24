@@ -73,6 +73,7 @@ final class OfficialLauncher {
         // The official launcher does not receive Vesper's per-process Fabric arguments.
         if(p.hud()&&Content.active(Engine.read(Content.stateFile(p)),p.hudName()))e.installHud(p);
         Compatibility.check(e,p,updates);
+        Content.parkForOfficialLauncher(p); // The check may have switched a preset copy off; Fabric would still load it from mods.
         updates.accept("Setting up the official installation…");
         configure(Mac.active?Mac.minecraft:Path.of(System.getenv("APPDATA"),".minecraft"),p,app.store(),running());
         app.open();return "In Minecraft Launcher, choose Java Edition → "+p.name()+" → Play.";

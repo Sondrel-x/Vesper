@@ -181,7 +181,9 @@ public final class TerrainFeed{
      * The consumer lost its GPU copy and started again empty: forget everything queued and held (the producer sends it
      * all again), keep the vertex layout. Render thread, like every producer call.
      */
-    public void restart(){
+    private boolean resetSlots;
+    public synchronized void restart(){
+        resetSlots=true;
         release();
         view=null;
         atlas.set(null);
@@ -259,7 +261,11 @@ public final class TerrainFeed{
 
     // ---- consumer (presenter thread) ----
     /** Takes every queued upload/drop in order. */
-    public List<Object> drain(){
+    public synchronized List<Object> drain(TerrainPlan plan){
+        if(resetSlots){plan.clearSlots();resetSlots=false;}
+        return drain();
+    }
+    public synchronized List<Object> drain(){
         List<Object> out=new ArrayList<>();
         Object op;
         while((op=ops.poll())!=null){

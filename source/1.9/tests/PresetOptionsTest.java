@@ -128,6 +128,12 @@ class PresetOptionsTest {
         toggles.get("voxy-extra").setSelected(false);
         assert toggles.get("terrain").isEnabled()&&toggles.get("terrain").isSelected();
         toggles.get("terrain").setSelected(false);
+        lang.setSelected(false);
+        lang.putClientProperty("preserveModChoice",true);
+        PerformanceChoices.presetButton(boxes,toggles,PerformanceChoices.Preset.OPTIMAL,true).doClick(0);
+        assert !lang.isSelected():"Preset restored a disabled mod";
+        lang.putClientProperty("preserveModChoice",null);
+        lazyBox.setSelected(true);
         // A preset still reaches boxes the rules disabled, and its own set has no clash.
         PerformanceChoices.presetButton(boxes,toggles,PerformanceChoices.Preset.OPTIMAL,true).doClick(0);
         assert lang.isSelected()&&!lazyBox.isSelected():"Optimal must pick Language Reload even while it was blocked";

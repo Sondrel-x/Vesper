@@ -172,6 +172,7 @@ final class PerformanceChoices {
             var notes=new ArrayList<String>();
             boolean competitive=preset==Preset.COMPETITIVE;
             additions.forEach((mod,box)->{
+                if(Boolean.TRUE.equals(box.getClientProperty("preserveModChoice")))return;
                 // Boxes the page's rules disabled (PresetOptions.wire) still take the preset's pick; the rules re-check after.
                 if(!box.isEnabled()&&box.getClientProperty(PresetOptions.RULED)==null)return;
                 box.setSelected(competitive?COMPETITIVE_MODS.contains(mod.slug()):FPS_MODS.contains(mod.slug())||GpuRenderer.autoEnable(mod.slug(),preset,hw));
@@ -209,17 +210,6 @@ final class PerformanceChoices {
             undo.setEnabled(false);
         });
         return undo;
-    }
-    static void restoreFpsGroups(Engine engine,Engine.Profile profile,Set<String> selected)throws Exception{
-        var controls=Engine.read(Content.stateFile(profile));
-        for(var mod:engine.chosen(profile,selected)){
-            boolean core=Set.of("fabric-api","sodium","immediatelyfast","lithium","entityculling","moreculling","ferrite-core").contains(mod.slug());
-            boolean terrain=Set.of("terrain","voxy-extra").contains(mod.group());
-            if(!core&&(!(FPS_GROUPS.contains(mod.group())||terrain)||!selected.contains(mod.group())))continue;
-            if(!Content.active(controls,mod.file())||Files.exists(Content.parked(profile,mod.file()))){
-                Content.change(profile,new Content.Item("mods",mod.file(),true,false,true),true,false);
-            }
-        }
     }
     /** Mods that do the same job, both ways round; ALTERNATIVE_FIRST is the pick when the preset names neither. */
     static final Map<String,String> ALTERNATIVE=Map.of("language-reload","lazy-language-loader","lazy-language-loader","language-reload",
@@ -435,7 +425,9 @@ final class PerformanceChoices {
      * summary: what was turned on, what was turned off, what failed, and how to undo.
      */
     static void install(Vesper app,Engine.Profile profile,List<Engine.Mod> picks,int tuning,String preset,List<String> turnedOff,List<String> notes,RestorePoints.Point point){
-        if(picks.isEmpty()&&tuning==0&&preset==null&&turnedOff.isEmpty())return;
+        // Preset options always come with a restore point; the Performance page's single mods do not.
+        var runPoint=point!=null?ModManager.RunPoint.PRESET_CHANGE:ModManager.RunPoint.PROFILE_CHANGE;
+        if(picks.isEmpty()&&tuning==0&&preset==null&&turnedOff.isEmpty()){app.checkMods(profile,runPoint,"Options saved for the next launch.");return;}
         app.work("Checking compatible performance mods…",update->{
             var issues=new ArrayList<String>();var enabled=new ArrayList<String>();
             for(var m:picks){
@@ -456,7 +448,7 @@ final class PerformanceChoices {
                 SwingUtilities.invokeLater(()->JOptionPane.showMessageDialog(app,text,preset!=null?preset:"Performance mod results",
                     issues.isEmpty()?JOptionPane.INFORMATION_MESSAGE:JOptionPane.WARNING_MESSAGE));
             }
-            return result.strip();
+            return ModManager.auto(app.e,profile,runPoint).after(result.strip());
         });
     }
     static String summary(String preset,List<String> enabled,List<String> turnedOff,List<String> issues,String rendering,List<String> notes,RestorePoints.Point point){

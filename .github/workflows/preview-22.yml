@@ -87,12 +87,14 @@ jobs:
           cp -r "$cache/." .
           unzip -p inter.jar mappings/mappings.tiny > map.tiny
           java -jar remap.jar mc.jar mapped.jar map.tiny official intermediary
-          find "$base/hud/src" -name '*.java' > sources.txt
+          node "$base/tools/stage-engine.cjs" "$PWD/staged"
+          find "$PWD/staged/src" -name '*.java' > sources.txt
           javac -proc:none --release 21 -encoding UTF-8 -cp "mapped.jar:loader.jar:libs/*" -d classes @sources.txt
           hud="$base/resources/vesper-hud.jar"
           rm -f "$hud"
           (cd classes && zip -qr "$hud" .)
-          (cd "$base/hud/resources" && zip -qr "$hud" fabric.mod.json *.mixins.json assets)  # every mixin config fabric.mod.json names
+          (cd staged/resources && zip -qr "$hud" fabric.mod.json *.mixins.json assets)  # every mixin config fabric.mod.json names
+          java "$base/tools/CheckEngineJar.java" "$hud"
           for c in $(grep -o '"[a-z-]*\.mixins\.json"' "$base/hud/resources/fabric.mod.json" | tr -d '"'); do unzip -l "$hud" | grep -q " $c\$" || { echo "HUD jar is missing mixin config $c"; exit 1; }; done
           unzip -l "$hud" | tail -1
           if unzip -l "$hud" | grep -i sonder; then echo 'legacy names in HUD'; exit 1; fi
@@ -152,7 +154,7 @@ jobs:
           mv base/packs stage/
           javac --release 21 -proc:none -encoding UTF-8 -cp 'vendor/*' -d classes source/1.9/src/*.java
           jar cf stage/input/Vesper.jar -C classes . -C resources .
-          javac --release 21 -proc:none -cp 'stage/input/*' -d stage/tests source/1.9/macos/MacSmoke.java source/1.9/tests/ThemeTest.java source/1.9/tests/TuningTest.java source/1.9/tests/BoosterTest.java source/1.9/tests/GpuRendererTest.java source/1.9/tests/PresetOptionsTest.java source/1.9/tests/BackendTrialTest.java source/1.9/tests/LauncherWardrobeTest.java
+          javac --release 21 -proc:none -cp 'stage/input/*' -d stage/tests source/1.9/macos/MacSmoke.java source/1.9/tests/ThemeTest.java source/1.9/tests/TuningTest.java source/1.9/tests/BoosterTest.java source/1.9/tests/GpuRendererTest.java source/1.9/tests/PresetOptionsTest.java source/1.9/tests/BackendTrialTest.java source/1.9/tests/LauncherWardrobeTest.java source/1.9/tests/ModScannerTest.java source/1.9/tests/ConflictPopupTest.java source/1.9/tests/RepairGuardTest.java
           java -ea -Djava.awt.headless=true -cp 'stage/input/*:stage/tests' ThemeTest
           java -ea -Djava.awt.headless=true -cp 'stage/input/*:stage/tests' TuningTest
           java -ea -Djava.awt.headless=true -cp 'stage/input/*:stage/tests' BoosterTest
@@ -160,6 +162,9 @@ jobs:
           java -ea -Djava.awt.headless=true -cp 'stage/input/*:stage/tests' PresetOptionsTest
           java -ea -Djava.awt.headless=true -cp 'stage/input/*:stage/tests' BackendTrialTest
           java -ea -Djava.awt.headless=true -cp 'stage/input/*:stage/tests' LauncherWardrobeTest
+          java -ea -Djava.awt.headless=true -cp 'stage/input/*:stage/tests' ModScannerTest
+          java -ea -Djava.awt.headless=true -cp 'stage/input/*:stage/tests' ConflictPopupTest
+          java -ea -Djava.awt.headless=true -cp 'stage/input/*:stage/tests' RepairGuardTest
           tar cf stage.tar stage
       - uses: actions/upload-artifact@v4
         with:

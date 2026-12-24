@@ -158,7 +158,7 @@ final class VkTerrainGame{
                 w[level]=lw;
                 h[level]=lh;
                 texels+=(long)lw*lh;
-                if(!withinBudget(texels))return;
+                if(!withinBudget(texels)){atlasRead(id);return;}
                 levels++;
             }
             if(levels==0){VkTerrain.atlasStatus="atlas texture "+id+" has no level 0";return;}

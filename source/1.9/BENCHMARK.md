@@ -153,3 +153,17 @@ rescue). Keep these templates for benchmarks only. Rebaseline both arms on
 the same template and verify matching starting positions and rescue status.
 The creative HUD and inventory change the workload, and a Y=150 rescue
 changes the view. Do not pool these results with older survival baselines.
+
+## Mod conflict comparisons
+
+For a controlled pair, the laptop runner can set `vesper.bench.label` to
+`mod:<minecraft-version>:<fabric-id>@<mod-version>` for the one enabled
+alternative in each run. Use the same profile, machine, scene, other mods
+and settings for both alternatives. The label records the runner's choice.
+The launcher cannot independently recover the active jar list from the CSV.
+
+The conflict dialog reads the profile's `vesper-benchmarks.csv`. It requires
+at least three runs per side with matching path, preset, tuning, flags,
+Sodium, scene and backend. It withholds a recommendation when the comparison
+is inconclusive, the winner has worse lows or spread, or matched groups disagree.
+Unlabelled historical runs do not establish a mod preference.

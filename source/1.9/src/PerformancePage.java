@@ -261,7 +261,7 @@ final class PerformancePage {
                 rows.add(row(name,tip,CORE.get(m.slug()),"Enable",()->{if(!app.editable(p))return;var extras=app.e.extras(p);extras.add("krypton");app.e.extras(p,extras);Content.imported(p,"mods",m.file());app.refresh();},app,false));
                 continue;
             }
-            rows.add(toggle(name,tip,CORE.get(m.slug()),item.on(),()->{if(app.editable(p)){Content.change(p,item,!item.on(),false);app.refresh();}},app));
+            rows.add(toggle(name,tip,CORE.get(m.slug()),item.on(),()->{if(app.editable(p)){Content.change(p,item,!item.on(),false);app.refresh();app.checkMods(p,ModManager.RunPoint.PROFILE_CHANGE,"");}},app));
         }
         if(p.hud())for(boolean experimental:new boolean[]{false,true})for(var m:app.e.catalog){
             if(!PerformanceChoices.tips.containsKey(m.slug())||PerformanceChoices.experimental(m)!=experimental||!seen.add(m.slug()))continue;
@@ -272,7 +272,7 @@ final class PerformancePage {
             if(item==null)rows.add(row(name,tip,tag,"Install",()->{if(app.editable(p))PerformanceChoices.install(app,p,List.of(m));},app,experimental));
             else rows.add(toggle(name,tip,tag,item.on(),()->{
                 if(!app.editable(p))return;
-                if(item.on()||PerformanceWarnings.confirmAdd(app.e,p,List.of(m))){Content.change(p,item,!item.on(),false);app.refresh();}
+                if(item.on()||PerformanceWarnings.confirmAdd(app.e,p,List.of(m))){Content.change(p,item,!item.on(),false);app.refresh();app.checkMods(p,ModManager.RunPoint.PROFILE_CHANGE,"");}
             },app));
         }
         if(rows.isEmpty())return null;

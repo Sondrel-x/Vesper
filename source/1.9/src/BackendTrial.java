@@ -98,6 +98,13 @@ final class BackendTrial {
         return p!=null&&p.hud()&&!p.kind().equals("Custom")&&hudActive(p)&&app.e.catalog.stream().anyMatch(m->m.slug().equals("vulkanmod"));
     }
     static String worldName(String id){return PREFIX+id;}
+    static void checkTrialPath(Engine.Profile p)throws IOException{
+        for(Path path:List.of(p.dir(),p.game(),saves(p))){
+            if(Files.notExists(path,LinkOption.NOFOLLOW_LINKS))continue;
+            if(!Files.isDirectory(path,LinkOption.NOFOLLOW_LINKS)||!path.toRealPath().equals(path.toAbsolutePath().normalize()))
+                throw new IOException("Unsafe trial path: "+path);
+        }
+    }
     static Path saves(Engine.Profile p){return p.game().resolve("saves");}
 
     /** The world, only if it is this trial's: a plain folder (no links) directly in a plain saves folder, with our token. */
@@ -189,6 +196,7 @@ final class BackendTrial {
         synchronized(ACTIVE){if(!ACTIVE.add(p.dir())){JOptionPane.showMessageDialog(app,"A test is already running for this profile.",title,JOptionPane.INFORMATION_MESSAGE);return;}}
         boolean started=false;
         try{
+            checkTrialPath(p);
             String undone=recover0(p);if(undone!=null)app.status.setText(undone);
             if(Engine.read(settings(p)).containsKey(REC_ID))throw new IOException(undone); // its world is still there; keep its record
             String id=Long.toString(System.currentTimeMillis(),36);
@@ -251,7 +259,7 @@ final class BackendTrial {
             if(index>=steps.size()){finish(null);return;}
             Step s=steps.get(index);final int at=index;
             int before=rows(label(id,s),s.backend()).size();long started=System.currentTimeMillis();
-            try{RenderBackend.write(p,s.backend());}catch(IOException e){finish("Could not switch backend: "+Vesper.message(e));return;}
+            try{checkTrialPath(p);RenderBackend.write(p,s.backend());}catch(IOException e){finish("Could not switch backend: "+Vesper.message(e));return;}
             app.status.setText("Finding the fastest setup: run "+(index+1)+" of "+steps.size()+" ("+(s.backend()==RenderBackend.VULKAN?"VulkanMod":"OpenGL")+(s.warmup()?", warm-up":"")+")…");
             var limit=new RunLimit((int)RUN_LIMIT_MS,()->timedOut=true);
             try{
