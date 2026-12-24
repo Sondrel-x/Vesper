@@ -258,6 +258,8 @@ final class Engine {
         return m.hash+"|"+attrs.size()+"|"+attrs.lastModifiedTime()+"|"+attrs.creationTime();
     }
     void prepare(Profile p,Consumer<String> status)throws Exception{
+        // Every launch comes through here. First of all: anything below would build on half-changed mods.
+        if(RepairLog.recover(p))status.accept("An interrupted Auto-Fix was undone. Your mods are as they were before it.");
         SharedPacks.apply(this,p);
         var controls=read(Content.stateFile(p));
         if(p.hud()){

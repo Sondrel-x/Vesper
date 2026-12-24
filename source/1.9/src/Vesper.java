@@ -684,6 +684,22 @@ public final class Vesper extends JFrame {
             }
         }.execute();
     }
+    void repairBlocked(RepairLog.Blocked blocked){
+        if(openFolder(blocked,pane->{
+            var dialog=pane.createDialog(this,"Unfinished Auto-Fix");
+            try{dialog.setVisible(true);}finally{dialog.dispose();}
+        }))safe(()->Desktop.getDesktop().open(blocked.folder.toFile()));
+    }
+    /** True when the player chose Open folder. There is no way to launch anyway. */
+    static boolean openFolder(RepairLog.Blocked blocked,java.util.function.Consumer<JOptionPane> display){
+        var details=new JTextArea(blocked.getMessage(),12,52);
+        details.setEditable(false);details.setLineWrap(true);details.setWrapStyleWord(true);
+        details.setFont(Look.font(13,false));details.setCaretPosition(0);
+        var pane=new JOptionPane(new JScrollPane(details),JOptionPane.ERROR_MESSAGE,
+            JOptionPane.DEFAULT_OPTION,null,new String[]{"Open folder","Close"},"Open folder");
+        display.accept(pane);
+        return "Open folder".equals(pane.getValue());
+    }
     void work(String start,Job job){work(start,job,null);}
     void work(String start,Job job,Engine.Profile launchTarget){
         if(busy)return;status.setToolTipText(null);busy=true;official.setEnabled(false);play.setEnabled(false);list.setEnabled(false);status.setText(start);
@@ -707,6 +723,11 @@ public final class Vesper extends JFrame {
                     Throwable failure = ex;
                     while (failure instanceof java.util.concurrent.ExecutionException && failure.getCause() != null)
                         failure = failure.getCause();
+                    if (failure instanceof RepairLog.Blocked blocked) {
+                        status.setText("Launch stopped: an interrupted Auto-Fix could not be undone.");
+                        repairBlocked(blocked);
+                        return;
+                    }
                     if (failure instanceof ModDownload.Failure modFailure) {
                         int choice=JOptionPane.showOptionDialog(Vesper.this, message(modFailure)+"\nSearch for an exact copy locally or on Modrinth?",
                             "Mod download",JOptionPane.DEFAULT_OPTION,JOptionPane.WARNING_MESSAGE,null,new String[]{"Auto-fix","Cancel"},"Auto-fix");
@@ -848,6 +869,15 @@ public final class Vesper extends JFrame {
         }catch(IOException ex){
             JOptionPane.showMessageDialog(null,"Cannot open Vesper data folder.\n"+ex,"Vesper Launcher",JOptionPane.ERROR_MESSAGE);return;
         }
-        SwingUtilities.invokeLater(()->{try{var app=new Vesper(new Engine(home));app.setVisible(true);app.commandLine(args);}catch(Exception ex){JOptionPane.showMessageDialog(null,ex.toString(),"Vesper Client",JOptionPane.ERROR_MESSAGE);System.exit(1);}});
+        final Engine engine;final RepairLog.Recovery recovery;
+        try{
+            engine=new Engine(home);
+            // Before the window reads any profile. Both launcher locks are held, so no repair is still running.
+            recovery=RepairLog.recoverAll(engine.profiles());
+        }catch(Exception ex){JOptionPane.showMessageDialog(null,ex.toString(),"Vesper Client",JOptionPane.ERROR_MESSAGE);System.exit(1);return;}
+        SwingUtilities.invokeLater(()->{try{var app=new Vesper(engine);app.setVisible(true);
+            if(!recovery.restored().isEmpty())app.status.setText("An interrupted Auto-Fix was undone for "+String.join(", ",recovery.restored())+".");
+            for(var blocked:recovery.blocked())app.repairBlocked(blocked);
+            app.commandLine(args);}catch(Exception ex){JOptionPane.showMessageDialog(null,ex.toString(),"Vesper Client",JOptionPane.ERROR_MESSAGE);System.exit(1);}});
     }
 }

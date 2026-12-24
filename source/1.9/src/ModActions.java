@@ -151,7 +151,7 @@ final class ModActions {
         validate(p,manifest);validate(p,Content.stateFile(p));
         var book=Engine.read(manifest);
         if(book.containsKey("undone"))throw new IOException("This change was already undone.");
-        if(book.containsKey("repair"))return RepairLog.undo(p,manifest,book);
+        if(book.containsKey("repair"))return RepairLog.undo(p,manifest,book,probe);
         var done=new ArrayList<String>();var skipped=new ArrayList<String>();var pending=new ArrayList<String>();
         // What a pending newer step touches: older steps on the same file must wait for it.
         var waiting=new HashSet<String>();

@@ -76,6 +76,8 @@ class ModScannerTest {
             linkedFolders(root);
             lockedRepair(root);
             tamperedBackups(root);
+            unfinishedRepair(root);
+            blockedRecovery(root);
         }finally{
             try(var walk=Files.walk(root)){for(Path f:walk.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(f);}
         }
@@ -763,6 +765,138 @@ class ModScannerTest {
             else check(r.pending().size()==1&&Files.notExists(jar),name+": nothing is restored: "+r);
             check(Arrays.equals(Files.readAllBytes(copy),evil),name+": the unverified file stays out of mods");
         }
+    }
+    /** a.jar updated, b.jar removed (parked), c.jar added, one switch set: 5 steps that cover every kind of change. */
+    static final int STEPS=5;
+    static Engine.Profile trialFor(Path root,Engine.Profile p)throws Exception{
+        put(mods(p),"a.jar",new byte[]{1});put(mods(p),"b.jar",new byte[]{2});put(mods(p),"same.jar",new byte[]{9});
+        Files.writeString(Content.stateFile(p),"mods/x.jar=disabled\n");
+        var trial=Compatibility.snapshot(p,root.resolve(p.dir().getFileName()+"-trial"));
+        put(mods(trial),"a.jar",new byte[]{11});Files.move(mods(trial).resolve("b.jar"),parked(trial).resolve("b.jar"));
+        put(mods(trial),"c.jar",new byte[]{3});
+        Files.writeString(Content.stateFile(trial),"mods/x.jar=disabled\nmods/a.jar=disabled\n");
+        return trial;
+    }
+    static void killedRepair(Engine.Profile p,Engine.Profile trial,Map<String,String> before,String phase,int step)throws Exception{
+        try{RepairLog.apply(p,trial,before,killAt(phase,step));}
+        catch(Killed expected){return;}
+        throw new AssertionError("Not interrupted at "+phase+" "+step);
+    }
+    static RepairLog.Blocked blocked(Engine.Profile p){
+        try{RepairLog.recover(p);}catch(RepairLog.Blocked ex){return ex;}
+        throw new AssertionError("Expected a blocked launch");
+    }
+    static void unfinishedRepair(Path root)throws Exception{
+        var engine=new Engine(root.resolve("recover-engine"));
+        // Killed at every point of every step: the next launch starts from the exact original files.
+        int killed=0;
+        for(String phase:List.of("recorded","removed","installed"))for(int step=0;step<STEPS;step++){
+            String where=phase+"-"+step;
+            var p=profile(root,"recover-"+where);
+            var trial=trialFor(root,p);var before=RepairLog.inventory(p);
+            boolean hit=false;
+            try{RepairLog.apply(p,trial,before,killAt(phase,step));}catch(Killed ex){hit=true;}
+            // Only steps that replace or remove a file have a "removed" point; the two added files do not.
+            if(!hit){check(phase.equals("removed"),"interrupted at "+where);continue;}
+            killed++;
+            Path part=put(mods(p),".repair-123.part",new byte[]{0});
+            Path own=put(mods(p),".repair-mine.part",new byte[]{0});
+            var said=new ArrayList<String>();
+            engine.prepare(p,said::add);
+            check(before.equals(RepairLog.inventory(p)),"original mods and switches at "+where);
+            check(said.stream().anyMatch(s->s.contains("interrupted Auto-Fix was undone")),"the player is told at "+where);
+            check(Files.notExists(part)&&Files.exists(own),"only Vesper's own unfinished copies are removed at "+where);
+            check(ModActions.history(p).isEmpty()&&!RepairLog.recover(p),"a second start has nothing to do at "+where);
+        }
+        check(killed==13,"5 recorded + 3 removed + 5 installed points, got "+killed);
+
+        // The rollback itself is killed at every point, then the launcher starts again.
+        killed=0;
+        for(String phase:List.of("withdrawn","restored"))for(int step=0;step<STEPS;step++){
+            String where="again-"+phase+"-"+step;
+            var p=profile(root,where);
+            var trial=trialFor(root,p);var before=RepairLog.inventory(p);
+            killedRepair(p,trial,before,"installed",STEPS-1);
+            boolean hit=false;
+            try{RepairLog.recover(p,killAt(phase,step));}catch(Killed ex){hit=true;}
+            check(hit,"rollback interrupted at "+where);killed++;
+            check(RepairLog.recover(p)&&before.equals(RepairLog.inventory(p)),"the next start finishes the rollback at "+where);
+            check(!RepairLog.recover(p),"and the one after leaves it alone at "+where);
+        }
+        check(killed==2*STEPS,"every rollback point was hit, got "+killed);
+
+        // Killed before the first record: only private copies exist, the profile is untouched.
+        var early=profile(root,"recover-early");put(mods(early),"a.jar",new byte[]{1});
+        var untouched=RepairLog.inventory(early);
+        put(ModActions.undoDir(early).resolve("repair-5"),"0.original",new byte[]{1});
+        check(!RepairLog.recover(early)&&untouched.equals(RepairLog.inventory(early)),"nothing to roll back before the first step");
+
+        // A finished repair stays, also when the launcher died while its summary was on screen.
+        var done=profile(root,"recover-finished");
+        var finished=trialFor(root,done);
+        RepairLog.publish(done,finished,RepairLog.inventory(done));
+        for(int start=0;start<2;start++){
+            engine.prepare(done,s->{});
+            check(RepairLog.inventory(finished).equals(RepairLog.inventory(done)),"a finished repair is never rolled back");
+        }
+        check(ModActions.history(done).size()==1,"and can still be undone by the player");
+    }
+    /** Launcher start with two broken profiles: each is handled by itself, and what cannot be undone blocks its launch. */
+    static void blockedRecovery(Path root)throws Exception{
+        var engine=new Engine(root.resolve("blocked-engine"));
+        var good=profile(root,"two-good");var bad=profile(root,"two-bad");var fine=profile(root,"two-fine");
+        var goodTrial=trialFor(root,good);var badTrial=trialFor(root,bad);trialFor(root,fine);
+        var goodBefore=RepairLog.inventory(good);var badBefore=RepairLog.inventory(bad);var fineBefore=RepairLog.inventory(fine);
+        killedRepair(good,goodTrial,goodBefore,"removed",0);
+        killedRepair(bad,badTrial,badBefore,"installed",STEPS-1);
+        put(mods(bad),"a.jar",new byte[]{77}); // The player's own file now.
+        var start=RepairLog.recoverAll(List.of(bad,good,fine));
+        check(start.restored().equals(List.of(good.name()))&&start.blocked().size()==1,"two profiles: "+start);
+        check(goodBefore.equals(RepairLog.inventory(good))&&fineBefore.equals(RepairLog.inventory(fine)),"the good and the untouched profile are intact");
+        check(Files.readAllBytes(mods(bad).resolve("a.jar"))[0]==77,"the player's file is not overwritten");
+        String text=start.blocked().getFirst().getMessage();
+        check(text.contains(bad.name())&&text.contains(".minecraft/mods/a.jar")&&text.contains("Minecraft will not start"),"clear message: "+text);
+        check(start.blocked().getFirst().folder.equals(bad.dir()),"Open folder shows the profile");
+        boolean stopped=false;
+        try{engine.prepare(bad,s->{});}catch(RepairLog.Blocked ex){stopped=true;}
+        check(stopped,"the launch is blocked too");
+        check(Vesper.openFolder(blocked(bad),pane->{
+            check(Arrays.equals(pane.getOptions(),new String[]{"Open folder","Close"}),"dialog choices");pane.setValue("Open folder");}),"Open folder chosen");
+        check(!Vesper.openFolder(blocked(bad),pane->pane.setValue("Close")),"Close chosen");
+        Files.delete(mods(bad).resolve("a.jar"));
+        check(RepairLog.recover(bad)&&badBefore.equals(RepairLog.inventory(bad)),"unblocked once the changed file is out of the way");
+
+        // A damaged original or record is never replaced by a guess.
+        var spoiled=profile(root,"spoiled-original");
+        var trial=trialFor(root,spoiled);
+        killedRepair(spoiled,trial,RepairLog.inventory(spoiled),"installed",STEPS-1);
+        Path manifest=ModActions.history(spoiled).getFirst().manifest();
+        var book=Engine.read(manifest);int step=0;
+        while(!".minecraft/mods/a.jar".equals(book.getProperty("step."+step+".path")))step++;
+        Files.write(manifest.resolveSibling(manifest.getFileName().toString().replace(".properties","")).resolve(step+".original"),new byte[]{66});
+        blocked(spoiled);
+        check(Files.readAllBytes(mods(spoiled).resolve("a.jar"))[0]==11,"the damaged original is not installed");
+        int n=0;
+        for(String content:List.of("","repair=1\n","repair=1\nsteps=1\ntime=never\n","repair=1\nsteps=x\ntime=2026-12-24T00:00:00Z\n",
+                "repair=1\nsteps=1\ntime=2026-12-24T00:00:00Z\n","repair=\\uZZZZ\n")){
+            var p=profile(root,"spoiled-record-"+n++);
+            put(mods(p),"a.jar",new byte[]{1});var before=RepairLog.inventory(p);
+            put(ModActions.undoDir(p),"repair-1.properties",content.getBytes(StandardCharsets.UTF_8));
+            blocked(p);
+            check(before.equals(RepairLog.inventory(p)),"a damaged record changes nothing: "+content);
+            Files.move(ModActions.undoDir(p).resolve("repair-1.properties"),p.dir().resolve("kept.properties"));
+            check(!RepairLog.recover(p),"moving the record away keeps the mods as they are");
+        }
+
+        // Only Windows refuses to move a jar that is held open.
+        if(File.separatorChar!='\\')return;
+        var locked=profile(root,"locked-rollback");
+        var next=trialFor(root,locked);var before=RepairLog.inventory(locked);
+        killedRepair(locked,next,before,"installed",STEPS-1);
+        try(var held=new FileInputStream(mods(locked).resolve("a.jar").toFile())){
+            for(int again=0;again<2;again++)check(blocked(locked).getMessage().contains("still using .minecraft/mods/a.jar"),"a locked file blocks the launch and names the file");
+        }
+        check(RepairLog.recover(locked)&&before.equals(RepairLog.inventory(locked)),"the next launch finishes the rollback");
     }
     /** Scanner preferences survive staged repair and Undo. */
     static void stagedRepair(Path root)throws Exception{

@@ -57,9 +57,90 @@ final class RepairLog {
         Path part=Files.createTempFile(dest.getParent(),".repair-",".part");
         try{
             Files.copy(src,part,StandardCopyOption.REPLACE_EXISTING);
+            force(part);
             verify(part,digest);
             Files.move(part,dest);
         }finally{Files.deleteIfExists(part);}
+    }
+    /** After a power loss a renamed file can be empty unless its bytes were flushed first. */
+    private static void force(Path f)throws IOException{
+        try(var channel=java.nio.channels.FileChannel.open(f,StandardOpenOption.WRITE)){channel.force(true);}
+        catch(AccessDeniedException readOnly){/* A copy of a read-only jar cannot be opened for writing; it is still verified. */}
+    }
+    /** Engine.save, but flushed to disk before it replaces the old file. */
+    private static void store(Path f,Properties book)throws IOException{
+        Path temp=Files.createTempFile(f.getParent(),"settings",".part");
+        try{
+            try(var out=Files.newOutputStream(temp)){book.store(out,null);}
+            force(temp);
+            Engine.commit(temp,f);
+        }finally{Files.deleteIfExists(temp);}
+    }
+
+    /** An interrupted repair that cannot be rolled back. Minecraft must not start with the half-changed mods. */
+    static final class Blocked extends IOException{
+        final Path folder;
+        Blocked(Engine.Profile p,Path manifest,String detail,Throwable cause){
+            super("Vesper's Auto-Fix for \""+p.name()+"\" was interrupted, and the original mods could not all be put back. "
+                +"Minecraft will not start with a half-changed set of mods.\n\n"+detail
+                +"\n\nClose any open Minecraft window and launch again to retry. If a file above was changed since, move it out of the profile folder first."
+                +"\nThe record and the original files are in "+ModActions.rel(p,manifest)
+                +(manifest.toString().endsWith(".properties")?" and the folder of the same name. To keep the mods exactly as they are now, move that .properties file elsewhere.":"."),cause);
+            folder=p.dir();
+        }
+    }
+    /** restored: names of the profiles that were rolled back. */
+    record Recovery(List<String> restored,List<Blocked> blocked){}
+    /** Launcher start: one profile that cannot be rolled back does not keep the others from being recovered. */
+    static Recovery recoverAll(List<Engine.Profile> profiles){
+        var restored=new ArrayList<String>();var blocked=new ArrayList<Blocked>();
+        for(var p:profiles)try{if(recover(p))restored.add(p.name());}catch(Blocked ex){blocked.add(ex);}
+        return new Recovery(restored,blocked);
+    }
+    /**
+     * Rolls back repairs that stopped before their "complete" mark (crash, power loss, locked file). A finished repair
+     * is never touched, whether or not the player confirmed it. True when something was rolled back.
+     */
+    static boolean recover(Engine.Profile p)throws Blocked{return recover(p,(phase,index)->{});}
+    static boolean recover(Engine.Profile p,ModActions.Probe probe)throws Blocked{
+        Path dir=ModActions.undoDir(p);
+        if(Files.notExists(dir))return false;
+        var open=new ArrayList<Map.Entry<Instant,Path>>();
+        try(var files=Files.newDirectoryStream(dir,"repair-*.properties")){
+            for(Path f:files){
+                if(!f.getFileName().toString().matches("repair-[0-9]+[.]properties"))continue;
+                try{
+                    var book=Engine.read(f);
+                    if(!book.containsKey("repair")||!book.containsKey("steps"))throw new IOException("The repair record is damaged.");
+                    if(!book.containsKey("complete")&&!book.containsKey("undone"))
+                        open.add(Map.entry(Instant.parse(book.getProperty("time","")),f));
+                }catch(IOException|RuntimeException ex){throw new Blocked(p,f,"The repair record cannot be read: "+ex.getMessage(),ex);}
+            }
+        }catch(Blocked ex){throw ex;}
+        catch(IOException|DirectoryIteratorException ex){throw new Blocked(p,dir,"The repair records cannot be read: "+ex.getMessage(),ex);}
+        open.sort(Map.Entry.<Instant,Path>comparingByKey().reversed());
+        for(var entry:open){
+            Path manifest=entry.getValue();
+            try{
+                var result=ModActions.undo(p,manifest,probe);
+                if(!result.pending().isEmpty())throw new Blocked(p,manifest,String.join("\n",result.pending()),null);
+            }catch(Blocked ex){throw ex;}
+            catch(IOException|RuntimeException ex){throw new Blocked(p,manifest,String.valueOf(ex.getMessage()),ex);}
+        }
+        if(!open.isEmpty())sweepParts(p);
+        return !open.isEmpty();
+    }
+    /** Copies the interrupted repair had not renamed into place yet. Fabric ignores them; they only take up space. */
+    private static void sweepParts(Engine.Profile p){
+        for(Path dir:List.of(p.dir(),p.game().resolve("mods"),p.dir().resolve("disabled-mods"))){
+            if(!Files.isDirectory(dir))continue;
+            try{
+                ModActions.validate(p,dir);
+                try(var parts=Files.newDirectoryStream(dir,".repair-*.part")){
+                    for(Path f:parts)if(f.getFileName().toString().matches("[.]repair-[0-9]+[.]part")&&Files.isRegularFile(f,LinkOption.NOFOLLOW_LINKS))Files.deleteIfExists(f);
+                }
+            }catch(IOException|DirectoryIteratorException ignored){}
+        }
     }
     // Only pre-manifest copies can be abandoned safely. Never sweep moved user files.
     private static void prune(Path dir){
@@ -107,10 +188,13 @@ final class RepairLog {
                 if(!name.equals(STATE)&&ModActions.inside(p,name)==null)throw new IOException("Invalid mod path");
                 if(!old.equals("-")){
                     Path saved=Files.copy(p.dir().resolve(name),data.resolve(i+".original"));
+                    force(saved);
                     verify(saved,old);
                 }
                 if(name.equals(STATE)&&!fresh.equals("-")){
-                    verify(Files.copy(Content.stateFile(trial),data.resolve("state.after")),fresh);
+                    Path post=Files.copy(Content.stateFile(trial),data.resolve("state.after"));
+                    force(post);
+                    verify(post,fresh);
                     book.setProperty("merge","true");
                 }
                 summary.add((old.equals("-")?"Added ":fresh.equals("-")?"Removed ":"Updated ")+name);
@@ -125,7 +209,7 @@ final class RepairLog {
                     ModActions.validate(p,live);
                     String old=before.getOrDefault(name,"-");
                     book.setProperty("steps",""+(i+1));
-                    Engine.save(manifest,book);
+                    store(manifest,book);
                     probe.at("recorded",i);
                     verify(live,old);
                     if(!old.equals("-")){
@@ -153,7 +237,7 @@ final class RepairLog {
                     i++;
                 }
                 book.setProperty("complete","true");
-                Engine.save(manifest,book);
+                store(manifest,book);
                 return changes;
             }catch(IOException|RuntimeException ex){
                 try{changes.undo();}catch(IOException failure){ex.addSuppressed(failure);}
@@ -180,9 +264,10 @@ final class RepairLog {
             changed=true;
         }
         verify(live,digest);
-        if(changed)Engine.save(live,current);
+        if(changed)store(live,current);
     }
-    static ModActions.Receipt undo(Engine.Profile p,Path manifest,Properties book)throws IOException{
+    /** probe: "withdrawn" when the repaired file is out of the way, "restored" before the step is marked undone. */
+    static ModActions.Receipt undo(Engine.Profile p,Path manifest,Properties book,ModActions.Probe probe)throws IOException{
         String file=manifest.getFileName().toString();
         if(!file.matches("repair-[0-9]+[.]properties"))throw new IOException("Invalid repair manifest");
         Path data=manifest.resolveSibling(file.substring(0,file.lastIndexOf('.')));
@@ -208,17 +293,22 @@ final class RepairLog {
                     boolean interrupted=now.equals("-")&&!book.containsKey("complete");
                     if(!withdrawn&&!interrupted&&!now.equals(fresh))throw new IOException("changed since repair");
                     if(!old.equals("-"))verify(saved,old);
-                    if(!now.equals("-"))verify(Files.move(live,retired),fresh);
+                    if(!now.equals("-")){
+                        if(!ModFiles.move(live,retired))throw new IOException(ModFiles.stillRunning(name));
+                        verify(retired,fresh);
+                    }
+                    probe.at("withdrawn",i);
                     if(!old.equals("-"))install(saved,live,old);
                 }
+                probe.at("restored",i);
                 done.add(name);
                 book.setProperty(k+"undone","true");
-                Engine.save(manifest,book);
+                store(manifest,book);
             }catch(IOException ex){pending.add(name+": "+ex.getMessage());}
         }
         if(pending.isEmpty()){
             book.setProperty("undone","true");
-            Engine.save(manifest,book);
+            store(manifest,book);
             try{
                 for(int i=0;book.containsKey("step."+i+".path");i++){
                     for(String suffix:List.of(".original",".previous",".withdrawn")){
