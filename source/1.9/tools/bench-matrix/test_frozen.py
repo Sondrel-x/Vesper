@@ -17,6 +17,10 @@ class FrozenTests(unittest.TestCase):
                 for scene in frozen.SCENES:
                     spec = frozen.pair(renderer, scene)
                     off, on = spec["configs"]
+                    self.assertIs(spec["single_attempt"], True)
+                    evidence = Path(folder) / "vesper-engine.json"
+                    evidence.write_text(json.dumps({"modules": {"latencyprobe": {"state": "off"}}}))
+                    self.assertEqual(matrix.check_modules(off, evidence), [])
                     self.assertEqual(off["props"], {**on["props"], "vesper.engine": "off"})
                     self.assertFalse(matrix.toggled_modules(on))
                     self.assertEqual(off["setup_file"], on["setup_file"])
@@ -28,12 +32,16 @@ class FrozenTests(unittest.TestCase):
 
     def test_evidence(self):
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "vesper-engine.json"
+            path = Path(folder) / "runs" / "pilot" / "vesper-engine.json"
+            path.parent.mkdir(parents=True)
             off, on = frozen.pair("sodium", "normal")["configs"]
+            (Path(folder) / "state.json").write_text(json.dumps(dict(configs=[off, on],
+                runs=[dict(config=on["name"], status="valid", out=str(path.parent))])))
+            config = dict(overrides={"engine": "on"}, values={"new": "auto"})
             self.assertTrue(matrix.check_modules(on, path))
 
             def write(**states):
-                path.write_text(json.dumps(dict(environment=dict(profile="sodium"),
+                path.write_text(json.dumps(dict(environment=dict(profile="sodium"), config=config,
                                                 modules={k: dict(state=v) for k, v in states.items()})))
 
             write()
@@ -41,6 +49,16 @@ class FrozenTests(unittest.TestCase):
             write(new="off")
             self.assertTrue(matrix.check_modules(on, path))
             self.assertFalse(matrix.check_modules(off, path))
+            write(new="on", other="on", dormant="off")
+            with self.assertRaises(ValueError):
+                frozen.pair("sodium", "fly", path)
+            for key in ("overrides", "values"):
+                original = config[key]
+                config[key] = {**original, "new": "on"}
+                write(new="on")
+                with self.assertRaises(ValueError):
+                    frozen.pair("sodium", "normal", path)
+                config[key] = original
             write(new="on", other="on", dormant="off")
             self.assertTrue(matrix.check_modules(off, path))
             self.assertTrue(matrix.check_modules(on, path, path.stat().st_mtime + 10))

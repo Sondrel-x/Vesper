@@ -15,6 +15,7 @@ def pair(renderer, scene, report=None, omit=None):
     name = f"{scene}-{renderer}"
     base = next(c for c in templates if c["name"] == name)
     base.pop("baseline", None)
+    base.pop("expect_on", None)
     if renderer == "vulkanmod":
         base["setup_file"] = "lineups/vulkan-only.json"
     props = {k: v for k, v in base["props"].items() if not k.startswith("vesper.engine")}
@@ -23,9 +24,23 @@ def pair(renderer, scene, report=None, omit=None):
     control = dict(base, name=name+"-off", props={**props, "vesper.engine": "off"},
                    frozen_mode="off")
     if report:
-        data = json.loads(Path(report).read_text(encoding="utf8"))
-        if data["environment"]["profile"] != renderer or matrix.check_modules(on, Path(report)):
+        report = Path(report).resolve()
+        data = json.loads(report.read_text(encoding="utf8"))
+        config = data.get("config", {})
+        if (config.get("overrides") != {"engine": "on"} or "error" in config
+                or not isinstance(config.get("values"), dict)
+                or any(v != "auto" for v in config["values"].values())
+                or data["environment"]["profile"] != renderer or matrix.check_modules(on, report)):
             raise ValueError("need a valid matching engine-on report")
+        state = report.parent.parent.parent / "state.json"
+        if report.name != "vesper-engine.json" or not state.is_file():
+            raise ValueError("need the original discovery batch and state.json")
+        batch = json.loads(state.read_text(encoding="utf8"))
+        if not any(c["name"] == on["name"] and c.get("scenario") == scene
+                   and c.get("frozen_mode") == "discover" for c in batch["configs"]) or not any(
+                r["config"] == on["name"] and r["status"] == "valid"
+                and Path(r["out"]).resolve() == report.parent for r in batch["runs"]):
+            raise ValueError("report must belong to a valid discovery run for this scene")
         active = matrix.engine_summary(report)["engaged"]
         on.update(frozen_mode="locked", expect_on=active)
         if omit is not None:
@@ -37,7 +52,8 @@ def pair(renderer, scene, report=None, omit=None):
     elif omit is not None:
         raise ValueError("ablation requires a default report")
     on["baseline"] = control["name"]
-    return {"real_terrain": True, "rounds": 12 if report else 1, "configs": [control, on]}
+    return {"real_terrain": True, "single_attempt": True,
+            "rounds": 12 if report else 1, "configs": [control, on]}
 
 
 if __name__ == "__main__":
