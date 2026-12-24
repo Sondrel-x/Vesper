@@ -282,6 +282,7 @@ final class Engine {
                 controls.setProperty(key,"preset-off");changed=true;
             }
         }
+        changed|=ModManager.restoreMissingCopies(p,controls,chosen(p,groups));
         changed|=RenderBackend.sync(controls,catalog,RenderBackend.read(p));
         // A preset mod the player turned off stays off when a preset update renames its file.
         boolean saved=ModManager.carryPresetOffs(p,controls,chosen(p,groups));

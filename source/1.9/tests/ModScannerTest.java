@@ -144,6 +144,11 @@ class ModScannerTest {
         plan=analyze(q,pc);
         var r=ModActions.apply(q,plan.safeActions(),"test");
         check(ModActions.RESOLVER_OFF.equals(Engine.read(Content.stateFile(q)).getProperty("mods/"+PINNED)),"preset entry switched off: "+r);
+        var controls=Engine.read(Content.stateFile(q));
+        var chosen=List.of(new Engine.Mod("core","sodium","AANobbMI",PINNED,"","",List.of()));
+        check(!ModManager.restoreMissingCopies(q,controls,chosen),"live replacement stays selected");
+        Files.delete(mods(q).resolve("my-sodium.jar"));
+        check(ModManager.restoreMissingCopies(q,controls,chosen)&&Content.active(controls,PINNED),"missing replacement restores preset");
         ModActions.undo(q,r.manifest());
         check(!Engine.read(Content.stateFile(q)).containsKey("mods/"+PINNED),"undo switches it back on");
     }

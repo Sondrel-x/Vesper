@@ -230,6 +230,15 @@ final class PresetOptions {
         var out=new HashSet<String>();toggles.forEach((g,b)->{if(b.isSelected())out.add(g);});
         return out;
     }
+    static void preserveChoices(Engine.Profile p,Properties state,Map<Engine.Mod,JCheckBox> additions){
+        state.values().removeIf("backend-off"::equals); // Evaluate choices before applying the live backend rules.
+        // A preset may suggest new mods, but only a manual toggle can restore a saved choice.
+        additions.forEach((mod,box)->{
+            String file=state.getProperty("file/mr/"+mod.id(),mod.file());
+            if(!Content.active(state,file)||!Content.active(state,mod.file())||java.nio.file.Files.exists(Content.parked(p,file)))
+                box.putClientProperty("preserveModChoice",true);
+        });
+    }
     /** The catalog without always-included mods the user turned off in Content: those can't clash with a pick. */
     static List<Engine.Mod> loaded(List<Engine.Mod> catalog,Properties state){
         return catalog.stream().filter(m->!m.group().equals("core")||Content.active(state,m.file())).toList();

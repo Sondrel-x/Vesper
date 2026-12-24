@@ -140,4 +140,3 @@ if ($MyInvocation.InvocationName -ne '.') {
     $lines[0..($lines.Count-2)]
     exit $lines[-1]
 }
-

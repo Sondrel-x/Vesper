@@ -129,7 +129,14 @@ class PresetOptionsTest {
         assert toggles.get("terrain").isEnabled()&&toggles.get("terrain").isSelected();
         toggles.get("terrain").setSelected(false);
         lang.setSelected(false);
-        lang.putClientProperty("preserveModChoice",true);
+        var automatic=new Properties();
+        RenderBackend.sync(automatic,e.catalog,RenderBackend.VULKAN);
+        var nvMod=mod(e,"nvidium");
+        assert !Content.active(automatic,nvMod.file());
+        automatic.setProperty("mods/"+mod(e,"language-reload").file(),"disabled");
+        PresetOptions.preserveChoices(new Engine.Profile(Files.createTempDirectory("choices"),"Test","Custom",Engine.MC,"Fabric"),automatic,boxes);
+        assert box(boxes,"nvidium").getClientProperty("preserveModChoice")==null;
+        assert PresetOptions.loaded(e.catalog,automatic).contains(mod(e,"sodium"));
         PerformanceChoices.presetButton(boxes,toggles,PerformanceChoices.Preset.OPTIMAL,true).doClick(0);
         assert !lang.isSelected():"Preset restored a disabled mod";
         lang.putClientProperty("preserveModChoice",null);

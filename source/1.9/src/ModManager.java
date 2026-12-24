@@ -130,6 +130,28 @@ final class ModManager {
         return ctx;
     }
 
+    // Only a live replacement can satisfy the dependency in place of the preset jar.
+    static boolean restoreMissingCopies(Engine.Profile p,Properties controls,List<Engine.Mod> chosen)throws IOException{
+        Set<String> live=null;
+        boolean changed=false;
+        for(var m:chosen){
+            String key="mods/"+m.file();
+            if(!ModActions.RESOLVER_OFF.equals(controls.getProperty(key)))continue;
+            if(live==null){
+                live=new HashSet<>();
+                var ctx=new ModScanner.Context();ctx.controls=controls;
+                for(var entry:ModScanner.scan(p.game().resolve("mods"),null,ctx).entries())
+                    if(entry.active()&&entry.id()!=null)live.add(entry.id());
+            }
+            var meta=PresetMetadata.data.getAsJsonObject(m.slug());
+            if(meta==null||!live.contains(ModScanner.text(meta,"id"))){
+                controls.remove(key);
+                changed=true;
+            }
+        }
+        return changed;
+    }
+
     /**
      * Keeps a player's "off" when a preset update renames a mod's file: "mods/&lt;old file&gt;=disabled" in content.properties
      * would not match the new file and the preset would install it again. Called from Engine.prepare before it picks

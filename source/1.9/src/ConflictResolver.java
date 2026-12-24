@@ -21,7 +21,8 @@ final class ConflictResolver {
      * INSTALL (target "id range") and ENGINE_AUTO (target module id) are advice: {@link ModActions} does not apply them.
      */
     enum ActionType{PARK,KEEP_OFF,RESTORE,INSTALL,ENGINE_AUTO}
-    record Action(ActionType type,String file,String target,boolean safe,String reason,String digest){
+    record Action(ActionType type,String file,String target,boolean safe,String reason,String digest,boolean duplicate){
+        Action(ActionType type,String file,String target,boolean safe,String reason,String digest){this(type,file,target,safe,reason,digest,false);}
         Action(ActionType type,String file,String target,boolean safe,String reason){this(type,file,target,safe,reason,null);}
     }
     record Finding(Kind kind,Label label,String modId,List<String> files,String reason,List<Action> actions){
@@ -106,7 +107,7 @@ final class ConflictResolver {
             var keep=sorted.getFirst();var actions=new ArrayList<Action>();var files=new ArrayList<String>();files.add(keep.file());
             for(var e:sorted.subList(1,sorted.size())){
                 files.add(e.file());dropped.add(e.file());
-                actions.add(drop(e,true,"identical copy of "+keep.file()));
+                actions.add(dropDuplicate(e,true,"identical copy of "+keep.file()));
             }
             if(keep.id()!=null)kept.put(keep.id(),keep.file());
             findings.add(new Finding(Kind.DUPLICATE,Label.CONFIRMED,keep.id(),List.copyOf(files),
@@ -139,7 +140,7 @@ final class ConflictResolver {
                 var e=r.entry();
                 if(e.source()==ModScanner.Source.VESPER)continue;
                 if(e.vesperManaged()&&!chosen)blockers.add("it replaces the preset's "+e.file());
-                actions.add(drop(e,blockers.isEmpty(),"another copy of "+group.getKey()+" ("+keep.version()+" is kept)"));
+                actions.add(dropDuplicate(e,blockers.isEmpty(),"another copy of "+group.getKey()+" ("+keep.version()+" is kept)"));
             }
             kept.put(group.getKey(),keep.file());
             findings.add(new Finding(Kind.DUPLICATE,Label.CONFIRMED,group.getKey(),List.copyOf(files),
@@ -270,6 +271,10 @@ final class ConflictResolver {
     }
 
     /** Turn an entry off the way that sticks: Vesper-managed preset files are switched off, other jars are parked. */
+    static Action dropDuplicate(ModScanner.Entry e,boolean safe,String reason){
+        var a=drop(e,safe,reason);
+        return new Action(a.type(),a.file(),a.target(),safe,reason,a.digest(),true);
+    }
     static Action drop(ModScanner.Entry e,boolean safe,String reason){
         return new Action(e.vesperManaged()?ActionType.KEEP_OFF:ActionType.PARK,e.file(),e.id(),safe,reason,e.sha512());
     }

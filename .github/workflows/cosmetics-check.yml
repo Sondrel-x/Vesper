@@ -52,7 +52,8 @@ jobs:
           cp -r "$cache/." .
           unzip -p inter.jar mappings/mappings.tiny > map.tiny
           java -jar remap.jar mc.jar mapped.jar map.tiny official intermediary
-          find "$base/hud/src" -name '*.java' > sources.txt
+          VESPER_PRIVATE_SODIUM_BRIDGE=0 node "$base/tools/stage-engine.cjs" "$PWD/staged"
+          find "$PWD/staged/src" -name '*.java' > sources.txt
           if ! javac -proc:none --release 21 -encoding UTF-8 -Xmaxerrs 200 -cp "mapped.jar:loader.jar:libs/*" -d classes @sources.txt 2> javac.log; then
             cat javac.log
             grep -E '^/.*\.java:[0-9]+: error:' javac.log | head -50 | sed -E 's#^(/[^:]+):([0-9]+): error: (.*)#::error file=\1,line=\2::\3#'
@@ -61,8 +62,11 @@ jobs:
           hud="$base/resources/vesper-hud.jar"
           rm -f "$hud"
           (cd classes && zip -qr "$hud" .)
-          (cd "$base/hud/resources" && zip -qr "$hud" fabric.mod.json *.mixins.json assets)  # every mixin config fabric.mod.json names
-          for c in $(grep -o '"[a-z-]*\.mixins\.json"' "$base/hud/resources/fabric.mod.json" | tr -d '"'); do unzip -l "$hud" | grep -q " $c\$" || { echo "HUD jar is missing mixin config $c"; exit 1; }; done
+          (cd staged/resources && zip -qr "$hud" fabric.mod.json *.mixins.json assets)  # every mixin config fabric.mod.json names
+          VESPER_PRIVATE_SODIUM_BRIDGE=0 java "$base/tools/CheckEngineJar.java" "$hud"
+          for c in $(jq -r '.mixins[] | if type=="string" then . else .config end' staged/resources/fabric.mod.json); do
+            unzip -p "$hud" "$c" >/dev/null || { echo "HUD jar is missing mixin config $c"; exit 1; }
+          done
           unzip -l "$hud" | tail -1
           # Signatures of the model methods the emote hooks target (intermediary), for reference in logs.
           javap -p -cp mapped.jar net.minecraft.class_572 net.minecraft.class_591 net.minecraft.class_583 | grep -E "class_10034|class_10055|Object\)|class net" || true

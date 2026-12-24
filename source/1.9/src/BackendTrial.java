@@ -98,10 +98,16 @@ final class BackendTrial {
         return p!=null&&p.hud()&&!p.kind().equals("Custom")&&hudActive(p)&&app.e.catalog.stream().anyMatch(m->m.slug().equals("vulkanmod"));
     }
     static String worldName(String id){return PREFIX+id;}
+    // Resolve ancestors independently so links above the profile are allowed, but junctions inside it are not.
+    static boolean plainDirectory(Path path)throws IOException{
+        Path parent=path.toAbsolutePath().getParent();
+        return parent!=null&&Files.isDirectory(path,LinkOption.NOFOLLOW_LINKS)
+            &&path.toRealPath().equals(parent.toRealPath().resolve(path.getFileName()));
+    }
     static void checkTrialPath(Engine.Profile p)throws IOException{
         for(Path path:List.of(p.dir(),p.game(),saves(p))){
             if(Files.notExists(path,LinkOption.NOFOLLOW_LINKS))continue;
-            if(!Files.isDirectory(path,LinkOption.NOFOLLOW_LINKS)||!path.toRealPath().equals(path.toAbsolutePath().normalize()))
+            if(!plainDirectory(path))
                 throw new IOException("Unsafe trial path: "+path);
         }
     }
@@ -112,8 +118,8 @@ final class BackendTrial {
         try{
             if(id==null||!id.matches("[a-z0-9]{4,16}"))return null;
             Path dir=saves(p),w=dir.resolve(worldName(id));
-            if(!Files.isDirectory(dir,LinkOption.NOFOLLOW_LINKS)||Files.isSymbolicLink(dir)||!dir.toRealPath().equals(dir.toAbsolutePath().normalize()))return null;
-            if(!Files.isDirectory(w,LinkOption.NOFOLLOW_LINKS)||Files.isSymbolicLink(w))return null;
+            checkTrialPath(p);
+            if(!plainDirectory(w))return null;
             Path t=w.resolve(TOKEN);
             if(!Files.isRegularFile(t,LinkOption.NOFOLLOW_LINKS)||!Files.readString(t).strip().equals(id))return null;
             return w;
@@ -124,7 +130,8 @@ final class BackendTrial {
         if(!id.matches("[a-z0-9]{4,16}"))throw new IOException("Invalid trial id");
         Path w=saves(p).resolve(worldName(id));
         if(Files.notExists(w,LinkOption.NOFOLLOW_LINKS))return;
-        if(!Files.isDirectory(w,LinkOption.NOFOLLOW_LINKS)||!w.toRealPath().equals(w.toAbsolutePath().normalize()))
+        checkTrialPath(p);
+        if(!plainDirectory(w))
             throw new IOException("Unsafe trial world path");
         Files.writeString(w.resolve(TOKEN),id,StandardOpenOption.CREATE_NEW);
     }

@@ -548,12 +548,7 @@ public final class Vesper extends JFrame {
         }
         // Earlier selections: anything outside the recommended set opens Advanced; clashes are listed, never dropped.
         var state=Engine.read(Content.stateFile(p));
-        // A preset may suggest new mods, but only a manual toggle can restore a saved choice.
-        additions.forEach((mod,box)->{
-            String file=state.getProperty("file/mr/"+mod.id(),mod.file());
-            if(!Content.active(state,file)||!Content.active(state,mod.file())||Files.exists(Content.parked(p,file)))
-                box.putClientProperty("preserveModChoice",true);
-        });
+        PresetOptions.preserveChoices(p,state,additions);
         var rules=new PresetOptions.Context(PresetOptions.loaded(e.catalog,state),original,blocked,hw);
         var migration=PresetOptions.migrate(rules,PresetOptions.picked(additions),PresetOptions.ticked(toggles));
         var showAdvanced=PerformanceChoices.drawer(pane,advanced,migration.openAdvanced());

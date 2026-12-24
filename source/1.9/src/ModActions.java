@@ -117,7 +117,7 @@ final class ModActions {
                 }
                 case KEEP_OFF -> {
                     if(!Content.active(Engine.read(stateFile),file)){skipped.add(file+": already off");continue;}
-                    log.control(stateFile,key,RESOLVER_OFF,a.reason());
+                    log.control(stateFile,key,a.duplicate()?RESOLVER_OFF:"disabled",a.reason());
                     done.add(file+" turned off ("+a.reason()+")");
                 }
                 case RESTORE -> {
