@@ -33,6 +33,7 @@ class RenderBackendTest {
         lineEndings();
         deepRenderer();
         oneUnchecked();
+        presetFileStaysOff();
         twoUnchecked();
         normalLoading();
         exactFile();
@@ -310,6 +311,57 @@ class RenderBackendTest {
         var seen=e.create("Seen","Custom");Files.write(mods(seen).resolve("odd.jar"),wrapped(both,ModScanner.MAX_DEPTH-1));
         assert stopped(()->RenderBackend.settle(e,seen,RenderBackendTest::never)).contains("odd.jar contains both");
         assert stopped(()->RenderBackend.neverBoth(seen)).contains("Both Sodium and VulkanMod are on.");
+    }
+    /** The preset installs its own files at every launch, so one that is switched off here has to stay off: one question, not one per launch. */
+    static void presetFileStaysOff()throws Exception{
+        var e=new Engine(Files.createTempDirectory("preset-off"));
+        byte[] bad=jar("{\"schemaVersion\":1,\"id\":\"lithium\",\"version\":\"1\",\"jars\":[{\"file\":\"in.jar\"}]}",Map.of("in.jar",new byte[]{1,2,3}));
+        Path made=Files.write(e.cache.resolve("bad.tmp"),bad);String hash=Engine.hash(made);Files.move(made,e.cache.resolve(hash+".jar"));
+        var m=e.catalog.stream().filter(x->x.slug().equals("lithium")).findFirst().orElseThrow();
+        for(var setup:RenderBackend.values())for(boolean official:new boolean[]{false,true}){
+            String what=setup+" "+official;
+            var p=e.create("Stays off "+what,"FPS Boost",setup);local(e,p);
+            var state=Engine.read(Content.stateFile(p));
+            state.setProperty("override/"+m.id(),Net.JSON.toJson(new Engine.Mod(m.group(),m.slug(),m.id(),m.file(),hash,"https://localhost:1/x.jar",m.deps())));
+            Engine.save(Content.stateFile(p),state);
+            e.prepare(p,s->{});
+            var asked=new ArrayList<String>();
+            RenderBackend.unchecked(p,q->{asked.add(q.file());return RenderBackend.Answer.OFF;});
+            assert asked.equals(List.of(m.file())):what+asked;
+            for(int launch=0;launch<2;launch++){
+                if(official){var opened=new int[1];OfficialLauncher.open(p,()->opened[0]++);assert opened[0]==1:what;}
+                e.prepare(p,s->{});
+                assert loaded(p,m.file())==null:what+": the preset switched it on again";
+                RenderBackend.unchecked(p,q->{throw new AssertionError("asked again: "+q.file());});RenderBackend.neverBoth(p);
+            }
+            assert kept(p).contains(hash):what;
+            // Switched on again under Content, it is back, and so is the question.
+            Content.change(p,new Content.Item("mods",m.file(),true,false,true),true,false);e.prepare(p,s->{});
+            assert hash.equals(loaded(p,m.file())):what;
+            assert stopped(()->RenderBackend.unchecked(p,q->RenderBackend.Answer.CANCEL)).startsWith("Launch cancelled. "+m.file()):what;
+            // "Undo mod changes" does the same.
+            RenderBackend.unchecked(p,q->RenderBackend.Answer.OFF);
+            ModActions.undo(p,ModActions.history(p).getFirst().manifest());e.prepare(p,s->{});
+            assert hash.equals(loaded(p,m.file())):what;
+        }
+        // A preset profile whose folder Fabric reads by itself: there the file has to leave the folder as well.
+        var created=e.create("Whole folder","FPS Boost");local(e,created);
+        var p=new Engine.Profile(created.dir(),created.name(),created.kind(),"1.21.8","Fabric");
+        var state=Engine.read(Content.stateFile(p));
+        state.setProperty("override/"+m.id(),Net.JSON.toJson(new Engine.Mod(m.group(),m.slug(),m.id(),m.file(),hash,"https://localhost:1/x.jar",m.deps())));
+        Engine.save(Content.stateFile(p),state);
+        e.prepare(p,s->{});var asked=new ArrayList<String>();
+        RenderBackend.unchecked(p,q->{asked.add(q.file());assert asked.size()<3:asked;return RenderBackend.Answer.OFF;});
+        assert asked.equals(List.of(m.file())):asked;
+        for(int launch=0;launch<2;launch++){e.prepare(p,s->{});RenderBackend.unchecked(p,q->{throw new AssertionError("asked again: "+q.file());});}
+        assert Files.notExists(mods(p).resolve(m.file()))&&kept(p).contains(hash);
+        ModActions.undo(p,ModActions.history(p).getFirst().manifest());e.prepare(p,s->{});
+        assert Engine.hash(mods(p).resolve(m.file())).equals(hash);
+    }
+    /** The hash of a jar that is in mods and switched on, or null. */
+    static String loaded(Engine.Profile p,String file)throws Exception{
+        Path jar=mods(p).resolve(file);
+        return Files.exists(jar)&&Content.active(Engine.read(Content.stateFile(p)),file)?Engine.hash(jar):null;
     }
     /** Two jars that cannot be read completely may bring one renderer each. */
     static void twoUnchecked()throws Exception{

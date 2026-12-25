@@ -1,6 +1,6 @@
 # Vesper 2.2 · Private candidate notes
 
-This draft describes Integration 7 source changes since stable v2.1. Packaging and upgrade checks are pending.
+This draft describes the source changes since stable v2.1. Packaging and upgrade checks are pending.
 
 ## Changelog since 2.1
 
@@ -19,4 +19,4 @@ Both setups enable video settings, lightscan and entityvis. Sodium also enables 
 
 Vesper's own Vulkan renderer is experimental and off. It is separate from VulkanMod. See [output modes and limitations](source/1.9/hud/VULKAN-BACKEND.md). The private Sodium bridge is excluded from normal builds.
 
-The bundled HUD targets Minecraft Java 1.21.11. Sodium inclusion awaits owner review. No performance result or upgrade guarantee accompanies this draft. See the [inventory](THIRD-PARTY.md) and [private RC checklist](source/1.9/BUILD.md#private-22-rc-checklist).
+The bundled HUD targets Minecraft Java 1.21.11. Sodium stays included, with its licence notice (owner decisions of 2026-12-24 for desktop and 2026-12-25 for mobile). No performance result or upgrade guarantee accompanies this draft. See the [inventory](THIRD-PARTY.md) and [private RC checklist](source/1.9/BUILD.md#private-22-rc-checklist).

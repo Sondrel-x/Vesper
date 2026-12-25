@@ -140,7 +140,7 @@ enum RenderBackend {
                 +"Another program may be using it, or you may not have permission to open it. Close other programs and launch again, or open the folder and replace or remove the file. Vesper has not changed it.";
             boolean off=choices.contains(Answer.OFF);
             return "Vesper could not check everything inside "+file+".\n\n"+risk()+NEVER_BOTH
-                +" Minecraft does not start until this is certain.\n\n"+(off?"Switch this mod off to launch without it. Nothing is deleted: the file moves to disabled-mods, and you can switch it on again under Content."
+                +" Minecraft does not start until this is certain.\n\n"+(off?"Switch this mod off to launch without it. Nothing is deleted: the file stays in the profile folder, and you can switch it on again under Content."
                     :"A mod search or a setup test is running in this profile. Stop it before you switch mods off.")
                 +" If the file is damaged, open the folder and replace it with a complete copy.";
         }
@@ -165,8 +165,14 @@ enum RenderBackend {
             if(answer==null||!choices.contains(answer))answer=Answer.CANCEL;
             switch(answer){
                 case OFF -> {
-                    var done=ModActions.apply(p,List.of(new ConflictResolver.Action(ConflictResolver.ActionType.PARK,jar.file(),jar.id(),false,
-                        "could not be checked completely",jar.sha512())),"Switched off: "+jar.file());
+                    // Engine.prepare lists the preset's files here and installs one that is missing again, so that kind needs an "off" entry.
+                    boolean preset=Engine.read(p.dir().resolve("verified-mods.properties")).containsKey(jar.file());
+                    var types=new ArrayList<ConflictResolver.ActionType>();
+                    if(preset)types.add(ConflictResolver.ActionType.KEEP_OFF);
+                    // Without the HUD, Fabric loads the whole folder whatever is switched off.
+                    if(!preset||!p.hud())types.add(ConflictResolver.ActionType.PARK);
+                    var done=ModActions.apply(p,types.stream().map(type->new ConflictResolver.Action(type,jar.file(),jar.id(),false,
+                        "could not be checked completely",jar.sha512())).toList(),"Switched off: "+jar.file());
                     if(!done.skipped().isEmpty())throw new IOException("Minecraft was not started. The mod was not switched off: "+String.join("; ",done.skipped()));
                 }
                 case FOLDER -> throw new IOException("Launch cancelled. Replace or remove "+jar.file()+" in "+p.game().resolve("mods")+", then launch again.");

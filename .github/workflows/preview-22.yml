@@ -154,7 +154,7 @@ jobs:
           mv base/packs stage/
           javac --release 21 -proc:none -encoding UTF-8 -cp 'vendor/*' -d classes source/1.9/src/*.java
           jar cf stage/input/Vesper.jar -C classes . -C resources .
-          javac --release 21 -proc:none -cp 'stage/input/*' -d stage/tests source/1.9/macos/MacSmoke.java source/1.9/tests/ThemeTest.java source/1.9/tests/TuningTest.java source/1.9/tests/BoosterTest.java source/1.9/tests/GpuRendererTest.java source/1.9/tests/PresetOptionsTest.java source/1.9/tests/RenderBackendTest.java source/1.9/tests/BackendTrialTest.java source/1.9/tests/LauncherWardrobeTest.java source/1.9/tests/ModScannerTest.java source/1.9/tests/ConflictPopupTest.java source/1.9/tests/RepairGuardTest.java source/1.9/tests/DamagedProfileTest.java
+          javac --release 21 -proc:none -cp 'stage/input/*' -d stage/tests source/1.9/macos/MacSmoke.java source/1.9/tests/ThemeTest.java source/1.9/tests/TuningTest.java source/1.9/tests/BoosterTest.java source/1.9/tests/GpuRendererTest.java source/1.9/tests/PresetOptionsTest.java source/1.9/tests/RenderBackendTest.java source/1.9/tests/BackendTrialTest.java source/1.9/tests/LauncherWardrobeTest.java source/1.9/tests/ModScannerTest.java source/1.9/tests/ConflictPopupTest.java source/1.9/tests/RepairGuardTest.java source/1.9/tests/DamagedProfileTest.java source/1.9/tests/PresetTest.java
           java -ea -Djava.awt.headless=true -cp 'stage/input/*:stage/tests' ThemeTest
           java -ea -Djava.awt.headless=true -cp 'stage/input/*:stage/tests' TuningTest
           java -ea -Djava.awt.headless=true -cp 'stage/input/*:stage/tests' BoosterTest
@@ -167,6 +167,8 @@ jobs:
           java -ea -Djava.awt.headless=true -cp 'stage/input/*:stage/tests' ConflictPopupTest
           java -ea -Djava.awt.headless=true -cp 'stage/input/*:stage/tests' RepairGuardTest
           java -ea -Djava.awt.headless=true -cp 'stage/input/*:stage/tests' DamagedProfileTest
+          # The real catalog jars, fetched by the preset metadata step above.
+          java -ea -Djava.awt.headless=true -cp 'stage/input/*:stage/tests' PresetTest ~/.cache/vesper-mods all
           tar cf stage.tar stage
       - uses: actions/upload-artifact@v4
         with:
