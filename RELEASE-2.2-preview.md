@@ -5,8 +5,10 @@ install in place: profiles, accounts, worlds and settings stay where they are.
 
 ## Setups and the Vesper engine
 - **Two setups to choose from**, in Preset options and when you create a profile: "Sodium + Vesper engine" (the
-  default, OpenGL) and "VulkanMod + Vesper engine" (Vulkan). Sodium and VulkanMod never load together: if a profile
-  contains both, Vesper asks which one to keep before the game starts. Nothing is deleted.
+  default, OpenGL) and "VulkanMod + Vesper engine" (Vulkan). If a profile contains both Sodium and VulkanMod,
+  Vesper asks which one to keep before the game starts, and does not start it with both. The other one is turned off and
+  stays in the profile folder. If a mod file cannot be checked completely, Vesper tells you before the launch. With "Play
+  via Minecraft Launcher" the last check is when that launcher opens; mods you add after that are not checked.
 - **One "Vesper engine" switch per profile**, in Settings. It is on by default. Off turns the whole engine off and leaves
   your mods and other settings alone. If you already turned it off in `config/vesper-engine.properties`, it stays off.
   On by default does not mean faster: there are no benchmark results for that yet.

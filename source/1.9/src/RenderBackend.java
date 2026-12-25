@@ -12,6 +12,7 @@ enum RenderBackend {
     final String setup,about;
     RenderBackend(String setup,String about){this.setup=setup;this.about=about;}
     static final String NEVER_BOTH="Sodium and VulkanMod replace the same part of the game, so only one of them can load.";
+    static final String KEPT="Nothing is deleted. What is turned off stays in the profile folder: switched off in mods, or moved to disabled-mods or retired-mods.";
     static JComboBox<String> picker(RenderBackend selected){
         var box=new JComboBox<String>();
         for(var b:values())box.addItem(b.setup+(b==PresetOptions.DEFAULT_BACKEND?" (default)":""));
@@ -48,20 +49,25 @@ enum RenderBackend {
         String text(){
             return "This profile contains both Sodium ("+names(sodium)+") and VulkanMod ("+names(vulkan)+").\n"+NEVER_BOTH+" Choose a setup:\n\n"
                 +OPENGL.setup+": "+OPENGL.about+"\nTurns off "+names(off(OPENGL))+".\n\n"
-                +VULKAN.setup+": "+VULKAN.about+"\nTurns off "+names(off(VULKAN))+".\n\nNothing is deleted.";
+                +VULKAN.setup+": "+VULKAN.about+"\nTurns off "+names(off(VULKAN))+".\n\n"+KEPT;
         }
-        private static String names(List<ModScanner.Entry> list){return String.join(", ",list.stream().map(ModScanner.Entry::file).toList());}
     }
+    private static String names(List<ModScanner.Entry> list){return String.join(", ",list.stream().map(ModScanner.Entry::file).toList());}
     private static boolean carries(ModScanner.ModInfo m,String id){
         return m.clientSide()&&(id.equals(m.id())||m.provides().contains(id)||m.nested().stream().anyMatch(n->carries(n,id)));
     }
-    /** Null unless Fabric would load both renderers from this profile's mods folder. */
-    static Clash clash(Engine.Profile p)throws IOException{
-        if(!p.loader().equals("Fabric"))return null;
+    /** The jars Fabric loads. official: started by the official launcher, where the switches under Content do not count. */
+    private static List<ModScanner.Entry> loads(Engine.Profile p,boolean official)throws IOException{
+        if(!p.loader().equals("Fabric"))return List.of();
         var ctx=new ModScanner.Context();
         // Only profiles with the HUD start from an explicit file list; for others Fabric loads the whole folder.
-        if(p.hud())ctx.controls=Engine.read(Content.stateFile(p));
-        var all=ModScanner.scan(p.game().resolve("mods"),null,ctx).active().stream().filter(e->e.mod()!=null&&!e.file().startsWith(".")).toList();
+        if(p.hud()&&!official)ctx.controls=Engine.read(Content.stateFile(p));
+        return ModScanner.scan(p.game().resolve("mods"),null,ctx).active().stream().filter(e->!e.file().startsWith(".")).toList();
+    }
+    /** Null unless Fabric would load both renderers from this profile's mods folder, as far as its jars can be read. */
+    static Clash clash(Engine.Profile p)throws IOException{return clash(loads(p,false));}
+    private static Clash clash(List<ModScanner.Entry> loads){
+        var all=loads.stream().filter(e->e.mod()!=null).toList();
         var sodium=all.stream().filter(e->carries(e.mod(),"sodium")).toList();
         var vulkan=all.stream().filter(e->carries(e.mod(),"vulkanmod")).toList();
         return sodium.isEmpty()||vulkan.isEmpty()?null:new Clash(sodium,vulkan,all);
@@ -103,9 +109,47 @@ enum RenderBackend {
         }
         return true;
     }
+    // ---- Jars that could not be read completely: unknown, never clean -------------------------------------
+    /** What the player accepted, until Vesper closes: these exact files in this profile, next to the renderers known then. */
+    private static final Set<String> ACCEPTED=java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static List<ModScanner.Entry> unknown(List<ModScanner.Entry> loads){return loads.stream().filter(ModScanner.Entry::unknown).toList();}
+    private static String question(Engine.Profile p,List<ModScanner.Entry> loads){
+        var key=new StringBuilder(p.dir().toAbsolutePath().normalize().toString());
+        for(String id:List.of("sodium","vulkanmod"))key.append('|').append(loads.stream().anyMatch(e->e.mod()!=null&&carries(e.mod(),id)));
+        for(var e:unknown(loads))key.append('|').append(e.file()).append('=').append(e.sha512());
+        return key.toString();
+    }
+    /** Before every launch: the player hears which jars could not be checked, and decides. ask returns false to cancel. */
+    static void unchecked(Engine.Profile p,java.util.function.Predicate<String> ask)throws IOException{
+        var loads=loads(p,false);var unknown=unknown(loads);
+        if(unknown.isEmpty()||ACCEPTED.contains(question(p,loads)))return;
+        if(!ask.test("Vesper could not check everything inside "+names(unknown)+".\n\nThere may be a second renderer in it. "+NEVER_BOTH
+                +" With both, Minecraft may crash or draw wrongly.\n\nLaunch only if you know this file. You can also turn it off under Content."))
+            throw new IOException("Launch cancelled. "+names(unknown)+" could not be checked completely. Turn it off under Content, or launch again and accept it.");
+        ACCEPTED.add(question(p,loads));
+    }
+    /** The question, on the UI thread. */
+    static boolean askUnchecked(String question){
+        var yes=new boolean[1];
+        try{
+            SwingUtilities.invokeAndWait(()->{
+                var text=new JTextArea(question,9,56);text.setEditable(false);text.setLineWrap(true);text.setWrapStyleWord(true);
+                text.setFont(Look.font(13,false));text.setCaretPosition(0);
+                String[] choices={"Launch anyway","Cancel launch"};
+                yes[0]=JOptionPane.showOptionDialog(null,new JScrollPane(text),"Mod not fully checked",JOptionPane.DEFAULT_OPTION,JOptionPane.WARNING_MESSAGE,null,choices,choices[1])==0;
+            });
+        }catch(InterruptedException stop){Thread.currentThread().interrupt();}
+        catch(java.lang.reflect.InvocationTargetException ex){throw new IllegalStateException(ex.getCause());}
+        return yes[0];
+    }
+
     /** The last word before the game process starts: a mod may have been added while the game files were downloading. */
-    static void neverBoth(Engine.Profile p)throws IOException{
-        if(clash(p)!=null)throw new IOException("Minecraft was not started. Both Sodium and VulkanMod are on. "+NEVER_BOTH+" Launch again to choose one.");
+    static void neverBoth(Engine.Profile p)throws IOException{neverBoth(p,false);}
+    static void neverBoth(Engine.Profile p,boolean official)throws IOException{
+        var loads=loads(p,official);var unknown=unknown(loads);
+        if(!unknown.isEmpty()&&!ACCEPTED.contains(question(p,loads)))
+            throw new IOException("Minecraft was not started. "+names(unknown)+" could not be checked completely. Launch again to decide about it.");
+        if(clash(loads)!=null)throw new IOException("Minecraft was not started. Both Sodium and VulkanMod are on. "+NEVER_BOTH+" Launch again to choose one.");
     }
     /** The question, on the UI thread. */
     static RenderBackend ask(Clash clash){

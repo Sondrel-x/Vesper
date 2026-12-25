@@ -76,6 +76,18 @@ final class OfficialLauncher {
         Content.parkForOfficialLauncher(p); // The check may have switched a preset copy off; Fabric would still load it from mods.
         updates.accept("Setting up the official installation…");
         configure(Mac.active?Mac.minecraft:Path.of(System.getenv("APPDATA"),".minecraft"),p,app.store(),running());
-        app.open();return "In Minecraft Launcher, choose Java Edition → "+p.name()+" → Play.";
+        return open(p,app::open);
+    }
+    interface Opening{void open()throws IOException;}
+    /**
+     * The last step under Vesper's control: check the mods folder once more, then open the launcher. The player presses
+     * Play over there, now or days later, and nothing of Vesper runs in between, so the message says so.
+     */
+    static String open(Engine.Profile p,Opening launcher)throws IOException{
+        Content.parkForOfficialLauncher(p);
+        RenderBackend.neverBoth(p,true);
+        launcher.open();
+        return "In Minecraft Launcher, choose Java Edition → "+p.name()+" → Play."
+            +(p.loader().equals("Fabric")?" Vesper checked your mods just now but cannot check changes you make after this. If you change mods, start from Vesper again.":"");
     }
 }

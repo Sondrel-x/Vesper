@@ -423,19 +423,22 @@ final class Engine {
             for(var entry:tasks.entrySet())ready.put(entry.getKey(),entry.getValue().get());
             // Everything below changes the profile, and the downloads above can take minutes.
             checkAgain(p,"The mods of "+p.name()+" were not changed.");
-            for(var entry:ready.entrySet()){Path tmp=Files.createTempFile(mods,"install",".part");
+            for(var entry:ready.entrySet()){
+                // A different build under the preset's file name may be the player's own, so it is kept.
+                if(Files.isRegularFile(entry.getKey())&&!retire(p,entry.getKey()))throw new IOException(ModFiles.stillRunning(entry.getKey().getFileName().toString()));
+                Path tmp=Files.createTempFile(mods,"install",".part");
                 try{Files.copy(entry.getValue(),tmp,StandardCopyOption.REPLACE_EXISTING);commit(tmp,entry.getKey());}finally{Files.deleteIfExists(tmp);}}
         }
         for(Mod m:selected)if(!verified.containsKey(m.file))verified.setProperty(m.file,stamp(m,mods.resolve(m.file)));
         var lockedNow=new ArrayList<String>();
-        for(Mod m:catalog)if(Content.active(controls,m.file)&&!wanted.contains(m.file)&&previous.containsKey(m.file)){Path dst=mods.resolve(m.file);if(Files.exists(dst)&&hash(dst).equals(m.hash)&&!ModFiles.delete(dst))lockedNow.add(m.file);}
+        for(Mod m:catalog)if(Content.active(controls,m.file)&&!wanted.contains(m.file)&&previous.containsKey(m.file)){Path dst=mods.resolve(m.file);if(Files.exists(dst)&&hash(dst).equals(m.hash)&&!retire(p,dst))lockedNow.add(m.file);}
         // Files Vesper placed for an older catalog (a mod updated to a new version) are no
         // longer catalog entries: move them out so the old and new versions never load together.
         var catalogFiles=new HashSet<String>();for(Mod m:catalog)catalogFiles.add(m.file);
         for(String name:previous.stringPropertyNames()){
             if(wanted.contains(name)||catalogFiles.contains(name)||!RestorePoints.safe(name))continue;
             Path old=mods.resolve(name);
-            if(Files.isRegularFile(old)&&!ModFiles.move(old,ModActions.free(p.dir.resolve("retired-mods").resolve(name))))lockedNow.add(name);
+            if(Files.isRegularFile(old)&&!retire(p,old))lockedNow.add(name);
         }
         if(!lockedNow.isEmpty()){
             // Fabric-HUD profiles launch from an explicit file list, so a locked jar can simply be left out.
@@ -445,6 +448,14 @@ final class Engine {
             for(String name:lockedNow)verified.setProperty(name,"locked");
         }
         if(!verified.equals(previous))save(manifest,verified);
+    }
+    /** Takes a jar out of mods and keeps it in retired-mods, one copy of the same contents. False when it is in use. */
+    static boolean retire(Profile p,Path jar)throws IOException{
+        Path folder=p.dir.resolve("retired-mods");
+        if(Files.isDirectory(folder))try(var kept=Files.list(folder)){
+            for(Path copy:kept.filter(Files::isRegularFile).toList())if(Files.mismatch(jar,copy)==-1)return ModFiles.delete(jar);
+        }
+        return ModFiles.move(jar,ModActions.free(folder.resolve(jar.getFileName())));
     }
     List<Path> importSources(Path source)throws IOException{
         if(!Files.isDirectory(source))return List.of(source);
