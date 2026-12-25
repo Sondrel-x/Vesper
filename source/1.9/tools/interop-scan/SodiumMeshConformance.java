@@ -18,6 +18,8 @@ public final class SodiumMeshConformance{
     private static void check(boolean ok,String what){if(!ok)throw new AssertionError(what);}
 
     public static void main(String[] args) throws Exception{
+        SodiumFixture.main(args);
+        SodiumFixture.hooks();
         Class<?> vertexClass=Class.forName(P+"vertex.format.ChunkVertexEncoder$Vertex");
         Object type=Class.forName(P+"vertex.format.impl.CompactChunkVertex").getConstructor().newInstance();
         Class<?> typeApi=Class.forName(P+"vertex.format.ChunkVertexType"), encoderApi=Class.forName(P+"vertex.format.ChunkVertexEncoder");

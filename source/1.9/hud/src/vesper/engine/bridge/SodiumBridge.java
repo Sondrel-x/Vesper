@@ -31,7 +31,19 @@ public final class SodiumBridge{
     public static final String ID="sodiumbridge";
     private static final String SODIUM="net.caffeinemc.mods.sodium.client.", CHUNK=SODIUM+"render.chunk.";
 
-    static final SodiumMeshes MESHES=new SodiumMeshes(TerrainBridge::sink);
+    static final SodiumMeshes MESHES=new SodiumMeshes(SodiumBridge::compatibleSink);
+
+    private static TerrainBridge.MeshSink compatibleSink(){
+        TerrainBridge.MeshSink sink=TerrainBridge.sink();
+        // Only the exact Environment adapter pin reaches this reader.
+        String version="0.8.12+mc1.21.11";
+        if(!SodiumFade.reject(version,sink))return sink;
+        if(TerrainBridge.unsink(sink)){
+            try{sink.producerStopped("sodiumbridge "+SodiumFade.status(version));}
+            catch(RuntimeException|LinkageError ignored){ /* already detached */ }
+        }
+        return null;
+    }
     private static volatile boolean enabled;
     private static volatile String failure;
     private static boolean armed;
