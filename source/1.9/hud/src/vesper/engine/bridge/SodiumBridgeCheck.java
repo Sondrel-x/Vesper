@@ -132,7 +132,7 @@ public final class SodiumBridgeCheck{
         built(m,2,0,0,1,Order.SORTED,ints(0,1,2,2,3,0,0,1,2,2,3,0));
         check(r.take().equals("up 2/2 4v 6i")&&m.refusedShape==2,"more indices than quads refused");
         m.built(3,i->i==0?ByteBuffer.allocateDirect(50):null,Order.UNKNOWN,null);
-        check(r.take().isEmpty()&&m.refusedShape==3&&m.known()==2,"broken vertex data refused");
+        check(r.take().isEmpty()&&m.refusedShape==3&&m.known()==1,"broken vertex data refused");
         m.removed(2);
         m.removed(99);
         check(r.take().equals("drop 2/2"),"removal");
@@ -172,6 +172,16 @@ public final class SodiumBridgeCheck{
         for(int i=0;i<many.length;i++){many[i]=100+i;built(m,many[i],1,0,0,Order.UNKNOWN,null);}
         r.take();
         m.frame(lists(many));
+        m.clear();
+        built(m,9,0,0,1,Order.SORTED,ints(0,1,2,2,3,0));
+        check(m.retainedBytes()==24,"one retained order");
+        m.sorted(9,Order.SHARED,null);
+        check(m.retainedBytes()==0,"replacement releases order");
+        m.clear();
+        for(long key:many)built(m,key,1,0,0,Order.UNKNOWN,null);
+        r.take();
+        m.frame(lists(many));
+        check(r.take().equals("lists"),"new world must resend identical keys");
         check(r.lists[0].length==1000&&r.lists[0][999]==1099,"lists grow");
     }
 
