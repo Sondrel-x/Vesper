@@ -12,6 +12,19 @@ class PresetTest {
             var jar=Path.of(args[0],m.hash()+".jar");
             if(Files.exists(jar))Files.copy(jar,e.cache.resolve(jar.getFileName()),StandardCopyOption.REPLACE_EXISTING);
         }
+        // The real Sodium and Lithium, alone in a profile: no question, and neither launch path refuses.
+        var plain=e.create("Sodium and Lithium","Custom");Files.createDirectories(plain.game().resolve("mods"));
+        for(String slug:List.of("sodium","lithium")){
+            var m=e.catalog.stream().filter(x->x.slug().equals(slug)).findFirst().orElseThrow();
+            Path jar=e.cache.resolve(m.hash()+".jar");
+            if(!Files.exists(jar)){var fill=e.create("Download "+slug,"FPS Boost");e.prepare(fill,x->{});jar=fill.game().resolve("mods").resolve(m.file());}
+            assert Engine.hash(jar).equals(m.hash()):slug;
+            Files.copy(jar,plain.game().resolve("mods").resolve(m.file()));
+        }
+        assert !RenderBackend.settle(e,plain,c->{throw new AssertionError(c.text());});
+        RenderBackend.unchecked(plain,q->{throw new AssertionError("false alarm: "+q.text());});
+        RenderBackend.neverBoth(plain);
+        var opened=new int[1];OfficialLauncher.open(plain,()->opened[0]++);assert opened[0]==1;
         for(String kind:List.of("FPS Boost","FPS + QoL")){
             var p=e.create(kind,kind);
             e.prepare(p,x->{});

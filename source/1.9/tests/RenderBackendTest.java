@@ -32,6 +32,8 @@ class RenderBackendTest {
         engineSwitch();
         lineEndings();
         deepRenderer();
+        twoUnchecked();
+        normalLoading();
         exactFile();
         officialLauncher();
         nothingLost();
@@ -287,6 +289,93 @@ class RenderBackendTest {
         Files.write(mods(clean).resolve("server.jar"),jar(declares.formatted(",\"environment\":\"server\""),Map.of("in.jar",broken)));
         Files.write(mods(clean).resolve("plain.jar"),plain.toByteArray());
         RenderBackend.unchecked(clean,q->{throw new AssertionError(q);});RenderBackend.neverBoth(clean);
+    }
+    /** Two jars that cannot be read completely may bring one renderer each, so accepting them one by one never adds up to a launch. */
+    static void twoUnchecked()throws Exception{
+        var e=new Engine(Files.createTempDirectory("two"));byte[] sodium=mod("sodium",""),vulkan=mod("vulkanmod","");
+        String declares="{\"schemaVersion\":1,\"id\":\"%s\",\"version\":\"1\",\"jars\":[{\"file\":\"in.jar\"}]}";
+        // Really one renderer each: too deep to see, readable metadata around a damaged jar, and nothing readable at all.
+        var pairs=new LinkedHashMap<String,byte[][]>();
+        pairs.put("deep",new byte[][]{wrapped(sodium,ModScanner.MAX_DEPTH+1),wrapped(vulkan,ModScanner.MAX_DEPTH+1)});
+        pairs.put("partial",new byte[][]{jar(declares.formatted("one"),Map.of("in.jar",Arrays.copyOf(sodium,40))),jar(declares.formatted("two"),Map.of("in.jar",Arrays.copyOf(vulkan,40)))});
+        pairs.put("damaged",new byte[][]{Arrays.copyOf(sodium,40),Arrays.copyOf(vulkan,40)});
+        pairs.put("mixed",new byte[][]{jar(declares.formatted("one"),Map.of("in.jar",Arrays.copyOf(sodium,40))),Arrays.copyOf(vulkan,40)});
+        var refusal=List.of(RenderBackend.Answer.OFF,RenderBackend.Answer.FOLDER,RenderBackend.Answer.CANCEL);
+        // Both launch paths, in Vesper's own kind of profile and in one Fabric loads by itself.
+        for(String version:List.of(Engine.MC,"1.21.8"))for(var c:pairs.entrySet())for(boolean official:new boolean[]{false,true}){
+            String what=c.getKey()+" "+version+" "+official;
+            var p=e.create("Two "+what,"Custom",version,"Fabric");Path a=mods(p).resolve("a.jar"),b=mods(p).resolve("b.jar");
+            Attempt start=official?()->OfficialLauncher.open(p,()->{throw new AssertionError("opened: "+what);}):()->Game.startProcess(p,List.of("never-started"));
+            Files.write(a,c.getValue()[0]);Files.write(b,c.getValue()[1]);Files.write(mods(p).resolve("map.jar"),mod("map",""));
+            assert RenderBackend.clash(p)==null:what;
+            for(var answer:RenderBackend.Answer.values())if(answer!=RenderBackend.Answer.OFF){
+                assert stopped(()->RenderBackend.unchecked(p,q->{
+                    assert q.choices().equals(refusal)&&q.renderers().isEmpty()&&q.file().equals("a.jar")&&q.others().equals("b.jar"):q;
+                    assert q.text().contains("b.jar")&&q.text().contains("does not start")&&!q.text().contains("only if you know"):q.text();
+                    return answer;
+                })).startsWith("Launch cancelled. "+(answer==RenderBackend.Answer.FOLDER?"Replace or remove a.jar":"a.jar")):what+" "+answer;
+                String said=stopped(start);
+                assert said.startsWith("Minecraft was not started. a.jar, b.jar could not be checked completely.")&&said.contains(RenderBackend.NEVER_BOTH):what+" "+said;
+            }
+            // Each accepted while it was the only one: together they are refused all the same.
+            for(Path one:List.of(a,b)){
+                Path other=one==a?b:a;byte[] kept=Files.readAllBytes(other);Files.delete(other);
+                RenderBackend.unchecked(p,q->{assert q.choices().contains(RenderBackend.Answer.ACCEPT)&&q.others().isEmpty():q;return RenderBackend.Answer.ACCEPT;});
+                RenderBackend.neverBoth(p,official);Files.write(other,kept);
+                assert stopped(start).contains("a.jar, b.jar could not be checked"):what;
+            }
+            assert !stopped(()->RenderBackend.unchecked(p,q->{assert q.choices().equals(refusal):q;return RenderBackend.Answer.ACCEPT;})).isEmpty():what;
+            // Switching one off is the way on. The other was accepted before, so nothing more is asked.
+            var asked=new ArrayList<String>();
+            RenderBackend.unchecked(p,q->{asked.add(q.file());return RenderBackend.Answer.OFF;});
+            assert asked.equals(List.of("a.jar"))&&names(mods(p)).equals(Set.of("b.jar","map.jar"))&&Files.exists(Content.parked(p,"a.jar")):what+asked;
+            RenderBackend.neverBoth(p,official);
+            // A new unchecked file next to the accepted one: refused, and the new one is asked about first although b.jar sorts before it.
+            Path late=mods(p).resolve("late.jar");Files.write(late,wrapped(sodium,ModScanner.MAX_DEPTH+3));
+            assert stopped(start).contains("b.jar, late.jar could not be checked"):what;
+            asked.clear();RenderBackend.unchecked(p,q->{asked.add(q.file());return RenderBackend.Answer.OFF;});
+            assert asked.equals(List.of("late.jar"))&&names(mods(p)).equals(Set.of("b.jar","map.jar")):what+asked;
+            RenderBackend.neverBoth(p,official);
+            // The accepted file replaced by another unchecked one, then by the renderer itself next to an unchecked one.
+            Files.write(b,wrapped(vulkan,ModScanner.MAX_DEPTH+4));assert stopped(start).contains("b.jar could not be checked"):what;
+            Files.write(b,vulkan);Files.write(late,c.getValue()[0]);
+            assert stopped(start).contains("VulkanMod (b.jar), and late.jar could not be checked"):what;
+        }
+        // One that cannot even be read counts as well, on both sides and next to an accepted one.
+        for(boolean official:new boolean[]{false,true}){
+            var p=e.create("Two unreadable "+official,"Custom");Files.write(mods(p).resolve("a.jar"),new byte[]{1,2,3});
+            RenderBackend.unchecked(p,q->RenderBackend.Answer.ACCEPT);RenderBackend.neverBoth(p,official);
+            unreadable(mods(p).resolve("b.jar"),sodium);
+            assert stopped(()->RenderBackend.neverBoth(p,official)).contains("a.jar, b.jar could not be checked");
+            assert stopped(()->RenderBackend.unchecked(p,q->{
+                assert q.file().equals("b.jar")&&q.others().equals("a.jar")&&q.choices().equals(List.of(RenderBackend.Answer.FOLDER,RenderBackend.Answer.CANCEL)):q;
+                return RenderBackend.Answer.ACCEPT;
+            })).startsWith("Launch cancelled. b.jar");
+        }
+        // Switched off is not loaded, so it does not count; the official launcher ignores the switch until the file is parked.
+        var p=e.create("Two switched","Custom");Files.write(mods(p).resolve("a.jar"),new byte[]{1,2,3});Files.write(mods(p).resolve("b.jar"),new byte[]{4,5,6});
+        Files.writeString(Content.stateFile(p),"mods/b.jar=disabled\n");
+        RenderBackend.unchecked(p,q->RenderBackend.Answer.ACCEPT);RenderBackend.neverBoth(p);
+        assert stopped(()->RenderBackend.neverBoth(p,true)).contains("a.jar, b.jar");
+        var opened=new int[1];OfficialLauncher.open(p,()->opened[0]++);assert opened[0]==1&&Files.exists(Content.parked(p,"b.jar"));
+    }
+    /** Sodium with Lithium starts without a question. Vesper's own mod with its internal Vulkan classes is not VulkanMod. */
+    static void normalLoading()throws Exception{
+        var e=new Engine(Files.createTempDirectory("normal"));
+        byte[] vesper=jar("{\"schemaVersion\":1,\"id\":\"vesperhud\",\"version\":\"2.2\",\"name\":\"Vesper Engine Vulkan\",\"provides\":[\"sonderhud\"]}",Map.of("vesper/engine/VkTerrain.class",new byte[]{1}));
+        for(String version:List.of(Engine.MC,"1.21.8")){
+            var p=e.create("Normal "+version,"Custom",version,"Fabric");
+            Files.write(mods(p).resolve("sodium.jar"),mod("sodium",""));Files.write(mods(p).resolve("lithium.jar"),mod("lithium",""));
+            Files.write(mods(p).resolve("Vesper-HUD.jar"),vesper);Files.write(mods(p).resolve("map.jar"),mod("map",""));
+            var all=names(mods(p));
+            assert !RenderBackend.settle(e,p,RenderBackendTest::never);
+            RenderBackend.unchecked(p,q->{throw new AssertionError(q);});
+            // Past the renderer check: only the missing program stops this start.
+            String said=stopped(()->Game.startProcess(p,List.of("vesper-no-such-program")));
+            assert said.contains("vesper-no-such-program"):said;
+            var opened=new int[1];OfficialLauncher.open(p,()->opened[0]++);
+            assert opened[0]==1&&names(mods(p)).equals(all);
+        }
     }
     /** Puts a file there that exists but cannot be opened for reading, so hashing it really fails. Replaces what was there. */
     static void unreadable(Path file,byte[] data)throws Exception{
