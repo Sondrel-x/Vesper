@@ -67,6 +67,8 @@ public final class EngineMixinPlugin implements IMixinConfigPlugin{
     @Override public void postApply(String t,ClassNode c,String n,IMixinInfo i){
         // vesperterrain: the translucent path needs the (require=0) resort injection; verify it really landed.
         if(RESORT_MIXIN.equals(n)&&c!=null)VesperTerrainPlan.resortHookInstalled=resortHookIn(c);
+        // vkgame: without every one of its hooks the game must use OpenGL.
+        VkGame.LIVE.applied(n,c);
     }
     static final String RESORT_MIXIN=PREFIX+"vesperterrain.UploadMixin";
     /** Reads only the transformed target's bytecode (no Minecraft class is loaded here). */

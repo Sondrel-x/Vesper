@@ -24,8 +24,8 @@ import org.lwjgl.system.MemoryUtil;
  * The game's GpuDevice on Vulkan: first step of running the whole game without OpenGL (VULKAN-BACKEND.md). Buffers, textures,
  * views, samplers, fences and render passes work for every use the contract has; of the shaders those in GpuShaders
  * do (every pipeline of the game's own list). Everything else throws with the reason, so nothing can be drawn wrongly without
- * notice. With a window it also shows pictures (flip). The game never gets this device yet (missing()): open() is called by
- * vkgpu's self-test, GpuDeviceProbe and, with a window, GpuWindowProbe.
+ * notice. With a window it also shows pictures (flip). The game gets this device only with vkgame, which is off by default; vkgpu's
+ * self-test, GpuDeviceProbe and GpuWindowProbe open it outside the game's own drawing. Still missing: missing().
  *
  * What the calls mean was read from the interfaces and from what the game's OpenGL backend does with them; GpuDeviceProbe
  * runs both and compares the bytes.
@@ -72,10 +72,9 @@ public final class VulkanGpu implements GpuDevice,AutoCloseable{
         }
     }
 
-    /** What keeps this from being the game's device, in the order of VULKAN-BACKEND.md. Empty = it could be. */
+    /** What keeps this from being every player's device, in the order of VULKAN-BACKEND.md. */
     public static List<String> missing(){
-        return List.of("shaders of post effects, resource packs and mods","the game's window made for Vulkan (only GpuWindowProbe makes one)",
-                "Sodium's terrain on Vulkan buffers");
+        return List.of("shaders of post effects, resource packs and mods","Sodium's terrain on Vulkan buffers");
     }
 
     // ---------------------------------------------------------------- the window

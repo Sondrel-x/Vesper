@@ -4,7 +4,7 @@ package vesper.engine.vulkan;
  * VK_ERROR_DEVICE_LOST or VK_ERROR_SURFACE_LOST_KHR: every object of this presenter session is gone, but a new session
  * (new surface, device, swapchain) may work. RecoveringPresenter decides whether to try.
  */
-final class VkLost extends RuntimeException{
+public final class VkLost extends RuntimeException{
     /** Only the window's surface is gone: the device and everything on it still work (GpuSwapchain makes a new surface). */
     final boolean surfaceOnly;
 
@@ -12,6 +12,12 @@ final class VkLost extends RuntimeException{
     VkLost(String why,int result){
         super(why,null,false,false);
         surfaceOnly=result==VkStructs.ERROR_SURFACE_LOST;
+    }
+
+    /** The loss that ended in this exception, however often the game has wrapped it; null if it was something else. */
+    public static VkLost in(Throwable t){
+        for(int i=0;t!=null&&i<100;i++,t=t.getCause())if(t instanceof VkLost v)return v;
+        return null;
     }
 
     static boolean lost(int result){return result==VkStructs.ERROR_DEVICE_LOST||result==VkStructs.ERROR_SURFACE_LOST;}

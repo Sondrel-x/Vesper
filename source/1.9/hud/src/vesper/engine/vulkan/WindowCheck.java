@@ -24,6 +24,7 @@ final class WindowCheck{
             try{
                 marker(dir);
                 shaders(dir);
+                openGl(dir);
             }finally{
                 try(Stream<Path> all=Files.walk(dir)){
                     for(Path p:all.sorted(java.util.Comparator.reverseOrder()).toList())Files.delete(p);
@@ -34,18 +35,87 @@ final class WindowCheck{
         }
     }
 
-    private static WindowPlan.Facts facts(boolean wanted,String renderer,List<String> openGl,List<String> shaders,String unclean,boolean loader){
-        return new WindowPlan.Facts(wanted,renderer,openGl,shaders,unclean,loader);
+    /**
+     * The table of VULKAN-BACKEND.md, "Falling back". Bit i of `set` means that reason i holds; all 256 combinations are tried, so
+     * each reason works alone, none hides behind another, and the first one is always the one given.
+     */
+    private static final String[] REASONS={"not asked for","left over","cannot reach the game: flip","Sodium draws the game","are on: vkterrain",
+            "OpenGL itself: Xaero's Minimap","OpenGL: p1, p2, p3 and 2 more","no Vulkan loader"};
+    private static WindowPlan.Facts facts(int set){
+        return new WindowPlan.Facts((set&1)==0,(set&2)!=0?"left over":null,(set&4)!=0?"flip":null,(set&8)!=0?"Sodium":null,
+                (set&16)!=0?List.of("vkterrain"):List.of(),(set&32)!=0?List.of("Xaero's Minimap"):List.of(),
+                (set&64)!=0?List.of("p1","p2","p3","p4","p5"):List.of(),(set&128)!=0?"no Vulkan loader library":null);
     }
     private static void before(){
-        List<String> none=List.of();
-        check(WindowPlan.refusal(facts(true,null,none,none,null,true))==null,"nothing in the way");
-        check(WindowPlan.refusal(facts(false,"Sodium",List.of("a"),List.of("b"),"c",false)).contains("not asked for"),"the player's choice comes first");
-        check(WindowPlan.refusal(facts(true,"Sodium",none,none,null,true)).startsWith("Sodium "),"another renderer is named");
-        check(WindowPlan.refusal(facts(true,null,List.of("Xaero's Minimap"),none,null,true)).endsWith(": Xaero's Minimap"),"a mod that calls OpenGL is named");
-        check(WindowPlan.refusal(facts(true,null,none,List.of("p1","p2","p3","p4","p5"),null,true)).endsWith(": p1, p2, p3 and 2 more"),"packs with shaders are named");
-        check(WindowPlan.refusal(facts(true,null,none,none,"left over",true)).equals("left over"),"the last start");
-        check(WindowPlan.refusal(facts(true,null,none,none,null,false)).contains("loader"),"no Vulkan");
+        check(WindowPlan.refusal(facts(0))==null&&WindowPlan.refusals(facts(0)).isEmpty(),"nothing in the way");
+        for(int set=1;set<1<<REASONS.length;set++){
+            List<String> all=WindowPlan.refusals(facts(set));
+            check(all.size()==Integer.bitCount(set),set+": one line for each reason "+all);
+            for(int i=0,k=0;i<REASONS.length;i++)if((set>>i&1)!=0)check(all.get(k++).contains(REASONS[i]),set+": reason "+i+" in its place "+all);
+            check(all.getFirst().equals(WindowPlan.refusal(facts(set))),set+": the first one is given");
+        }
+        gpus();
+    }
+
+    private static GpuInfo gpu(String name,int type){return new GpuInfo(name,0,0,type,GpuInfo.makeVersion(1,0,0),0,List.of(),Map.of());}
+    private static String listed(GpuInfo... all){return WindowPlan.gpu(ProbeResult.enumerated(0,all.length,0,List.of(all),"vulkan-1.dll",0,0,List.of()));}
+    private static void gpus(){
+        check(WindowPlan.gpu(null).contains("in time"),"a driver that hangs");
+        check(WindowPlan.gpu(new ProbeResult(ProbeResult.NO_LOADER,"",0,List.of(),"",0,List.of())).contains("loader"),"no loader");
+        check(WindowPlan.gpu(new ProbeResult(ProbeResult.NO_DRIVER,"",0,List.of(),"returned -9",0,List.of())).endsWith("returned -9"),"no driver");
+        check(WindowPlan.gpu(ProbeResult.failed("boom",0,List.of())).endsWith("boom"),"a probe that failed");
+        check(listed().contains("no GPU"),"no GPU");
+        check(listed(gpu("llvmpipe",GpuInfo.TYPE_CPU)).endsWith("llvmpipe"),"only software");
+        for(int type:new int[]{GpuInfo.TYPE_OTHER,GpuInfo.TYPE_INTEGRATED,GpuInfo.TYPE_DISCRETE,GpuInfo.TYPE_VIRTUAL})
+            check(listed(gpu("llvmpipe",GpuInfo.TYPE_CPU),gpu("a GPU",type))==null,"a GPU of type "+type+", Vulkan 1.0 is enough");
+    }
+
+    /** A class file with nothing but a constant pool: a class, and one member of it. */
+    private static byte[] calling(String owner,String member,String text) throws IOException{
+        var bytes=new java.io.ByteArrayOutputStream();
+        var out=new java.io.DataOutputStream(bytes);
+        out.writeInt(0xCAFEBABE);
+        out.writeInt(65);
+        out.writeShort(11);
+        out.writeByte(1);out.writeUTF(owner);                      // 1
+        out.writeByte(7);out.writeShort(1);                        // 2
+        out.writeByte(5);out.writeLong(7);                         // 3 and 4
+        out.writeByte(1);out.writeUTF(member);                     // 5
+        out.writeByte(1);out.writeUTF("()V");                      // 6
+        out.writeByte(12);out.writeShort(5);out.writeShort(6);     // 7
+        out.writeByte(10);out.writeShort(2);out.writeShort(7);     // 8
+        out.writeByte(1);out.writeUTF(text);                       // 9
+        out.writeByte(15);out.writeByte(6);out.writeShort(8);      // 10
+        return bytes.toByteArray();
+    }
+    private static void openGl(Path dir) throws IOException{
+        for(String[] yes:new String[][]{{"org/lwjgl/opengl/GL11","glEnable",""},{"org/lwjgl/opengl/GL","getCapabilities",""},{"com/mojang/blaze3d/opengl/GlStateManager","_enableBlend",""},
+                {"org/lwjgl/glfw/GLFW","glfwSwapInterval",""},{"net/minecraft/class_10865","x",""},{"[Lnet/minecraft/class_10868;","clone",""},{"net/minecraft/class_10874$class_10929","x",""},
+                {"a/B","c","Lnet/minecraft/class_10860;"},{"a/B","c","net.minecraft.class_10860"},{"a/B","c","Lcom/mojang/blaze3d/opengl/GlStateManager;"},{"a/B","c","com.mojang.blaze3d.opengl.GlStateManager"}})
+            check(GlScan.use(calling(yes[0],yes[1],yes[2]))!=null,"needs OpenGL: "+List.of(yes));
+        for(String[] no:new String[][]{{"org/lwjgl/glfw/GLFW","glfwGetTime",""},{"net/minecraft/class_310","x",""},{"net/minecraft/class_108","x",""},{"net/minecraft/class_108650","x",""},
+                {"com/mojang/blaze3d/systems/RenderSystem","getDevice",""},{"a/B","c","org.lwjgl.opengl"},{"a/B","c","class_10865"}})
+            check(GlScan.use(calling(no[0],no[1],no[2]))==null,"does not: "+List.of(no));
+        Path mods=Files.createDirectory(dir.resolve("mods"));
+        Files.createDirectories(mods.resolve("clean/a"));
+        Files.write(mods.resolve("clean/a/B.class"),calling("a/B","c",""));
+        Files.createDirectories(mods.resolve("map/x"));
+        Files.write(mods.resolve("map/x/Map.class"),calling("org/lwjgl/opengl/GL11","glEnable",""));
+        Files.write(Files.createDirectory(mods.resolve("odd")).resolve("C.class"),new byte[]{1,2,3,4,5,6,7,8,9,10});
+        try(ZipOutputStream z=new ZipOutputStream(Files.newOutputStream(mods.resolve("jar.jar")))){
+            z.putNextEntry(new ZipEntry("y/Z.class"));
+            z.write(calling("org/lwjgl/opengl/GL30","glBindFramebuffer",""));
+            z.closeEntry();
+        }
+        Map<String,List<Path>> all=new java.util.LinkedHashMap<>();
+        all.put("Clean",List.of(mods.resolve("clean")));
+        all.put("Map",List.of(mods.resolve("clean"),mods.resolve("map")));
+        all.put("Odd",List.of(mods.resolve("odd")));
+        all.put("Jar",List.of(mods.resolve("jar.jar")));
+        all.put("Gone",List.of(mods.resolve("gone.jar")));
+        List<String> found=GlScan.find(all);
+        check(found.size()==4&&found.get(0).equals("Map (x/Map: GL11.glEnable)")&&found.get(1).startsWith("Odd (cannot be read")
+                &&found.get(2).equals("Jar (y/Z: GL30.glBindFramebuffer)")&&found.get(3).startsWith("Gone (cannot be read"),"mods that call OpenGL named: "+found);
     }
 
     /** Windows count up from 1; `log` is what happened to them. */

@@ -82,7 +82,10 @@ public final class VideoScreen extends class_437 {
                 String note=index==0?"Turns every Vesper engine module on or off."
                         :Modules.ALL.get(index-1).name()+(refused==null?"":"\nNot available here: "+refused);
                 button(right,y+22*row,196,key+"   "+(refused==null?v:"unavailable"),note,override!=null||error||refused!=null?null:()->{
-                    try{prefs.cycle(key);}catch(IOException|RuntimeException e){error=true;VideoStats.failures++;}
+                    try{
+                        prefs.cycle(key);
+                        if(key.equals(vesper.engine.VkGame.ID))vesper.engine.VkGame.switched(prefs.get(key),FabricLoader.getInstance().getGameDir());
+                    }catch(IOException|RuntimeException e){error=true;VideoStats.failures++;}
                     method_41843();
                 });
             }

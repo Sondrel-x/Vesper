@@ -35,6 +35,7 @@ public final class Modules{
         new Module(VkTerrain.ID,"Vulkan terrain pipeline drawing the contract meshes in a separate test window (test only)",Set.of("vulkanmod"),false,Optional.empty()),
         new Module(BackendPlan.BRIDGE,"Sodium section meshes for the Vulkan terrain test window (test only)",Set.of("vulkanmod","iris","nvidium"),false,Optional.empty()),
         new Module(VkGpu.ID,"Self-test of a Vulkan GpuDevice against the game's OpenGL one at startup (test only)",Set.of("vulkanmod"),false,Optional.empty()),
+        new Module(VkGame.ID,"The game on Vesper's Vulkan device instead of OpenGL (experimental)",VkGame.CONFLICTS,false,Optional.empty()),
         new Module(Environment.ID,"Environment profile overrides (startup record)",Set.of(),false,Optional.empty()),
         EntityOcclusion.MODULE
     );
@@ -87,6 +88,9 @@ public final class Modules{
             return new State(false,"requires Minecraft 1.21.11");
         // entityocclusion's EntityRenderer @Shadow members are 1.21.11 intermediary names: a mismatch would fail mixin apply.
         if(result.on()&&m.id().equals(EntityOcclusion.ID)&&!Environment.installedVersion("minecraft").orElse("").equals("1.21.11"))
+            return new State(false,"requires Minecraft 1.21.11");
+        // vkgame's @Shadow members and shaders are those of 1.21.11.
+        if(result.on()&&m.id().equals(VkGame.ID)&&!Environment.installedVersion("minecraft").orElse("").equals("1.21.11"))
             return new State(false,"requires Minecraft 1.21.11");
         if(result.on()&&m.id().equals("uploadbudget")){
             // Hooks target Sodium 0.8.12's RenderSectionManager; any other build stays off.

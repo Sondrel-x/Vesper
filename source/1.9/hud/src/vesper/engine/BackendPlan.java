@@ -9,8 +9,8 @@ import vesper.engine.vulkan.OutputMode;
 /**
  * The provider matrix: for each render stack (Environment profile) and each renderer.backend request, who draws the
  * game's frames, whether Vesper's Vulkan path can run next to it, and why not. One submitter owns the screen in every
- * row, and it is never Vesper's Vulkan path: that path only draws terrain, into its own test window or wherever
- * vesper.vkterrain.output says (see MISSING).
+ * row, and it is never Vesper's Vulkan terrain path: that only draws terrain, into its own test window or wherever
+ * vesper.vkterrain.output says. The whole game on Vulkan is vkgame, a switch of its own that no request turns on.
  *
  * renderer.backend (config/vesper-engine.properties, or -Dvesper.engine.renderer.backend):
  *   auto    default, changes nothing: the module switches alone decide
@@ -24,7 +24,7 @@ final class BackendPlan{
     static final Set<String> VALUES=Collections.unmodifiableSet(new LinkedHashSet<>(List.of(AUTO,OPENGL,VULKAN)));
     static final String BRIDGE=vesper.engine.bridge.SodiumBridge.ID, CONTRACT=vesper.engine.bridge.TerrainBridge.ID;
     /** Modules that create Vulkan objects or feed them. terraincontract is neutral (it also runs without Vulkan). */
-    static final Set<String> VULKAN_MODULES=Set.of(VkDevice.ID,VkTerrain.ID,BRIDGE,VkGpu.ID);
+    static final Set<String> VULKAN_MODULES=Set.of(VkDevice.ID,VkTerrain.ID,BRIDGE,VkGpu.ID,VkGame.ID);
 
     enum Provider{
         STANDALONE_GL("standalone-gl"), STANDALONE_VULKAN("standalone-vulkan"), SODIUM("sodium"), SODIUM_VULKAN("sodium-vulkan"),
@@ -43,15 +43,12 @@ final class BackendPlan{
     /** submitter: who draws the game's frames. modules: what this row switches on. */
     record Row(Provider provider,Support support,String submitter,Set<String> modules,String reason){}
 
-    /** What Vesper's Vulkan path still lacks before it could present the game's own frames. */
+    /** What Vesper's Vulkan still lacks before it can draw every player's game. vkgame draws the whole game, vkterrain only terrain. */
     static final List<String> MISSING=List.of(
-        "Minecraft's GpuDevice on Vulkan in the game: it exists (vkgpu) but only runs a self-test, every game texture, buffer and render pass is OpenGL",
-        "Vulkan versions of the post effects and of shaders from resource packs and mods; those of the game's 87 pipelines exist",
-        "everything that is not terrain: entities, block entities, particles, sky, clouds, weather, hand, GUI, text",
-        "lightmap, fog, the texture filtering setting and (without Sodium) chunk fade outside vkterrain's output=frame",
-        "the main window without an OpenGL context: such a window and its swapchain exist only in a developer probe",
-        "a block atlas source other than OpenGL readback",
-        "mods that draw with OpenGL directly");
+        "a first start of the whole game on Vulkan (vkgame) by a person: until then it has only run outside the game",
+        "Vulkan versions of the post effects (menu blur, glowing outlines, Fabulous graphics) and of shaders from resource packs and mods; those of the game's 87 pipelines exist",
+        "Sodium's terrain on Vulkan buffers: vkgame is refused next to Sodium",
+        "mods that draw with OpenGL directly: vkgame is refused next to them");
 
     static String request(EngineConfig config){
         String v=config.choice(KEY).value();
@@ -117,8 +114,9 @@ final class BackendPlan{
         OutputMode output=OutputMode.of(vk!=null&&vk.has("output")?vk.get("output").getAsString():null);
         o.addProperty("support",row.support()==Support.TEST_WINDOW&&output.inGame()?"test-in-game-window":row.support().id);
         o.addProperty("reason",row.reason());
-        o.addProperty("screenSubmitter",row.submitter());
-        o.addProperty("vesperVulkanPresentsGameFrames",false);
+        // The rows know nothing of vkgame, which decides at the window, long after them.
+        o.addProperty("screenSubmitter",VkGame.drawing()?VkGame.ID:row.submitter());
+        o.addProperty("vesperVulkanPresentsGameFrames",VkGame.presents());
         boolean engaged=vk!=null&&"on".equals(vk.get("state").getAsString());
         // window = its own test window; inset/full = copied over the OpenGL frame; frame = drawn into it with depth, next to
         // the game's own terrain. None of them is the game's frame in Vulkan.

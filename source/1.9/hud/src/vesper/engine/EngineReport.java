@@ -94,6 +94,8 @@ public final class EngineReport implements ClientModInitializer{
             if(id.equals(vesper.engine.bridge.SodiumBridge.ID)&&state.on())state=vesper.engine.bridge.SodiumBridge.report(entry,state);
             // Engaged only when the startup self-test ran and every result was as in OpenGL.
             if(id.equals(VkGpu.ID)&&state.on())state=VkGpu.report(entry,state);
+            // Engaged only when Vulkan has shown frames of the game itself and nothing went wrong up to now.
+            if(id.equals(VkGame.ID)&&state.on())state=VkGame.report(entry,state);
             // Engaged only when the startup record was built without a failure and with the overrides honoured.
             if(id.equals(Environment.ID)&&state.on())state=Modules.ENVIRONMENT.report(entry,state);
             // Engaged only when all four hooks fired, at least one entity pass used the section set, and no fallback tripped.
@@ -157,10 +159,12 @@ public final class EngineReport implements ClientModInitializer{
         counting|=states.get(VkProbe.ID).on();
         // vkdevice and vkterrain present frames after this first write: the final report carries their counters.
         counting|=states.get(VkDevice.ID).on()||states.get(VkTerrain.ID).on()||states.get(VkGpu.ID).on();
+        counting|=states.get(VkGame.ID).on();
         counting|=states.get("videosettings").on()||states.get(ThreadPlan.ID).on();
         if(counting){
             TaskBudget counters=budget;
             LightBudget lightCounters=light;
+            again=()->write(path,states,counters,lightCounters);
             // The local harness archives this file after process exit. No per-frame file I/O.
             try{
                 Runtime.getRuntime().addShutdownHook(new Thread(()->write(path,states,counters,lightCounters),"Vesper engine report"));
@@ -168,6 +172,12 @@ public final class EngineReport implements ClientModInitializer{
                 System.err.println("Vesper engine: cannot register final report: "+e);
             }
         }
+    }
+    private static volatile Runnable again;
+    /** Writes the report now, for vkgame: after a driver crash there is no final report. Nothing before the first one. */
+    static void refresh(){
+        Runnable r=again;
+        if(r!=null)r.run();
     }
     /** Root "environment" section (profile, FPS Boost overlay, adapters, exclusions). Never stops the report. */
     static void environment(JsonObject root,Environment environment){
