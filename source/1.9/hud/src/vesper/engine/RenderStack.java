@@ -9,8 +9,8 @@ import org.lwjgl.system.MemoryStack;
  * Measured (FPS Boost, normal play, JFR): Sodium's EntityRenderer.renderCuboid calls MemoryStack.stackPush() once per
  * cuboid; its ThreadLocal lookup is ~1.7% of the render thread. LWJGL's stackGet() always returns the same stack for a
  * given thread, so remembering (thread, stack) and comparing Thread.currentThread() (an intrinsic) is exactly
- * equivalent. Any other thread simply replaces the remembered pair. On by default with Sodium (AutoRules); its effect
- * is not measured.
+ * equivalent. Any other thread simply replaces the remembered pair. On by default with Sodium (AutoRules); there are
+ * no conclusive results yet for its effect.
  */
 public final class RenderStack {
     private RenderStack() {}

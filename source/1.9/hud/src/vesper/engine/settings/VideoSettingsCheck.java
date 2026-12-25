@@ -35,6 +35,38 @@ public final class VideoSettingsCheck {
             try{p.cycle("engine");throw new AssertionError();}catch(IOException expected){}
             if(!Files.readString(f).equals("external=edit"))throw new AssertionError();
         }finally{Files.deleteIfExists(f);}
+        checkRetry();
+    }
+
+    /** A failed save or a file changed by the launcher is told to the player and tried again; the screen is not locked. */
+    private static void checkRetry()throws IOException{
+        boolean broken=VideoStats.broken;int failures=VideoStats.failures;
+        Path f=Files.createTempFile("video-retry",".properties");
+        try{
+            Files.writeString(f,"engine=auto\nfuture=x\n");
+            boolean[] full={true};
+            Preferences p=new Preferences(f,(file,content)->{
+                if(full[0])throw new IOException("disk full");
+                VideoStore.replace(file,content);
+            });
+            check(p.click("engine").contains("try again")&&p.get("engine").equals("auto")&&Files.readString(f).equals("engine=auto\nfuture=x\n"));
+            full[0]=false;
+            check(p.click("engine")==null&&p.get("engine").equals("on")&&Files.readString(f).contains("engine=on"));
+            // The launcher's engine switch while the screen is open: its choice stays and shows, and the next click works.
+            Files.writeString(f,"engine=off\nfuture=y\n");
+            check(p.click("engine").contains("changed")&&p.get("engine").equals("off")&&Files.readString(f).equals("engine=off\nfuture=y\n"));
+            check(p.click("engine")==null&&p.get("engine").equals("auto")&&Files.readString(f).contains("future=y"));
+            // Gone for a moment: nothing is written. Back with other content, it is reloaded first, then saved.
+            Files.delete(f);
+            check(p.click("engine").startsWith("Not saved")&&!Files.exists(f));
+            Files.writeString(f,"engine=off\n");
+            check(p.click("engine").contains("changed")&&p.get("engine").equals("off"));
+            check(p.click("engine")==null&&p.get("engine").equals("auto"));
+            check(VideoStats.broken==broken&&VideoStats.failures==failures);
+        }finally{Files.deleteIfExists(f);}
+        // The screen uses that path, not the one that throws.
+        var screen=constants("/vesper/engine/settings/VideoScreen.class");
+        check(screen.contains("click")&&!screen.contains("cycle"));
     }
 
     private static void check(boolean ok){if(!ok)throw new AssertionError();}

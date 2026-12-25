@@ -11,7 +11,7 @@ import net.fabricmc.loader.api.FabricLoader;
 
 /**
  * config/vesper-engine.properties: one {@code key=value} per line, keys are module ids plus
- * {@code engine} (master switch), values on|off|auto. Read once, before {@link Modules#STARTUP}
+ * {@code engine} (master switch; off leaves only the settings screen), values on|off|auto. Read once, before {@link Modules#STARTUP}
  * is frozen. A -Dvesper.engine[.id] system property always wins over the file so benchmark
  * launches stay reproducible. Everything is fail-open: any problem means built-in defaults.
  */
@@ -135,7 +135,7 @@ public final class EngineConfig{
     static String template(List<Module> modules){
         StringBuilder out=new StringBuilder();
         out.append("# Vesper Engine settings, read once at game start.\n");
-        out.append("# Values: auto (built-in default for Sodium or VulkanMod), on, off.Unknown keys and bad values are ignored and listed in vesper-engine.json.\n");
+        out.append("# Values: auto (built-in default for Sodium or VulkanMod), on, off. Unknown keys and bad values are ignored and listed in vesper-engine.json.\n");
         out.append("# A -Dvesper.engine.<module>=on|off|auto JVM flag overrides the value here. Delete this file to regenerate it.\n");
         out.append("# Master switch: engine=off turns the whole engine off (same as -Dvesper.engine=off). Only the settings screen stays.\n");
         out.append(MASTER).append("=auto\n");

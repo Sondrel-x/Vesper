@@ -7,12 +7,36 @@ import static java.nio.charset.StandardCharsets.ISO_8859_1;
 
 // Edit only the selected key, retaining other modules, unknown keys and comments.
 final class Preferences {
+    interface Writer{void write(Path file,byte[] content) throws IOException;}
+    /** The file is not what this screen read, for example after the launcher's engine switch. */
+    static final class Changed extends IOException {
+        Changed(){super("Config changed, reopen settings");}
+    }
+
     private final Path path;
+    private final Writer writer;
     private List<String> lines;
 
-    Preferences(Path path) throws IOException {
+    Preferences(Path path) throws IOException {this(path,VideoStore::replace);}
+    Preferences(Path path,Writer writer) throws IOException {
         this.path=path;
+        this.writer=writer;
         lines=read();
+    }
+
+    /**
+     * One click in the settings screen: null when it was saved, otherwise what to tell the player. A failed save or a
+     * file changed elsewhere is no fault of the screen: the current values are read again and the next click tries again.
+     */
+    String click(String key){
+        try{
+            cycle(key);
+            return null;
+        }catch(IOException e){
+            System.err.println("Vesper engine: "+key+" not saved: "+e);
+            try{lines=read();}catch(IOException unread){return "Not saved - cannot read the file";}
+            return e instanceof Changed?"File changed - reloaded, try again":"Not saved - try again";
+        }
     }
 
     private List<String> read() throws IOException {
@@ -71,12 +95,12 @@ final class Preferences {
 
     private List<String> fresh() throws IOException {
         List<String> fresh=read();
-        if(!fresh.equals(lines))throw new IOException("Config changed, reopen settings");
+        if(!fresh.equals(lines))throw new Changed();
         return fresh;
     }
 
     private void save(List<String> fresh) throws IOException {
-        VideoStore.replace(path,(String.join("\n",fresh)+"\n").getBytes(ISO_8859_1));
+        writer.write(path,(String.join("\n",fresh)+"\n").getBytes(ISO_8859_1));
         lines=fresh;
     }
 }

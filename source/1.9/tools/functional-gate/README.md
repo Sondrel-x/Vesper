@@ -71,10 +71,6 @@ throwaway profile and asks the launcher's own pre-launch check.
 
 ## Evidence format
 
-modules in configs-gate.json is the complete module list of the build. A
-report that lacks any of them fails. Test-Gate.ps1 compares that list and the
-defaults with AutoRules.java, so update both together.
-
 Each step has a folder with latest.log, any crash-reports files and run.json
 (integer crashReports and exitCode, boolean booted). Conflict records booted
 false, cleanExit and the refusal code, only for an explicit incompatibility.

@@ -1,13 +1,13 @@
 # Vesper 2.2 · Private candidate notes
 
-This draft describes Integration 6 source changes since stable v2.1. Packaging and upgrade checks are pending.
+This draft describes Integration 7 source changes since stable v2.1. Packaging and upgrade checks are pending.
 
 ## Changelog since 2.1
 
 * The launcher groups settings by task. Profiles can use different Java memory and garbage collection settings. The preset screen explains the suggested choices and offers an undo option.
 * Import an existing instance into a new profile, export a Modrinth pack, or manage screenshots and themes from the launcher. Back up worlds before trying the candidate.
-* In Preset options or when creating a profile, choose **Sodium + Vesper engine** (default, OpenGL) or **VulkanMod + Vesper engine** (requires a Vulkan 1.2 driver, no shaders or distant terrain). If both renderers are present, Vesper asks which to keep and disables the other before launch.
-* The **Vesper engine** switch in Settings is on by default per profile. An earlier off choice stays off. On by default does not mean faster. There are no results yet.
+* In Preset options or when creating a profile, choose **Sodium + Vesper engine** (default, OpenGL) or **VulkanMod + Vesper engine** (requires a Vulkan 1.2 driver, no shaders or distant terrain). If both renderers are present, Vesper asks which to keep and disables the other before launch. If a mod file next to a renderer cannot be checked completely, Vesper does not start the game until you switch that file off or replace it.
+* The **Vesper engine** switch in Settings is on by default per profile. An earlier off choice stays off. Off turns off the whole engine; only its settings screen in the game stays available. On by default does not mean faster. There are no conclusive results yet.
 * The mod manager checks for conflicts and offers repair options. The HUD includes Vesper Engine settings and diagnostics for the active rendering setup.
 * Mobile build selections drop BadOptimizations from defaults and OptiPainting Reloaded from optional content. This describes new packages only.
 

@@ -15,6 +15,12 @@ class PresetTest {
         for(String kind:List.of("FPS Boost","FPS + QoL")){
             var p=e.create(kind,kind);
             e.prepare(p,x->{});
+            // The real mods of both setups are read completely: the launch is neither asked about nor refused.
+            var vulkan=e.create(kind+" Vulkan",kind,RenderBackend.VULKAN);e.prepare(vulkan,x->{});
+            for(var ready:List.of(p,vulkan)){
+                RenderBackend.unchecked(ready,q->{throw new AssertionError("false alarm: "+q.text());});
+                RenderBackend.neverBoth(ready);
+            }
             var restart=new Engine(base);
             var items=PerformanceChoices.installed(restart,p);
             var boxes=new LinkedHashMap<Engine.Mod,JCheckBox>();

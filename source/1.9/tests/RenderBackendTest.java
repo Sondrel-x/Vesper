@@ -229,18 +229,55 @@ class RenderBackendTest {
         for(var c:unknown.entrySet())for(boolean official:new boolean[]{false,true}){
             var p=e.create(c.getKey()+official,"Custom");Path odd=mods(p).resolve("odd.jar");
             Files.write(mods(p).resolve("s.jar"),sodium);Files.write(odd,c.getValue());
-            assert stopped(()->RenderBackend.neverBoth(p,official)).contains("odd.jar could not be checked completely"):c.getKey();
-            assert stopped(()->RenderBackend.unchecked(p,q->false)).startsWith("Launch cancelled. odd.jar"):c.getKey();
-            assert !stopped(()->RenderBackend.neverBoth(p,official)).isEmpty():"refusing is remembered as accepting: "+c.getKey();
-            RenderBackend.unchecked(p,q->{assert q.contains("odd.jar")&&!q.contains("s.jar"):q;return true;});
+            // Next to a renderer mod it is refused on both launch paths, whatever is answered: accepting is not offered and does not count.
+            Attempt start=official?()->OfficialLauncher.open(p,()->{throw new AssertionError("opened: "+c.getKey());}):()->Game.startProcess(p,List.of("never-started"));
+            for(var answer:RenderBackend.Answer.values())if(answer!=RenderBackend.Answer.OFF){
+                assert stopped(()->RenderBackend.unchecked(p,q->{
+                    assert q.file().equals("odd.jar")&&q.text().contains("odd.jar")&&q.text().contains("Sodium (s.jar)"):q.text();
+                    assert q.choices().equals(List.of(RenderBackend.Answer.OFF,RenderBackend.Answer.FOLDER,RenderBackend.Answer.CANCEL)):q.choices();
+                    return answer;
+                })).startsWith("Launch cancelled. "):c.getKey()+" "+answer;
+                assert stopped(start).contains("odd.jar could not be checked completely"):c.getKey()+" "+answer;
+            }
+            // Switching it off is the way on. The file is kept, and undo brings it and the refusal back.
+            String hash=Engine.hash(odd);
+            RenderBackend.unchecked(p,q->RenderBackend.Answer.OFF);RenderBackend.neverBoth(p,official);
+            assert Files.notExists(odd)&&Engine.hash(Content.parked(p,"odd.jar")).equals(hash):c.getKey();
+            ModActions.undo(p,ModActions.history(p).getFirst().manifest());
+            assert Engine.hash(odd).equals(hash)&&!stopped(start).isEmpty():c.getKey();
+            // The same next to VulkanMod.
+            Files.delete(mods(p).resolve("s.jar"));Files.write(mods(p).resolve("v.jar"),vulkan);
+            assert stopped(start).contains("VulkanMod (v.jar)")&&stopped(()->RenderBackend.unchecked(p,q->RenderBackend.Answer.ACCEPT)).startsWith("Launch cancelled."):c.getKey();
+            Files.delete(mods(p).resolve("v.jar"));
+            // No renderer mod at all: the player may accept this exact file, once.
+            assert !stopped(start).isEmpty()&&!stopped(()->RenderBackend.unchecked(p,q->RenderBackend.Answer.CANCEL)).isEmpty()&&!stopped(start).isEmpty():c.getKey();
+            RenderBackend.unchecked(p,q->{assert q.choices().contains(RenderBackend.Answer.ACCEPT)&&q.renderers().isEmpty():q;return RenderBackend.Answer.ACCEPT;});
             RenderBackend.neverBoth(p,official);RenderBackend.unchecked(p,q->{throw new AssertionError("asked twice");});
-            // Another file, or a second renderer next to it, is a new question.
-            Files.write(mods(p).resolve("v.jar"),vulkan);
-            assert !stopped(()->RenderBackend.neverBoth(p,official)).isEmpty();
-            Files.delete(mods(p).resolve("v.jar"));RenderBackend.neverBoth(p,official);
+            // Accepted before a renderer was added: refused again.
+            for(var renderer:List.of(sodium,vulkan)){
+                Files.write(mods(p).resolve("late.jar"),renderer);
+                assert stopped(start).contains("odd.jar could not be checked completely"):c.getKey();
+                assert !stopped(()->RenderBackend.unchecked(p,q->RenderBackend.Answer.ACCEPT)).isEmpty():c.getKey();
+            }
+            Files.delete(mods(p).resolve("late.jar"));RenderBackend.neverBoth(p,official);
+            // Another file under the same name is a new question.
             Files.write(odd,wrapped(sodium,ModScanner.MAX_DEPTH+2));
             assert stopped(()->RenderBackend.neverBoth(p,official)).contains("odd.jar"):c.getKey();
         }
+        // The dialog: one file at a time, never "Launch anyway", and no switching off while a mod search keeps its own list.
+        for(var answer:RenderBackend.Answer.values())assert !RenderBackend.label(answer).contains("anyway");
+        var two=e.create("Two","Custom");Files.write(mods(two).resolve("s.jar"),sodium);
+        for(String name:List.of("a.jar","b.jar"))Files.write(mods(two).resolve(name),new byte[]{1,2,(byte)name.charAt(0)});
+        Files.writeString(Bisect.file(two),"round=1\n");
+        assert stopped(()->RenderBackend.unchecked(two,q->{
+            assert !q.choices().contains(RenderBackend.Answer.OFF)&&q.text().contains("Stop it"):q;return RenderBackend.Answer.OFF;
+        })).startsWith("Launch cancelled. a.jar");
+        assert names(mods(two)).equals(Set.of("a.jar","b.jar","s.jar"));
+        Files.delete(Bisect.file(two));
+        var asked=new ArrayList<String>();
+        RenderBackend.unchecked(two,q->{asked.add(q.file());return RenderBackend.Answer.OFF;});
+        assert asked.equals(List.of("a.jar","b.jar"))&&names(mods(two)).equals(Set.of("s.jar")):asked;
+        RenderBackend.neverBoth(two);
         // Complete: a named jar that is missing, a library that is no mod, a server-only mod, and a jar without Fabric metadata.
         var clean=e.create("Clean","Custom");
         Files.write(mods(clean).resolve("missing.jar"),jar(declares.formatted(""),Map.of()));
