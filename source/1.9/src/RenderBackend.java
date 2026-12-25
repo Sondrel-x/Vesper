@@ -110,12 +110,7 @@ enum RenderBackend {
         return true;
     }
     // ---- Jars that could not be read completely: unknown, never clean -------------------------------------
-    /** What the player accepted while no renderer mod was there, until Vesper closes: these exact files in this profile. */
-    private static final Set<String> ACCEPTED=java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static List<ModScanner.Entry> unknown(List<ModScanner.Entry> loads){return loads.stream().filter(ModScanner.Entry::unknown).toList();}
-    private static String key(Engine.Profile p,ModScanner.Entry e){return p.dir().toAbsolutePath().normalize()+"|"+e.file()+"="+e.sha512();}
-    /** Without a digest (the file could not even be read) nothing tells this file from its replacement, so it never counts as accepted. */
-    private static boolean accepted(Engine.Profile p,ModScanner.Entry e){return e.sha512()!=null&&ACCEPTED.contains(key(p,e));}
     /** The renderer mods that load, with their files: "Sodium (sodium.jar)". Empty when there is none. */
     private static String renderers(List<ModScanner.Entry> loads){
         var out=new ArrayList<String>();
@@ -125,25 +120,19 @@ enum RenderBackend {
         }
         return String.join(" and ",out);
     }
+    /** There is no "launch with it": one unchecked jar alone can bundle both renderers, however well the player knows it. */
+    enum Answer{OFF,FOLDER,CANCEL}
     /**
-     * What an acceptance never overrides: an unchecked jar next to a renderer mod, or next to another unchecked jar.
-     * In both cases one file may bring Sodium and another VulkanMod, however well the player knows each of them.
-     */
-    private static boolean bothPossible(List<ModScanner.Entry> unknown,String renderers){
-        return !unknown.isEmpty()&&(!renderers.isEmpty()||unknown.size()>1);
-    }
-    enum Answer{OFF,FOLDER,CANCEL,ACCEPT}
-    /**
-     * One jar that could not be read completely. ACCEPT is only a choice when it is the only one and the profile has no renderer mod.
+     * One jar that could not be read completely.
      * others: the other jars that could not be read completely, or empty.
-     * identified: its digest is known. If not, neither OFF nor ACCEPT is a choice: either could hit another file.
+     * identified: its digest is known. If not, OFF is no choice: it could hit another file.
      */
     record Unchecked(Engine.Profile profile,String file,String renderers,String others,boolean identified,List<Answer> choices){
         /** Why this jar is a problem here. */
         private String risk(){
             return !renderers.isEmpty()?"This profile loads "+renderers+", and there may be a second renderer in "+file+". "
                 :!others.isEmpty()?"Vesper could not check "+others+" completely either. One of these files may contain Sodium and another VulkanMod. "
-                :"There may be a renderer in it. ";
+                :"It may contain both Sodium and VulkanMod. ";
         }
         String text(){
             if(!identified)return "Vesper could not read "+file+".\n\n"+risk()
@@ -151,31 +140,25 @@ enum RenderBackend {
                 +"Another program may be using it, or you may not have permission to open it. Close other programs and launch again, or open the folder and replace or remove the file. Vesper has not changed it.";
             boolean off=choices.contains(Answer.OFF);
             return "Vesper could not check everything inside "+file+".\n\n"+risk()+NEVER_BOTH
-                +(renderers.isEmpty()&&others.isEmpty()?" Launch with it only if you know this file.":" Minecraft does not start until this is certain.")
-                +"\n\n"+(off?"Switch this mod off to launch without it. Nothing is deleted: the file moves to disabled-mods, and you can switch it on again under Content."
+                +" Minecraft does not start until this is certain.\n\n"+(off?"Switch this mod off to launch without it. Nothing is deleted: the file moves to disabled-mods, and you can switch it on again under Content."
                     :"A mod search or a setup test is running in this profile. Stop it before you switch mods off.")
                 +" If the file is damaged, open the folder and replace it with a complete copy.";
         }
     }
     /**
-     * Before every launch: jars that could not be read completely. Next to a renderer mod or to each other the launch is
-     * refused until jars are switched off or replaced, because both renderers cannot be ruled out, also when each was
-     * accepted before. A single one without a renderer mod may be accepted by the player.
-     * Both answers are for the exact file that was scanned, so a jar without a digest gets neither.
+     * Before every launch: jars that could not be read completely. Each one, also when it is the only mod, may bring both
+     * renderers, so the launch is refused until it is switched off or replaced.
+     * Switching off is for the exact file that was scanned, so a jar without a digest does not get that answer.
      */
     static void unchecked(Engine.Profile p,Function<Unchecked,Answer> ask)throws IOException{
         while(true){
             var loads=loads(p,false);String renderers=renderers(loads);var unknown=unknown(loads);
-            boolean refused=bothPossible(unknown,renderers);
-            // Files the player has not accepted come first: switching off the new one is enough to keep the known one.
-            var open=unknown.stream().filter(e->refused||!accepted(p,e)).sorted(Comparator.comparing(e->accepted(p,e))).toList();
-            if(open.isEmpty())return;
-            var jar=open.getFirst();boolean identified=jar.sha512()!=null;
+            if(unknown.isEmpty())return;
+            var jar=unknown.getFirst();boolean identified=jar.sha512()!=null;
             var choices=new ArrayList<Answer>();
             // A running mod search or backend test keeps its own list of what is on.
             if(identified&&!Bisect.running(p)&&!Engine.read(ProfileUpgrade.settings(p.dir(),"vesper.properties")).containsKey(BackendTrial.REC_ORIGINAL))choices.add(Answer.OFF);
             choices.add(Answer.FOLDER);
-            if(identified&&!refused)choices.add(Answer.ACCEPT);
             choices.add(Answer.CANCEL);
             String others=names(unknown.stream().filter(e->e!=jar).toList());
             var answer=ask.apply(new Unchecked(p,jar.file(),renderers,others,identified,List.copyOf(choices)));
@@ -186,7 +169,6 @@ enum RenderBackend {
                         "could not be checked completely",jar.sha512())),"Switched off: "+jar.file());
                     if(!done.skipped().isEmpty())throw new IOException("Minecraft was not started. The mod was not switched off: "+String.join("; ",done.skipped()));
                 }
-                case ACCEPT -> ACCEPTED.add(key(p,jar));
                 case FOLDER -> throw new IOException("Launch cancelled. Replace or remove "+jar.file()+" in "+p.game().resolve("mods")+", then launch again.");
                 case CANCEL -> throw new IOException("Launch cancelled. "+jar.file()+(identified?" could not be checked completely. Switch it off under Content, then launch again."
                     :" could not be read. Close programs that may be using it, or replace it, then launch again."));
@@ -212,7 +194,7 @@ enum RenderBackend {
         return answer[0];
     }
     static String label(Answer answer){
-        return switch(answer){case OFF -> "Switch this mod off";case FOLDER -> "Open folder";case ACCEPT -> "Launch with this mod";case CANCEL -> "Cancel launch";};
+        return switch(answer){case OFF -> "Switch this mod off";case FOLDER -> "Open folder";case CANCEL -> "Cancel launch";};
     }
 
     /** The last word before the game process starts: a mod may have been added while the game files were downloading. */
@@ -222,12 +204,10 @@ enum RenderBackend {
         if(clash(loads)!=null)throw new IOException("Minecraft was not started. Both Sodium and VulkanMod are on. "+NEVER_BOTH+" Launch again to choose one.");
         if(unknown.isEmpty())return;
         String renderers=renderers(loads);
-        // Nothing the player accepted counts next to a renderer mod or to another unchecked jar.
-        if(bothPossible(unknown,renderers))throw new IOException("Minecraft was not started. "+(renderers.isEmpty()?"":"This profile loads "+renderers+", and ")+names(unknown)
-            +" could not be checked completely. "+(renderers.isEmpty()?"One of these files may contain Sodium and another VulkanMod. ":"")+NEVER_BOTH
-            +(unknown.size()>1?" Launch again to switch them off, or turn them off under Content.":" Launch again to switch it off, or turn it off under Content."));
-        if(!unknown.stream().allMatch(e->accepted(p,e)))
-            throw new IOException("Minecraft was not started. "+names(unknown)+" could not be checked completely. Launch again to decide about it.");
+        boolean one=unknown.size()==1;
+        throw new IOException("Minecraft was not started. "+(renderers.isEmpty()?"":"This profile loads "+renderers+", and ")+names(unknown)
+            +" could not be checked completely. "+(!renderers.isEmpty()?"":one?"It may contain both Sodium and VulkanMod. ":"One of these files may contain Sodium and another VulkanMod. ")+NEVER_BOTH
+            +(one?" Launch again to switch it off, or turn it off under Content.":" Launch again to switch them off, or turn them off under Content."));
     }
     /** The question, on the UI thread. */
     static RenderBackend ask(Clash clash){
