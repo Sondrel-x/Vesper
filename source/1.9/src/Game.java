@@ -18,7 +18,10 @@ final class Game {
         var log=launchLog(p);
         Files.createDirectories(log.getParent());
         var pb=new ProcessBuilder(command).directory(p.game().toFile()).redirectErrorStream(true).redirectOutput(log.toFile());
-        try{LaunchOptions.apply(pb,Engine.personalSettings(p));}catch(IOException unreadable){/* Launch without extras. */}
+        // The last moment before the game runs: never start it without the player's own settings.
+        Engine.checkAgain(p,"Minecraft was not started.");
+        RenderBackend.neverBoth(p);
+        LaunchOptions.apply(pb,Engine.read(p.dir().resolve("personal.properties")));
         return pb.start();
     }
     final Path root;

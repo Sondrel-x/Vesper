@@ -18,6 +18,7 @@ public final class VideoSettingsCheck {
         checkMapping();
         checkSwitching();
         checkStartup();
+        checkConflict();
         checkNoReloads();
         Path f=Files.createTempFile("video-check",".properties");
         try{
@@ -181,6 +182,44 @@ public final class VideoSettingsCheck {
         }
     }
 
+    /** Sodium and VulkanMod together: no file changes, although a choice is waiting. VulkanMod alone then gets it. */
+    private static void checkConflict()throws IOException{
+        check(VideoBackend.conflict(java.util.Set.of("sodium","vulkanmod")::contains));
+        for(String one:new String[]{"sodium","vulkanmod","none"})check(!VideoBackend.conflict(one::equals));
+        Path root=Files.createTempDirectory("video-conflict");
+        try{
+            Profile p=Profile.create(root,"both");
+            Path config=p.game().resolve("config");
+            String vulkan="config/"+VideoStore.VULKANMOD_FILE;
+            p.write("options.txt","ao:false\n");
+            p.write("config/"+VideoStore.SODIUM_FILE,SODIUM.formatted("false"));
+            p.write(vulkan,VULKAN.formatted(1));
+            VideoStore.startup(p.game(),config,"sodium"::equals);
+            check(VideoStore.active==VideoBackend.SODIUM);
+
+            var old=java.nio.file.attribute.FileTime.fromMillis(1_000_000_000_000L);
+            var before=new java.util.HashMap<String,String>();
+            for(String name:new String[]{"options.txt","config/"+VideoStore.FILE,"config/"+VideoStore.SODIUM_FILE,vulkan}){
+                before.put(name,p.text(name));
+                Files.setLastModifiedTime(p.game().resolve(name),old);
+            }
+            for(int i=0;i<2;i++)VideoStore.startup(p.game(),config,java.util.Set.of("sodium","vulkanmod")::contains);
+            check(VideoStore.active==null&&VideoStore.carried==0);
+            for(String name:before.keySet())
+                check(p.text(name).equals(before.get(name))&&Files.getLastModifiedTime(p.game().resolve(name)).equals(old));
+
+            VideoStore.startup(p.game(),config,"vulkanmod"::equals);
+            check(VideoStore.active==VideoBackend.VULKANMOD&&VideoStore.carried==2&&p.vulkanAo()==0
+                    &&!p.json(VideoStore.VULKANMOD_FILE).get("entityCulling").getAsBoolean());
+        }finally{
+            VideoStore.active=null;
+            VideoStore.carried=0;
+            try(var walk=Files.walk(root)){
+                for(Path f:walk.sorted(java.util.Comparator.reverseOrder()).toList())Files.deleteIfExists(f);
+            }
+        }
+    }
+
     /**
      * The start after a switch may still record choices only the new backend has (the switch itself read the previous
      * backend). From then on nothing is written: old time stamps show any write, also one that puts back the same text.
@@ -211,6 +250,10 @@ public final class VideoSettingsCheck {
                 mixins+"VideoMixin",mixins+"OptionsMixin",mixins+"ReportMixin"}){
             var names=constants(name+".class");
             for(String call:never)if(names.contains(call))throw new AssertionError(name+" uses "+call);
+            // A failure has to go through VideoStats.broke, which stops the hooks. Counting it alone would leave them running.
+            if(names.contains("failures")!=name.endsWith("VideoStats"))throw new AssertionError(name+" counts a failure itself");
+            if((name.endsWith("VideoMixin")||name.endsWith("OptionsMixin"))&&!names.contains("broken"))
+                throw new AssertionError(name+" ignores an earlier failure");
             // Options are saved when the player leaves the settings screen, nowhere else.
             if(names.contains(save)!=name.endsWith("VideoScreen"))throw new AssertionError(name+" and options.txt");
             // Choices are read once at start and by the open settings screen, never by a hook.

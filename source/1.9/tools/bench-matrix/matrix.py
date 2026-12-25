@@ -489,13 +489,23 @@ def check_modules(cfg, report_path, since=None):
     if cfg.get("no_hud"): return []  # vesper.* props are not passed to no-HUD runs
     toggled = toggled_modules(cfg)
     expect_on, allow_off = list(cfg.get("expect_on", [])), cfg.get("allow_off", {})
-    if not toggled and not expect_on: return []
+    frozen = cfg.get("frozen_mode")
+    if not frozen and not toggled and not expect_on: return []
     try:
         # 1 s slack for timestamp rounding in copy2; an earlier attempt's report is older by the gap plus a whole run.
         if since is not None and report_path.stat().st_mtime < since - 1:
             return [f"engine report ({report_path.name}) predates this run"]
         modules = json.loads(report_path.read_text(encoding="utf-8")).get("modules") or {}
     except (OSError, ValueError, AttributeError): return [f"no engine report ({report_path.name}) from this run"]
+    if frozen:
+        if not isinstance(modules, dict) or not modules or any(
+                not isinstance(e, dict) or e.get("state") not in ("on", "off")
+                for e in modules.values()):
+            return ["missing or malformed frozen module evidence"]
+        if frozen == "discover":
+            expect_on = [m for m, e in modules.items() if e["state"] == "on"]
+        if frozen != "off" and not expect_on and not toggled:
+            return ["no active engine defaults"]
     problems = validate_config(cfg)
     problems += [f"{m}: not registered in this engine build" for m in sorted(set(toggled) | set(expect_on)) if m not in modules]
     def desc(m): return f"{modules[m].get('state')} ({modules[m].get('reason')})"

@@ -14,13 +14,17 @@
     "vesper.engine.taskbudget": "off",
     "vesper.engine.lightbudget": "off",
     "vesper.engine.farbudget": "off",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.entityglow": "off",
     "vesper.engine.entityvis": "off",
     "vesper.engine": "off"
    },
    "note": "standalone Vesper Engine jar loaded in every config; one module toggled per config"
   },
   {
-   "name": "taskbudget",
+   "name": "taskbudget", "expect_on":["taskbudget"],
    "setup": "fps-boost",
    "hud": "../../build/vesper-hud-noengine.jar",
    "mod_jars": [
@@ -33,12 +37,16 @@
     "vesper.engine.taskbudget": "on",
     "vesper.engine.lightbudget": "off",
     "vesper.engine.farbudget": "off",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.entityglow": "off",
     "vesper.engine.entityvis": "off"
    },
    "note": "standalone Vesper Engine jar loaded in every config; one module toggled per config"
   },
   {
-   "name": "lightbudget",
+   "name": "lightbudget", "expect_on":["lightbudget"],
    "setup": "fps-boost",
    "hud": "../../build/vesper-hud-noengine.jar",
    "mod_jars": [
@@ -51,12 +59,16 @@
     "vesper.engine.taskbudget": "off",
     "vesper.engine.lightbudget": "on",
     "vesper.engine.farbudget": "off",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.entityglow": "off",
     "vesper.engine.entityvis": "off"
    },
    "note": "standalone Vesper Engine jar loaded in every config; one module toggled per config"
   },
   {
-   "name": "entityvis",
+   "name": "entityvis", "expect_on":["entityvis"],
    "setup": "fps-boost",
    "hud": "../../build/vesper-hud-noengine.jar",
    "mod_jars": [
@@ -69,6 +81,10 @@
     "vesper.engine.taskbudget": "off",
     "vesper.engine.lightbudget": "off",
     "vesper.engine.farbudget": "off",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.entityglow": "off",
     "vesper.engine.entityvis": "on"
    },
    "note": "standalone Vesper Engine jar loaded in every config; one module toggled per config"

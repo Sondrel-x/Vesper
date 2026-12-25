@@ -116,7 +116,7 @@ final class PerformancePage {
         var row=new JPanel(new GridLayout(1,2,12,0));row.setOpaque(false);row.setAlignmentX(0);
         var hw=Hardware.now();
         row.add(preset(app,p,PerformanceChoices.Preset.OPTIMAL,active,
-            "The highest frame rate this profile can reach. Distant terrain stays off.",null));
+            "Vesper's standard performance mods, adjusted to this computer. Distant terrain stays off.",null));
         var distant=preset(app,p,PerformanceChoices.Preset.DISTANT,active,
             "Optimal FPS plus Voxy distant terrain, sized for this computer.",PerformanceChoices.skipReason("terrain",hw));
         distant.body.add(protection(app,p),BorderLayout.SOUTH);

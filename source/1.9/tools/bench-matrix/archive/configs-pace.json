@@ -1,4 +1,4 @@
 {"configs": [
- {"name": "pace-off-144", "setup": "sodium", "props": {"vesper.render": "on", "vesper.render.pace": "off", "vesper.render.pace.cap": "144"}, "note": "core, Max Framerate 144, game's own limiter"},
- {"name": "pace-on-144", "setup": "sodium", "props": {"vesper.render": "on", "vesper.render.pace": "on", "vesper.render.pace.cap": "144"}, "note": "core, Max Framerate 144, Vesper precise pacing"}
+ {"name": "pace-off-144", "setup": "sodium", "props": {"vesper.render": "on", "vesper.render.pace": "off", "vesper.render.pace.cap": "144", "vesper.engine": "off"}, "note": "core, Max Framerate 144, game's own limiter"},
+ {"name": "pace-on-144", "setup": "sodium", "props": {"vesper.render": "on", "vesper.render.pace": "on", "vesper.render.pace.cap": "144", "vesper.engine": "off"}, "note": "core, Max Framerate 144, Vesper precise pacing"}
 ]}

@@ -21,7 +21,11 @@ final class Content {
                 if(!name.toLowerCase(Locale.ROOT).endsWith(".jar")||active(state,name)||!Files.isRegularFile(file))continue;
                 Path target=parked(p,name);
                 Files.createDirectories(target.getParent());
-                try{Files.move(file,target);}catch(IOException ex){
+                try{
+                    // Switching setups back and forth downloads a renderer again while its parked copy is still there.
+                    if(Files.isRegularFile(target)&&Files.mismatch(file,target)==-1){Files.delete(file);continue;}
+                    Files.move(file,target);
+                }catch(IOException ex){
                     throw new IOException("Cannot move "+name+" for the official launcher. Use Launch Minecraft in Vesper to keep this mod disabled.",ex);
                 }
             }

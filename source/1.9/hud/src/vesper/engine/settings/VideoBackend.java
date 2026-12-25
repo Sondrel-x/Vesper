@@ -18,7 +18,13 @@ enum VideoBackend {
         return null;
     }
 
-    /** VulkanMod replaces Sodium's chunk renderer, so it is the one drawing when both are loaded. */
+    /** Both renderer mods are loaded: not a supported setup, and no settings file may be changed for it. */
+    static boolean conflict(Predicate<String> loaded){return loaded.test("vulkanmod")&&loaded.test("sodium");}
+
+    /**
+     * VulkanMod replaces Sodium's chunk renderer, so it is the one drawing when both are loaded. The settings screen only
+     * labels its options with that; VideoStore checks conflict() first.
+     */
     static VideoBackend detect(Predicate<String> loaded,boolean nativeVulkanDrawing){
         if(loaded.test("vulkanmod"))return VULKANMOD;
         if(loaded.test("sodium"))return SODIUM;

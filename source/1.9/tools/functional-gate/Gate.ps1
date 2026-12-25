@@ -57,6 +57,7 @@ function Read-GateObject($path) {
 function Invoke-GateEvaluation($root) {
     $plan = Get-GatePlan
     $result = @{code=0}
+    $camera = (Read-GateObject "$root/vanilla/run.json").origin
     function Write-GateCheck($label, $ok) {
         if ($ok) { Write-Output "PASS $name $label" }
         else { Write-Output "FAIL $name $label"; $result.code = 1 }
@@ -77,11 +78,18 @@ function Invoke-GateEvaluation($root) {
         }
         Write-GateCheck 'boot' ($run.booted -is [bool] -and $run.booted)
         Write-GateCheck 'exit' (($run.exitCode -is [int] -or $run.exitCode -is [long]) -and $run.exitCode -eq 0)
+        # The driver must say it finished: a missing problem field is not the same as no problem.
+        Write-GateCheck 'driver' ($run -and $run.psobject.Properties['problem'] -and $null -eq $run.problem -and
+            $run.worldReady -is [bool] -and $run.worldReady)
+        Write-GateCheck 'time' ($run.withinTime -is [bool] -and $run.withinTime -and $run.runner -ceq 'exited')
+        Write-GateCheck 'camera' ($run.origin -is [string] -and $run.origin -match '^-?\d+,-?\d+$' -and $run.origin -ceq $camera)
         $report = Read-GateObject "$dir/vesper-engine.json"
         Write-GateCheck 'engine report' ($null -ne $report)
         $envInfo = $report.environment
         Write-GateCheck 'profile' ($null -eq $envInfo.failure -and $envInfo.profile -is [string] -and $envInfo.profile -ceq $step.profile -and
             ($name -ne 'boost-engine' -or ($envInfo.fpsBoost -is [bool] -and $envInfo.fpsBoost -and $envInfo.preset -ceq 'fps-boost')))
+        # The engine as a whole: off in the controls, on at its defaults in the setup steps.
+        if ($step.engine) { Write-GateCheck 'engine' ($report.engine.state -ceq $step.engine) }
         $mods = $report.modules.psobject.Properties
         $valid = $report.modules -is [pscustomobject] -and @($mods).Count -gt 0
         # A truncated report must not pass: every module of this build has to be listed.

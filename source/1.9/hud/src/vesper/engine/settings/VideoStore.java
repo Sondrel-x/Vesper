@@ -60,6 +60,13 @@ public final class VideoStore {
 
     /** The same start for a given profile folder and mod list. */
     public static void startup(Path game,Path config,java.util.function.Predicate<String> loaded)throws IOException{
+        // Both renderers: the engine is off, so no file is read or written. The recorded backend stays, and the next
+        // start with one renderer carries the choices as usual.
+        if(VideoBackend.conflict(loaded)){
+            active=null;
+            carried=0;
+            return;
+        }
         active=VideoBackend.detect(loaded,false);
         carried=sync(game,config,active);
     }

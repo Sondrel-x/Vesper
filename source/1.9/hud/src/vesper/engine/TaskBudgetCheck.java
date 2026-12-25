@@ -32,6 +32,12 @@ final class TaskBudgetCheck {
     }
 
     static void run() {
+        // Overruns below switch the module off for this JVM: leave nothing behind for the other checks.
+        try { budget(); } finally { ModuleGuard.resetForCheck(); }
+        System.out.println("Vesper task budget verified.");
+    }
+
+    private static void budget() {
         // A cut defers the suffix once. The next frame runs all of it, even when its own budget
         // runs out while the old suffix is still queued (the 42.5 ms bug re-deferred it).
         TaskBudget b=warm("1",2*MS);
@@ -74,14 +80,21 @@ final class TaskBudgetCheck {
         check(test(b,false,false,true,26*MS+400_000,3));
         // A hitch nobody could forecast (the client thread cannot run the suffix during it). Every
         // deferred packet's real wait is counted as vanilla polls it, and deferral ends for good.
+        check(!ModuleGuard.failed("taskbudget"));
+        check(EngineReport.json(states,b).getAsJsonObject("modules").getAsJsonObject("taskbudget")
+                .get("state").getAsString().equals("on"));
         check(!test(b,true,false,true,47*MS,3));
-        check(b.maxDeferralNs==20_600_000&&b.capOverruns==1&&b.tripped);
+        check(b.maxDeferralNs==20_600_000&&b.capOverruns==1&&b.tripped&&b.failure==null);
         check(!test(b,false,false,true,48*MS,2));
         check(!test(b,false,false,true,49*MS,1));
         check(test(b,false,true,true,50*MS,0));
         check(b.fullDrainsByCap==1&&b.maxDeferralNs==22_600_000&&b.capOverruns==3);
         json=EngineReport.json(states,b).getAsJsonObject("modules").getAsJsonObject("taskbudget");
         check(json.get("capOverruns").getAsLong()==3&&json.get("deferralTripped").getAsBoolean());
+        // Deferral is over for the session: the report and the settings screen say off, with the first overrun as reason.
+        String why="failed, off for this session: a deferred packet waited 20.6 ms, over the 20 ms limit";
+        check(json.get("state").getAsString().equals("off")&&json.get("reason").getAsString().equals(why));
+        check(Modules.session(Modules.module("taskbudget").orElseThrow(),states).equals("This session: off ("+why+")"));
         // The latch holds once the window is steady again, however long the session runs.
         for(long from:new long[]{51*MS,3_600_000*MS}) {
             idle(b,from,2*MS,10);
@@ -164,7 +177,6 @@ final class TaskBudgetCheck {
             simulate(seed,20_000,0);
             simulate(seed,20_000,0.03);
         }
-        System.out.println("Vesper task budget verified.");
     }
 
     private static void simulate(long seed,int frames,double hitchChance) {

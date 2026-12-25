@@ -103,7 +103,7 @@ final class Compatibility {
         }
         // No verified bridge is available for this release.
         if(versions.containsKey("sodium")&&versions.containsKey("vulkanmod"))
-            issues.add(new Issue("Sodium and VulkanMod require a verified renderer bridge.","sodium","vulkanmod",true));
+            issues.add(new Issue(RenderBackend.NEVER_BOTH,"sodium","vulkanmod",true));
         for(var m:mods){
             if(m.nested)continue;
             for(String rule:List.of("depends","breaks","conflicts")){
@@ -124,6 +124,11 @@ final class Compatibility {
     }
     static void check(Engine engine,Engine.Profile profile,Consumer<String> progress)throws Exception{
         if(!profile.loader().equals("Fabric"))return;
+        if(RenderBackend.settle(engine,profile,RenderBackend::ask)){
+            engine.prepare(profile,progress); // installs the chosen setup's renderer
+            if(RenderBackend.clash(profile)!=null)throw new IOException("Sodium and VulkanMod are both still on. Close Minecraft for this profile, then launch again.");
+        }
+        RenderBackend.unchecked(profile,RenderBackend::askUnchecked);
         // Include the conflict dialog in the interval guarded by the snapshot.
         Map<String,String> baseline;
         try{baseline=RepairLog.inventory(profile);}

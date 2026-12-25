@@ -62,7 +62,7 @@ final class BackendPlan{
         switch(profiles.detected()){
             case BOTH->{
                 return new Row(Provider.SODIUM_VULKANMOD,Support.REFUSED,"undefined",Set.of(),
-                        "Sodium and VulkanMod cannot run together: Sodium declares VulkanMod incompatible and both replace the same terrain methods");
+                        "Sodium and VulkanMod replace the same part of the game, so only one of them can load.");
             }
             case BRIDGE->{
                 return new Row(Provider.BRIDGE,Support.REFUSED,"undefined",Set.of(),"no working Sodium bridge for VulkanMod exists");

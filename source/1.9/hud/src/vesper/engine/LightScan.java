@@ -27,9 +27,12 @@ public final class LightScan {
             return index;
         }catch(RuntimeException|LinkageError e){
             failed=true;
+            ModuleGuard.fail("lightscan","light scan failed",e);
             return from;
         }
     }
+
+    static void stop(){failed=true;}
 
     static Modules.State report(JsonObject entry,Modules.State state){
         entry.addProperty("chunksHandled",chunksHandled);

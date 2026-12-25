@@ -24,8 +24,17 @@ public final class VideoScreen extends class_437 {
         Preferences loaded=null;
         try{
             loaded=new Preferences(FabricLoader.getInstance().getConfigDir().resolve("vesper-engine.properties"));
-        }catch(IOException|RuntimeException e){error=true;VideoStats.failures++;}
+        }catch(IOException|RuntimeException e){error=true;VideoStats.broke(e);}
         prefs=loaded;
+    }
+
+    /** The button in the game's options. After a failure it does nothing, also while it is still visible. */
+    public static void open(class_437 parent){
+        if(VideoStats.broken)return;
+        VideoScreen screen;
+        try{screen=new VideoScreen(parent,null);}
+        catch(RuntimeException|LinkageError e){VideoStats.broke(e);return;}
+        if(!VideoStats.broken)class_310.method_1551().method_1507(screen);
     }
 
     private void button(int x,int y,int width,String text,Runnable action){button(x,y,width,text,null,action);}
@@ -58,7 +67,19 @@ public final class VideoScreen extends class_437 {
         };
     }
 
+    /** A fault while building must not reach the game's screen code: offer the way back and the game's own screen. */
     @Override protected void method_25426(){
+        try{build();}
+        catch(RuntimeException|LinkageError e){
+            VideoStats.broke(e);
+            method_37067();
+            int x=(field_22789-200)/2,y=field_22790/2-22;
+            if(original!=null)button(x,y,200,"Open the original settings",()->class_310.method_1551().method_1507(original));
+            button(x,y+22,200,"Done",this::method_25419);
+        }
+    }
+
+    private void build(){
         int x=(field_22789-304)/2,y=(field_22790-176)/2;
         for(int i=0;i<TABS.length;i++){
             int index=i;
@@ -79,16 +100,19 @@ public final class VideoScreen extends class_437 {
                 String v=override!=null?"JVM "+override:prefs==null?"unavailable":prefs.get(key);
                 // The saved value is kept, so it applies again on a backend that supports the module.
                 String refused=index==0||override!=null?null:Modules.refusal(Modules.ALL.get(index-1));
-                String note=index==0?"Turns every Vesper engine module on or off."
-                        :Modules.ALL.get(index-1).name()+(refused==null?"":"\nNot available here: "+refused);
+                // "auto" says what it means in this setup. On or off, the reason is one hover away.
+                if(index>0&&v.equals("auto"))v="auto: "+(Modules.automatic(Modules.ALL.get(index-1))?"on":"off");
+                String note=index==0?"off: the whole engine is off, only this screen stays.\nauto or on: each part follows its own setting.\n"+Modules.session()
+                        :Modules.ALL.get(index-1).name()+(refused==null?"":"\nNot available here: "+refused)
+                                +"\n"+Modules.session(Modules.ALL.get(index-1));
                 button(right,y+22*row,196,key+"   "+(refused==null?v:"unavailable"),note,override!=null||error||refused!=null?null:()->{
-                    try{prefs.cycle(key);}catch(IOException|RuntimeException e){error=true;VideoStats.failures++;}
+                    try{prefs.cycle(key);}catch(IOException|RuntimeException e){error=true;VideoStats.broke(e);}
                     method_41843();
                 });
             }
             button(right,y+110,96,"Previous",page==0?null:()->{page--;method_41843();});
             button(right+100,y+110,96,"Next",(page+1)*5>=count?null:()->{page++;method_41843();});
-            button(right,y+132,196,error?"Config error - reopen":"Saved on change - restart required",null);
+            button(right,y+132,196,error?"Not saved - see the game log":"Saved on change - restart required",null);
         }else{
             VideoBackend backend=VideoBackend.detect(FabricLoader.getInstance()::isModLoaded,false);
             int row=0;

@@ -1,9 +1,171 @@
 import java.io.IOException;
 import java.util.*;
+import java.util.function.Function;
+import javax.swing.*;
 import com.google.gson.JsonObject;
 
 enum RenderBackend {
-    OPENGL, VULKAN;
+    OPENGL("Sodium + Vesper engine","The default. Sodium draws the game with OpenGL. Works with shaders and distant terrain."),
+    VULKAN("VulkanMod + Vesper engine","VulkanMod draws the game with Vulkan. Needs a Vulkan 1.2 graphics driver. No shaders or distant terrain.");
+
+    /** The two setups a player chooses from, in the preset page, for a new profile and when both renderers are installed. */
+    final String setup,about;
+    RenderBackend(String setup,String about){this.setup=setup;this.about=about;}
+    static final String NEVER_BOTH="Sodium and VulkanMod replace the same part of the game, so only one of them can load.";
+    static final String KEPT="Nothing is deleted. What is turned off stays in the profile folder: switched off in mods, or moved to disabled-mods or retired-mods.";
+    static JComboBox<String> picker(RenderBackend selected){
+        var box=new JComboBox<String>();
+        for(var b:values())box.addItem(b.setup+(b==PresetOptions.DEFAULT_BACKEND?" (default)":""));
+        box.setSelectedIndex(selected.ordinal());box.getAccessibleContext().setAccessibleName("Setup");
+        return box;
+    }
+
+    /** The player picked this setup: save it, and turn its renderer back on if it was switched off under Content. */
+    static void choose(Engine e,Engine.Profile p,RenderBackend backend)throws IOException{
+        write(p,backend);
+        if(read(p)!=backend)return;
+        String slug=backend==VULKAN?"vulkanmod":"sodium";
+        var state=Engine.read(Content.stateFile(p));
+        for(var m:e.chosen(p,e.extras(p)))
+            if(m.slug().equals(slug)&&Set.of("disabled","removed").contains(state.getProperty("mods/"+m.file(),"")))
+                Content.change(p,new Content.Item("mods",m.file(),true,false,true),true,false);
+    }
+
+    // ---- Both renderers in one profile -------------------------------------------------------------------
+    /** The jars that bring each renderer, by what is inside them: file names, presets and imports do not matter. */
+    record Clash(List<ModScanner.Entry> sodium,List<ModScanner.Entry> vulkan,List<ModScanner.Entry> all){
+        /** What has to go for this setup: the other renderer, and the mods that cannot run without it. */
+        List<ModScanner.Entry> off(RenderBackend keep){
+            var off=new LinkedHashSet<>(keep==VULKAN?sodium:vulkan);
+            if(keep==VULKAN)for(var e:all)if(!vulkan.contains(e)&&ConflictResolver.openGlOnly(e,vulkan.getFirst()))off.add(e);
+            for(boolean more=true;more;){
+                more=false;
+                var gone=new HashSet<String>();for(var e:off){gone.add(e.id());gone.addAll(e.mod().provides());}
+                for(var e:all)if(!off.contains(e)){gone.remove(e.id());gone.removeAll(e.mod().provides());}
+                for(var e:all)if(!off.contains(e)&&!Collections.disjoint(e.mod().depends().keySet(),gone)){off.add(e);more=true;}
+            }
+            return List.copyOf(off);
+        }
+        String text(){
+            return "This profile contains both Sodium ("+names(sodium)+") and VulkanMod ("+names(vulkan)+").\n"+NEVER_BOTH+" Choose a setup:\n\n"
+                +OPENGL.setup+": "+OPENGL.about+"\nTurns off "+names(off(OPENGL))+".\n\n"
+                +VULKAN.setup+": "+VULKAN.about+"\nTurns off "+names(off(VULKAN))+".\n\n"+KEPT;
+        }
+    }
+    private static String names(List<ModScanner.Entry> list){return String.join(", ",list.stream().map(ModScanner.Entry::file).toList());}
+    private static boolean carries(ModScanner.ModInfo m,String id){
+        return m.clientSide()&&(id.equals(m.id())||m.provides().contains(id)||m.nested().stream().anyMatch(n->carries(n,id)));
+    }
+    /** The jars Fabric loads. official: started by the official launcher, where the switches under Content do not count. */
+    private static List<ModScanner.Entry> loads(Engine.Profile p,boolean official)throws IOException{
+        if(!p.loader().equals("Fabric"))return List.of();
+        var ctx=new ModScanner.Context();
+        // Only profiles with the HUD start from an explicit file list; for others Fabric loads the whole folder.
+        if(p.hud()&&!official)ctx.controls=Engine.read(Content.stateFile(p));
+        return ModScanner.scan(p.game().resolve("mods"),null,ctx).active().stream().filter(e->!e.file().startsWith(".")).toList();
+    }
+    /** Null unless Fabric would load both renderers from this profile's mods folder, as far as its jars can be read. */
+    static Clash clash(Engine.Profile p)throws IOException{return clash(loads(p,false));}
+    private static Clash clash(List<ModScanner.Entry> loads){
+        var all=loads.stream().filter(e->e.mod()!=null).toList();
+        var sodium=all.stream().filter(e->carries(e.mod(),"sodium")).toList();
+        var vulkan=all.stream().filter(e->carries(e.mod(),"vulkanmod")).toList();
+        return sodium.isEmpty()||vulkan.isEmpty()?null:new Clash(sodium,vulkan,all);
+    }
+    /**
+     * Before every launch, also through the official launcher: if both renderers would load, the player chooses one.
+     * The other one's jars move to disabled-mods (undo: "Undo mod changes"). ask returns null to cancel.
+     * True when something changed, so the profile has to be prepared again.
+     */
+    static boolean settle(Engine e,Engine.Profile p,Function<Clash,RenderBackend> ask)throws IOException{
+        var clash=clash(p);
+        if(clash==null)return false;
+        for(var both:clash.sodium())if(clash.vulkan().contains(both))
+            throw new IOException(both.file()+" contains both Sodium and VulkanMod. "+NEVER_BOTH+" Remove it under Content, then launch again.");
+        if(Bisect.running(p))throw new IOException("Both Sodium and VulkanMod are on. "+NEVER_BOTH+" Stop \"Find a broken mod\" in Settings first, then launch again.");
+        // A running backend test switches the setup itself; an answer here would change what it measures.
+        if(Engine.read(ProfileUpgrade.settings(p.dir(),"vesper.properties")).containsKey(BackendTrial.REC_ORIGINAL))
+            throw new IOException("Both Sodium and VulkanMod are on. "+NEVER_BOTH+" Turn one of them off under Content before testing for the fastest setup.");
+        var before=read(p);
+        var pick=ask.apply(clash);
+        if(pick==null)throw new IOException("Launch cancelled. "+NEVER_BOTH+" Turn one of them off under Content.");
+        boolean preset=p.hud()&&!p.kind().equals("Custom");
+        // The preset's own OpenGL files follow the setup by themselves and come back with it.
+        var managed=new HashSet<String>();
+        if(preset&&pick==VULKAN){
+            var reasons=reasons(e.catalog);
+            for(var m:e.chosenForOpenGL(p,e.extras(p)))if(reasons.containsKey(m.slug()))managed.add(m.file());
+        }
+        var actions=clash.off(pick).stream().filter(x->!managed.contains(x.file()))
+            .map(x->new ConflictResolver.Action(ConflictResolver.ActionType.PARK,x.file(),x.id(),false,"not used with "+pick.setup,x.sha512())).toList();
+        var done=ModActions.apply(p,actions,"Setup: "+pick.setup);
+        try{
+            if(!done.skipped().isEmpty())throw new IOException("The setup was not changed: "+String.join("; ",done.skipped()));
+            if(preset)choose(e,p,pick);
+        }catch(IOException|RuntimeException ex){
+            if(done.manifest()!=null)try{ModActions.undo(p,done.manifest());}catch(IOException again){ex.addSuppressed(again);}
+            try{if(read(p)!=before)write(p,before);}catch(IOException again){ex.addSuppressed(again);}
+            throw ex;
+        }
+        return true;
+    }
+    // ---- Jars that could not be read completely: unknown, never clean -------------------------------------
+    /** What the player accepted, until Vesper closes: these exact files in this profile, next to the renderers known then. */
+    private static final Set<String> ACCEPTED=java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static List<ModScanner.Entry> unknown(List<ModScanner.Entry> loads){return loads.stream().filter(ModScanner.Entry::unknown).toList();}
+    private static String question(Engine.Profile p,List<ModScanner.Entry> loads){
+        var key=new StringBuilder(p.dir().toAbsolutePath().normalize().toString());
+        for(String id:List.of("sodium","vulkanmod"))key.append('|').append(loads.stream().anyMatch(e->e.mod()!=null&&carries(e.mod(),id)));
+        for(var e:unknown(loads))key.append('|').append(e.file()).append('=').append(e.sha512());
+        return key.toString();
+    }
+    /** Before every launch: the player hears which jars could not be checked, and decides. ask returns false to cancel. */
+    static void unchecked(Engine.Profile p,java.util.function.Predicate<String> ask)throws IOException{
+        var loads=loads(p,false);var unknown=unknown(loads);
+        if(unknown.isEmpty()||ACCEPTED.contains(question(p,loads)))return;
+        if(!ask.test("Vesper could not check everything inside "+names(unknown)+".\n\nThere may be a second renderer in it. "+NEVER_BOTH
+                +" With both, Minecraft may crash or draw wrongly.\n\nLaunch only if you know this file. You can also turn it off under Content."))
+            throw new IOException("Launch cancelled. "+names(unknown)+" could not be checked completely. Turn it off under Content, or launch again and accept it.");
+        ACCEPTED.add(question(p,loads));
+    }
+    /** The question, on the UI thread. */
+    static boolean askUnchecked(String question){
+        var yes=new boolean[1];
+        try{
+            SwingUtilities.invokeAndWait(()->{
+                var text=new JTextArea(question,9,56);text.setEditable(false);text.setLineWrap(true);text.setWrapStyleWord(true);
+                text.setFont(Look.font(13,false));text.setCaretPosition(0);
+                String[] choices={"Launch anyway","Cancel launch"};
+                yes[0]=JOptionPane.showOptionDialog(null,new JScrollPane(text),"Mod not fully checked",JOptionPane.DEFAULT_OPTION,JOptionPane.WARNING_MESSAGE,null,choices,choices[1])==0;
+            });
+        }catch(InterruptedException stop){Thread.currentThread().interrupt();}
+        catch(java.lang.reflect.InvocationTargetException ex){throw new IllegalStateException(ex.getCause());}
+        return yes[0];
+    }
+
+    /** The last word before the game process starts: a mod may have been added while the game files were downloading. */
+    static void neverBoth(Engine.Profile p)throws IOException{neverBoth(p,false);}
+    static void neverBoth(Engine.Profile p,boolean official)throws IOException{
+        var loads=loads(p,official);var unknown=unknown(loads);
+        if(!unknown.isEmpty()&&!ACCEPTED.contains(question(p,loads)))
+            throw new IOException("Minecraft was not started. "+names(unknown)+" could not be checked completely. Launch again to decide about it.");
+        if(clash(loads)!=null)throw new IOException("Minecraft was not started. Both Sodium and VulkanMod are on. "+NEVER_BOTH+" Launch again to choose one.");
+    }
+    /** The question, on the UI thread. */
+    static RenderBackend ask(Clash clash){
+        var pick=new RenderBackend[1];
+        try{
+            SwingUtilities.invokeAndWait(()->{
+                var text=new JTextArea(clash.text(),14,56);text.setEditable(false);text.setLineWrap(true);text.setWrapStyleWord(true);
+                text.setFont(Look.font(13,false));text.setCaretPosition(0);
+                String[] choices={OPENGL.setup,VULKAN.setup,"Cancel launch"};
+                int n=JOptionPane.showOptionDialog(null,new JScrollPane(text),"Choose a setup",JOptionPane.DEFAULT_OPTION,JOptionPane.WARNING_MESSAGE,null,choices,choices[2]);
+                if(n==0||n==1)pick[0]=values()[n];
+            });
+        }catch(InterruptedException stop){Thread.currentThread().interrupt();}
+        catch(java.lang.reflect.InvocationTargetException ex){throw new IllegalStateException(ex.getCause());}
+        return pick[0];
+    }
 
     static RenderBackend read(Engine.Profile p)throws IOException{
         if(!p.hud()||p.kind().equals("Custom"))return OPENGL;

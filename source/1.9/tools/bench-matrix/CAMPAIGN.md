@@ -1,5 +1,7 @@
 # Vesper 2.2 campaign
 
+Use [the frozen protocol](FROZEN.md) for the two renderer comparisons. The exploratory matrix below forces specific modules.
+
 During integration use only the offline planner and unit checks from this directory.
 
 ```
@@ -13,6 +15,6 @@ The plan covers five rounds per scenario. Select one scenario per isolated templ
 
 Combat/HUD uses 21 stationary husks, half-second particle bursts, two-second inventory transitions and inert hotbar changes every four seconds starting at second three. These scripted actions do not measure physical input latency. No production account, external server or owner world is part of this plan.
 
-Each arm uses the same test HUD and engine jar for reporting. The vanilla and engine-off controls disable engine modules using the master switch. Engine-on enables taskbudget and frameclock. Combat/HUD additionally requires latencyprobe on both sides, so its controls leave the master enabled with optimization modules off. FPS Boost is the comparison preset, pending measured selection. VulkanMod pairs use the catalog preset with Sodium and dependents excluded. Standalone Vulkan uses Fabric API and VulkanMod without preset extras. This repository has no separate standalone Vulkan renderer in the harness.
+Each arm uses the same test HUD and engine jar for reporting. The vanilla and engine-off controls disable engine modules using the master switch. Engine-on enables taskbudget and frameclock. The modules that the engine turns on by default (AutoRules.java) are explicitly off in every arm, so this plan does not measure the 2.2 defaults; that needs its own arms. Combat/HUD additionally requires latencyprobe on both sides, so its controls leave the master enabled with optimization modules off. FPS Boost is the comparison preset, pending measured selection. VulkanMod pairs use the catalog preset with Sodium and dependents excluded. Standalone Vulkan uses Fabric API and VulkanMod without preset extras. This repository has no separate standalone Vulkan renderer in the harness.
 
 Each attempt requires a fresh screenshot during warmup. Validation-only batches remain separate. Resource sampling starts inside the lock. VRAM is a GPU-wide peak minus idle estimate when available. Missing telemetry is not zero. Analyze each scene with its declared control. The optional alternate baseline writes separate files.

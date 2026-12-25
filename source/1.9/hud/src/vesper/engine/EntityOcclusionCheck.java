@@ -211,10 +211,10 @@ final class EntityOcclusionCheck {
     static void module(EngineMixinPlugin plugin) {
         Module m = EntityOcclusion.MODULE;
         check(m.id().equals(EntityOcclusion.ID) && !m.defaultOn(), "off by default");
-        // Registered: discoverable, frozen at startup, and given an (unverified) auto rule.
+        // Registered: discoverable, frozen at startup, and given an auto rule that is off in both setups.
         check(Modules.module(EntityOcclusion.ID).orElse(null) == m, "registered in Modules.ALL");
         check(Modules.STARTUP.containsKey(m.id()), "startup decision recorded");
-        check(AutoRules.TABLE.containsKey(m.id()) && !AutoRules.TABLE.get(m.id()).verified(), "auto rule present and unverified");
+        check(AutoRules.TABLE.containsKey(m.id()) && !AutoRules.TABLE.get(m.id()).anywhere(), "auto rule present and off");
         String key = "vesper.engine." + m.id(), saved = System.getProperty(key), master = System.getProperty("vesper.engine");
         try {
             System.clearProperty("vesper.engine");

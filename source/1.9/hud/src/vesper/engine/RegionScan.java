@@ -10,6 +10,8 @@ public final class RegionScan {
     private static volatile long cleanupsSkipped, cleanupsRun;
     private static volatile String failure;
 
+    static void stop() { if(failure==null)failure="stopped"; }
+
     static void resetForCheck() {
         cleanupsSkipped=cleanupsRun=0;
         failure=null;
@@ -29,6 +31,7 @@ public final class RegionScan {
                 }
             } catch(RuntimeException | LinkageError e) {
                 failure="cache probe failed: "+e;
+                ModuleGuard.fail("regionscan",failure);
             }
         }
         cleanupsRun++;

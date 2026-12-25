@@ -19,7 +19,11 @@ import com.google.gson.JsonObject;
  * after it. The window is closed at the end of renderWorld and again at the start of every client frame, so a cancelled
  * or failed renderWorld can never leave it open across a tick. Calls outside the window, from other threads, or on
  * objects without the per-entity slot run vanilla. If any mixin does not apply the window never opens: fail-open.
- * Off by default until measured.
+ *
+ * On by default with Sodium only (AutoRules); its effect is not measured. In the 1.21.11 class files hasOutline has one
+ * caller, EntityRenderer.updateRenderState (class_897.method_62354), once per entity. Sodium 0.8.12 adds a second one
+ * (SodiumWorldRenderer.isEntityVisible), which is the repeat the memo can answer. VulkanMod 0.6.8 has none, so there every
+ * call would be a miss: that is why an earlier VulkanMod run reported 0 hits.
  */
 public final class EntityGlow {
     private EntityGlow() {}
@@ -41,6 +45,7 @@ public final class EntityGlow {
 
     /** Start of a world-render pass: a fresh epoch makes every earlier answer stale. */
     public static void open() {
+        if (failed) return;
         owner = Thread.currentThread();
         epoch = nextEpoch++;
         frames++;
@@ -53,20 +58,34 @@ public final class EntityGlow {
 
     /** Cached answer (0 or 1) for this pass, or MISS to let vanilla decide. */
     public static int lookup(Object entity) {
+        if (failed) return MISS;
         long e = epoch;
         if (e == 0 || Thread.currentThread() != owner) { outside++; return MISS; }
-        if (!(entity instanceof Slot slot)) { outside++; return MISS; }
-        long stamp = slot.vesper$glowStamp();
-        if (stamp >>> 1 == e) { hits++; return (int) (stamp & 1); }
-        misses++;
+        try {
+            if (!(entity instanceof Slot slot)) { outside++; return MISS; }
+            long stamp = slot.vesper$glowStamp();
+            if (stamp >>> 1 == e) { hits++; return (int) (stamp & 1); }
+            misses++;
+        } catch (RuntimeException | LinkageError error) {
+            ModuleGuard.fail("entityglow", "outline memo failed", error);
+        }
         return MISS;
     }
 
+    /** Checked by open, lookup and store: from the first failure on every call runs the game's own check. */
+    private static volatile boolean failed;
+    static void stop() { failed = true; epoch = 0; }
+
     /** Remember vanilla's answer for the rest of this pass. */
     public static void store(Object entity, boolean outline) {
+        if (failed) return;
         long e = epoch;
-        if (e == 0 || Thread.currentThread() != owner || !(entity instanceof Slot slot)) return;
-        slot.vesper$glowStamp(e << 1 | (outline ? 1 : 0));
+        try {
+            if (e == 0 || Thread.currentThread() != owner || !(entity instanceof Slot slot)) return;
+            slot.vesper$glowStamp(e << 1 | (outline ? 1 : 0));
+        } catch (RuntimeException | LinkageError error) {
+            ModuleGuard.fail("entityglow", "outline memo failed", error);
+        }
     }
 
     /** Engaged only once the world-pass hook opened at least one window (passes > 0). */

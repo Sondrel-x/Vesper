@@ -7,17 +7,27 @@
     "vesper.render": "off",
     "vesper.render.startup": "on",
     "vesper.bench.path": "fly",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.entityglow": "off",
     "vesper.engine.taskbudget": "off"
    },
    "note": "shipped FPS Boost on Sodium (OpenGL)"
   },
   {
-   "name": "task-on",
+   "name": "task-on", "expect_on":["taskbudget"],
    "setup": "fps-boost",
    "props": {
     "vesper.render": "off",
     "vesper.render.startup": "on",
     "vesper.bench.path": "fly",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.entityglow": "off",
     "vesper.engine.taskbudget": "on"
    },
    "note": "shipped FPS Boost on Sodium (OpenGL)"

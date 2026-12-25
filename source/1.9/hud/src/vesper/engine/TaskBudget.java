@@ -18,7 +18,8 @@ import java.util.function.LongSupplier;
  *    worst recent frame interval, plus the suffix's own apply time at the worst per-entry cost seen
  *    in this drain;
  *  - every deferred packet's real wait is measured when vanilla polls it, not at the frame start;
- *  - the first measured overrun ends deferral for the session (fail-safe latch). The cap can then
+ *  - the first measured overrun ends deferral for the session (fail-safe latch), and the module is
+ *    reported off with that reason (ModuleGuard). The cap can then
  *    be broken by at most one suffix per session, and each of its late packets counts in
  *    capOverruns (reported with deferralTripped).
  */
@@ -77,14 +78,34 @@ final class TaskBudget {
         limited=true;
     }
 
+    /** stop(), or the game's own loop test from the first fault on: the queue then drains in full every frame. */
+    boolean guarded(boolean first,boolean empty,boolean playing,LongSupplier clock,IntSupplier safeTail) {
+        if(failure!=null)return empty;
+        try {
+            return stop(first,empty,playing,clock,safeTail);
+        } catch(RuntimeException|LinkageError e) {
+            fail(e);
+            return empty;
+        }
+    }
+
+    void fail(Throwable e) {
+        failure="packet guard unavailable: "+e;
+        ModuleGuard.fail("taskbudget",failure);
+    }
+
     /** The entry polled right after this test was deferred at deferredSince: its wait ends now. */
     private void waited(long now) {
         long wait=now-deferredSince;
         if(wait>maxDeferralNs)maxDeferralNs=wait;
         if(wait>MAX_WAIT) {
             capOverruns++;
-            tripped=true;
             limited=false;
+            if(!tripped) {
+                tripped=true;
+                // Nothing is deferred any more, so the module is off. The counters keep running until the old suffix is through.
+                ModuleGuard.fail("taskbudget","a deferred packet waited "+wait/1e6+" ms, over the "+MAX_WAIT/MS+" ms limit");
+            }
         }
     }
 

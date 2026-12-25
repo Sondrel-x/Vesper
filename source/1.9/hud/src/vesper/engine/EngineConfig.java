@@ -135,13 +135,13 @@ public final class EngineConfig{
     static String template(List<Module> modules){
         StringBuilder out=new StringBuilder();
         out.append("# Vesper Engine settings, read once at game start.\n");
-        out.append("# Values: auto (built-in default), on, off. Unknown keys and bad values are ignored and listed in vesper-engine.json.\n");
+        out.append("# Values: auto (built-in default for Sodium or VulkanMod), on, off.Unknown keys and bad values are ignored and listed in vesper-engine.json.\n");
         out.append("# A -Dvesper.engine.<module>=on|off|auto JVM flag overrides the value here. Delete this file to regenerate it.\n");
-        out.append("# Master switch: engine=off turns every module off (same as -Dvesper.engine=off).\n");
+        out.append("# Master switch: engine=off turns the whole engine off (same as -Dvesper.engine=off). Only the settings screen stays.\n");
         out.append(MASTER).append("=auto\n");
         for(Module m:modules){
             out.append("# ").append(m.name().replaceAll("[\\r\\n]"," "))
-               .append(" (auto: ").append(m.defaultOn()?"on":"off").append(" by default)\n");
+               .append(" (auto: ").append(AutoRules.summary(m)).append(")\n");
             out.append(m.id()).append("=auto\n");
         }
         // Commented out: a fresh file changes nothing. They only apply while environment=on, and only add exclusions.
