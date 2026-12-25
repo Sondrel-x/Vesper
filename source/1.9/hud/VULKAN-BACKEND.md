@@ -304,10 +304,14 @@ game's classes, after Sodium's were applied, and Vulkan has to be refused if the
 
 `tools/sodium-probe/SodiumLayerProbe` runs Sodium's own region code (`GlBufferArena`, both staging buffers, `RenderRegion`,
 `SectionRenderDataStorage`, `SharedQuadIndexBuffer`, `GlBufferStreamer`) on Sodium's OpenGL device and on this one, the latter without any
-OpenGL context. Checked are the bytes of every live section, Sodium's tables, the buffer sizes, the order of copies, mappings and fences.
-Passed on 2026-12-25 on an Intel Arc iGPU (Core Ultra 9 185H, driver 32.0.101.8991): with each staging buffer 40 results compared, 0 differ, over 705
+OpenGL context. Checked are the bytes of every live section, Sodium's tables, the buffer sizes, the order of copies, mappings and fences,
+persistent memory mapped again while copies from or into it are pending, and (Vulkan only) fences made with nothing recorded.
+Passed on 2026-12-25 on an Intel Arc iGPU (Core Ultra 9 185H, driver 32.0.101.8991): with each staging buffer 53 results compared, 0 differ, over 705
 uploads of 74 MiB, 571 removals, 8 times grown and 123 sections moved while growing. A byte changed on purpose is found. The class path is in its
 header; it leaves a `logs` folder where it is started. The validation layer was not installed.
+
+Mapping persistent memory for writing waits until the GPU is done with that buffer (`GpuProgress.awaitUnused`), as OpenGL does, unless Sodium asks for
+`UNSYNCHRONIZED`. A buffer the GPU never used is not waited for. While it stays mapped, Sodium's own fences are what protects it.
 
 Not shown by it: `RenderRegionManager` itself (it needs the game's camera; the probe makes the same calls in its place), Sodium's worker
 threads, a real launch, and speed. With the simple staging buffer every upload is copied once more than with the mapped one.

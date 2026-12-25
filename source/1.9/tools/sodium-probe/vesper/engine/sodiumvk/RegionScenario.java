@@ -113,6 +113,8 @@ public final class RegionScenario{
                 order();
                 mappings();
                 persistent();
+                remapped();
+                fences();
                 quads();
                 fades();
             }
@@ -213,6 +215,80 @@ public final class RegionScenario{
         c.unmap(m);
         c.deleteBuffer(b);
         c.deleteBuffer(to);
+    }
+
+    /**
+     * Persistent memory mapped again, without a fence, while copies from it and into it are still to come: not sent off yet, or
+     * just sent off. The copies must not see what is written through the new mapping, nor overwrite it.
+     */
+    private static void remapped() throws Exception{
+        Random r=new Random(5);
+        int n=1<<20;
+        for(boolean sent:new boolean[]{false,true})for(boolean discards:new boolean[]{false,true}){
+            String when=(sent?"sent":"recorded")+(discards?", contents given up":"");
+            var flags=discards?EnumBitField.of(GlBufferMapFlags.PERSISTENT,GlBufferMapFlags.WRITE,GlBufferMapFlags.EXPLICIT_FLUSH,GlBufferMapFlags.INVALIDATE_BUFFER)
+                    :EnumBitField.of(GlBufferMapFlags.PERSISTENT,GlBufferMapFlags.WRITE,GlBufferMapFlags.EXPLICIT_FLUSH);
+            var b=c.createImmutableBuffer(n,EnumBitField.of(GlBufferStorageFlags.PERSISTENT,GlBufferStorageFlags.MAP_WRITE));
+            GlMutableBuffer to=c.createMutableBuffer(), other=c.createMutableBuffer();
+            ByteBuffer first=noise(r,n), second=noise(r,n), third=noise(r,n), last=noise(r,n);
+            c.allocateStorage(to,8L*n,GlBufferUsage.STATIC_DRAW);
+            c.uploadData(other,third,GlBufferUsage.STATIC_DRAW);
+            GlBufferMapping m=c.mapBuffer(b,0,n,flags);
+            m.write(first,0);
+            c.flushMappedRange(m,0,n);
+            c.unmap(m);
+            for(int i=0;i<8;i++)c.copyBufferSubData(b,to,0,(long)i*n,n);
+            if(sent)send.run();
+            m=c.mapBuffer(b,0,n,flags);
+            m.write(second,0);
+            c.flushMappedRange(m,0,n);
+            c.unmap(m);
+            ByteBuffer want=ByteBuffer.allocate(8*n);
+            for(int i=0;i<8;i++)want.put(bytes(first));
+            same("mapped again while read, "+when,read(to,0,8*n),want.array());
+            same("written after mapping again, "+when,read(b,0,n),bytes(second));
+            c.copyBufferSubData(other,b,0,0,n);
+            if(sent)send.run();
+            m=c.mapBuffer(b,0,n,flags);
+            m.write(last,0);
+            c.flushMappedRange(m,0,n);
+            c.unmap(m);
+            same("mapped again while written, "+when,read(b,0,n),bytes(last));
+            c.deleteBuffer(b);
+            c.deleteBuffer(to);
+            c.deleteBuffer(other);
+        }
+    }
+
+    /**
+     * Fences made while nothing is recorded: they are behind the last batch, and nothing more has to be sent off for them. Only
+     * Vulkan promises that here; an OpenGL fence nobody flushes may stay open.
+     */
+    private static void fences() throws Exception{
+        if(c instanceof SodiumCommands){
+            GlMutableBuffer b=c.createMutableBuffer();
+            c.uploadData(b,noise(new Random(6),4096),GlBufferUsage.STATIC_DRAW);
+            read(b,0,4096);   // sends off everything and waits for it
+            GlFence idle=c.createFence();
+            check(idle.isCompleted(),"a fence made while the GPU is idle is reached at once");
+            idle.sync();
+            check(idle.isCompleted(),"an idle fence is reached after waiting for it");
+            c.copyBufferSubData(b,b,0,2048,2048);
+            GlFence recorded=c.createFence();
+            check(!recorded.isCompleted(),"a fence is not reached before its work is sent off");
+            check(idle.isCompleted(),"an idle fence does not wait for later work");
+            send.run();
+            GlFence behind=c.createFence();
+            for(long end=System.nanoTime()+5_000_000_000L;!behind.isCompleted();Thread.sleep(0,100_000))
+                check(System.nanoTime()<end,"a fence made after sending was not reached within 5 s, though nothing else is recorded");
+            check(recorded.isCompleted(),"a fence is reached with its batch");
+            c.copyBufferSubData(b,b,0,2048,2048);
+            GlFence waited=c.createFence();
+            waited.sync();
+            check(waited.isCompleted(),"a fence is reached after waiting for it");
+            c.deleteBuffer(b);
+        }
+        out.put("fences without recorded work","checked on Vulkan");
     }
 
     /** The shared index pattern, growing. */

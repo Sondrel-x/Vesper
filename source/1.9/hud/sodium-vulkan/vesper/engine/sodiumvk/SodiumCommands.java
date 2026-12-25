@@ -137,8 +137,12 @@ final class SodiumCommands implements CommandList{
                 throw new IllegalStateException("the buffer was not made for being mapped like this");
         }else if(persistent)throw new IllegalStateException("only an immutable buffer can stay mapped");
         ByteBuffer view;
-        if(persistent)view=encoder.mapBuffer(m.slice(offset,bytes),reads,writes).data();
-        else{
+        if(persistent){
+            view=encoder.mapBuffer(m.slice(offset,bytes),reads,writes).data();   // first, because it refuses inside a render pass
+            // As OpenGL does unless told not to: commands made before the mapping must not see what is written through it. Also
+            // when the contents are given up, because this is the same memory and not a fresh piece.
+            if(writes&&!flags.contains(GlBufferMapFlags.UNSYNCHRONIZED))GpuProgress.awaitUnused(gpu,m);
+        }else{
             view=MemoryUtil.memAlloc(Math.toIntExact(bytes));
             // OpenGL keeps the bytes nobody writes, unless they were given up.
             if(!discards)try{

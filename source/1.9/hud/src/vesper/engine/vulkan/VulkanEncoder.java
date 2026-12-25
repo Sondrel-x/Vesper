@@ -238,13 +238,13 @@ final class VulkanEncoder implements CommandEncoder{
         GpuContext.Stage s=gpu.stage(bytes);
         MemoryUtil.memCopy(MemoryUtil.memAddress(data),s.address(),bytes);
         gpu.copy(gpu.next(),s.buffer(),s.offset(),b.vk.handle(),to.offset(),bytes);
-        b.written=gpu.number();
+        b.written=b.used=gpu.number();
     }
 
     @Override public GpuBuffer.MappedView mapBuffer(GpuBuffer b,boolean read,boolean write){return mapBuffer(b.slice(),read,write);}
     /**
      * Writing does not wait for the GPU, as in OpenGL (the game maps for writing unsynchronized and uses its own fences). Reading
-     * waits for what was copied into the buffer.
+     * waits for what was copied into the buffer. Without fences of one's own, call GpuProgress.awaitUnused before writing.
      */
     @Override public GpuBuffer.MappedView mapBuffer(GpuBufferSlice s,boolean read,boolean write){
         outside();
@@ -264,7 +264,7 @@ final class VulkanEncoder implements CommandEncoder{
         require(a!=b||from.offset()+from.length()<=to.offset()||to.offset()+from.length()<=from.offset(),"a copy onto itself");
         if(from.length()==0)return;
         gpu.copy(gpu.next(),a.vk.handle(),from.offset(),b.vk.handle(),to.offset(),from.length());
-        b.written=gpu.number();
+        a.used=b.used=b.written=gpu.number();
     }
 
     // ---------------------------------------------------------------- textures
@@ -347,7 +347,7 @@ final class VulkanEncoder implements CommandEncoder{
             }finally{
                 gpu.c.release(region);
             }
-            b.written=gpu.number();
+            b.written=b.used=gpu.number();
         }
         // As the game's own device the game's queue runs it at its usual place in the frame; next to another device it is ours.
         if(RenderSystem.tryGetDevice()==device)RenderSystem.queueFencedTask(done);

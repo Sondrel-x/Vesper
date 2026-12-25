@@ -132,6 +132,7 @@ final class VulkanPass implements RenderPass{
         open();
         require(slot==0,"vertex buffer slot "+slot);
         vertices=VulkanEncoder.buffer(buffer,GpuBuffer.USAGE_VERTEX,"vertices");
+        vertices.used=gpu.number();
         long handle=gpu.c.alloc(8), offset=gpu.c.alloc(8);
         try{
             MemoryUtil.memPutLong(handle,vertices.vk.handle());
@@ -144,6 +145,7 @@ final class VulkanPass implements RenderPass{
     @Override public void setIndexBuffer(GpuBuffer buffer,VertexFormat.class_5595 type){
         open();
         indices=VulkanEncoder.buffer(buffer,GpuBuffer.USAGE_INDEX,"indices");
+        indices.used=gpu.number();
         indexType=type;
         gpu.t.pjjiv(cb,indices.vk.handle(),0,type==VertexFormat.class_5595.field_27373?INDEX_UINT32:INDEX_UINT16,fnBindIndex);
     }
@@ -194,6 +196,7 @@ final class VulkanPass implements RenderPass{
                 if(s==null)throw state("The shader needs the uniform "+b.name());
                 VulkanObjects.Buffer own=VulkanEncoder.buffer(s.buffer(),GpuBuffer.USAGE_UNIFORM,"uniforms");
                 require(s.length()>=b.bytes()&&s.offset()+s.length()<=own.size(),s.length()+" bytes at "+s.offset()+" are too few for "+b.name());
+                own.used=gpu.number();
                 long info=infos+(long)DBI_SIZE*i;
                 MemoryUtil.memPutLong(info+DBI_BUFFER,own.vk.handle());
                 MemoryUtil.memPutLong(info+DBI_OFFSET,s.offset());
@@ -235,6 +238,7 @@ final class VulkanPass implements RenderPass{
         require(s.length()>0&&s.offset()+s.length()<=own.size(),s.length()+" bytes at "+s.offset()+" are outside "+name);
         require(s.offset()%gpu.texelAlignment==0,"texel buffer offset "+s.offset()+" is not a multiple of "+gpu.texelAlignment);
         if(s.length()>gpu.maxTexels)throw new GpuContext.Refused(name+" has "+s.length()+" elements, this GPU reads up to "+gpu.maxTexels);
+        own.used=gpu.number();
         return gpu.byteList(own.vk,s.offset(),s.length());
     }
     private static long write(long at,long set,int binding,int type){

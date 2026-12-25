@@ -27,6 +27,8 @@ final class VulkanObjects{
         final GpuContext.Buffer vk;
         /** The last batch that writes it on the GPU: a readback waits for that one. */
         long written;
+        /** The last batch that reads or writes it on the GPU, 0 if none: before writing to its memory unfenced, wait for that one. */
+        long used;
         private boolean closed;
         Buffer(GpuContext gpu,int usage,long size){
             super(usage,size);

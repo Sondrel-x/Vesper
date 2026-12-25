@@ -498,6 +498,8 @@ final class GpuContext implements AutoCloseable{
 
     /** The number of the batch that anything recorded now belongs to. */
     long number(){return number;}
+    /** The last batch that has anything in it: the one being recorded, else the last one sent off (0 = none yet). */
+    long last(){return recording?number:number-1;}
 
     /** Sends off what is recorded; returns the number to wait for. */
     long submit(){return submit(0,0);}
