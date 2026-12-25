@@ -389,9 +389,37 @@ final class VulkanEncoder implements CommandEncoder{
         outside();
         return new VulkanObjects.Fence(gpu);
     }
-    @Override public void presentTexture(GpuTextureView view){
-        throw new UnsupportedOperationException("no Vulkan swapchain on the game's window yet");
+    /** The picture for VulkanGpu.flip, as in OpenGL, where this fills the back buffer and the swap shows it. The last one counts. */
+    @Override public void presentTexture(GpuTextureView texture){
+        outside();
+        VulkanObjects.View v=view(texture);
+        open(v.texture,GpuTexture.USAGE_RENDER_ATTACHMENT,"showing");
+        require(v.texture.getFormat().hasColorAspect(),v.texture.getFormat()+" is no picture");
+        if(v.texture.getDepthOrLayers()>1)throw new UnsupportedOperationException("showing a texture with layers");
+        if(!device.hasWindow())throw state("this Vulkan device was opened without a window");
+        picture=v;
     }
-    @Override public GpuQuery timerQueryBegin(){throw new UnsupportedOperationException("no Vulkan timer queries yet");}
-    @Override public void timerQueryEnd(GpuQuery query){throw new UnsupportedOperationException("no Vulkan timer queries yet");}
+    private VulkanObjects.View picture;
+    /** What presentTexture was given since the last call; null if nothing, or if it has been closed since. */
+    VulkanObjects.View takePicture(){
+        outside();
+        VulkanObjects.View v=picture;
+        picture=null;
+        return v==null||v.isClosed()||v.texture.isClosed()?null:v;
+    }
+
+    private VulkanObjects.Timer timer;
+    /** One at a time, as in OpenGL. */
+    @Override public GpuQuery timerQueryBegin(){
+        outside();
+        if(timer!=null)throw state("a GPU timer is already running");
+        return timer=new VulkanObjects.Timer(gpu,()->pass==null);
+    }
+    @Override public void timerQueryEnd(GpuQuery query){
+        outside();
+        if(timer==null||query!=timer)throw state("this GPU timer is not running");
+        VulkanObjects.Timer t=timer;
+        timer=null;
+        t.end();
+    }
 }

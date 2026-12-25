@@ -6,7 +6,8 @@ Everything here is off by default and test only. OpenGL still draws every game f
   or into the game's world with depth. A further switch lets that picture replace the game's own solid and cutout terrain
   (see "Replacing the game's terrain draw"). This was a step on the way.
 - The goal: the whole game on Vulkan, without OpenGL, together with Sodium and Lithium (see "The whole game on Vulkan").
-  Its first step exists: a Vulkan version of the game's graphics device that only runs a self-test (`vkgpu`).
+  Its first steps exist: a Vulkan version of the game's graphics device that only runs a self-test (`vkgpu`), and a window
+  without OpenGL that only a developer probe opens.
 
 ## The switch
 
@@ -184,7 +185,7 @@ not, the values have to be converted, or `frame` differs from Sodium's picture w
    the post effects, and shaders from resource packs and mods.
 3. Everything that is not terrain: entities, block entities, particles, sky, clouds, weather, hand, GUI, text.
 4. Chunk fade with Sodium, and lightmap, fog, the texture filtering setting and chunk fade outside `frame`.
-5. The main window without an OpenGL context, with a swapchain on it.
+5. The main window without an OpenGL context. Such a window with a swapchain exists, but only `GpuWindowProbe` opens one.
 6. The block atlas from somewhere other than an OpenGL readback.
 7. An answer for mods that draw with OpenGL directly.
 
@@ -281,8 +282,8 @@ not been reviewed. It has to be before step 7 ships.
 | Shaders | Written for the 87 pipelines (see below). Open: post effects, resource packs and mods. |
 | Textures, light texture, atlas | Ordinary textures of the device. Block animations and the light texture are draws; their shaders exist. No readbacks from OpenGL any more. |
 | GUI, text, entities, particles, sky, clouds, weather | No code of their own; their shaders exist. Only clouds read a texel buffer, which exists too. |
-| Swapchain | `presentTexture` draws the finished picture into a swapchain image, upside down (see "Coordinates"). Rules for resizing, minimising and loss exist in `VkPresenter`, `SwapchainPlan` and `RecoveringPresenter`, but for a thread and a window of their own. Vsync and the frame limit map to present modes. |
-| Screenshots, F3 GPU timer | Screenshots use `copyTextureToBuffer` (exists). The timer needs timestamp queries. |
+| Swapchain | Exists: `GpuSwapchain`, see "The window". |
+| Screenshots, F3 GPU timer | Both exist: `copyTextureToBuffer`, and two timestamps per timer. |
 | Mods that call OpenGL | They cannot work without a context: the call crashes the process. So they are looked for before the window opens. Any found: OpenGL, with the mod named. |
 
 Found so far in the jars at hand (jars nested inside them were not opened): Xaero's minimap 26.6.2 and world map 1.47.2
@@ -319,22 +320,71 @@ mod with such shaders means OpenGL. Nothing may be taken out of VulkanMod's jar.
 
 The API has to be chosen before the window exists, because a window with an OpenGL context cannot be given to Vulkan.
 
-1. **Before the window** (`vkprobe`'s hook is at the right place): the setting asks for Vulkan, no refused mod, a supported
-   Sodium version, and a Vulkan device that can be created, has the needed formats and can present. Any "no" means OpenGL, as if Vesper
-   were not there. The reason goes into `vesper-engine.json`.
-2. **While opening:** if the surface or swapchain fails, the window is destroyed and made again with OpenGL. Nothing has been
-   loaded at that point.
-3. **Later:** a lost device cannot become OpenGL in a running game. Every texture and buffer is gone with the device, and nothing
-   found in the game makes them all again. Plan: save the world, close with a message, and start with OpenGL next time (a marker file written
-   before the first Vulkan frame and removed after a clean exit also covers crashes and hangs).
-4. **A shader that is not known or that the driver refuses:** the game's own are tried before the window opens, so a failure
-   there means OpenGL. Whether a resource pack replaces shaders has to be found out at the same point, and means OpenGL too.
+The decisions are made in `WindowPlan` and run by `WindowCheck` and `GpuWindowProbe`. The game does not call it yet (step 5).
+
+1. **Before the window** (`vkprobe`'s hook is at the right place). The first of these that holds means OpenGL, and is the reason
+   given (`WindowPlan.refusal`):
+   1. the setting does not ask for Vulkan;
+   2. the last start with Vulkan did not end properly: its marker file is still there;
+   3. another mod draws the game: VulkanMod, Iris, Nvidium, and Sodium until step 7;
+   4. a mod calls OpenGL itself;
+   5. a resource pack or mod brings shaders or post effects of its own (below);
+   6. there is no Vulkan loader.
+
+   No device is created here. It could not be tried on a surface yet, and it would be created twice.
+2. **While opening** (`WindowPlan.open`): a window with `GLFW_NO_API`, then surface, device, swapchain and each of the game's
+   pipelines (`VulkanGpu.open`, `refusal`). If one of them fails or throws, the device is closed, the window destroyed and a new one made
+   with OpenGL. Nothing has been loaded at that point. The player may see a window appear twice.
+3. **Later:** a lost surface gets a new one on the same device, at most 3 times a minute, by `RecoveringPresenter`'s rule; frames in
+   between are left out. A lost device cannot become OpenGL in a running game: every texture and buffer is gone with it, and
+   nothing found in the game makes them all again. Plan for step 5: save the world, close with a message, and start with OpenGL
+   next time.
+4. **The marker** (`WindowPlan.Marker`) is written before the Vulkan window opens and removed after a clean exit. So a crash, a
+   hang, a lost device, and also a game killed by hand, lead to OpenGL at the next start. That holds for all later starts until the
+   file is deleted; asking for Vulkan again in the settings should delete it (step 5). If it cannot be written: OpenGL.
+
+**Shaders of resource packs and mods.** Until the owner decides about a compiler, their presence means OpenGL, with the pack or mod
+and one of its files named. `ShaderScan` looks for `assets/*/shaders/**` and `assets/*/post_effect/**.json`, also in overlay folders,
+in the packs switched on in `options.txt` and in the mods' files. It reads names, not contents. A pack that cannot be read counts as
+one with shaders.
+
+- This is strict: a mod may bring a shader it never uses. In the 98 jars at hand (Essential left out, nested jars not opened) 7
+  have some: Gnetum, VulkanMod, Iris, Nvidium, RenderScale, Sodium and Voxy. For step 7 Sodium has to be exempt, because
+  Vesper replaces its shaders.
+- **A hole:** packs that come after the window has opened (from a server, a world, or switched on in the menu) cannot change the
+  window any more. Plan for step 5: keep Vesper's version of the game's shaders, say so in the log and the report, and use OpenGL at the next
+  start if the pack is still on. The picture is then not what the pack wants.
+
+### The window
+
+`VulkanGpu.open(validation, window)` makes a device for a GLFW window without OpenGL. `GpuSwapchain` shows the pictures. It has no rules
+of its own: present mode, format, size, what a result means and which GPU come from `SwapchainPlan`, the frame slots from
+`FrameRing`, the waiting times after a loss from `RecoveringPresenter`, and the questions to the surface from `SurfaceQuery`, which
+`VkPresenter` now uses too.
+
+- **Order in a frame.** The game calls `presentTexture`, ends its GPU timer, and then swaps. So `presentTexture` only remembers the
+  picture, and `VulkanGpu.flip` takes the place of `glfwSwapBuffers`: it sends off the rendering, asks for a window image, copies
+  and shows. In the game it has to run at the start of `RenderSystem.flipFrame`, before events are polled, because a change of size
+  closes the picture's texture. A picture closed too early is left out.
+- **The right way up.** The picture is copied pixel by pixel, turned over, into the lower left corner, as OpenGL does. If it is smaller than the
+  window, the rest is black.
+- **Vsync** is a present mode: on = FIFO; off = IMMEDIATE, which may tear as OpenGL does without vsync, else MAILBOX, else FIFO. **The frame limit is not
+  a present mode:** it stays the game's own wait (`RenderSystem.limitDisplayFPS`), which needs no OpenGL.
+- **Changes.** Another size, an out-of-date swapchain or another vsync setting make a new swapchain. Minimised: nothing is
+  shown, and the game goes on. If there is no image within a second, the frame is left out.
+- **Refused** (OpenGL instead): a window without an 8 bit UNORM format in the sRGB colour space, because others would change the colours; one that is
+  not opaque; one whose images cannot be copied to.
+- **GPU timer:** two timestamps. Unlike OpenGL's it does not contain the copy into the window. A GPU without timestamps
+  gives no value.
+- **Slow on purpose, for step 6:** the next frame's work waits for the whole copy, which waits for the window image.
+- **To hook in step 5:** `glfwCreateWindow` (through `WindowPlan.open`), `glfwSetWindowSizeLimits` (the OpenGL device's constructor sets it),
+  `glfwSwapBuffers` in `flipFrame`, `glfwSwapInterval` in `class_1041.method_4497`, the marker, and the list of mods that call OpenGL.
 
 ### Platforms
 
 | | State |
 | --- | --- |
-| Windows, NVIDIA | The device was run on an RTX 5060 (driver 621.47). |
+| Windows, NVIDIA | The device and the window were run on an RTX 5060 (driver 621.47). |
 | Windows, AMD and Intel | Not run. The device needs only Vulkan 1.0 and checks what is optional: logic operations, wireframe, anisotropy, large points, texel buffers, and two extensions (`VK_EXT_provoking_vertex`, `VK_EXT_line_rasterization`). Without the first, `leash` is refused. Integrated GPUs share memory with the CPU, for which the present memory choice is not made. |
 | Linux | Not run. The loader is found by name. X11 and Wayland surfaces come from GLFW. |
 | macOS | Not planned. It would need MoltenVK, which was not looked at. |
@@ -346,8 +396,8 @@ Two GPUs: the first discrete one is taken. A laptop whose display hangs on the i
 `VulkanGpu` implements the game's `GpuDevice`, on a Vulkan device of its own and without a window: buffers, textures with mip
 levels, cube maps, samplers, texel buffers, copies, clears, readbacks, fences and render passes, with the blending, depth tests,
 culling, scissors and draw modes of the game's pipelines, points included. It draws with each of the game's 87 pipelines (see
-"The game's pipelines"). Not there yet, and refused: shaders and defines that are not the game's, post effects, timers, and
-`presentTexture`.
+"The game's pipelines"), and it has GPU timers. Not there yet, and refused: shaders and defines that are not the game's, and post
+effects. `presentTexture` works on a device opened with a window (see "The window") and is refused on this one.
 
 `vesper.engine.vkgpu=on` runs a self-test at startup: when the game has made its OpenGL device, the same 94 small jobs run on
 that device and on Vulkan, and the results are compared. The Vulkan device is then closed. **The game keeps OpenGL whatever
@@ -415,7 +465,7 @@ Each can be tested alone and leaves the game on OpenGL until step 5. Size: S = o
 | 2 | `vkgpu` in a real game | One launch, and the report entry | S | low |
 | 3 | All of the game's shaders, texel buffers, points | The probe draws with each of the 87 pipelines on both devices: done on one GPU, 0 differ, 0 missing | L | done with choice 2; AMD, Intel and the validation layer open |
 | 3b | Post effects (blur, entity outline, Fabulous graphics and others, not in the list of 87); refusing packs and mods with shaders of their own, or choice 1 for them | The probe, with the pipelines the game makes for them | M | medium: owner decision about choice 1 |
-| 4 | A window without OpenGL: surface, swapchain, vsync, resizing, timer | A probe window; then loss and resizing by hand | M | medium: drivers differ most here |
+| 4 | A window without OpenGL: surface, swapchain, vsync, resizing, timer, the decision and the way back | `GpuWindowProbe`: done on one GPU, losses only pretended. Open: the list for a person (see "Checking it") | M | medium: drivers differ most here; AMD, Intel, Linux and the validation layer open |
 | 5 | The game on Vulkan without Sodium: device swapped in `initRenderer`, checks before the window, falling back | A launch with only Vesper; pictures compared with OpenGL's at the same place | M | high: first time everything meets |
 | 6 | Barriers, layouts, uploads and memory made fast | The probe still agrees; measurements against step 5 | M | medium: mistakes show on other GPUs only; needs the validation layer |
 | 7 | Sodium on Vulkan: `RenderDevice`, `ChunkRenderer`, terrain shader | Sodium's region code runs offline on both devices, buffers compared; then the drawn terrain | L | high: licence question, one Sodium version, shader has to match Sodium's look |
@@ -432,8 +482,8 @@ many sections with few calls, so the gain could be small.
 - How Sodium's shader mixes fog, fades sections and filters textures, in detail. Its uniforms are known, its arithmetic was not
   looked at. How to match it without copying it has to be settled in step 7.
 - What is in the nine jars nested in Sodium and the 43 in Fabric API; they were not opened.
-- Whether anything else in the game calls GLFW functions that need an OpenGL context (`glfwSwapInterval`, `glfwSwapBuffers`).
-  Those in the device's constructor and in `RenderSystem.flipFrame` are known.
+- Which mods call GLFW functions that need an OpenGL context. In the game itself there are three places: the OpenGL device's constructor
+  (`glfwMakeContextCurrent`), `RenderSystem.flipFrame` (`glfwSwapBuffers`) and `class_1041.method_4497` (`glfwSwapInterval`).
 - Whether the device breaks a Vulkan rule that this driver tolerates: the validation layer was not installed.
 - Everything about speed and memory use.
 
@@ -510,6 +560,21 @@ acceptable has not been reviewed, and it should be before this is ever more than
   anisotropic filtering is compared by a looser rule (nearer to OpenGL's than half of what leaving it out would cost). The three
   line pictures may differ by a pixel beside, for drivers without `VK_EXT_line_rasterization`; here they are the same bytes.
   The validation layer was not installed.
+- `WindowCheck` (part of `EngineCheck`, through `GpuCheck`) covers the window's decisions without a driver: every reason for OpenGL, the way
+  back after each kind of failure, the marker, the search for shaders in folders and zip files, present modes and formats.
+- `vesper.engine.vulkan.GpuWindowProbe` opens small windows for a few seconds, one of them fullscreen for a moment. Class path as for
+  `GpuDeviceProbe`. It reads the window's image back and compares every pixel with what the game's OpenGL backend puts into a window, and looks
+  once at its own rectangle on the screen for the right way up. Also: all 87 pipelines on that device, vsync on and off, the game's frame limit, 36 changes
+  of size with nothing left behind, minimised, fullscreen and back, timers, pretended results (out of date, suboptimal, timeout, lost surface,
+  surface lost too often, lost device), a new device on the same window, a window for OpenGL after three kinds of refusal, and that `VkPresenter`
+  still works. `mods=<folder>` lists the jars with shaders. Passed on 2026-12-25 on the RTX 5060 (Windows 11, one 1920x1080 screen
+  used, 180 Hz). The validation layer was not installed.
+- What a person has to look at in that window, or in step 5 in the game, because no check here can:
+  - dragging the window's edge and moving it slowly: no wrong or stretched picture, no long freeze;
+  - moving pictures with vsync on (no tearing) and off (tearing is allowed, as with OpenGL), and with G-Sync or FreeSync;
+  - Alt+Tab out of fullscreen and back, the lock screen, sleep and waking up;
+  - a second screen with another scaling or refresh rate, moving the window across, unplugging it; HDR switched on;
+  - a real device loss (driver update or reset while it runs); a laptop with two GPUs; AMD, Intel, Linux with X11 and Wayland.
 - Not yet run anywhere: `vkgpu`, `inset`, `full`, `frame` and `replace` in a real game, the test window with Sodium in a real game, the mixins
   applied by a real launch, and a real device loss.
 - To look at first when `frame` runs in a real game: that new chunks fade in together with the game's own drawing of them

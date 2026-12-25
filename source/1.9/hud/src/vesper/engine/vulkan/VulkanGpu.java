@@ -23,8 +23,9 @@ import org.lwjgl.system.MemoryUtil;
 /**
  * The game's GpuDevice on Vulkan: first step of running the whole game without OpenGL (VULKAN-BACKEND.md). Buffers, textures,
  * views, samplers, fences and render passes work for every use the contract has; of the shaders those in GpuShaders
- * do (every pipeline of the game's own list), and there is no window to show a picture in (missing()). Everything else throws with the reason, so nothing can be drawn
- * wrongly without notice. The game never gets this device yet: open() is called by vkgpu's self-test and by GpuDeviceProbe.
+ * do (every pipeline of the game's own list). Everything else throws with the reason, so nothing can be drawn wrongly without
+ * notice. With a window it also shows pictures (flip). The game never gets this device yet (missing()): open() is called by
+ * vkgpu's self-test, GpuDeviceProbe and, with a window, GpuWindowProbe.
  *
  * What the calls mean was read from the interfaces and from what the game's OpenGL backend does with them; GpuDeviceProbe
  * runs both and compares the bytes.
@@ -36,22 +37,35 @@ public final class VulkanGpu implements GpuDevice,AutoCloseable{
     final GpuContext gpu;
     final GpuPipelines pipelines;
     private final VulkanEncoder encoder;
+    /** Null without a window. */
+    final GpuSwapchain swapchain;
     private final Map<RenderPipeline,String> refused=new IdentityHashMap<>();
     private boolean closed;
 
-    private VulkanGpu(GpuContext gpu){
+    private VulkanGpu(GpuContext gpu,Window window){
         this.gpu=gpu;
         pipelines=new GpuPipelines(gpu);
         encoder=new VulkanEncoder(this);
+        swapchain=window==null?null:new GpuSwapchain(gpu,window.width(),window.height(),window.vsync());
     }
 
+    /** A GLFW window made with GLFW_CLIENT_API = GLFW_NO_API, the size of its framebuffer, and the game's vsync option. */
+    public record Window(long handle,int width,int height,boolean vsync){}
+
     /** Never throws: without Vulkan, a GPU or something it needs, the caller stays with the OpenGL device it has. */
-    public static Opened open(boolean validation){return open(validation,VkPresenter::loader);}
-    static Opened open(boolean validation,java.util.function.LongSupplier loader){
+    public static Opened open(boolean validation){return open(validation,VkPresenter::loader,null);}
+    /** With a window to show pictures in. Everything the window needs is made here; destroy it only after close(). */
+    public static Opened open(boolean validation,Window window){return open(validation,VkPresenter::loader,window);}
+    static Opened open(boolean validation,java.util.function.LongSupplier loader,Window window){
         GpuContext gpu=null;
         try{
-            gpu=new GpuContext(validation,loader);
-            return new Opened(new VulkanGpu(gpu),null);
+            GpuContext.Window on=null;
+            if(window!=null){
+                GlfwHost glfw=new GlfwHost();
+                on=new GpuContext.Window(window.handle(),glfw.function("glfwGetRequiredInstanceExtensions"),glfw.function("glfwCreateWindowSurface"));
+            }
+            gpu=new GpuContext(validation,loader,on);
+            return new Opened(new VulkanGpu(gpu,window),null);
         }catch(RuntimeException|LinkageError e){
             if(gpu!=null)try{gpu.close();}catch(RuntimeException ignored){}
             return new Opened(null,e.getMessage()!=null?e.getMessage():e.toString());
@@ -60,8 +74,42 @@ public final class VulkanGpu implements GpuDevice,AutoCloseable{
 
     /** What keeps this from being the game's device, in the order of VULKAN-BACKEND.md. Empty = it could be. */
     public static List<String> missing(){
-        return List.of("shaders of post effects, resource packs and mods","a window with a swapchain instead of an OpenGL context (presentTexture)",
-                "GPU timer queries","Sodium's terrain on Vulkan buffers");
+        return List.of("shaders of post effects, resource packs and mods","the game's window made for Vulkan (only GpuWindowProbe makes one)",
+                "Sodium's terrain on Vulkan buffers");
+    }
+
+    // ---------------------------------------------------------------- the window
+
+    boolean hasWindow(){return swapchain!=null;}
+
+    /**
+     * Shows what presentTexture was given last: the place of glfwSwapBuffers. To be called before the game polls events,
+     * because a change of size closes the texture. width, height = the window's framebuffer now, 0 when minimised.
+     * False = nothing new on screen this time, which is no error. Throws VkLost if the device is lost, or the window's
+     * surface again and again: the game cannot go on then.
+     */
+    public boolean flip(int width,int height){
+        if(swapchain==null)throw state("this Vulkan device was opened without a window");
+        VulkanObjects.View v=encoder.takePicture();
+        if(v==null){
+            gpu.submit();
+            return false;
+        }
+        return swapchain.show(v.texture.vk.handle(),v.baseMipLevel(),v.getWidth(0),v.getHeight(0),width,height);
+    }
+    /** The place of glfwSwapInterval. */
+    public void vsync(boolean on){if(swapchain!=null)swapchain.vsync(on);}
+
+    /** Makes each of these pipelines, so that a driver that refuses one is found before the game loads anything. Null, or why not. */
+    public String refusal(java.util.Collection<RenderPipeline> all){
+        for(RenderPipeline p:all)try{
+            String why=problem(p);
+            if(why!=null)return p.getLocation()+": "+why;
+            pipelines.pipeline(p,TerrainStructs.FORMAT_R8G8B8A8_UNORM,p.getDepthTestFunction()!=com.mojang.blaze3d.platform.DepthTestFunction.NO_DEPTH_TEST);
+        }catch(RuntimeException e){
+            return p.getLocation()+": "+(e.getMessage()!=null?e.getMessage():e);
+        }
+        return null;
     }
 
     static IllegalStateException state(String why){return new IllegalStateException(why);}
@@ -121,7 +169,7 @@ public final class VulkanGpu implements GpuDevice,AutoCloseable{
     @Override public List<String> getEnabledExtensions(){return List.of();}
     @Override public int getMaxSupportedAnisotropy(){return Math.max(1,gpu.maxAnisotropy);}
     /** Validation layer state and counters, for reports. */
-    public String describe(){return "validation "+gpu.validationState+", "+gpu.describe();}
+    public String describe(){return "validation "+gpu.validationState+", "+gpu.describe()+(swapchain==null?"":", window "+swapchain.describe());}
 
     /** Why this device cannot draw with a pipeline; null = it can. */
     public String problem(RenderPipeline p){
@@ -142,7 +190,12 @@ public final class VulkanGpu implements GpuDevice,AutoCloseable{
         if(closed)return;
         closed=true;
         encoder.end();
-        try{pipelines.close();}finally{gpu.close();}
+        try{
+            if(swapchain!=null)swapchain.close();
+            pipelines.close();
+        }finally{
+            gpu.close();
+        }
     }
     /** Objects made on this device and not closed. */
     public int open(){return gpu.live.size();}

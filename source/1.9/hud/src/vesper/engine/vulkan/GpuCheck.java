@@ -24,6 +24,7 @@ public final class GpuCheck{
         check(GpuCalls.resolveProblem()==null,"native calls: "+GpuCalls.resolveProblem());
         shaders();
         allocator();
+        WindowCheck.run();
         if(game)Game.run();
     }
 
@@ -113,6 +114,7 @@ public final class GpuCheck{
             for(DestFactor f:DestFactor.values())check(GpuPipelines.factor(f)>=0,"target factor "+f);
             check(GpuPipelines.factor(SourceFactor.ZERO)==0&&GpuPipelines.factor(SourceFactor.SRC_ALPHA)==6&&GpuPipelines.factor(DestFactor.ONE_MINUS_SRC_ALPHA)==7,"factor values");
             comparison();
+            check(VulkanObjects.Timer.nanos(100,350,64,2f)==500&&VulkanObjects.Timer.nanos((1L<<36)-10,20,36,1f)==30&&VulkanObjects.Timer.nanos(-10,20,64,1f)==30,"timestamps that start again at 0");
         }
         private static void comparison(){
             GpuScene.Rule equal=GpuScene.Rule.EQUAL, lines=GpuScene.Rule.LINES;

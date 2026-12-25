@@ -67,6 +67,29 @@ public final class SwapchainPlan{
         };
     }
 
+    /**
+     * For the game's own window. Vsync on = FIFO: every frame waits for the screen, nothing tears. Off = IMMEDIATE, what
+     * OpenGL's swap interval 0 does (it tears); MAILBOX where that is not offered (no tearing, no waiting), and FIFO where
+     * nothing else is. The frame limit is the game's own wait between frames and needs no mode.
+     */
+    public static int gameMode(int[] available,boolean vsync){
+        if(vsync)return FIFO;
+        return has(available,IMMEDIATE)?IMMEDIATE:has(available,MAILBOX)?MAILBOX:FIFO;
+    }
+
+    /**
+     * Why the game's window cannot be shown with what a surface offers; null = it can. Pictures are copied byte for byte: an
+     * sRGB format would change their colours, and without an opaque window the picture's alpha would let the desktop through.
+     */
+    public static String gameProblem(int[] format,int compositeAlpha,int usage){
+        if(format==null)return "the window's surface offers no format";
+        if(format[0]!=B8G8R8A8_UNORM&&format[0]!=R8G8B8A8_UNORM||format[1]!=SRGB_NONLINEAR)
+            return "the window's surface offers no plain 8-bit format, only "+formatName(format[0])+" in colour space "+format[1];
+        if(compositeAlpha(compositeAlpha)!=COMPOSITE_OPAQUE)return "the window's surface cannot be opaque";
+        if((usage&TerrainStructs.IMAGE_USAGE_TRANSFER_DST)==0)return "pictures cannot be copied into the window's images";
+        return null;
+    }
+
     static boolean has(int[] values,int wanted){
         if(values!=null)for(int v:values)if(v==wanted)return true;
         return false;

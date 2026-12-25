@@ -65,8 +65,7 @@ public final class VkPresenter implements Runnable{
     private long[] views=new long[0], framebuffers=new long[0], renderSemaphores=new long[0];
     private final FrameRing ring=new FrameRing(FRAMES);
     // Scratch memory, allocated once in setup and reused every frame (no per-frame allocation).
-    private long pU32, pBool, pHandle, pIndex, pFence, caps, swapchainInfo, viewInfo, framebufferInfo, attachmentSlot,
-            imageList, submit, present, beginInfo, passBegin, clear, waitStage, waitSemaphore, commandSlot, signalSemaphore,
+    private long pU32, pBool, pHandle, pIndex, pFence, caps, viewInfo, framebufferInfo, attachmentSlot, submit, present, beginInfo, passBegin, clear, waitStage, waitSemaphore, commandSlot, signalSemaphore,
             swapchainSlot;
 
     /**
@@ -122,7 +121,7 @@ public final class VkPresenter implements Runnable{
             if(state.failure==null)state.status=PresentState.STOPPED;
         }catch(VkLost lost){
             out=new RecoveringPresenter.Outcome(RecoveringPresenter.Kind.LOST,lost.getMessage(),ran);
-        }catch(Failure f){
+        }catch(Failure|IllegalStateException f){   // the second from SurfaceQuery, with its reason as well
             out=new RecoveringPresenter.Outcome(RecoveringPresenter.Kind.FAILED,f.getMessage(),ran);
         }catch(RuntimeException|LinkageError e){
             out=new RecoveringPresenter.Outcome(RecoveringPresenter.Kind.FAILED,"presenter fault: "+e,ran);
@@ -172,11 +171,9 @@ public final class VkPresenter implements Runnable{
         createFrameObjects();
         choosePresentMode();
         caps=c.alloc(CAPS_SIZE);
-        swapchainInfo=c.alloc(SCI_SIZE);
         viewInfo=c.alloc(IVCI_SIZE);
         framebufferInfo=c.alloc(FBCI_SIZE);
         attachmentSlot=c.alloc(16);   // colour view, then the scene's depth view
-        imageList=c.alloc(8L*MAX_IMAGES);
     }
 
     private void openLoader(){
@@ -473,44 +470,11 @@ public final class VkPresenter implements Runnable{
     }
 
     private void choosePresentMode(){
-        MemoryUtil.memPutInt(pU32,0);
-        check(c.pjppi(physical,surface,pU32,0,fnModes),"vkGetPhysicalDeviceSurfacePresentModesKHR (count)");
-        int n=bounded(pU32,MAX_MODES);
-        int[] modes=new int[0];
-        if(n>0){
-            long list=c.alloc(4L*n);
-            MemoryUtil.memPutInt(pU32,n);
-            listed(c.pjppi(physical,surface,pU32,list,fnModes),"vkGetPhysicalDeviceSurfacePresentModesKHR");
-            n=Math.min(bounded(pU32,MAX_MODES),n);
-            modes=new int[n];
-            for(int i=0;i<n;i++)modes[i]=MemoryUtil.memGetInt(list+4L*i);
-        }
+        int[] modes=SurfaceQuery.modes(c,physical,surface,fnModes);
         presentMode=SwapchainPlan.presentMode(modes,options.presentMode());
         state.presentModes=List.copyOf(SwapchainPlan.presentModeNames(modes));
         state.presentModeRequested=SwapchainPlan.preference(options.presentMode());
         state.presentMode=SwapchainPlan.presentModeName(presentMode);
-    }
-
-    private int[] surfaceFormat(){
-        MemoryUtil.memPutInt(pU32,0);
-        check(c.pjppi(physical,surface,pU32,0,fnFormats),"vkGetPhysicalDeviceSurfaceFormatsKHR (count)");
-        int n=bounded(pU32,MAX_FORMATS);
-        if(n==0)return null;
-        long list=c.alloc((long)SF_SIZE*n);
-        try{
-            MemoryUtil.memPutInt(pU32,n);
-            listed(c.pjppi(physical,surface,pU32,list,fnFormats),"vkGetPhysicalDeviceSurfaceFormatsKHR");
-            n=Math.min(bounded(pU32,MAX_FORMATS),n);
-            int[] formats=new int[n], spaces=new int[n];
-            for(int i=0;i<n;i++){
-                formats[i]=MemoryUtil.memGetInt(list+(long)SF_SIZE*i+SF_FORMAT);
-                spaces[i]=MemoryUtil.memGetInt(list+(long)SF_SIZE*i+SF_COLOR_SPACE);
-            }
-            return SwapchainPlan.format(formats,spaces);
-        }finally{
-            // Called on every swapchain rebuild: release this list now rather than at teardown.
-            release(list);
-        }
     }
 
     /** Frees one arena allocation early (rebuild paths), so repeated resizes do not grow the arena. */
@@ -591,15 +555,9 @@ public final class VkPresenter implements Runnable{
     private boolean createSwapchain(){
         check(c.pjpi(physical,surface,caps,fnCaps),"vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
         int wantW=state.windowWidth, wantH=state.windowHeight;
-        int[] extent=SwapchainPlan.extent(MemoryUtil.memGetInt(caps+CAPS_CUR_W),MemoryUtil.memGetInt(caps+CAPS_CUR_H),
-                MemoryUtil.memGetInt(caps+CAPS_MIN_W),MemoryUtil.memGetInt(caps+CAPS_MIN_H),
-                MemoryUtil.memGetInt(caps+CAPS_MAX_W),MemoryUtil.memGetInt(caps+CAPS_MAX_H),wantW,wantH);
+        int[] extent=SurfaceQuery.extent(caps,wantW,wantH);
         if(extent[0]<=0||extent[1]<=0)return false;
-        int composite=SwapchainPlan.compositeAlpha(MemoryUtil.memGetInt(caps+CAPS_COMPOSITE));
-        if(composite==0)throw new Failure("surface offers no composite alpha mode");
-        int images=SwapchainPlan.imageCount(MemoryUtil.memGetInt(caps+CAPS_MIN_IMAGES),MemoryUtil.memGetInt(caps+CAPS_MAX_IMAGES));
-        int transform=MemoryUtil.memGetInt(caps+CAPS_CUR_TRANSFORM);
-        int[] fmt=surfaceFormat();
+        int[] fmt=SurfaceQuery.format(c,physical,surface,fnFormats);
         if(fmt==null)throw new Failure("surface offers no format");
         if(renderPass==0||fmt[0]!=renderPassFormat){
             // The new pass exists before the old one goes: a driver may hand out a destroyed handle's value again, and the
@@ -609,36 +567,15 @@ public final class VkPresenter implements Runnable{
             if(prior!=0)c.pjpv(device,prior,0,fnDestroyRenderPass);
         }
 
-        long old=swapchain, sci=swapchainInfo;
-        MemoryUtil.memSet(sci,0,SCI_SIZE);
-        MemoryUtil.memPutInt(sci,ST_SWAPCHAIN_CREATE_INFO);
-        MemoryUtil.memPutLong(sci+SCI_SURFACE,surface);
-        MemoryUtil.memPutInt(sci+SCI_MIN_IMAGES,images);
-        MemoryUtil.memPutInt(sci+SCI_FORMAT,fmt[0]);
-        MemoryUtil.memPutInt(sci+SCI_COLOR_SPACE,fmt[1]);
-        MemoryUtil.memPutInt(sci+SCI_W,extent[0]);
-        MemoryUtil.memPutInt(sci+SCI_H,extent[1]);
-        MemoryUtil.memPutInt(sci+SCI_LAYERS,1);
-        MemoryUtil.memPutInt(sci+SCI_USAGE,IMAGE_USAGE_COLOR_ATTACHMENT);
-        MemoryUtil.memPutInt(sci+SCI_SHARING,SHARING_EXCLUSIVE);
-        MemoryUtil.memPutInt(sci+SCI_TRANSFORM,transform);
-        MemoryUtil.memPutInt(sci+SCI_COMPOSITE,composite);
-        MemoryUtil.memPutInt(sci+SCI_PRESENT_MODE,presentMode);
-        MemoryUtil.memPutInt(sci+SCI_CLIPPED,VK_TRUE);
-        MemoryUtil.memPutLong(sci+SCI_OLD,old);
-        int r=c.ppppi(device,sci,0,pHandle,fnCreateSwapchain);
+        long old=swapchain;
+        int r=SurfaceQuery.create(c,device,surface,caps,fmt,extent,IMAGE_USAGE_COLOR_ATTACHMENT,presentMode,old,pHandle,fnCreateSwapchain);
         // The old swapchain is retired either way (its images were idle: rebuild waited for the device).
         if(old!=0){c.pjpv(device,old,0,fnDestroySwapchain);swapchain=0;}
         check(r,"vkCreateSwapchainKHR");
         swapchain=MemoryUtil.memGetLong(pHandle);
 
-        MemoryUtil.memPutInt(pU32,0);
-        check(c.pjppi(device,swapchain,pU32,0,fnGetSwapchainImages),"vkGetSwapchainImagesKHR (count)");
-        int n=bounded(pU32,MAX_IMAGES);
-        if(n==0)throw new Failure("swapchain has no images");
-        MemoryUtil.memPutInt(pU32,n);
-        listed(c.pjppi(device,swapchain,pU32,imageList,fnGetSwapchainImages),"vkGetSwapchainImagesKHR");
-        n=Math.min(bounded(pU32,MAX_IMAGES),n);
+        long[] images=SurfaceQuery.images(c,device,swapchain,fnGetSwapchainImages);
+        int n=images.length;
         views=new long[n];
         framebuffers=new long[n];
         renderSemaphores=new long[n];
@@ -651,7 +588,7 @@ public final class VkPresenter implements Runnable{
             for(int i=0;i<n;i++){
                 MemoryUtil.memSet(viewInfo,0,IVCI_SIZE);
                 MemoryUtil.memPutInt(viewInfo,ST_IMAGE_VIEW_CREATE_INFO);
-                MemoryUtil.memPutLong(viewInfo+IVCI_IMAGE,MemoryUtil.memGetLong(imageList+8L*i));
+                MemoryUtil.memPutLong(viewInfo+IVCI_IMAGE,images[i]);
                 MemoryUtil.memPutInt(viewInfo+IVCI_TYPE,IMAGE_VIEW_2D);
                 MemoryUtil.memPutInt(viewInfo+IVCI_FORMAT,fmt[0]);
                 MemoryUtil.memPutInt(viewInfo+IVCI_ASPECT,ASPECT_COLOR);

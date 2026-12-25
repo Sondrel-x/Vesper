@@ -18,14 +18,19 @@ public final class GpuCalls{
             "PJIJIIPV",    // vkCmdCopyImage
             "PJIJIPV",     // vkCmdCopyImageToBuffer
             "PJIPIPV",     // vkCmdClearColorImage, vkCmdClearDepthStencilImage
-            "PJII");       // vkResetDescriptorPool
+            "PJII",        // vkResetDescriptorPool
+            "PJIJIIPIV",   // vkCmdBlitImage
+            "PJIIV",       // vkCmdResetQueryPool
+            "PIJIV",       // vkCmdWriteTimestamp
+            "PJIIPPJII");  // vkGetQueryPoolResults
 
-    private final MethodHandle draw, drawIndexed, copyBuffer, copyImage, copyToBuffer, clearImage, resetPool;
+    private final MethodHandle draw, drawIndexed, copyBuffer, copyImage, copyToBuffer, clearImage, resetPool, blitImage, resetQueries, timestamp, queryResults;
 
     GpuCalls() throws ReflectiveOperationException{
         Class<?> c=VkCalls.jniClass();
         draw=find(c,"PIIIIV"); drawIndexed=find(c,"PIIIIIV"); copyBuffer=find(c,"PJJIPV"); copyImage=find(c,"PJIJIIPV");
         copyToBuffer=find(c,"PJIJIPV"); clearImage=find(c,"PJIPIPV"); resetPool=find(c,"PJII");
+        blitImage=find(c,"PJIJIIPIV"); resetQueries=find(c,"PJIIV"); timestamp=find(c,"PIJIV"); queryResults=find(c,"PJIIPPJII");
     }
 
     /** Null when every stub exists in the LWJGL on the class path. Loads no natives. */
@@ -66,6 +71,18 @@ public final class GpuCalls{
     }
     int resetPool(long device,long pool,int flags,long fn){
         try{return (int)resetPool.invokeExact(device,pool,flags,fn);}catch(Throwable t){throw rethrow(t);}
+    }
+    void blitImage(long cb,long from,int fromLayout,long to,int toLayout,int count,long regions,int filter,long fn){
+        try{blitImage.invokeExact(cb,from,fromLayout,to,toLayout,count,regions,filter,fn);}catch(Throwable t){throw rethrow(t);}
+    }
+    void resetQueries(long cb,long pool,int first,int count,long fn){
+        try{resetQueries.invokeExact(cb,pool,first,count,fn);}catch(Throwable t){throw rethrow(t);}
+    }
+    void timestamp(long cb,int stage,long pool,int query,long fn){
+        try{timestamp.invokeExact(cb,stage,pool,query,fn);}catch(Throwable t){throw rethrow(t);}
+    }
+    int queryResults(long device,long pool,int first,int count,long bytes,long to,long stride,int flags,long fn){
+        try{return (int)queryResults.invokeExact(device,pool,first,count,bytes,to,stride,flags,fn);}catch(Throwable t){throw rethrow(t);}
     }
     private static RuntimeException rethrow(Throwable t){
         if(t instanceof RuntimeException r)return r;

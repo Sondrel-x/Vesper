@@ -12,8 +12,8 @@ import java.util.Set;
 import org.lwjgl.system.MemoryUtil;
 
 /**
- * One Vulkan 1.0 device without a window, and the order things happen in on it: what VulkanGpu (the game's GpuDevice) stands
- * on. Knows nothing of the game's classes.
+ * One Vulkan 1.0 device, with a window's surface or without, and the order things happen in on it: what VulkanGpu (the game's
+ * GpuDevice) and GpuSwapchain stand on. Knows nothing of the game's classes.
  *
  * Work is recorded in the order it is asked for and sent off when somebody needs its result (a fence, a readback) or enough
  * has gathered. Every batch has a number; "done up to number n" is the only notion of time here. Nothing the GPU may still
@@ -30,6 +30,9 @@ final class GpuContext implements AutoCloseable{
     static final class Refused extends RuntimeException{
         Refused(String why){super(why);}
     }
+
+    /** A GLFW window made with GLFW_NO_API, and the addresses of glfwGetRequiredInstanceExtensions and glfwCreateWindowSurface. */
+    record Window(long handle,long fnExtensions,long fnSurface){}
 
     record Buffer(long handle,Span span,long bytes){}
     record Image(long handle,Span span){}
@@ -63,6 +66,12 @@ final class GpuContext implements AutoCloseable{
     final TerrainCalls t;
     final GpuCalls g;
     private final boolean validation;
+    /** Null = no window: nothing can be shown. */
+    private final Window window;
+    private long surface;
+    /** Nanoseconds between two steps of a timestamp, and its bits that count; 0 bits = this GPU has no timestamps. */
+    float timestampPeriod;
+    int timestampBits;
     private long gipa, instance, physical, queue, fnDeviceProc, fnDestroyInstance;
     long device;
     private int family=-1;
@@ -79,7 +88,7 @@ final class GpuContext implements AutoCloseable{
             fnBindImage, fnAllocate, fnFree, fnMap, fnCreateView, fnDestroyView, fnBarrier, fnBegin, fnEnd, fnReset, fnSubmit, fnWaitFences,
             fnResetFences, fnCreatePool, fnResetPool, fnAllocSets, fnDestroyPool, fnDestroyFence, fnDestroyCommandPool, fnCopyBuffer,
             fnBufferView, fnDestroyBufferView;
-    private long commandPool, pHandle, req, beginInfo, submit, commandSlots, fenceSlot, memoryBarrier, imageBarrier, setAlloc, setLayoutSlot;
+    private long commandPool, pHandle, req, beginInfo, submit, semaphoreSlots, commandSlots, fenceSlot, memoryBarrier, imageBarrier, setAlloc, setLayoutSlot;
 
     private final List<Block> blocks=new ArrayList<>();
     private final Batch[] batches=new Batch[BATCHES];
@@ -94,8 +103,9 @@ final class GpuContext implements AutoCloseable{
     long submits, waits, allocations;
 
     /** loader: the address of vkGetInstanceProcAddr, 0 if there is no Vulkan on this machine. */
-    GpuContext(boolean validation,java.util.function.LongSupplier loader){
+    GpuContext(boolean validation,java.util.function.LongSupplier loader,Window window){
         this.validation=validation;
+        this.window=window;
         try{
             c=new VkCalls();
             t=new TerrainCalls();
@@ -115,8 +125,12 @@ final class GpuContext implements AutoCloseable{
     static void check(int result,String what){
         if(result==SUCCESS)return;
         String why=what+" returned "+SwapchainPlan.result(result);
-        throw VkLost.lost(result)?new VkLost(why):new IllegalStateException(why);
+        throw VkLost.lost(result)?new VkLost(why,result):new IllegalStateException(why);
     }
+    long physical(){return physical;}
+    long queue(){return queue;}
+    /** True once the GPU did not answer: nothing it uses may be destroyed any more. */
+    boolean stuck(){return stuck;}
 
     // ---------------------------------------------------------------- setup
 
@@ -124,7 +138,7 @@ final class GpuContext implements AutoCloseable{
         long s=c.cstr(name);
         try{return c.ppp(owner,s,gipa);}finally{c.release(s);}
     }
-    private long need(String name){
+    long need(String name){
         long fn=proc(instance,name);
         if(fn==0)throw new Refused("the Vulkan loader has no "+name);
         return fn;
@@ -151,6 +165,10 @@ final class GpuContext implements AutoCloseable{
         pHandle=c.alloc(8);
         req=c.alloc(MEMREQ_SIZE);
         createInstance();
+        if(window!=null){
+            String problem=createSurface();
+            if(problem!=null)throw new Refused(problem);
+        }
         pickDevice();
         createDevice();
         createBatches();
@@ -217,11 +235,12 @@ final class GpuContext implements AutoCloseable{
         }
         // Only to ask for VK_EXT_provoking_vertex and VK_EXT_line_rasterization.
         properties2=extensions(0,proc(0,"vkEnumerateInstanceExtensionProperties")).contains(PROPERTIES2_EXT);
-        if(properties2){
-            long names=c.alloc(8);
-            MemoryUtil.memPutAddress(names,c.cstr(PROPERTIES2_EXT));
-            MemoryUtil.memPutInt(info+ICI_EXT_COUNT,1);
-            MemoryUtil.memPutAddress(info+ICI_EXTS,names);
+        List<String> wanted=new ArrayList<>();
+        if(properties2)wanted.add(PROPERTIES2_EXT);
+        if(window!=null)wanted.addAll(surfaceExtensions());
+        if(!wanted.isEmpty()){
+            MemoryUtil.memPutInt(info+ICI_EXT_COUNT,wanted.size());
+            MemoryUtil.memPutAddress(info+ICI_EXTS,names(wanted));
         }
         long create=proc(0,"vkCreateInstance");
         if(create==0)throw new Refused("the Vulkan loader has no vkCreateInstance");
@@ -231,7 +250,53 @@ final class GpuContext implements AutoCloseable{
         fnDestroyInstance=need("vkDestroyInstance");
     }
 
-    /** The first discrete GPU with a graphics queue, else the first of any kind. */
+    private long names(List<String> all){
+        long names=c.alloc(8L*all.size());
+        for(int i=0;i<all.size();i++)MemoryUtil.memPutAddress(names+8L*i,c.cstr(all.get(i)));
+        return names;
+    }
+
+    /** What the instance needs for GLFW to make a surface on this system. */
+    private List<String> surfaceExtensions(){
+        long n=c.alloc(4);
+        try{
+            long all=window.fnExtensions()==0||window.fnSurface()==0?0:c.pp(n,window.fnExtensions());
+            if(all==0)throw new Refused("GLFW has no Vulkan surfaces here");
+            List<String> out=new ArrayList<>();
+            for(int i=0;i<MemoryUtil.memGetInt(n);i++)out.add(VkCalls.string(MemoryUtil.memGetAddress(all+8L*i),NAME_MAX));
+            return out;
+        }finally{
+            c.release(n);
+        }
+    }
+
+    // ---------------------------------------------------------------- the window's surface
+
+    long surface(){return surface;}
+    /** Makes the surface; null, or why it cannot be. */
+    String createSurface(){
+        int r=c.ppppi(instance,window.handle(),0,pHandle,window.fnSurface());
+        if(r!=SUCCESS)return "no Vulkan surface on this window: "+SwapchainPlan.result(r);
+        surface=MemoryUtil.memGetLong(pHandle);
+        // A second surface of the same window; Vulkan wants to be asked again.
+        if(physical!=0&&!presents(physical,family))return gpu+" cannot show pictures in this window any more";
+        return null;
+    }
+    private boolean presents(long dev,int queueFamily){
+        long out=c.alloc(4);
+        try{
+            return c.pijpi(dev,queueFamily,surface,out,need("vkGetPhysicalDeviceSurfaceSupportKHR"))==SUCCESS&&MemoryUtil.memGetInt(out)!=0;
+        }finally{
+            c.release(out);
+        }
+    }
+    /** Its swapchain is gone already. */
+    void destroySurface(){
+        if(surface!=0)c.pjpv(instance,surface,0,need("vkDestroySurfaceKHR"));
+        surface=0;
+    }
+
+    /** By SwapchainPlan's rule: the first discrete GPU that can draw (and show it in the window, if there is one), else an integrated one, else any. */
     private void pickDevice(){
         long fnEnumerate=need("vkEnumeratePhysicalDevices"), fnProps=need("vkGetPhysicalDeviceProperties"),
                 fnFamilies=need("vkGetPhysicalDeviceQueueFamilyProperties");
@@ -242,32 +307,42 @@ final class GpuContext implements AutoCloseable{
         int r=c.pppi(instance,n,handles,fnEnumerate);
         if(r!=INCOMPLETE&&r!=SUCCESS)throw new Refused("vkEnumeratePhysicalDevices returned "+SwapchainPlan.result(r));
         int count=Math.min(MemoryUtil.memGetInt(n),VkPresenter.MAX_DEVICES);
-        boolean discrete=false;
-        for(int i=0;i<count&&!discrete;i++){
+        List<SwapchainPlan.Device> devices=new ArrayList<>();
+        for(int i=0;i<count;i++){
             long dev=MemoryUtil.memGetAddress(handles+8L*i);
             c.ppv(dev,props,fnProps);
-            int type=MemoryUtil.memGetInt(props+P_TYPE);
-            if(physical!=0&&type!=GpuInfo.TYPE_DISCRETE)continue;
-            MemoryUtil.memPutInt(n,VkPresenter.MAX_FAMILIES);
-            c.pppv(dev,n,families,fnFamilies);
-            int graphics=-1;
-            for(int q=0;q<Math.min(MemoryUtil.memGetInt(n),VkPresenter.MAX_FAMILIES)&&graphics<0;q++)
-                if((MemoryUtil.memGetInt(families+(long)QF_SIZE*q+QF_FLAGS)&QUEUE_GRAPHICS)!=0)graphics=q;
-            if(graphics<0)continue;
-            physical=dev;
-            family=graphics;
-            discrete=type==GpuInfo.TYPE_DISCRETE;
-            gpu=VkCalls.string(props+P_NAME,NAME_MAX);
-            api=MemoryUtil.memGetInt(props+P_API);
-            vendor=MemoryUtil.memGetInt(props+P_VENDOR);
-            maxImage=MemoryUtil.memGetInt(props+LIMIT_IMAGE_2D);
-            uniformRange=MemoryUtil.memGetInt(props+LIMIT_UNIFORM_RANGE);
-            uniformAlignment=(int)Math.max(1,MemoryUtil.memGetLong(props+LIMIT_UNIFORM_ALIGNMENT));
-            maxAnisotropy=(int)MemoryUtil.memGetFloat(props+LIMIT_ANISOTROPY);
-            maxTexels=Integer.toUnsignedLong(MemoryUtil.memGetInt(props+LIMIT_TEXELS));
-            texelAlignment=(int)Math.max(1,MemoryUtil.memGetLong(props+LIMIT_TEXEL_ALIGNMENT));
+            int[] flags=new int[families(dev,n,families,fnFamilies)];
+            boolean[] presents=new boolean[flags.length];
+            for(int q=0;q<flags.length;q++){
+                flags[q]=MemoryUtil.memGetInt(families+(long)QF_SIZE*q+QF_FLAGS);
+                presents[q]=window==null||presents(dev,q);
+            }
+            boolean swapchain=window==null||extensions(dev,need("vkEnumerateDeviceExtensionProperties")).contains(SWAPCHAIN_EXT);
+            devices.add(new SwapchainPlan.Device(i,VkCalls.string(props+P_NAME,NAME_MAX),MemoryUtil.memGetInt(props+P_TYPE),SwapchainPlan.queueFamily(flags,presents),swapchain));
         }
-        if(physical==0)throw new Refused("no Vulkan device with a graphics queue ("+count+" found)");
+        SwapchainPlan.Device chosen=SwapchainPlan.pick(devices,-1);
+        if(chosen==null)throw new Refused((window==null?"no Vulkan device with a graphics queue (":"no Vulkan device can show pictures in this window (")+count+" found)");
+        physical=MemoryUtil.memGetAddress(handles+8L*chosen.index());
+        family=chosen.family();
+        gpu=chosen.name();
+        c.ppv(physical,props,fnProps);
+        api=MemoryUtil.memGetInt(props+P_API);
+        vendor=MemoryUtil.memGetInt(props+P_VENDOR);
+        maxImage=MemoryUtil.memGetInt(props+LIMIT_IMAGE_2D);
+        uniformRange=MemoryUtil.memGetInt(props+LIMIT_UNIFORM_RANGE);
+        uniformAlignment=(int)Math.max(1,MemoryUtil.memGetLong(props+LIMIT_UNIFORM_ALIGNMENT));
+        maxAnisotropy=(int)MemoryUtil.memGetFloat(props+LIMIT_ANISOTROPY);
+        maxTexels=Integer.toUnsignedLong(MemoryUtil.memGetInt(props+LIMIT_TEXELS));
+        texelAlignment=(int)Math.max(1,MemoryUtil.memGetLong(props+LIMIT_TEXEL_ALIGNMENT));
+        timestampPeriod=MemoryUtil.memGetFloat(props+LIMIT_TIMESTAMP_PERIOD);
+        families(physical,n,families,fnFamilies);
+        timestampBits=MemoryUtil.memGetInt(families+(long)QF_SIZE*family+QF_TIMESTAMP_BITS);
+    }
+    /** Reads the queue families of a device into `families`; returns how many. */
+    private int families(long dev,long n,long families,long fn){
+        MemoryUtil.memPutInt(n,VkPresenter.MAX_FAMILIES);
+        c.pppv(dev,n,families,fn);
+        return Math.clamp(MemoryUtil.memGetInt(n),0,VkPresenter.MAX_FAMILIES);
     }
 
     private void createDevice(){
@@ -291,6 +366,7 @@ final class GpuContext implements AutoCloseable{
         List<String> wanted=new ArrayList<>();
         // A driver that is only a subset of Vulkan (MoltenVK) wants to be asked for by that name.
         if(offered.contains(PORTABILITY_SUBSET_EXT))wanted.add(PORTABILITY_SUBSET_EXT);
+        if(window!=null)wanted.add(SWAPCHAIN_EXT);
         long provoking=struct(PVF_SIZE,ST_PROVOKING_FEATURES), lines=struct(LRF_SIZE,ST_LINE_FEATURES),
                 fnFeatures2=properties2?proc(instance,"vkGetPhysicalDeviceFeatures2KHR"):0;
         lastVertex=feature(fnFeatures2,offered,PROVOKING_VERTEX_EXT,provoking,PVF_LAST);
@@ -306,10 +382,8 @@ final class GpuContext implements AutoCloseable{
         MemoryUtil.memPutAddress(info+DCI_QUEUES,queueInfo);
         MemoryUtil.memPutAddress(info+DCI_FEATURES,enabled);
         if(!wanted.isEmpty()){
-            long names=c.alloc(8L*wanted.size());
-            for(int i=0;i<wanted.size();i++)MemoryUtil.memPutAddress(names+8L*i,c.cstr(wanted.get(i)));
             MemoryUtil.memPutInt(info+DCI_EXT_COUNT,wanted.size());
-            MemoryUtil.memPutAddress(info+DCI_EXTS,names);
+            MemoryUtil.memPutAddress(info+DCI_EXTS,names(wanted));
         }
         long last=info;
         if(lastVertex){
@@ -369,6 +443,12 @@ final class GpuContext implements AutoCloseable{
         submit=struct(SUBMIT_SIZE,ST_SUBMIT_INFO);
         MemoryUtil.memPutInt(submit+SUBMIT_CB_COUNT,2);
         MemoryUtil.memPutAddress(submit+SUBMIT_CBS,commandSlots);
+        semaphoreSlots=c.alloc(16);
+        long stage=c.alloc(4);
+        MemoryUtil.memPutInt(stage,STAGE_TRANSFER);
+        MemoryUtil.memPutAddress(submit+SUBMIT_WAITS,semaphoreSlots);
+        MemoryUtil.memPutAddress(submit+SUBMIT_WAIT_STAGES,stage);
+        MemoryUtil.memPutAddress(submit+SUBMIT_SIGNALS,semaphoreSlots+8);
         memoryBarrier=struct(MB_SIZE,ST_MEMORY_BARRIER);
         imageBarrier=c.alloc(IMB_SIZE);
         setAlloc=struct(DSAI_SIZE,ST_DESCRIPTOR_SET_ALLOCATE_INFO);
@@ -420,7 +500,9 @@ final class GpuContext implements AutoCloseable{
     long number(){return number;}
 
     /** Sends off what is recorded; returns the number to wait for. */
-    long submit(){
+    long submit(){return submit(0,0);}
+    /** Its transfers wait for the semaphore `wait`, and `signal` is set when it is done (0 = neither): for a window's image. */
+    long submit(long wait,long signal){
         if(!recording)return number-1;
         Batch b=batches[current];
         if(earlyUsed)barrier(b.early,STAGE_ALL_COMMANDS,STAGE_ALL_COMMANDS,ACCESS_MEMORY_WRITE,ACCESS_MEMORY_READ|ACCESS_MEMORY_WRITE);
@@ -432,6 +514,10 @@ final class GpuContext implements AutoCloseable{
         check(c.pi(b.main,fnEnd),"vkEndCommandBuffer");
         MemoryUtil.memPutAddress(commandSlots,b.early);
         MemoryUtil.memPutAddress(commandSlots+8,b.main);
+        MemoryUtil.memPutLong(semaphoreSlots,wait);
+        MemoryUtil.memPutLong(semaphoreSlots+8,signal);
+        MemoryUtil.memPutInt(submit+SUBMIT_WAIT_COUNT,wait!=0?1:0);
+        MemoryUtil.memPutInt(submit+SUBMIT_SIGNAL_COUNT,signal!=0?1:0);
         check(c.pipji(queue,1,submit,b.fence,fnSubmit),"vkQueueSubmit");
         b.pending=true;
         recording=false;
@@ -452,6 +538,12 @@ final class GpuContext implements AutoCloseable{
             if(!finish(b,left))return false;
         }
         return done>=n;
+    }
+
+    /** Sends off what is recorded and waits until the GPU has nothing left to do, showing pictures included. */
+    void idle(){
+        await(submit(),STUCK_NS);
+        check(c.pi(device,fnWaitIdle),"vkDeviceWaitIdle");
     }
 
     private boolean finish(Batch b,long ns){
@@ -604,19 +696,27 @@ final class GpuContext implements AutoCloseable{
             if(span!=null)free(span);
             throw e;
         }
+        imageBarrier(early(),handle,aspect,mips,layers,STAGE_ALL_COMMANDS,0,LAYOUT_UNDEFINED,STAGE_ALL_COMMANDS,ACCESS_MEMORY_READ|ACCESS_MEMORY_WRITE,LAYOUT_GENERAL);
+        return new Image(handle,span);
+    }
+    /** For a window's image: one colour level. */
+    void imageBarrier(long cb,long image,int from,int written,int old,int to,int read,int now){
+        imageBarrier(cb,image,ASPECT_COLOR,1,1,from,written,old,to,read,now);
+    }
+    private void imageBarrier(long cb,long image,int aspect,int mips,int layers,int from,int written,int old,int to,int read,int now){
         MemoryUtil.memSet(imageBarrier,0,IMB_SIZE);
         MemoryUtil.memPutInt(imageBarrier,ST_IMAGE_MEMORY_BARRIER);
-        MemoryUtil.memPutInt(imageBarrier+IMB_DST_ACCESS,ACCESS_MEMORY_READ|ACCESS_MEMORY_WRITE);
-        MemoryUtil.memPutInt(imageBarrier+IMB_OLD,LAYOUT_UNDEFINED);
-        MemoryUtil.memPutInt(imageBarrier+IMB_NEW,LAYOUT_GENERAL);
+        MemoryUtil.memPutInt(imageBarrier+IMB_SRC_ACCESS,written);
+        MemoryUtil.memPutInt(imageBarrier+IMB_DST_ACCESS,read);
+        MemoryUtil.memPutInt(imageBarrier+IMB_OLD,old);
+        MemoryUtil.memPutInt(imageBarrier+IMB_NEW,now);
         MemoryUtil.memPutInt(imageBarrier+IMB_SRC_QF,QUEUE_FAMILY_IGNORED);
         MemoryUtil.memPutInt(imageBarrier+IMB_DST_QF,QUEUE_FAMILY_IGNORED);
-        MemoryUtil.memPutLong(imageBarrier+IMB_IMAGE,handle);
+        MemoryUtil.memPutLong(imageBarrier+IMB_IMAGE,image);
         MemoryUtil.memPutInt(imageBarrier+IMB_ASPECT,aspect);
         MemoryUtil.memPutInt(imageBarrier+IMB_LEVELS,mips);
         MemoryUtil.memPutInt(imageBarrier+IMB_LAYERS,layers);
-        t.piiiipipipv(early(),STAGE_ALL_COMMANDS,STAGE_ALL_COMMANDS,0,0,0,0,0,1,imageBarrier,fnBarrier);
-        return new Image(handle,span);
+        t.piiiipipipv(cb,from,to,0,0,0,0,0,1,imageBarrier,fnBarrier);
     }
     void destroy(Image i){
         c.pjpv(device,i.handle(),0,fnDestroyImage);
@@ -771,6 +871,7 @@ final class GpuContext implements AutoCloseable{
             if(fnDestroyDevice!=0)c.ppv(device,0,fnDestroyDevice);
             device=0;
         }
+        destroySurface();
         if(instance!=0&&fnDestroyInstance!=0)c.ppv(instance,0,fnDestroyInstance);
         instance=0;
         t.freeAll();

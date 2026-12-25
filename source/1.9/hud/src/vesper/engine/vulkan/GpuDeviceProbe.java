@@ -95,7 +95,7 @@ public final class GpuDeviceProbe{
     }
 
     /** What the game's device would be; there is no setter. */
-    private static void use(GpuDevice d) throws ReflectiveOperationException{
+    static void use(GpuDevice d) throws ReflectiveOperationException{
         var f=RenderSystem.class.getDeclaredField("DEVICE");
         f.setAccessible(true);
         f.set(null,d);
@@ -103,7 +103,7 @@ public final class GpuDeviceProbe{
 
     private static final Pattern IMPORT=Pattern.compile("\\s*#moj_import\\s*<(?:minecraft:)?([a-z0-9_/]+\\.glsl)>\\s*");
     /** Shaders from the game's jar, read when its OpenGL backend compiles them; each import once, in its first place. */
-    private static String source(class_2960 id,ShaderType type){
+    static String source(class_2960 id,ShaderType type){
         String text=text("assets/"+id.method_12836()+"/shaders/"+id.method_12832()+(type==ShaderType.VERTEX?".vsh":".fsh"));
         if(text==null)return null;
         StringBuilder out=new StringBuilder();
@@ -210,8 +210,7 @@ public final class GpuDeviceProbe{
             refused("a texture with too many mip levels",()->vulkan.createTexture("x",1,TextureFormat.RGBA8,8,8,1,5));
             refused("a texture larger than the GPU allows",()->vulkan.createTexture("x",1,TextureFormat.RGBA8,vulkan.getMaxTextureSize()+1,8,1,1));
             refused("a cube map with one layer",()->vulkan.createTexture("x",1|GpuTexture.USAGE_CUBEMAP_COMPATIBLE,TextureFormat.RGBA8,8,8,1,1));
-            refused("showing a picture in the window",()->e.presentTexture(v));
-            refused("a GPU timer",e::timerQueryBegin);
+            refused("showing a picture without a window",()->e.presentTexture(v));
             RenderPipeline unknown=other("core/gui","core/position_tex"), defined=other("core/block","core/block","VESPER_UNKNOWN");
             refused("a define the Vulkan shader does not know",()->{String why=vulkan.problem(defined);if(why!=null)throw new IllegalStateException(why);});
             check(!vulkan.precompilePipeline(unknown,null).isValid(),"a pipeline without a Vulkan shader is reported as not valid");
@@ -312,7 +311,7 @@ public final class GpuDeviceProbe{
 
     /** Without Vulkan there is a reason instead of a device or an exception, and OpenGL works on. */
     private static void withoutVulkan(GpuDevice gl){
-        VulkanGpu.Opened none=VulkanGpu.open(false,()->0), broken=VulkanGpu.open(false,()->{throw new UnsatisfiedLinkError("simulated");});
+        VulkanGpu.Opened none=VulkanGpu.open(false,()->0,null), broken=VulkanGpu.open(false,()->{throw new UnsatisfiedLinkError("simulated");},null);
         check(none.device()==null&&none.refusal().equals("no Vulkan loader library"),"no loader: refused ("+none.refusal()+")");
         check(broken.device()==null&&broken.refusal().equals("simulated"),"a loader that cannot be opened: refused ("+broken.refusal()+")");
         check(copied(gl,0)>0,"OpenGL still draws");

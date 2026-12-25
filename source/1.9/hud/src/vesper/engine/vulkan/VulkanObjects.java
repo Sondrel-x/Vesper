@@ -6,6 +6,7 @@ import static vesper.engine.vulkan.VkStructs.*;
 
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuFence;
+import com.mojang.blaze3d.systems.GpuQuery;
 import com.mojang.blaze3d.textures.AddressMode;
 import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuTexture;
@@ -13,6 +14,7 @@ import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.textures.TextureFormat;
 import java.nio.ByteBuffer;
 import java.util.OptionalDouble;
+import java.util.OptionalLong;
 import net.minecraft.class_12137;
 import org.lwjgl.system.MemoryUtil;
 
@@ -170,6 +172,77 @@ final class VulkanObjects{
             closed=true;
             gpu.live.remove(this);
             gpu.later(()->gpu.c.pjpv(gpu.device,handle,0,fnDestroy));
+        }
+    }
+
+    /**
+     * Nanoseconds the GPU took from timerQueryBegin to timerQueryEnd: two timestamps, each written when everything recorded
+     * before it is finished. Showing the picture in the window is not in it, nor waiting for the screen: that comes after
+     * the game has ended its timer. Without timestamps (timestampBits 0) there is never a value, and F3 shows none.
+     */
+    static final class Timer implements GpuQuery{
+        private final GpuContext gpu;
+        private final java.util.function.BooleanSupplier mayRecord;
+        private final long pool, fnWrite, fnDestroy;
+        private long ended=-1;
+        private OptionalLong value=OptionalLong.empty();
+        private boolean closed;
+        /** Starts at once. mayRecord: false while a render pass is open. */
+        Timer(GpuContext gpu,java.util.function.BooleanSupplier mayRecord){
+            this.gpu=gpu;
+            this.mayRecord=mayRecord;
+            fnWrite=gpu.fn("vkCmdWriteTimestamp");
+            fnDestroy=gpu.fn("vkDestroyQueryPool");
+            if(gpu.timestampBits==0){pool=0;return;}
+            long info=gpu.struct(QPCI_SIZE,ST_QUERY_POOL_CREATE_INFO);
+            try{
+                MemoryUtil.memPutInt(info+QPCI_TYPE,QUERY_TIMESTAMP);
+                MemoryUtil.memPutInt(info+QPCI_COUNT,2);
+                pool=gpu.create(info,gpu.fn("vkCreateQueryPool"),"vkCreateQueryPool");
+            }finally{
+                gpu.c.release(info);
+            }
+            gpu.live.add(this);
+            long cb=gpu.next();
+            gpu.g.resetQueries(cb,pool,0,2,gpu.fn("vkCmdResetQueryPool"));
+            gpu.g.timestamp(cb,STAGE_BOTTOM_OF_PIPE,pool,0,fnWrite);
+        }
+        void end(){
+            if(closed||pool==0)return;
+            gpu.g.timestamp(gpu.next(),STAGE_BOTTOM_OF_PIPE,pool,1,fnWrite);
+            ended=gpu.number();
+        }
+        /** Never waits for the GPU. */
+        @Override public OptionalLong getValue(){
+            if(closed)throw new IllegalStateException("the timer is closed");
+            if(value.isPresent()||ended<0)return value;
+            if(ended>=gpu.number()){
+                if(!mayRecord.getAsBoolean())return value;
+                gpu.submit();   // or it would never be done
+            }
+            if(!gpu.await(ended,0))return value;
+            long out=gpu.c.alloc(16);
+            try{
+                int r=gpu.g.queryResults(gpu.device,pool,0,2,16,out,8,QUERY_RESULT_64,gpu.fn("vkGetQueryPoolResults"));
+                if(r==NOT_READY)return value;
+                GpuContext.check(r,"vkGetQueryPoolResults");
+                value=OptionalLong.of(nanos(MemoryUtil.memGetLong(out),MemoryUtil.memGetLong(out+8),gpu.timestampBits,gpu.timestampPeriod));
+            }finally{
+                gpu.c.release(out);
+            }
+            return value;
+        }
+        /** Only `bits` bits count, and they may have started again at 0 in between. */
+        static long nanos(long from,long to,int bits,float period){
+            long steps=to-from&(bits>=64?-1L:(1L<<bits)-1);
+            return Math.round(steps*(double)period);
+        }
+        @Override public void close(){
+            if(closed)return;
+            closed=true;
+            if(pool==0)return;
+            gpu.live.remove(this);
+            gpu.later(()->gpu.c.pjpv(gpu.device,pool,0,fnDestroy));
         }
     }
 

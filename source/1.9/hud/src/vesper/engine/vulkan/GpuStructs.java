@@ -60,6 +60,15 @@ public final class GpuStructs{
     // VkDescriptorBufferInfo
     static final int DBI_SIZE=24, DBI_BUFFER=0, DBI_OFFSET=8, DBI_RANGE=16;
 
+    // Showing a picture in a window
+    static final int LAYOUT_TRANSFER_SRC=6, ACCESS_TRANSFER_READ=0x800, STAGE_BOTTOM_OF_PIPE=0x2000;
+    // VkImageBlit: subresource, offset[2], subresource, offset[2]
+    static final int IB_SIZE=80, IB_SRC_ASPECT=0, IB_SRC_MIP=4, IB_SRC_LAYERS=12, IB_SRC_END=28, IB_DST_ASPECT=40, IB_DST_LAYERS=52,
+            IB_DST_FROM=56, IB_DST_END=68;
+    // Timestamps: VkQueryPoolCreateInfo, VkQueueFamilyProperties, VkPhysicalDeviceLimits
+    static final int ST_QUERY_POOL_CREATE_INFO=11, QUERY_TIMESTAMP=2, QUERY_RESULT_64=1;
+    static final int QPCI_SIZE=32, QPCI_TYPE=20, QPCI_COUNT=24, QF_TIMESTAMP_BITS=8, LIMIT_TIMESTAMP_PERIOD=LIMITS+424;
+
     /** Walks a C struct: 4 = a 32-bit member, 8 = a 64-bit one or a pointer; returns the offsets, then the size. */
     static int[] walk(int... members){
         int[] out=new int[members.length+1];
@@ -75,7 +84,7 @@ public final class GpuStructs{
         return out;
     }
 
-    /** VkPhysicalDeviceLimits up to minUniformBufferOffsetAlignment, in the order of the C header. */
+    /** VkPhysicalDeviceLimits up to timestampPeriod, in the order of the C header. */
     private static int[] limits(){
         List<Integer> m=new ArrayList<>();
         for(int i=0;i<11;i++)m.add(4);    // maxImageDimension1D .. maxSamplerAllocationCount
@@ -88,6 +97,12 @@ public final class GpuStructs{
         m.add(4); m.add(4);               // maxSamplerLodBias, maxSamplerAnisotropy
         for(int i=0;i<6;i++)m.add(4);     // maxViewports, maxViewportDimensions[2], viewportBoundsRange[2], viewportSubPixelBits
         m.add(8); m.add(8); m.add(8);     // minMemoryMapAlignment, minTexelBufferOffsetAlignment, minUniformBufferOffsetAlignment
+        m.add(8);                         // minStorageBufferOffsetAlignment
+        for(int i=0;i<7;i++)m.add(4);     // min/maxTexelOffset, min/maxTexelGatherOffset, min/maxInterpolationOffset, subPixelInterpolationOffsetBits
+        for(int i=0;i<7;i++)m.add(4);     // maxFramebufferWidth, Height, Layers, framebufferColor/Depth/Stencil/NoAttachmentsSampleCounts
+        m.add(4);                         // maxColorAttachments
+        for(int i=0;i<5;i++)m.add(4);     // sampledImageColor/Integer/Depth/StencilSampleCounts, storageImageSampleCounts
+        m.add(4); m.add(4); m.add(4);     // maxSampleMaskWords, timestampComputeAndGraphics, timestampPeriod
         return walk(m.stream().mapToInt(Integer::intValue).toArray());
     }
 
@@ -100,8 +115,10 @@ public final class GpuStructs{
         eq(bad,"limit image 2D",LIMIT_IMAGE_2D-LIMITS,l[1]);
         eq(bad,"limit uniform range",LIMIT_UNIFORM_RANGE-LIMITS,l[6]);
         eq(bad,"limit anisotropy",LIMIT_ANISOTROPY-LIMITS,l[11+2+39+3+1+3+5+1]);
-        eq(bad,"limit uniform alignment",LIMIT_UNIFORM_ALIGNMENT-LIMITS,l[l.length-2]);
-        eq(bad,"limit texel alignment",LIMIT_TEXEL_ALIGNMENT-LIMITS,l[l.length-3]);
+        int alignments=11+2+39+3+1+3+5+2+6;   // the first of the four alignments
+        eq(bad,"limit uniform alignment",LIMIT_UNIFORM_ALIGNMENT-LIMITS,l[alignments+2]);
+        eq(bad,"limit texel alignment",LIMIT_TEXEL_ALIGNMENT-LIMITS,l[alignments+1]);
+        eq(bad,"limit timestamp period",LIMIT_TIMESTAMP_PERIOD-LIMITS,l[l.length-2]);
         eq(bad,"limit texels",LIMIT_TEXELS-LIMITS,l[5]);
         int[] s=walk(4,8,4,4);
         eq(bad,"next",NEXT,s[1]); eq(bad,"provoking feature",PVF_LAST,s[2]); eq(bad,"provoking features",PVF_SIZE,s[4]);
@@ -141,6 +158,13 @@ public final class GpuStructs{
         s=walk(4,4,4,4,4,4);
         eq(bad,"clear attachment value",CA_VALUE,s[2]); eq(bad,"clear attachment",CA_SIZE,s[6]);
         eq(bad,"clear rect layers",CR_LAYERS,s[5]); eq(bad,"clear rect",CR_SIZE,s[6]);
+        s=walk(4,4,4,4, 4,4,4, 4,4,4, 4,4,4,4, 4,4,4, 4,4,4);
+        eq(bad,"blit src mip",IB_SRC_MIP,s[1]); eq(bad,"blit src layers",IB_SRC_LAYERS,s[3]); eq(bad,"blit src end",IB_SRC_END,s[7]);
+        eq(bad,"blit dst aspect",IB_DST_ASPECT,s[10]); eq(bad,"blit dst layers",IB_DST_LAYERS,s[13]); eq(bad,"blit dst from",IB_DST_FROM,s[14]);
+        eq(bad,"blit dst end",IB_DST_END,s[17]); eq(bad,"blit",IB_SIZE,s[20]);
+        s=walk(4,8,4,4,4,4);
+        eq(bad,"query pool type",QPCI_TYPE,s[3]); eq(bad,"query pool count",QPCI_COUNT,s[4]); eq(bad,"query pool",QPCI_SIZE,s[6]);
+        eq(bad,"queue family timestamps",QF_TIMESTAMP_BITS,walk(4,4,4,4,4,4)[2]);
         return bad.isEmpty()?null:String.join(", ",bad);
     }
     private static void eq(List<String> bad,String what,int actual,int derived){

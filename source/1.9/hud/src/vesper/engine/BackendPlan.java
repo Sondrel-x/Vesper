@@ -46,10 +46,10 @@ final class BackendPlan{
     /** What Vesper's Vulkan path still lacks before it could present the game's own frames. */
     static final List<String> MISSING=List.of(
         "Minecraft's GpuDevice on Vulkan in the game: it exists (vkgpu) but only runs a self-test, every game texture, buffer and render pass is OpenGL",
-        "Vulkan versions of the game's shaders (GLSL to SPIR-V); three exist",
+        "Vulkan versions of the post effects and of shaders from resource packs and mods; those of the game's 87 pipelines exist",
         "everything that is not terrain: entities, block entities, particles, sky, clouds, weather, hand, GUI, text",
         "lightmap, fog, the texture filtering setting and (without Sodium) chunk fade outside vkterrain's output=frame",
-        "the main window without an OpenGL context, and a swapchain on it",
+        "the main window without an OpenGL context: such a window and its swapchain exist only in a developer probe",
         "a block atlas source other than OpenGL readback",
         "mods that draw with OpenGL directly");
 

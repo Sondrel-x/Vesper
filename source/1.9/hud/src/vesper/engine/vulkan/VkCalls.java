@@ -162,6 +162,8 @@ public final class VkCalls{
     void release(long p){
         if(allocations.removeFirstOccurrence(p))MemoryUtil.nmemFree(p);
     }
+    /** Allocations not released yet (a probe checks that rebuilding a window does not gather them). */
+    int held(){return allocations.size();}
     void freeAll(){while(!allocations.isEmpty())MemoryUtil.nmemFree(allocations.pop());}
 
     static String string(long p,int max){return VkNative.string(p,max);}
