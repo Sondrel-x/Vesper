@@ -43,7 +43,7 @@ abstract class VideoMixin {
             if(VideoAccess.replace(next.getClass()==class_446.class||next.getClass().getName().equals("net.vulkanmod.config.gui.VOptionScreen"),
                     FabricLoader.getInstance().isModLoaded("sodium"))){
                 var screen=new VideoScreen(previous,next);
-                if(!VideoStats.broken)return screen; // It could not read its settings: the game's own screen, now and later.
+                if(!VideoStats.broken)return screen; // A fault while creating it: the game's own screen, now and later.
             }
         }catch(RuntimeException|LinkageError e){VideoStats.broke(e);}
         return next;

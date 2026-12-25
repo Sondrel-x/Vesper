@@ -13,7 +13,9 @@ public final class VideoScreen extends class_437 {
     private final class_437 parent, original;
     private final Preferences prefs;
     private int tab,page;
+    /** A real fault: no more changes from this screen. A read or save error only sets the note, and can be tried again. */
     private boolean error;
+    private String note;
     private final VideoStats stats=new VideoStats();
 
     public VideoScreen(class_437 parent,class_437 original){
@@ -24,7 +26,10 @@ public final class VideoScreen extends class_437 {
         Preferences loaded=null;
         try{
             loaded=new Preferences(FabricLoader.getInstance().getConfigDir().resolve("vesper-engine.properties"));
-        }catch(IOException|RuntimeException e){error=true;VideoStats.broke(e);}
+        }catch(IOException e){
+            note="File not readable - reopen settings";
+            System.err.println("Vesper engine: settings not read: "+e);
+        }catch(RuntimeException e){error=true;VideoStats.broke(e);}
         prefs=loaded;
     }
 
@@ -105,14 +110,14 @@ public final class VideoScreen extends class_437 {
                 String note=index==0?"off: the whole engine is off, only this screen stays.\nauto or on: each part follows its own setting.\n"+Modules.session()
                         :Modules.ALL.get(index-1).name()+(refused==null?"":"\nNot available here: "+refused)
                                 +"\n"+Modules.session(Modules.ALL.get(index-1));
-                button(right,y+22*row,196,key+"   "+(refused==null?v:"unavailable"),note,override!=null||error||refused!=null?null:()->{
-                    try{prefs.cycle(key);}catch(IOException|RuntimeException e){error=true;VideoStats.broke(e);}
+                button(right,y+22*row,196,key+"   "+(refused==null?v:"unavailable"),note,override!=null||error||prefs==null||refused!=null?null:()->{
+                    try{this.note=prefs.click(key);}catch(RuntimeException e){error=true;VideoStats.broke(e);}
                     method_41843();
                 });
             }
             button(right,y+110,96,"Previous",page==0?null:()->{page--;method_41843();});
             button(right+100,y+110,96,"Next",(page+1)*5>=count?null:()->{page++;method_41843();});
-            button(right,y+132,196,error?"Not saved - see the game log":"Saved on change - restart required",null);
+            button(right,y+132,196,error?"Not saved - see the game log":this.note!=null?this.note:"Saved on change - restart required",null);
         }else{
             VideoBackend backend=VideoBackend.detect(FabricLoader.getInstance()::isModLoaded,false);
             int row=0;

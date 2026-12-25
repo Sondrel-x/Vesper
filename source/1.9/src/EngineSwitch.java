@@ -6,12 +6,13 @@ import java.util.*;
 /**
  * The profile's "Vesper engine" switch. It is the engine's own master switch, the "engine" line in the game's
  * config/vesper-engine.properties (hud/src/vesper/engine/EngineConfig), and nothing is stored anywhere else: a choice
- * made in the game or with an older Vesper is the same choice. No file or no line means on.
+ * made in the game or with an older Vesper is the same choice. No file or no line means on. Off turns
+ * off everything but the engine's settings screen in the game.
  */
 final class EngineSwitch {
     private EngineSwitch(){}
     static final String TITLE="Vesper engine",
-        HINT="On by default. Off turns every part of the engine off; your mods and other settings stay as they are.";
+        HINT="On by default. Off turns every part of the engine off, only its settings screen in the game stays available; your mods and other settings stay as they are.";
     /** A UTF-8 byte order mark, read as ISO-8859-1. The engine skips one at the start of the file. */
     private static final String BOM="\u00ef\u00bb\u00bf";
     static Path file(Engine.Profile p){return p.game().resolve("config/vesper-engine.properties");}

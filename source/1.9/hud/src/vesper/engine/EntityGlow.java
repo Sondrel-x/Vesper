@@ -20,8 +20,8 @@ import com.google.gson.JsonObject;
  * or failed renderWorld can never leave it open across a tick. Calls outside the window, from other threads, or on
  * objects without the per-entity slot run vanilla. If any mixin does not apply the window never opens: fail-open.
  *
- * On by default with Sodium only (AutoRules); its effect is not measured. In the 1.21.11 class files hasOutline has one
- * caller, EntityRenderer.updateRenderState (class_897.method_62354), once per entity. Sodium 0.8.12 adds a second one
+ * On by default with Sodium only (AutoRules); there are no conclusive results yet for its effect. In the 1.21.11 class
+ * files hasOutline has one caller, EntityRenderer.updateRenderState (class_897.method_62354), once per entity. Sodium 0.8.12 adds a second one
  * (SodiumWorldRenderer.isEntityVisible), which is the repeat the memo can answer. VulkanMod 0.6.8 has none, so there every
  * call would be a miss: that is why an earlier VulkanMod run reported 0 hits.
  */

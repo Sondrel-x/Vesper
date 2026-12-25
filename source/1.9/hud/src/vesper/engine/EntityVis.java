@@ -11,7 +11,8 @@ import java.util.Map;
  * EntityType. An entity's type never changes, so the answer only changes when the renderer table is rebuilt (resource
  * reload assigns a new map). The cache stores (table, renderer) and is valid only while the dispatcher still holds that
  * exact table instance: reloads invalidate it with no event hook. Players and mannequins are never cached (their
- * renderer follows the skin model). On by default with Sodium and VulkanMod (AutoRules); its effect is not measured.
+ * renderer follows the skin model). On by default with Sodium and VulkanMod (AutoRules); there are no
+ * conclusive results yet for its effect.
  */
 public final class EntityVis {
     private EntityVis() {}
