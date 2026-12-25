@@ -1,8 +1,8 @@
 """Ship the licence notice of the Sodium jar bundled in the mobile apps.
 
-The licence text is never typed in here. It comes from mobile/licences/<jar name>.txt
-when that file exists (an exact copy from Sodium's official source), otherwise from
-the licence files inside the bundled jar. With neither, staging and packaging fail.
+The licence text has one source: the licence files inside the Sodium jar itself. The jar must
+match the SHA-512 pinned in catalog.tsv before anything in it is read. No other file can supply
+or replace the text. If the pinned jar has no licence text, staging and packaging fail.
 """
 import csv
 import hashlib
@@ -15,7 +15,6 @@ from zipfile import ZipFile
 
 MOBILE = Path(__file__).resolve().parents[1]
 CATALOG = MOBILE.parent / "source/1.9/resources/catalog.tsv"
-REVIEWED = MOBILE / "licences"
 LICENCE = "PolyForm Shield 1.0.0"
 # Title and section headings of the licence, in order.
 HEADINGS = ("PolyForm Shield License 1.0.0", "Acceptance", "Copyright License", "Distribution License",
@@ -36,11 +35,17 @@ def sodium_pin(catalog=CATALOG):
     return {"project": project, "name": name, "sha512": sha512, "url": url}
 
 
+def open_pinned(jar, pin):
+    """The only way into the jar: refuses any bytes other than the pinned download."""
+    if hashlib.sha512(jar).hexdigest() != pin["sha512"]:
+        raise ValueError("Sodium is not the unmodified pinned jar: " + pin["name"])
+    return ZipFile(BytesIO(jar))
+
+
 def is_full_licence(text):
     """True when one document has the licence's title and every section, in order, none empty.
 
-    This checks structure, not wording. The jar's SHA-512 pin keeps its wording from changing,
-    but a person still has to read that wording, or a reviewed copy, once.
+    An extra check of structure, not wording. The wording is genuine because it comes from the pinned jar.
     """
     lines = [line.strip("\ufeff#* \t") for line in text.splitlines()]
     start = 0
@@ -55,30 +60,24 @@ def is_full_licence(text):
     return any(lines[start:]) and len(text) >= MINIMUM_LENGTH
 
 
-def licence_text(jar, name, reviewed=REVIEWED):
-    copy = Path(reviewed) / (Path(name).stem + ".txt")
-    if copy.is_file():
-        found = [copy.read_text(encoding="utf-8")]
-    else:
-        found = []
-        with ZipFile(BytesIO(jar)) as archive:
-            for entry in sorted(archive.namelist()):
-                if (re.search(r"(^|/)(licen[cs]es?|copying|notice)[^/]*(/[^/]+)?$", entry, re.IGNORECASE)
-                        and not entry.startswith("assets/")
-                        and not entry.endswith(("/", ".class", ".json", ".jar"))):
-                    found.append(archive.read(entry).decode("utf-8"))
+def licence_files(jar, pin):
+    """The licence files in the pinned jar: entry name to its exact bytes."""
+    found = {}
+    with open_pinned(jar, pin) as archive:
+        for entry in sorted(archive.namelist()):
+            if (re.search(r"(^|/)(licen[cs]es?|copying|notice)[^/]*(/[^/]+)?$", entry, re.IGNORECASE)
+                    and not entry.startswith("assets/")
+                    and not entry.endswith(("/", ".class", ".json", ".jar"))):
+                found[entry] = archive.read(entry)
     # Judge each file alone: a notice naming the licence plus some other long file is not its text.
-    if not any(is_full_licence(text) for text in found):
-        raise ValueError(f"No {LICENCE} text for {name}. Save an exact copy from Sodium's "
-                         f"official source, with any 'Required Notice:' lines, as {copy}")
-    return "\n\n".join(found).replace("\r\n", "\n").strip() + "\n"
+    if not any(is_full_licence(data.decode("utf-8")) for data in found.values()):
+        raise ValueError(f"No {LICENCE} text in the pinned jar {pin['name']}. The apps cannot be built with it")
+    return found
 
 
 def summary(jar, pin, delivery):
-    """Facts from the jar's own metadata. Refuses any jar other than the pinned download."""
-    if hashlib.sha512(jar).hexdigest() != pin["sha512"]:
-        raise ValueError("Sodium is not the unmodified pinned jar: " + pin["name"])
-    with ZipFile(BytesIO(jar)) as archive:
+    """Facts from the pinned jar's own metadata."""
+    with open_pinned(jar, pin) as archive:
         mod = json.loads(archive.read("fabric.mod.json"))
 
     def people(key):
@@ -99,30 +98,36 @@ def summary(jar, pin, delivery):
     return "\n".join(lines) + "\n"
 
 
-def sodium_jars(payload):
-    """Find Sodium by mod id, so a renamed copy or one nested in another mod counts too."""
-    def contains(data):
-        with ZipFile(BytesIO(data)) as archive:
-            names = archive.namelist()
-            if "fabric.mod.json" in names and json.loads(
-                    archive.read("fabric.mod.json"), strict=False)["id"] == "sodium":
-                return True
-            return any(contains(archive.read(name)) for name in names if name.endswith(".jar"))
-
-    return [path for folder in ("mods", "vesper-library")
-            for path in sorted((Path(payload) / folder).glob("*.jar")) if contains(path.read_bytes())]
+def is_sodium(data):
+    """Go by mod id, so a renamed copy or one nested in another mod counts too."""
+    with ZipFile(BytesIO(data)) as archive:
+        names = archive.namelist()
+        if "fabric.mod.json" in names and json.loads(
+                archive.read("fabric.mod.json"), strict=False)["id"] == "sodium":
+            return True
+        return any(is_sodium(archive.read(name)) for name in names if name.endswith(".jar"))
 
 
-def notices(payload, catalog=CATALOG, reviewed=REVIEWED):
+def notices(names, read, catalog=CATALOG):
+    """File name to exact bytes for vesper-licences, made only from the pinned Sodium jar in the payload.
+
+    names: the payload's files as relative paths. read: returns the bytes of one of them.
+    """
     result = {}
-    for path in sodium_jars(payload):
+    for path in sorted(name for name in names if re.fullmatch(r"(mods|vesper-library)/[^/]+\.jar", name)):
+        jar = read(path)
+        if not is_sodium(jar):
+            continue
         pin = sodium_pin(catalog)
-        if path.name != pin["name"]:
-            raise ValueError("Unexpected copy of Sodium: " + path.name)
-        jar = path.read_bytes()
-        result[path.stem + ".txt"] = (
-            summary(jar, pin, "Vesper Mobile includes this jar unmodified.")
-            + "\n" + licence_text(jar, path.name, reviewed))
+        if path.split("/")[1] != pin["name"] or result:
+            raise ValueError("Unexpected copy of Sodium: " + path)
+        stem = Path(pin["name"]).stem
+        result[stem + ".txt"] = summary(jar, pin, "Vesper Mobile includes this jar unmodified.").encode("utf-8")
+        for entry, data in licence_files(jar, pin).items():
+            name = stem + "-" + entry.replace("/", "-")
+            if name in result:
+                raise ValueError("Two licence files with one name: " + name)
+            result[name] = data
     return result
 
 
@@ -131,25 +136,53 @@ def page(source, texts):
     html = Path(source).read_bytes().decode("utf-8")
     if html.count(PLACEHOLDER) != 1:
         raise ValueError("The content screen has no Open-source licences section")
-    body = "".join(f"<pre>{escape(text)}</pre>" for text in texts.values())
+    body = "".join(f"<pre>{escape(data.decode('utf-8'))}</pre>" for data in texts.values())
     return html.replace(PLACEHOLDER, body).encode("utf-8")
 
 
-def stage(payload, source, target):
-    texts = notices(payload)
+def compare(names, read, screen, source, catalog=CATALOG):
+    """Fail unless the licence folder and the screen hold exactly what the pinned jar gives."""
+    names = list(names)
+    texts = notices(names, read, catalog)
+    packaged = {name[len(FOLDER) + 1:] for name in names if name.startswith(FOLDER + "/")}
+    if texts.keys() - packaged:
+        raise ValueError("Sodium is bundled without its licence notice: " + ", ".join(sorted(texts.keys() - packaged)))
+    if packaged - texts.keys():
+        raise ValueError("Licence text that is not from the pinned jar: " + ", ".join(sorted(packaged - texts.keys())))
+    for name, data in texts.items():
+        if read(FOLDER + "/" + name) != data:
+            raise ValueError("Licence notice differs from the pinned jar: " + name)
+    if screen != page(source, texts):
+        raise ValueError("The Open-source licences screen does not show the bundled notices")
+
+
+def folder_files(payload):
+    """names and read for a staged payload folder."""
+    payload = Path(payload)
+    names = [path.relative_to(payload).as_posix() for path in payload.rglob("*") if path.is_file()]
+    return names, lambda name: (payload / name).read_bytes()
+
+
+def stage(payload, source, target, catalog=CATALOG):
+    names, read = folder_files(payload)
+    texts = notices(names, read, catalog)
     folder = Path(payload) / FOLDER
     folder.mkdir(exist_ok=True)
-    for name, text in texts.items():
-        (folder / name).write_bytes(text.encode("utf-8"))
+    for name, data in texts.items():
+        (folder / name).write_bytes(data)
     Path(target).write_bytes(page(source, texts))
+    # Also refuses text that was in the folder before.
+    check(payload, source, target, catalog)
 
 
-def check(payload, source, target, **options):
-    """Fail unless each bundled Sodium jar has its notice in the payload and on the screen."""
-    texts = notices(payload, **options)
-    for name, text in texts.items():
-        path = Path(payload) / FOLDER / name
-        if not path.is_file() or path.read_bytes() != text.encode("utf-8"):
-            raise ValueError("Sodium is bundled without its licence notice: " + str(path))
-    if Path(target).read_bytes() != page(source, texts):
-        raise ValueError("The Open-source licences screen does not show the bundled notices")
+def check(payload, source, target, catalog=CATALOG):
+    """Check a staged payload folder and its content screen."""
+    names, read = folder_files(payload)
+    compare(names, read, Path(target).read_bytes(), source, catalog)
+
+
+def check_package(archive, prefix, screen, source, catalog=CATALOG):
+    """Check a finished app (an open ZipFile): its own jar, licence files and content screen."""
+    names = [name[len(prefix):] for name in archive.namelist()
+             if name.startswith(prefix) and not name.endswith("/")]
+    compare(names, lambda name: archive.read(prefix + name), archive.read(screen), source, catalog)

@@ -126,6 +126,9 @@ def verify(platform):
         expected_html = root.parent / "vesper-content.html"
         if archive.read(html_path) != expected_html.read_bytes():
             raise ValueError("Packaged profile manager does not match shared source")
+        # Once more from the finished app alone: its licence files against the pinned jar inside it.
+        import licences
+        licences.check_package(archive, prefix, html_path, licences.MOBILE / "profiles/content.html")
         print("Checked all staged Vesper assets and profile manager in", package)
 
 

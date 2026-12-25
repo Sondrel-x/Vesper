@@ -2,12 +2,12 @@
 
 Source snapshot 30af5f5. Paths below start at source/1.9 unless stated. This records declared inputs. Unknown means the exact upstream metadata or final package has not been checked. Notice status records observed files only. No determination of obligations or permission is implied.
 
-## Sodium decided by Sondrel
+## Sodium decided by Sondrel: kept on desktop and mobile
 
 * Desktop presets: decided 2026-12-24. The Sodium + Vesper engine setup is the default. The launcher downloads Sodium.
 * Mobile apps: decided 2026-12-25. The Android and iOS apps keep shipping with Sodium inside. Both take the same unmodified jar, sodium-fabric-0.8.12+mc1.21.11.jar, pinned by SHA-512 in resources/catalog.tsv.
 * The Sodium mesh bridge stays out of released files.
-* Mobile notice: root mobile/native/licences.py puts Sodium's authors, licence name, links and full licence text in both apps (vesper/vesper-licences and the Open-source licences section of the profile content screen). The text comes from the bundled jar or a reviewed copy in mobile/licences. Staging and packaging fail without it. A desktop copy of the jar has a LICENSE.md of 5 to 6 KB at its root. Its wording has not been read and that copy's SHA-512 has not been checked yet. No reviewed copy is in the repository. The mrpack does not contain Sodium. It includes a file naming the licence and links.
+* Mobile notice: root mobile/native/licences.py puts Sodium's authors, licence name, links and full licence text in both apps (vesper/vesper-licences and the Open-source licences section of the profile content screen). The licence text comes only from the pinned jar, byte for byte, after its SHA-512 is checked. Staging and packaging fail if the jar has no licence text or the packaged text differs. The mrpack does not contain Sodium. It includes a file naming the licence and links.
 * The desktop launcher's notice status is still unknown.
 
 * Desktop downloads Sodium 0.8.12 (PolyForm Shield 1.0.0, owner supplied) via resources/catalog.tsv project AANobbMI, version NFkjnzWE. Engine.chosenForOpenGL adds core to every managed preset including FPS + QoL and Competitive PvP, skips Custom and resolves dependencies and overrides. RenderBackend filters Sodium and dependents for VulkanMod. The launcher embeds the catalog. No standalone Sodium jar appears in tracked desktop resources.

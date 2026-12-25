@@ -259,11 +259,17 @@ class RenderBackendTest {
         var two=e.create("Two","Custom");Files.write(mods(two).resolve("s.jar"),sodium);
         for(String name:List.of("a.jar","b.jar"))Files.write(mods(two).resolve(name),new byte[]{1,2,(byte)name.charAt(0)});
         Files.writeString(Bisect.file(two),"round=1\n");
-        assert stopped(()->RenderBackend.unchecked(two,q->{
-            assert !q.choices().contains(RenderBackend.Answer.OFF)&&q.text().contains("Stop it"):q;return RenderBackend.Answer.OFF;
-        })).startsWith("Launch cancelled. a.jar");
-        assert names(mods(two)).equals(Set.of("a.jar","b.jar","s.jar"));
-        Files.delete(Bisect.file(two));
+        // Cancelling says what to stop first, for a mod search and for a setup test.
+        for(boolean search:new boolean[]{true,false}){
+            if(!search){Files.delete(Bisect.file(two));Files.writeString(two.dir().resolve("vesper.properties"),BackendTrial.REC_ORIGINAL+"=opengl\n",StandardOpenOption.APPEND);}
+            String said=stopped(()->RenderBackend.unchecked(two,q->{
+                assert !q.choices().contains(RenderBackend.Answer.OFF)&&q.text().contains("Stop it"):q;return RenderBackend.Answer.OFF;
+            }));
+            assert said.startsWith("Launch cancelled. a.jar")&&said.contains("Stop \""+(search?"Find a broken mod":"Find the fastest setup")+"\"")&&said.indexOf("Stop")<said.indexOf("under Content"):said;
+            assert names(mods(two)).equals(Set.of("a.jar","b.jar","s.jar"));
+        }
+        var settings=Engine.read(two.dir().resolve("vesper.properties"));settings.remove(BackendTrial.REC_ORIGINAL);Engine.save(two.dir().resolve("vesper.properties"),settings);
+        String free=stopped(()->RenderBackend.unchecked(two,q->RenderBackend.Answer.CANCEL));assert free.endsWith("completely. Switch it off under Content, then launch again."):free;
         var asked=new ArrayList<String>();
         RenderBackend.unchecked(two,q->{asked.add(q.file());return RenderBackend.Answer.OFF;});
         assert asked.equals(List.of("a.jar","b.jar"))&&names(mods(two)).equals(Set.of("s.jar")):asked;
@@ -357,6 +363,13 @@ class RenderBackendTest {
         assert Files.notExists(mods(p).resolve(m.file()))&&kept(p).contains(hash);
         ModActions.undo(p,ModActions.history(p).getFirst().manifest());e.prepare(p,s->{});
         assert Engine.hash(mods(p).resolve(m.file())).equals(hash);
+        // Already switched off, but still in the folder Fabric reads: it only has to leave, and that is a success.
+        state=Engine.read(Content.stateFile(p));state.setProperty("mods/"+m.file(),"disabled");Engine.save(Content.stateFile(p),state);
+        assert Engine.read(p.dir().resolve("verified-mods.properties")).containsKey(m.file());
+        asked.clear();RenderBackend.unchecked(p,q->{asked.add(q.file());return RenderBackend.Answer.OFF;});
+        assert asked.equals(List.of(m.file()))&&Files.notExists(mods(p).resolve(m.file()))&&kept(p).contains(hash):asked;
+        assert "disabled".equals(Engine.read(Content.stateFile(p)).getProperty("mods/"+m.file()));
+        e.prepare(p,s->{});RenderBackend.unchecked(p,q->{throw new AssertionError("asked again: "+q.file());});RenderBackend.neverBoth(p);
     }
     /** The hash of a jar that is in mods and switched on, or null. */
     static String loaded(Engine.Profile p,String file)throws Exception{

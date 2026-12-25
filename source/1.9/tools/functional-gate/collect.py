@@ -353,9 +353,11 @@ def play(step, plan, out, world, hud, driver):
     setup, exclude = spec(step)
     setup_file = out / "setup.json"
     setup_file.write_text(json.dumps(setup, indent=1), encoding="utf-8")
+    # The driver logs nothing between joining and finishing, and its normal waits alone can reach 60 s.
+    # A quiet log is therefore no hang: only the hard stop ends a step.
+    seconds = str(plan["timeoutSeconds"] - SHUTDOWN)
     argv = ["run_local.py", "--setup-file", str(setup_file), "--world", str(world), "--hud", str(hud),
-            "--mod-jar", str(driver), "--label", "gate-" + step["name"],
-            "--seconds", str(plan["timeoutSeconds"] - SHUTDOWN), "--freeze", "60"]
+            "--mod-jar", str(driver), "--label", "gate-" + step["name"], "--seconds", seconds, "--freeze", seconds]
     for slug in exclude:
         argv += ["--exclude", slug]
     for key, value in props(step, plan).items():

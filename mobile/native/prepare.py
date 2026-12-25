@@ -3,6 +3,7 @@ import csv
 from io import BytesIO
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -107,9 +108,11 @@ def stage(platform, root):
                 raise ValueError("Missing desktop wardrobe content: " + asset)
     subprocess.run(["git", "-C", root, "apply", HERE / (platform + ".patch")], check=True)
     manager = MOBILE / "profiles"
-    # Fails when Sodium is bundled and its licence text is unavailable.
+    # Fails when the pinned Sodium jar has no licence text. The tests get the staged jar, so none of them is skipped.
     import licences
     licences.stage(payload, manager / "content.html", dest / "vesper-content.html")
+    subprocess.run([sys.executable, HERE / "test_licences.py"], check=True,
+                   env={**os.environ, "VESPER_SODIUM_JAR": str(mods / licences.sodium_pin()["name"])})
     subprocess.run(["git", "-C", root, "apply", manager / (platform + ".patch")], check=True)
     if platform == "ios":
         from launcher_design import apply_ios_design
