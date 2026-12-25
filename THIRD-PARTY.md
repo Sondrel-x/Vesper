@@ -2,13 +2,19 @@
 
 Source snapshot 30af5f5. Paths below start at source/1.9 unless stated. This records declared inputs. Unknown means the exact upstream metadata or final package has not been checked. Notice status records observed files only. No determination of obligations or permission is implied.
 
-## Sodium decision pending with Sondrel
+## Sodium decided by Sondrel
+
+* Desktop presets: decided 2026-12-24. The Sodium + Vesper engine setup is the default. The launcher downloads Sodium.
+* Mobile apps: decided 2026-12-25. The Android and iOS apps keep shipping with Sodium inside. Both take the same unmodified jar, sodium-fabric-0.8.12+mc1.21.11.jar, pinned by SHA-512 in resources/catalog.tsv.
+* The Sodium mesh bridge stays out of released files.
+* Mobile notice: root mobile/native/licences.py puts Sodium's authors, licence name, links and full licence text in both apps (vesper/vesper-licences and the Open-source licences section of the profile content screen). The text comes from the bundled jar or a reviewed copy in mobile/licences. Staging and packaging fail without it. Whether the jar contains the text has not been checked yet, and no reviewed copy is in the repository. The mrpack does not contain Sodium. It includes a file naming the licence and links.
+* The desktop launcher's notice status is still unknown.
 
 * Desktop downloads Sodium 0.8.12 (PolyForm Shield 1.0.0, owner supplied) via resources/catalog.tsv project AANobbMI, version NFkjnzWE. Engine.chosenForOpenGL adds core to every managed preset including FPS + QoL and Competitive PvP, skips Custom and resolves dependencies and overrides. RenderBackend filters Sodium and dependents for VulkanMod. The launcher embeds the catalog. No standalone Sodium jar appears in tracked desktop resources.
 * Review recommendations in src/Vesper.java and PresetOptions.java, options and warnings in PerformanceChoices, PerformancePage and PerformanceWarnings, backend trials and Nvidium fallback in BackendTrial and GpuRenderer. Check Modrinth search, updates, profile import and Modpack export for indirect links. Compatibility, ConflictPopup, ConflictResolver, ModScanner and PresetMetadata also recognize it. Detection alone does not install it.
-* Root mobile/defaults.py selects Sodium by default. mobile/build.py fetches and hashes it and writes a download link into the mrpack. mobile/native/prepare.py downloads and **bundles** it in both apps. Android's profiles/android.patch includes a runtime check. Verify actual mobile pins independently.
+* Root mobile/defaults.py selects Sodium by default. mobile/build.py fetches and hashes it and writes a download link into the mrpack. mobile/native/prepare.py downloads and **bundles** it in both apps. Android's profiles/android.patch includes a runtime check. Both routes read the same catalog.
 * Developer inputs include root .github/render-research.txt, tools/local-game/run_local.py, functional-gate/configs-gate.json and bench-matrix lineups and archives. Keep VESPER_PRIVATE_SODIUM_BRIDGE unset and verify stage-engine.cjs exclusions with CheckEngineJar.java. Historical RELEASE-2.2-preview.md describes the former recommendation.
-* If declined, remove the managed download, mobile selections and recommendations, regenerate metadata and rebuild all payloads. Revisit every direct dependency (voxy, iris, better-block-entities, sodium-extra, nvidium, sspb, cull-fewer-leaves), their dependents and Sodium Relief. Check imports, overrides, research downloads and old cached libraries for reintroduction. Preserve user files and conflict detection. Test clean and upgraded OpenGL profiles without Sodium and check the resulting archives and indexes.
+* If the decision is reversed, remove the managed download, mobile selections and recommendations, regenerate metadata and rebuild all payloads. Revisit every direct dependency (voxy, iris, better-block-entities, sodium-extra, nvidium, sspb, cull-fewer-leaves), their dependents and Sodium Relief. Check imports, overrides, research downloads and old cached libraries for reintroduction. Preserve user files and conflict detection. Test clean and upgraded OpenGL profiles without Sodium and check the resulting archives and indexes.
 
 ## Packaged software and runtime inputs
 
@@ -136,7 +142,7 @@ One row per resources/catalog.tsv entry. Filename supplies the version where enc
 
 ## Mobile mods
 
-Native apps bundle defaults in mods and optional jars in vesper-library. The mrpack links defaults only. Native desktop_content.py extracts the v1.9 catalog and mobile/build.py reads source/1.9/resources/catalog.tsv in its build environment. Reconcile both against staged manifests. For each selection below the exact mobile version, licence and notice are unknown pending that check, except the owner-supplied Sodium licence above.
+Native apps bundle defaults in mods and optional jars in vesper-library. The mrpack links defaults only. Native desktop_content.py copies source/1.9/resources/catalog.tsv and mobile/build.py reads the same file, so the pinned files are those in the table above. Apart from Sodium, the apps add no notice for any mod below. Whether each jar carries its own licence file has not been checked, and the licences remain unknown.
 
 * Defaults (26) include fabric-api, lithium, ferrite-core, krypton, fast-ip-ping, modmenu, appleskin, dynamic-fps, entityculling, 9s6osm5g, fzzy_config, zconfig, fabric-language-kotlin, sodium, sodium-relief, moreculling, immediatelyfast, better-block-entities, threadtweak, c2me-fabric, modernfix, rrls, ohNO6lps, fadeless, particle_core, zfastnoise.
 * Optional (8) include iris, gnetum, scalablelux, smart-particles, quick-pack, block-entity-rd, sound-culling, lazy-language-loader.

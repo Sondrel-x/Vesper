@@ -107,7 +107,9 @@ def stage(platform, root):
                 raise ValueError("Missing desktop wardrobe content: " + asset)
     subprocess.run(["git", "-C", root, "apply", HERE / (platform + ".patch")], check=True)
     manager = MOBILE / "profiles"
-    shutil.copyfile(manager / "content.html", dest / "vesper-content.html")
+    # Fails when Sodium is bundled and its licence text is unavailable.
+    import licences
+    licences.stage(payload, manager / "content.html", dest / "vesper-content.html")
     subprocess.run(["git", "-C", root, "apply", manager / (platform + ".patch")], check=True)
     if platform == "ios":
         from launcher_design import apply_ios_design

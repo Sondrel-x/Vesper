@@ -4,6 +4,10 @@ One shared game profile is staged into two native packages. The Android build us
 
 The GitHub Actions workflow builds preview packages on Linux and macOS. The device selector in mobile/download/index.html reads a mobile-preview GitHub release and offers the matching Vesper-Mobile.apk or Vesper-Mobile.ipa once published. Only publish a package after on-device testing. Android debug builds use the upstream development signing configuration.
 
+## Sodium licence notice
+
+Both apps bundle the unmodified Sodium jar pinned in source/1.9/resources/catalog.tsv. prepare.py writes its authors, licence, links and full licence text to vesper/vesper-licences and into the Open-source licences section at the bottom of the profile content screen. licences.py uses `mobile/licences/sodium-fabric-0.8.12+mc1.21.11.txt` (the jar's name with .txt) if present, otherwise the licence files inside the jar. If neither holds the PolyForm Shield 1.0.0 text, prepare.py stops. In that case, save an exact copy from Sodium's official source, including any "Required Notice:" lines, under that name. package_content.py repeats the check on the staged files and compares them with the finished app. Test with `python3 mobile/native/test_licences.py`.
+
 ## Microsoft registration
 
 Both platforms use the public Sonder Launcher application ID 588de1f6-0b32-43b0-a17e-69aac35fb4a4, consumer accounts, authorization code with PKCE, and the desktop Xbox and Minecraft scopes. The registration must accept the public-client redirects http://localhost/ for Android and dev.sondrel.vesper://auth for iOS. Never embed a client secret. The repository does not manage the Entra registration.

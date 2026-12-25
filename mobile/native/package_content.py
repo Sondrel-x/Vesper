@@ -45,6 +45,9 @@ def check_mods(root):
     if required: raise ValueError("Missing default performance mods: "+str(required))
     assert (root / "mods/sonder-hud.jar").read_bytes()==Path("mobile/desktop-content/sonder-hud.jar").read_bytes()
     print("Mobile defaults and optional choices and shared HUD verified in",root)
+    import licences
+    licences.check(root, licences.MOBILE / "profiles/content.html", root.parent / "vesper-content.html")
+    print("Sodium licence notice verified in", root)
     check_menu(root / "mods" / "vesper-mobile-menu.jar")
     provided = {"minecraft", "java", "fabricloader"}
     dependencies = {}
@@ -119,7 +122,8 @@ def verify(platform):
                 raise ValueError("Packaged content mismatch: " + str(path))
         # The profile manager lives beside the shared game payload in each native app.
         html_path = prefix.removesuffix("vesper/") + "vesper-content.html"
-        expected_html = Path(__file__).resolve().parents[1] / "profiles" / "content.html"
+        # check_mods has already matched the staged page to the shared source plus notices.
+        expected_html = root.parent / "vesper-content.html"
         if archive.read(html_path) != expected_html.read_bytes():
             raise ValueError("Packaged profile manager does not match shared source")
         print("Checked all staged Vesper assets and profile manager in", package)
