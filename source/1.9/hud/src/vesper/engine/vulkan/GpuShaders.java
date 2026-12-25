@@ -1,188 +1,521 @@
 package vesper.engine.vulkan;
 
-import static vesper.engine.vulkan.Spirv.*;
+import static vesper.engine.vulkan.ShaderCode.T.*;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Function;
+import vesper.engine.vulkan.ShaderCode.Link;
+import vesper.engine.vulkan.ShaderCode.Uniforms;
+import vesper.engine.vulkan.ShaderCode.V;
 
 /**
- * Vesper's own SPIR-V for game shaders, by the name a RenderPipeline gives them. The first step knows the three plainest
- * ones, which differ only in having a texture; every other name is refused by GpuPipelines. Written from the
- * SPIR-V specification and what the game's pipelines ask for (their uniform blocks, sampler and attribute names).
+ * Vesper's own versions of the game's shaders, as SPIR-V, found by the names and defines a RenderPipeline gives them. What is
+ * not here is refused by GpuPipelines. The game's shader files are neither contained in nor read by this: these are
+ * written to give the same picture from the same uniform blocks, textures and attributes, and GpuDeviceProbe compares them.
  *
- * Only two things differ from OpenGL. Clip-space depth runs from 0 to w instead of -w to w, so the vertex shader ends with
- * z = (z + w) / 2. And y needs nothing: row 0 of an image is y = -1 in both, so everything drawn into a texture, copied from
- * it or sampled again has the same rows as in OpenGL. Only showing a picture in a window has to turn it over.
+ * Most of the game's shaders are one shader with parts left out: Surface. The others follow it.
+ *
+ * Two things differ from OpenGL. Clip-space depth runs from 0 to w instead of -w to w (ShaderCode.position). And y needs
+ * nothing: row 0 of an image is y = -1 in both, so everything drawn into a texture, copied from it or sampled again has the same
+ * rows as in OpenGL. Only showing a picture in a window has to turn it over.
  */
 final class GpuShaders{
     private GpuShaders(){}
 
-    /** A uniform block: its binding, how many bytes the shaders read, and which stages do. */
+    /** A uniform block: its binding, how many bytes it has, and which stages read it. */
     record Block(String name,int binding,int bytes,int stages){}
-    record Texture(String name,int binding){}
+    /** FLAT = an ordinary texture, CUBE = a cube map, LIST = a texel buffer of bytes. */
+    enum Shape{FLAT,CUBE,LIST}
+    record Texture(String name,int binding,Shape shape,int stages){}
     /** The place of a vertex attribute and what it must be in the vertex format. */
     record Attribute(String name,int location,Kind kind){}
-    enum Kind{FLOAT3,FLOAT2,COLOR}
-    record Program(String name,int[] vertex,int[] fragment,List<Block> blocks,List<Texture> textures,List<Attribute> attributes){}
+    enum Kind{
+        FLOAT3(VEC3),FLOAT2(VEC2),FLOAT1(FLOAT),COLOR(VEC4),
+        /** Two whole numbers of 16 bits. */
+        SHORT2(INT2),
+        /** Three signed bytes for -1 to 1. */
+        NORMAL(VEC3);
+        final ShaderCode.T type;
+        Kind(ShaderCode.T type){this.type=type;}
+    }
+    /** flat = a value handed on is that of a triangle's last vertex, which Vulkan has to be told. points = it sets the size of points. */
+    record Program(String name,int[] vertex,int[] fragment,List<Block> blocks,List<Texture> textures,List<Attribute> attributes,boolean flat,boolean points){}
 
-    private static final int BOTH=TerrainStructs.SHADER_STAGE_VERTEX|TerrainStructs.SHADER_STAGE_FRAGMENT;
-    static final Block TRANSFORMS=new Block("DynamicTransforms",0,80,BOTH), PROJECTION=new Block("Projection",1,64,TerrainStructs.SHADER_STAGE_VERTEX);
-    static final Texture TEXTURE=new Texture("Sampler0",2);
-
-    private static final Map<String,Program> PROGRAMS=Map.of(
-            "minecraft:core/position_tex_color",program("minecraft:core/position_tex_color",true),
-            "minecraft:core/position_color",program("minecraft:core/position_color",false),
-            "minecraft:core/gui",program("minecraft:core/gui",false));
-
-    static java.util.Collection<Program> all(){return PROGRAMS.values();}
-    /** Null when there is no Vulkan version of this pair of shaders. */
-    static Program find(String vertex,String fragment){return vertex.equals(fragment)?PROGRAMS.get(vertex):null;}
-
-    private static Program program(String name,boolean textured){
-        Attribute position=new Attribute("Position",0,Kind.FLOAT3), color=new Attribute("Color",1,Kind.COLOR), uv=new Attribute("UV0",2,Kind.FLOAT2);
-        return new Program(name,vertex(textured),fragment(textured),List.of(TRANSFORMS,PROJECTION),textured?List.of(TEXTURE):List.of(),
-                textured?List.of(position,color,uv):List.of(position,color));
+    /** The defines of a pipeline: names with a value and names without. */
+    record Defines(Map<String,String> values,Set<String> flags){
+        static final Defines NONE=new Defines(Map.of(),Set.of());
+        boolean has(String flag){return flags.contains(flag);}
+        /** NaN if it is not defined. */
+        float number(String name){
+            String v=values.get(name);
+            return v==null?Float.NaN:Float.parseFloat(v);
+        }
     }
 
-    /** A uniform block of a matrix and, if asked, a vector behind it. */
-    private static void block(Builder b,int struct,int variable,int binding,boolean vector){
-        Builder.op(b.decorations,OP_DECORATE,struct,DEC_BLOCK);
-        Builder.op(b.decorations,OP_MEMBER_DECORATE,struct,0,DEC_COL_MAJOR);
-        Builder.op(b.decorations,OP_MEMBER_DECORATE,struct,0,DEC_OFFSET,0);
-        Builder.op(b.decorations,OP_MEMBER_DECORATE,struct,0,DEC_MATRIX_STRIDE,16);
-        if(vector)Builder.op(b.decorations,OP_MEMBER_DECORATE,struct,1,DEC_OFFSET,64);
-        Builder.op(b.decorations,OP_DECORATE,variable,DEC_DESCRIPTOR_SET,0);
-        Builder.op(b.decorations,OP_DECORATE,variable,DEC_BINDING,binding);
+    // ---------------------------------------------------------------- uniform blocks of the game
+
+    static final Uniforms TRANSFORMS=Uniforms.of("DynamicTransforms","ModelViewMat",MAT4,"ColorModulator",VEC4,"ModelOffset",VEC3,"TextureMat",MAT4),
+            PROJECTION=Uniforms.of("Projection","ProjMat",MAT4),
+            GLOBALS=Uniforms.of("Globals","CameraBlockPos",INT3,"CameraOffset",VEC3,"ScreenSize",VEC2,"GlintAlpha",FLOAT,"GameTime",FLOAT,"MenuBlurRadius",INT,"UseRgss",INT),
+            SECTION=Uniforms.of("ChunkSection","ModelViewMat",MAT4,"ChunkVisibility",FLOAT,"TextureSize",INT2,"ChunkPosition",INT3),
+            FOG=Uniforms.of("Fog","FogColor",VEC4,"FogEnvironmentalStart",FLOAT,"FogEnvironmentalEnd",FLOAT,"FogRenderDistanceStart",FLOAT,"FogRenderDistanceEnd",FLOAT,
+                    "FogSkyEnd",FLOAT,"FogCloudsEnd",FLOAT),
+            LIGHTING=Uniforms.of("Lighting","Light0_Direction",VEC3,"Light1_Direction",VEC3),
+            SPRITE=Uniforms.of("SpriteAnimationInfo","ProjectionMatrix",MAT4,"SpriteMatrix",MAT4,"UPadding",FLOAT,"VPadding",FLOAT,"MipMapLevel",INT),
+            CLOUDS=Uniforms.of("CloudInfo","CloudColor",VEC4,"CloudOffset",VEC3,"CellSize",VEC3),
+            LIGHTMAP=Uniforms.of("LightmapInfo","AmbientLightFactor",FLOAT,"SkyFactor",FLOAT,"BlockFactor",FLOAT,"NightVisionFactor",FLOAT,"DarknessScale",FLOAT,
+                    "DarkenWorldFactor",FLOAT,"BrightnessFactor",FLOAT,"SkyLightColor",VEC3,"AmbientColor",VEC3);
+
+    // ---------------------------------------------------------------- the list
+
+    private interface Stage{void write(ShaderCode c,Defines d);}
+    /** defines = every define it knows; a pipeline with another one is refused. */
+    private record Recipe(Set<String> defines,Stage vertex,Stage fragment){}
+
+    private static final Map<String,Recipe> RECIPES=new HashMap<>();
+    private static final Map<String,Program> PROGRAMS=new HashMap<>();
+    private static final String CUTOFF="ALPHA_CUTOUT";
+
+    private static void add(String vertex,String fragment,Set<String> defines,Stage v,Stage f){
+        RECIPES.put("minecraft:core/"+vertex+" minecraft:core/"+fragment,new Recipe(defines,v,f));
+    }
+    private static void add(String name,Set<String> defines,Function<Defines,Surface> s){add(name,name,defines,(c,d)->s.apply(d).vertex(c),(c,d)->s.apply(d).fragment(c));}
+    private static void add(String name,Surface s){add(name,Set.of(),d->s);}
+    private static void add(String name,Stage v,Stage f){add(name,name,Set.of(),v,f);}
+
+    static{
+        // Terrain, blocks and entities.
+        add("terrain","terrain",Set.of(CUTOFF),(c,d)->terrain(c),(c,d)->terrain(c,d.number(CUTOFF)));
+        add("block",Set.of(CUTOFF),d->new Surface().color().light(Light.SMOOTH).texture().offset().cut(Cut.ALL,d.number(CUTOFF)).fog(Fog.BLEND));
+        add("rendertype_translucent_moving_block",new Surface().color().light(Light.LEVEL).texture().fog(Fog.BLEND));
+        add("rendertype_crumbling",new Surface().color().texture().cut(Cut.TINTED,0.1f).fog(Fog.BLEND));
+        add("entity","entity",Set.of(CUTOFF,"PER_FACE_LIGHTING","NO_CARDINAL_LIGHTING","NO_OVERLAY","EMISSIVE","APPLY_TEXTURE_MATRIX"),GpuShaders::entityVertex,GpuShaders::entityFragment);
+        add("rendertype_entity_decal",GpuShaders::decalVertex,GpuShaders::decalFragment);
+        add("rendertype_entity_alpha",(c,d)->new Surface().color().texture().vertex(c),(c,d)->alphaMask(c));
+        add("rendertype_entity_shadow",new Surface().color().texture().clamped().fog(Fog.BLEND));
+        add("rendertype_item_entity_translucent_cull",new Surface().color().lamps().light(Light.LEVEL).texture().cut(Cut.ALL,0.1f).fog(Fog.BLEND));
+        add("rendertype_leash",new Surface().color().flat().light(Light.LEVEL).fog(Fog.BLEND));
+        add("rendertype_outline",(c,d)->new Surface().color().texture().vertex(c),(c,d)->outline(c));
+        add("glint",(c,d)->new Surface().texture().moved().fog(Fog.BLEND).vertex(c),(c,d)->glint(c));
+        // Text and GUI.
+        Surface text=new Surface().color().light(Light.LEVEL).texture().cut(Cut.ALL,0.1f).fog(Fog.BLEND);
+        add("rendertype_text",text);
+        add("rendertype_text_intensity",text.intensity());
+        add("rendertype_text_background",new Surface().color().light(Light.LEVEL).cut(Cut.ALL,0.1f).fog(Fog.BLEND));
+        add("rendertype_text_see_through",new Surface().color().texture().cut(Cut.TINTED,0.1f));
+        add("rendertype_text_intensity_see_through",new Surface().color().texture().intensity().cut(Cut.TINTED,0.1f));
+        add("rendertype_text_background_see_through",new Surface().color().cut(Cut.TINTED,0.1f));
+        Surface colored=new Surface().color().cut(Cut.TINTED,0);
+        add("gui",colored);
+        add("position_color",colored);
+        add("position_tex_color",new Surface().color().texture().cut(Cut.TINTED,0));
+        add("position_tex",new Surface().texture().cut(Cut.TINTED,0));
+        add("panorama",(c,d)->{V p=c.in("Position",Kind.FLOAT3);c.position(clip(c,p));c.out("direction",p);},(c,d)->c.color(c.sample("Sampler0",c.from("direction"))));
+        // Particles, weather, sky, light.
+        add("particle",text);
+        add("position",new Surface().fog(Fog.BLEND));
+        add("sky",new Surface().fog(Fog.SKY));
+        add("stars",new Surface());
+        add("rendertype_water_mask",new Surface());
+        add("rendertype_lightning",new Surface().color().fog(Fog.FADE));
+        add("rendertype_beacon_beam",new Surface().color().texture().fog(Fog.DEPTH));
+        add("rendertype_world_border",new Surface().texture().moved().offset().cut(Cut.TINTED,0));
+        add("rendertype_end_portal","rendertype_end_portal",Set.of("PORTAL_LAYERS"),(c,d)->portal(c),GpuShaders::portal);
+        add("rendertype_clouds",(c,d)->cloudVertex(c),(c,d)->{
+            V color=c.from("color");
+            V left=c.sub(c.f(1),strength(c,c.get(c.from("distance"),0),c.f(0),c.uniform(FOG,"FogCloudsEnd")));
+            c.color(c.join(c.rgb(color),c.mul(c.alpha(color),left)));
+        });
+        // Lines and points.
+        add("rendertype_lines",(c,d)->line(c),(c,d)->new Surface().color().fog(Fog.BLEND).fragment(c));
+        add("debug_point","position_color",Set.of(),(c,d)->{colored.vertex(c);c.pointSize(c.in("LineWidth",Kind.FLOAT1));},(c,d)->colored.fragment(c));
+        // Whole textures: animated sprites, the light texture, showing one texture in another.
+        add("animate_sprite","animate_sprite_blit",Set.of(),(c,d)->sprite(c),(c,d)->c.color(frame(c,"Sprite")));
+        add("animate_sprite","animate_sprite_interpolate",Set.of(),(c,d)->sprite(c),(c,d)->c.color(c.mix(frame(c,"CurrentSprite"),frame(c,"NextSprite"),c.from("progress"))));
+        add("screenquad","blit_screen",Set.of(),(c,d)->wholeTarget(c),(c,d)->c.color(c.sample("InSampler",c.from("place"))));
+        add("screenquad","lightmap",Set.of(),(c,d)->wholeTarget(c),(c,d)->lightTexture(c));
     }
 
-    /** position = projection * model view * (Position, 1), with Vulkan's depth range; colour and texture position handed on. */
-    static int[] vertex(boolean textured){
-        Builder b=new Builder();
-        head(b,0);
-        int tVoid=b.id(), tFn=b.id(), tFloat=b.id(), tVec2=b.id(), tVec3=b.id(), tVec4=b.id(), tMat4=b.id(), tInt=b.id(), cI0=b.id(),
-                cOne=b.id(), cHalf=b.id(), tTransforms=b.id(), pTransforms=b.id(), transforms=b.id(), tProjection=b.id(), pProjection=b.id(),
-                projection=b.id(), pMat=b.id(), pInVec3=b.id(), pInVec4=b.id(), inPos=b.id(), inColor=b.id(), pOutVec4=b.id(), outPos=b.id(),
-                outColor=b.id(), pInVec2=b.id(), pOutVec2=b.id(), inUv=b.id(), outUv=b.id(), main=b.id();
-        int[] io=textured?new int[]{inPos,inColor,inUv,outPos,outColor,outUv}:new int[]{inPos,inColor,outPos,outColor};
-        Builder.op(b.entries,OP_ENTRY_POINT,cat(new int[]{MODEL_VERTEX,main},string("main"),io));
-        block(b,tTransforms,transforms,TRANSFORMS.binding(),true);
-        block(b,tProjection,projection,PROJECTION.binding(),false);
-        Builder.op(b.decorations,OP_DECORATE,outPos,DEC_BUILTIN,BUILTIN_POSITION);
-        Builder.op(b.decorations,OP_DECORATE,inPos,DEC_LOCATION,0);
-        Builder.op(b.decorations,OP_DECORATE,inColor,DEC_LOCATION,1);
-        Builder.op(b.decorations,OP_DECORATE,outColor,DEC_LOCATION,0);
-        if(textured){
-            Builder.op(b.decorations,OP_DECORATE,inUv,DEC_LOCATION,2);
-            Builder.op(b.decorations,OP_DECORATE,outUv,DEC_LOCATION,1);
-        }
-        List<Integer> g=b.globals;
-        types(g,tVoid,tFn,tFloat,tVec2,tVec3,tVec4,tMat4,tInt);
-        Builder.op(g,OP_CONSTANT,tInt,cI0,0);
-        Builder.op(g,OP_CONSTANT,tFloat,cOne,f(1f));
-        Builder.op(g,OP_CONSTANT,tFloat,cHalf,f(0.5f));
-        Builder.op(g,OP_TYPE_STRUCT,tTransforms,tMat4,tVec4);
-        Builder.op(g,OP_TYPE_POINTER,pTransforms,SC_UNIFORM,tTransforms);
-        Builder.op(g,OP_VARIABLE,pTransforms,transforms,SC_UNIFORM);
-        Builder.op(g,OP_TYPE_STRUCT,tProjection,tMat4);
-        Builder.op(g,OP_TYPE_POINTER,pProjection,SC_UNIFORM,tProjection);
-        Builder.op(g,OP_VARIABLE,pProjection,projection,SC_UNIFORM);
-        Builder.op(g,OP_TYPE_POINTER,pMat,SC_UNIFORM,tMat4);
-        Builder.op(g,OP_TYPE_POINTER,pInVec3,SC_INPUT,tVec3);
-        Builder.op(g,OP_TYPE_POINTER,pInVec4,SC_INPUT,tVec4);
-        Builder.op(g,OP_TYPE_POINTER,pOutVec4,SC_OUTPUT,tVec4);
-        Builder.op(g,OP_VARIABLE,pInVec3,inPos,SC_INPUT);
-        Builder.op(g,OP_VARIABLE,pInVec4,inColor,SC_INPUT);
-        Builder.op(g,OP_VARIABLE,pOutVec4,outPos,SC_OUTPUT);
-        Builder.op(g,OP_VARIABLE,pOutVec4,outColor,SC_OUTPUT);
-        if(textured){
-            Builder.op(g,OP_TYPE_POINTER,pInVec2,SC_INPUT,tVec2);
-            Builder.op(g,OP_TYPE_POINTER,pOutVec2,SC_OUTPUT,tVec2);
-            Builder.op(g,OP_VARIABLE,pInVec2,inUv,SC_INPUT);
-            Builder.op(g,OP_VARIABLE,pOutVec2,outUv,SC_OUTPUT);
-        }
-        Builder.op(b.code,OP_FUNCTION,tVoid,main,0,tFn);
-        Builder.op(b.code,OP_LABEL,b.id());
-        int proj=b.val(OP_LOAD,tMat4,b.val(OP_ACCESS_CHAIN,pMat,projection,cI0));
-        int view=b.val(OP_LOAD,tMat4,b.val(OP_ACCESS_CHAIN,pMat,transforms,cI0));
-        int both=b.val(OP_MATRIX_TIMES_MATRIX,tMat4,proj,view);
-        int at=b.val(OP_COMPOSITE_CONSTRUCT,tVec4,b.val(OP_LOAD,tVec3,inPos),cOne);
-        int clip=b.val(OP_MATRIX_TIMES_VECTOR,tVec4,both,at);
-        int x=b.val(OP_COMPOSITE_EXTRACT,tFloat,clip,0), y=b.val(OP_COMPOSITE_EXTRACT,tFloat,clip,1), z=b.val(OP_COMPOSITE_EXTRACT,tFloat,clip,2),
-                w=b.val(OP_COMPOSITE_EXTRACT,tFloat,clip,3);
-        int depth=b.val(OP_FMUL,tFloat,b.val(OP_FADD,tFloat,z,w),cHalf);
-        Builder.op(b.code,OP_STORE,outPos,b.val(OP_COMPOSITE_CONSTRUCT,tVec4,x,y,depth,w));
-        Builder.op(b.code,OP_STORE,outColor,b.val(OP_LOAD,tVec4,inColor));
-        if(textured)Builder.op(b.code,OP_STORE,outUv,b.val(OP_LOAD,tVec2,inUv));
-        Builder.op(b.code,OP_RETURN);
-        Builder.op(b.code,OP_FUNCTION_END);
-        return b.words();
+    /** The names of every pair of shaders there is, "vertex fragment". */
+    static Set<String> names(){return new TreeSet<>(RECIPES.keySet());}
+    /** The defines a pair can be made with. */
+    static Set<String> defines(String pair){return RECIPES.get(pair).defines();}
+
+    /** Why there is no Vulkan version of these shaders; null = there is one. */
+    static String problem(String vertex,String fragment,Defines d){
+        Recipe r=RECIPES.get(vertex+" "+fragment);
+        if(r==null)return "no Vulkan version of the shaders "+vertex+" and "+fragment;
+        Set<String> unknown=new TreeSet<>(d.values().keySet());
+        unknown.addAll(d.flags());
+        unknown.removeAll(r.defines());
+        if(!unknown.isEmpty())return "the Vulkan version of "+fragment+" does not know "+unknown;
+        for(var v:d.values().entrySet())try{
+            if(!Float.isFinite(Float.parseFloat(v.getValue())))throw new NumberFormatException();
+        }catch(NumberFormatException e){return v.getKey()+" is not a number: "+v.getValue();}
+        return null;
+    }
+    /** Null when there is no Vulkan version; the same object every time for the same names and defines. */
+    static synchronized Program find(String vertex,String fragment,Defines d){
+        if(problem(vertex,fragment,d)!=null)return null;
+        String pair=vertex+" "+fragment, key=pair+" "+new java.util.TreeMap<>(d.values())+new TreeSet<>(d.flags());
+        Program p=PROGRAMS.get(key);
+        if(p==null)PROGRAMS.put(key,p=make(key,RECIPES.get(pair),d));
+        return p;
+    }
+    private static Program make(String name,Recipe r,Defines d){
+        Link link=new Link();
+        ShaderCode v=new ShaderCode(link,false), f=new ShaderCode(link,true);
+        r.vertex().write(v,d);
+        r.fragment().write(f,d);
+        return new Program(name,v.words(),f.words(),List.copyOf(link.blocks.values()),List.copyOf(link.textures.values()),List.copyOf(link.attributes.values()),link.flat,link.points);
     }
 
-    /** Vertex colour, times the texture if there is one; nothing where that has no alpha; times the colour modulator. */
-    static int[] fragment(boolean textured){
-        Builder b=new Builder();
-        head(b,0);
-        int tVoid=b.id(), tFn=b.id(), tFloat=b.id(), tVec2=b.id(), tVec3=b.id(), tVec4=b.id(), tMat4=b.id(), tInt=b.id(), cI1=b.id(),
-                cZero=b.id(), tBool=b.id(), tTransforms=b.id(), pTransforms=b.id(), transforms=b.id(), pVec4=b.id(), pInVec4=b.id(),
-                inColor=b.id(), pOutVec4=b.id(), outColor=b.id(), pInVec2=b.id(), inUv=b.id(), tImage=b.id(), tSampled=b.id(), pSampled=b.id(),
-                sampler=b.id(), main=b.id();
-        int[] io=textured?new int[]{inColor,inUv,outColor}:new int[]{inColor,outColor};
-        Builder.op(b.entries,OP_ENTRY_POINT,cat(new int[]{MODEL_FRAGMENT,main},string("main"),io));
-        Builder.op(b.modes,OP_EXECUTION_MODE,main,MODE_ORIGIN_UPPER_LEFT);
-        block(b,tTransforms,transforms,TRANSFORMS.binding(),true);
-        Builder.op(b.decorations,OP_DECORATE,inColor,DEC_LOCATION,0);
-        Builder.op(b.decorations,OP_DECORATE,outColor,DEC_LOCATION,0);
-        if(textured){
-            Builder.op(b.decorations,OP_DECORATE,inUv,DEC_LOCATION,1);
-            texture(b,sampler,TEXTURE.binding());
+    // ---------------------------------------------------------------- shared parts
+
+    /** Where a point is on screen, in OpenGL's clip space. */
+    private static V clip(ShaderCode c,V position){
+        return c.mul(c.uniform(PROJECTION,"ProjMat"),c.uniform(TRANSFORMS,"ModelViewMat"),c.join(position,c.f(1)));
+    }
+    /** The two distances fog goes by: straight, and the larger of horizontal and vertical. */
+    private static V distances(ShaderCode c,V position){
+        return c.join(c.length(position),c.max(c.length(c.get(position,0,2)),c.abs(c.get(position,1))));
+    }
+    /** 0 up to start (decided first), 1 from end on, linear between. */
+    private static V strength(ShaderCode c,V distance,V start,V end){
+        V part=c.div(c.sub(distance,start),c.sub(end,start));
+        return c.choose(c.atMost(distance,start),c.f(0),c.choose(c.atLeast(distance,end),c.f(1),part));
+    }
+    /** The stronger of the two fogs of the world. */
+    private static V strength(ShaderCode c,V distances){
+        return c.max(strength(c,c.get(distances,0),c.uniform(FOG,"FogEnvironmentalStart"),c.uniform(FOG,"FogEnvironmentalEnd")),
+                strength(c,c.get(distances,1),c.uniform(FOG,"FogRenderDistanceStart"),c.uniform(FOG,"FogRenderDistanceEnd")));
+    }
+    /** Colours turn to the fog's; its alpha is how much at most. Alpha stays. */
+    private static V fogged(ShaderCode c,V color,V strength){
+        V fog=c.uniform(FOG,"FogColor");
+        return c.join(c.mix(c.rgb(color),c.rgb(fog),c.mul(strength,c.alpha(fog))),c.alpha(color));
+    }
+    private static V fogged(ShaderCode c,V color){return fogged(c,color,strength(c,c.from("distance")));}
+    /** Light coordinates count 16 for one of the light texture's 16 levels. */
+    private static V levelLight(ShaderCode c){return c.texel("Sampler2",c.div(c.in("UV2",Kind.SHORT2),c.i(16)));}
+    private static V smoothLight(ShaderCode c){
+        V at=c.add(c.div(c.real(c.in("UV2",Kind.SHORT2)),c.f(256)),c.f(0.5/16));
+        return c.sample("Sampler2",c.clamp(at,0.5/16,15.5/16));
+    }
+    /** How directly each of the two lamps shines on a surface. */
+    private static V facing(ShaderCode c){
+        V normal=c.in("Normal",Kind.NORMAL);
+        return c.join(c.dot(c.uniform(LIGHTING,"Light0_Direction"),normal),c.dot(c.uniform(LIGHTING,"Light1_Direction"),normal));
+    }
+    /** Two fifths of the light come from everywhere, the rest from the lamps in front. */
+    private static V lit(ShaderCode c,V facing,V color){
+        V lamps=c.max(facing,c.f(0));
+        V all=c.min(c.f(1),c.add(c.mul(c.add(c.get(lamps,0),c.get(lamps,1)),c.f(0.6)),c.f(0.4)));
+        return c.join(c.mul(c.rgb(color),all),c.alpha(color));
+    }
+    private static V movedUv(ShaderCode c){return c.get(c.mul(c.uniform(TRANSFORMS,"TextureMat"),c.join(c.in("UV0",Kind.FLOAT2),c.f(0),c.f(1))),0,1);}
+    private static void below(ShaderCode c,V alpha,double limit){c.discard(c.less(alpha,c.f(limit)));}
+
+    // ---------------------------------------------------------------- the common shader
+
+    private enum Light{NONE,/** One level's texel. */LEVEL,/** Between levels. */SMOOTH}
+    /** What is compared with the limit: texture and vertex colour, or those and the modulator. A limit of 0 means exactly 0. */
+    private enum Cut{TINTED,ALL}
+    private enum Fog{NONE,BLEND,/** By the sky's own distance. */SKY,/** Everything gets fainter. */FADE,/** By the distance that depth tells. */DEPTH}
+
+    /**
+     * Position, [vertex colour, [lamps], [light texture]], [texture, [only its red]], [nothing where alpha is low], colour
+     * modulator, [fog]. Immutable: each call returns a changed copy.
+     */
+    private record Surface(boolean hasColor,boolean isFlat,boolean hasLamps,Light level,boolean hasTexture,boolean onlyRed,boolean isMoved,boolean isClamped,boolean hasOffset,
+                           Cut what,float limit,Fog kind){
+        Surface(){this(false,false,false,Light.NONE,false,false,false,false,false,Cut.TINTED,Float.NaN,Fog.NONE);}
+        Surface color(){return new Surface(true,isFlat,hasLamps,level,hasTexture,onlyRed,isMoved,isClamped,hasOffset,what,limit,kind);}
+        Surface flat(){return new Surface(hasColor,true,hasLamps,level,hasTexture,onlyRed,isMoved,isClamped,hasOffset,what,limit,kind);}
+        Surface lamps(){return new Surface(hasColor,isFlat,true,level,hasTexture,onlyRed,isMoved,isClamped,hasOffset,what,limit,kind);}
+        Surface light(Light l){return new Surface(hasColor,isFlat,hasLamps,l,hasTexture,onlyRed,isMoved,isClamped,hasOffset,what,limit,kind);}
+        Surface texture(){return new Surface(hasColor,isFlat,hasLamps,level,true,onlyRed,isMoved,isClamped,hasOffset,what,limit,kind);}
+        Surface intensity(){return new Surface(hasColor,isFlat,hasLamps,level,hasTexture,true,isMoved,isClamped,hasOffset,what,limit,kind);}
+        /** Texture positions go through the texture matrix. */
+        Surface moved(){return new Surface(hasColor,isFlat,hasLamps,level,hasTexture,onlyRed,true,isClamped,hasOffset,what,limit,kind);}
+        /** Texture positions end at the texture's edge. */
+        Surface clamped(){return new Surface(hasColor,isFlat,hasLamps,level,hasTexture,onlyRed,isMoved,true,hasOffset,what,limit,kind);}
+        /** Positions are moved by the model offset. */
+        Surface offset(){return new Surface(hasColor,isFlat,hasLamps,level,hasTexture,onlyRed,isMoved,isClamped,true,what,limit,kind);}
+        /** NaN: nothing is cut. */
+        Surface cut(Cut c,float below){return new Surface(hasColor,isFlat,hasLamps,level,hasTexture,onlyRed,isMoved,isClamped,hasOffset,c,below,kind);}
+        Surface fog(Fog f){return new Surface(hasColor,isFlat,hasLamps,level,hasTexture,onlyRed,isMoved,isClamped,hasOffset,what,limit,f);}
+
+        void vertex(ShaderCode c){
+            V at=c.in("Position",Kind.FLOAT3);
+            if(hasOffset)at=c.add(at,c.uniform(TRANSFORMS,"ModelOffset"));
+            c.position(clip(c,at));
+            if(hasColor){
+                V color=c.in("Color",Kind.COLOR);
+                if(hasLamps)color=lit(c,facing(c),color);
+                if(level!=Light.NONE)color=c.mul(color,level==Light.LEVEL?levelLight(c):smoothLight(c));
+                c.out("color",color,isFlat);
+            }
+            if(hasTexture)c.out("uv",isMoved?movedUv(c):c.in("UV0",Kind.FLOAT2));
+            if(kind==Fog.BLEND||kind==Fog.SKY||kind==Fog.FADE)c.out("distance",distances(c,at));
         }
-        List<Integer> g=b.globals;
-        types(g,tVoid,tFn,tFloat,tVec2,tVec3,tVec4,tMat4,tInt);
-        Builder.op(g,OP_CONSTANT,tInt,cI1,1);
-        Builder.op(g,OP_CONSTANT,tFloat,cZero,f(0f));
-        Builder.op(g,OP_TYPE_BOOL,tBool);
-        Builder.op(g,OP_TYPE_STRUCT,tTransforms,tMat4,tVec4);
-        Builder.op(g,OP_TYPE_POINTER,pTransforms,SC_UNIFORM,tTransforms);
-        Builder.op(g,OP_VARIABLE,pTransforms,transforms,SC_UNIFORM);
-        Builder.op(g,OP_TYPE_POINTER,pVec4,SC_UNIFORM,tVec4);
-        Builder.op(g,OP_TYPE_POINTER,pInVec4,SC_INPUT,tVec4);
-        Builder.op(g,OP_TYPE_POINTER,pOutVec4,SC_OUTPUT,tVec4);
-        Builder.op(g,OP_VARIABLE,pInVec4,inColor,SC_INPUT);
-        Builder.op(g,OP_VARIABLE,pOutVec4,outColor,SC_OUTPUT);
-        if(textured){
-            Builder.op(g,OP_TYPE_POINTER,pInVec2,SC_INPUT,tVec2);
-            Builder.op(g,OP_VARIABLE,pInVec2,inUv,SC_INPUT);
-            sampled2D(g,tFloat,tImage,tSampled,pSampled,sampler);
+        void fragment(ShaderCode c){
+            V color=null;
+            if(hasTexture){
+                V uv=c.from("uv");
+                color=c.sample("Sampler0",isClamped?c.clamp(uv,0,1):uv);
+                if(onlyRed)color=c.get(color,0,0,0,0);
+            }
+            if(hasColor)color=color==null?c.from("color"):c.mul(color,c.from("color"));
+            if(what==Cut.TINTED)cut(c,color);
+            V modulator=c.uniform(TRANSFORMS,"ColorModulator");
+            color=color==null?modulator:c.mul(color,modulator);
+            if(what==Cut.ALL)cut(c,color);
+            c.color(switch(kind){
+                case NONE->color;
+                case BLEND->fogged(c,color);
+                case FADE->c.mul(color,c.sub(c.f(1),strength(c,c.from("distance"))));
+                case SKY->{
+                    // Straight distance from 0 to the sky's end; from there on also the other one, which matters where that is larger.
+                    V d=c.from("distance"), end=c.uniform(FOG,"FogSkyEnd");
+                    yield fogged(c,color,c.max(strength(c,c.get(d,0),c.f(0),end),strength(c,c.get(d,1),end,end)));
+                }
+                case DEPTH->{
+                    // Turns the perspective's depth back into the distance from the camera's plane.
+                    V p=c.uniform(PROJECTION,"ProjMat"), z=c.sub(c.mul(c.get(c.fragCoord(),2),c.f(2)),c.f(1));
+                    V away=c.div(c.cell(p,3,2),c.add(z,c.cell(p,2,2)));
+                    yield fogged(c,color,strength(c,c.join(away,away)));
+                }
+            });
         }
-        Builder.op(b.code,OP_FUNCTION,tVoid,main,0,tFn);
-        Builder.op(b.code,OP_LABEL,b.id());
-        int color=b.val(OP_LOAD,tVec4,inColor);
-        if(textured){
-            int texel=b.val(OP_IMAGE_SAMPLE_IMPLICIT_LOD,tVec4,b.val(OP_LOAD,tSampled,sampler),b.val(OP_LOAD,tVec2,inUv));
-            color=b.val(OP_FMUL,tVec4,texel,color);
+        private void cut(ShaderCode c,V color){
+            if(Float.isNaN(limit))return;
+            if(limit==0)c.discard(c.equal(c.alpha(color),c.f(0)));
+            else below(c,c.alpha(color),limit);
         }
-        int invisible=b.val(OP_FORD_EQUAL,tBool,b.val(OP_COMPOSITE_EXTRACT,tFloat,color,3),cZero);
-        int kill=b.id(), merge=b.id();
-        Builder.op(b.code,OP_SELECTION_MERGE,merge,0);
-        Builder.op(b.code,OP_BRANCH_CONDITIONAL,invisible,kill,merge);
-        Builder.op(b.code,OP_LABEL,kill);
-        Builder.op(b.code,OP_KILL);
-        Builder.op(b.code,OP_LABEL,merge);
-        int modulator=b.val(OP_LOAD,tVec4,b.val(OP_ACCESS_CHAIN,pVec4,transforms,cI1));
-        Builder.op(b.code,OP_STORE,outColor,b.val(OP_FMUL,tVec4,color,modulator));
-        Builder.op(b.code,OP_RETURN);
-        Builder.op(b.code,OP_FUNCTION_END);
-        return b.words();
     }
 
-    private static void types(List<Integer> g,int tVoid,int tFn,int tFloat,int tVec2,int tVec3,int tVec4,int tMat4,int tInt){
-        Builder.op(g,OP_TYPE_VOID,tVoid);
-        Builder.op(g,OP_TYPE_FUNCTION,tFn,tVoid);
-        Builder.op(g,OP_TYPE_FLOAT,tFloat,32);
-        Builder.op(g,OP_TYPE_VECTOR,tVec2,tFloat,2);
-        Builder.op(g,OP_TYPE_VECTOR,tVec3,tFloat,3);
-        Builder.op(g,OP_TYPE_VECTOR,tVec4,tFloat,4);
-        Builder.op(g,OP_TYPE_MATRIX,tMat4,tVec4,4);
-        Builder.op(g,OP_TYPE_INT,tInt,32,1);
+    // ---------------------------------------------------------------- terrain
+
+    private static void terrain(ShaderCode c){
+        V blocks=c.sub(c.uniform(SECTION,"ChunkPosition"),c.uniform(GLOBALS,"CameraBlockPos"));
+        V at=c.add(c.add(c.in("Position",Kind.FLOAT3),c.real(blocks)),c.uniform(GLOBALS,"CameraOffset"));
+        c.position(c.mul(c.uniform(PROJECTION,"ProjMat"),c.uniform(SECTION,"ModelViewMat"),c.join(at,c.f(1))));
+        c.out("distance",distances(c,at));
+        c.out("color",c.mul(c.in("Color",Kind.COLOR),smoothLight(c)));
+        c.out("uv",c.in("UV0",Kind.FLOAT2));
     }
+    /** Smooth texel edges, or four samples a pixel, as Spirv.terrainFragment explains; fading in from the fog's colour; fog. */
+    private static void terrain(ShaderCode c,float cutoff){
+        V uv=c.from("uv"), unit=c.div(c.f(1),c.real(c.uniform(SECTION,"TextureSize"))), du=c.across(uv), dv=c.down(uv);
+        V perPixel=c.sqrt(c.add(c.mul(du,du),c.mul(dv,dv)));
+        V texels=c.div(uv,unit), middle=c.sub(c.round(texels),c.f(0.5));
+        V step=c.add(c.div(c.mul(c.sub(c.sub(texels,middle),c.f(0.5)),unit),perPixel),c.f(0.5));
+        V sharp=c.sample("Sampler0",c.mul(c.add(middle,c.clamp(step,0,1)),unit),du,dv);
+        V texel=c.branch(c.equal(c.uniform(GLOBALS,"UseRgss"),c.i(1)),()->{
+            V small=c.min(c.get(unit,0),c.get(unit,1));
+            V share=c.smoothstep(small,c.mul(small,c.f(2)),c.max(c.get(perPixel,0),c.get(perPixel,1)));
+            V level=c.max(c.f(0),c.log2(c.div(c.sqrt(c.mul(c.length(du),c.length(dv))),small))), low=c.floor(level), high=c.add(low,c.f(1));
+            V[] sums=new V[2];
+            for(double[] p:new double[][]{{0.125,0.375},{-0.125,-0.375},{0.375,-0.125},{-0.375,0.125}}){
+                V at=c.add(uv,c.mul(c.constant(p),unit));
+                for(int l=0;l<2;l++){
+                    V s=c.sample("Sampler0",at,l==0?low:high);
+                    sums[l]=sums[l]==null?s:c.add(sums[l],s);
+                }
+            }
+            V smooth=c.mix(c.mul(sums[0],c.f(0.25)),c.mul(sums[1],c.f(0.25)),c.sub(level,low));
+            return c.mix(sharp,smooth,share);
+        },()->sharp);
+        V color=c.mul(texel,c.from("color")), fog=c.uniform(FOG,"FogColor");
+        color=c.mix(c.join(c.rgb(fog),c.mul(c.alpha(fog),c.alpha(color))),color,c.uniform(SECTION,"ChunkVisibility"));
+        if(!Float.isNaN(cutoff))below(c,c.alpha(color),cutoff);
+        c.color(fogged(c,color));
+    }
+
+    // ---------------------------------------------------------------- entities
+
+    private static void entityVertex(ShaderCode c,Defines d){
+        V at=c.in("Position",Kind.FLOAT3), color=c.in("Color",Kind.COLOR);
+        c.position(clip(c,at));
+        c.out("distance",distances(c,at));
+        if(d.has("PER_FACE_LIGHTING")){
+            V facing=facing(c);
+            c.out("front",lit(c,facing,color));
+            c.out("back",lit(c,c.minus(facing),color));
+        }else c.out("color",d.has("NO_CARDINAL_LIGHTING")?color:lit(c,facing(c),color));
+        if(!d.has("EMISSIVE"))c.out("light",levelLight(c));
+        if(!d.has("NO_OVERLAY"))c.out("overlay",c.texel("Sampler1",c.in("UV1",Kind.SHORT2)));
+        c.out("uv",d.has("APPLY_TEXTURE_MATRIX")?movedUv(c):c.in("UV0",Kind.FLOAT2));
+    }
+    private static void entityFragment(ShaderCode c,Defines d){
+        V color=c.sample("Sampler0",c.from("uv"));
+        float cutoff=d.number(CUTOFF);
+        if(!Float.isNaN(cutoff))below(c,c.alpha(color),cutoff);
+        V tint=d.has("PER_FACE_LIGHTING")?c.choose(c.frontFacing(),c.from("front"),c.from("back")):c.from("color");
+        color=c.mul(color,tint,c.uniform(TRANSFORMS,"ColorModulator"));
+        if(!d.has("NO_OVERLAY"))color=overlaid(c,color);
+        if(!d.has("EMISSIVE"))color=c.mul(color,c.from("light"));
+        c.color(fogged(c,color));
+    }
+    /** Hurt entities turn red: the overlay's alpha is how much of the entity stays. */
+    private static V overlaid(ShaderCode c,V color){
+        V over=c.from("overlay");
+        return c.join(c.mix(c.rgb(over),c.rgb(color),c.alpha(over)),c.alpha(color));
+    }
+
+    private static void decalVertex(ShaderCode c,Defines d){
+        new Surface().color().lamps().light(Light.LEVEL).texture().fog(Fog.BLEND).vertex(c);
+        c.out("overlay",c.texel("Sampler1",c.in("UV1",Kind.SHORT2)));
+    }
+    private static void decalFragment(ShaderCode c,Defines d){
+        V color=c.sample("Sampler0",c.from("uv"));
+        below(c,c.alpha(color),0.1);
+        c.color(fogged(c,c.mul(overlaid(c,color),c.from("color"),c.uniform(TRANSFORMS,"ColorModulator"))));
+    }
+    /** The dying dragon: the texture where its alpha reaches the vertex colour's. */
+    private static void alphaMask(ShaderCode c){
+        V color=c.sample("Sampler0",c.from("uv"));
+        c.discard(c.less(c.alpha(color),c.alpha(c.from("color"))));
+        c.color(color);
+    }
+    /** One colour wherever the texture is not empty. */
+    private static void outline(ShaderCode c){
+        c.discard(c.equal(c.alpha(c.sample("Sampler0",c.from("uv"))),c.f(0)));
+        V modulator=c.uniform(TRANSFORMS,"ColorModulator");
+        c.color(c.join(c.mul(c.rgb(modulator),c.rgb(c.from("color"))),c.alpha(modulator)));
+    }
+    private static void glint(ShaderCode c){
+        V color=c.mul(c.sample("Sampler0",c.from("uv")),c.uniform(TRANSFORMS,"ColorModulator"));
+        below(c,c.alpha(color),0.1);
+        V visible=c.mul(c.sub(c.f(1),strength(c,c.from("distance"))),c.uniform(GLOBALS,"GlintAlpha"));
+        c.color(c.join(c.mul(c.rgb(color),visible),c.alpha(color)));
+    }
+
+    // ---------------------------------------------------------------- the sky and the End
+
+    /**
+     * No vertices: three bytes of the list describe a face, the vertex number says which face and corner. Byte 1 and 2 are
+     * half the cell's place; byte 3 holds the side (bits 0-2), whether it is seen from inside (4), whether it is as
+     * bright as the top (5) and the odd halves of the place (6: along z, 7: along x).
+     */
+    private static void cloudVertex(ShaderCode c){
+        V id=c.vertexIndex(), corner=c.rest(id,c.i(4)), entry=c.mul(c.div(id,c.i(4)),c.i(3));
+        V x=c.number("CloudFaces",entry), z=c.number("CloudFaces",c.add(entry,c.i(1))), flags=c.number("CloudFaces",c.add(entry,c.i(2)));
+        V side=c.and(flags,c.i(7)), inside=c.equal(c.and(flags,c.i(16)),c.i(16)), bright=c.equal(c.and(flags,c.i(32)),c.i(32));
+        x=c.or(c.left(x,c.i(1)),c.and(c.right(flags,c.i(7)),c.i(1)));
+        z=c.or(c.left(z,c.i(1)),c.and(c.right(flags,c.i(6)),c.i(1)));
+        // Four corners a side, three bits each, the first lowest: 1 = east, 2 = top, 4 = south.
+        V corners=c.pick(side,c.i(01<<0|05<<3|04<<6|00<<9),c.i(02<<0|06<<3|07<<6|03<<9),c.i(00<<0|02<<3|03<<6|01<<9),
+                c.i(05<<0|07<<3|06<<6|04<<9),c.i(04<<0|06<<3|02<<6|00<<9),c.i(01<<0|03<<3|07<<6|05<<9),c.i(0),c.i(0));
+        V bits=c.right(corners,c.mul(c.choose(inside,c.sub(c.i(3),corner),corner),c.i(3)));
+        V unit=c.join(c.and(bits,c.i(1)),c.and(c.right(bits,c.i(1)),c.i(1)),c.and(c.right(bits,c.i(2)),c.i(1)));
+        V size=c.uniform(CLOUDS,"CellSize"), cell=c.real(c.join(x,c.i(0),z));
+        V at=c.add(c.add(c.mul(c.real(unit),size),c.mul(cell,size)),c.uniform(CLOUDS,"CloudOffset"));
+        c.position(clip(c,at));
+        c.out("distance",distances(c,at));
+        V shade=c.choose(bright,c.f(1),c.pick(side,c.f(0.7),c.f(1),c.f(0.8),c.f(0.8),c.f(0.9),c.f(0.9),c.f(0),c.f(0)));
+        c.out("color",c.mul(c.join(shade,shade,shade,c.f(1)),c.uniform(CLOUDS,"CloudColor")));
+    }
+
+    private static void portal(ShaderCode c){
+        V at=c.in("Position",Kind.FLOAT3), clip=clip(c,at), half=c.mul(c.get(clip,3),c.f(0.5));
+        c.position(clip);
+        // The place on screen from 0 to 1, still times w.
+        c.out("screen",c.join(c.add(c.mul(c.get(clip,0),c.f(0.5)),half),c.add(c.mul(c.get(clip,1),c.f(0.5)),half),c.get(clip,3)));
+        c.out("distance",distances(c,at));
+    }
+    /** Colours of the layers, as the game has them; the back uses the first one too. */
+    private static final double[][] LAYERS={
+            {0.022087,0.098399,0.110818},{0.011892,0.095924,0.089485},{0.027636,0.101689,0.100326},{0.046564,0.109883,0.114838},
+            {0.064901,0.117696,0.097189},{0.063761,0.086895,0.123646},{0.084817,0.111994,0.166380},{0.097489,0.154120,0.091064},
+            {0.106152,0.131144,0.195191},{0.097721,0.110188,0.187229},{0.133516,0.138278,0.148582},{0.070006,0.243332,0.235792},
+            {0.196766,0.142899,0.214696},{0.047281,0.315338,0.321970},{0.204675,0.390010,0.302066},{0.080955,0.314821,0.661491}};
+    /** The screen seen through layers of stars, each turned by its own angle, larger towards the front, and moving. */
+    private static void portal(ShaderCode c,Defines d){
+        V screen=c.from("screen"), x=c.get(screen,0), y=c.get(screen,1), w=c.get(screen,2), time=c.mul(c.uniform(GLOBALS,"GameTime"),c.f(1.5));
+        V color=c.mul(c.rgb(c.sample("Sampler0",c.join(c.div(x,w),c.div(y,w)))),c.constant(LAYERS[0]));
+        int layers=(int)d.number("PORTAL_LAYERS");
+        if(layers<0||layers>LAYERS.length)throw new GpuContext.Refused(layers+" portal layers");
+        for(int i=0;i<layers;i++){
+            float n=i+1, angle=(n*n*4321+n*9)*2*(float)(Math.PI/180);
+            V scale=c.f((4.5f-n/4)*2), cos=c.mul(c.cos(c.f(angle)),scale), sin=c.mul(c.sin(c.f(angle)),scale);
+            V u=c.add(c.sub(c.mul(x,cos),c.mul(y,sin)),c.mul(w,c.f(17/n)));
+            V v=c.add(c.add(c.mul(x,sin),c.mul(y,cos)),c.mul(w,c.mul(c.f(2+n/1.5f),time)));
+            V at=c.join(c.div(c.add(c.mul(u,c.f(0.5)),c.mul(w,c.f(0.25))),w),c.div(c.add(c.mul(v,c.f(0.5)),c.mul(w,c.f(0.25))),w));
+            color=c.add(color,c.mul(c.rgb(c.sample("Sampler1",at)),c.constant(LAYERS[i])));
+        }
+        c.color(fogged(c,c.join(color,c.f(1))));
+    }
+
+    // ---------------------------------------------------------------- lines, whole textures
+
+    /** A line is a strip two vertices wide; the normal is its direction, and odd vertices go to the other side. */
+    private static void line(ShaderCode c){
+        V at=c.in("Position",Kind.FLOAT3), screen=c.uniform(GLOBALS,"ScreenSize");
+        // Drawn a little nearer to the camera than what they lie on.
+        double near=1-1/256.0;
+        V all=c.mul(c.uniform(PROJECTION,"ProjMat"),c.constant(near,0,0,0, 0,near,0,0, 0,0,near,0, 0,0,0,1),c.uniform(TRANSFORMS,"ModelViewMat"));
+        V start=c.mul(all,c.join(at,c.f(1))), end=c.mul(all,c.join(c.add(at,c.in("Normal",Kind.NORMAL)),c.f(1)));
+        V w=c.get(start,3), from=c.div(c.rgb(start),w), to=c.div(c.rgb(end),c.get(end,3));
+        V along=c.normalize(c.mul(c.sub(c.get(to,0,1),c.get(from,0,1)),screen));
+        V aside=c.div(c.mul(c.join(c.minus(c.get(along,1)),c.get(along,0)),c.in("LineWidth",Kind.FLOAT1)),screen);
+        aside=c.choose(c.less(c.get(aside,0),c.f(0)),c.minus(aside),aside);
+        aside=c.choose(c.equal(c.rest(c.vertexIndex(),c.i(2)),c.i(0)),aside,c.minus(aside));
+        c.position(c.join(c.mul(c.add(from,c.join(aside,c.f(0))),w),w));
+        c.out("distance",distances(c,at));
+        c.out("color",c.in("Color",Kind.COLOR));
+    }
+
+    /** One triangle over the whole target. */
+    private static void wholeTarget(ShaderCode c){
+        V id=c.vertexIndex(), at=c.real(c.join(c.and(c.left(id,c.i(1)),c.i(2)),c.and(id,c.i(2))));
+        c.position(c.join(c.sub(c.mul(at,c.f(2)),c.f(1)),c.f(0),c.f(1)));
+        c.out("place",at);
+    }
+
+    /** Two triangles over the sprite's place in the atlas; the upper bits of the vertex number tell thousandths of the way to the next frame. */
+    private static void sprite(ShaderCode c){
+        V id=c.vertexIndex(), corner=c.and(id,c.i(7));
+        // Corners 1, 4 and 5 are right; 2, 3 and 5 are up.
+        V at=c.real(c.join(c.and(c.right(c.i(0b110010),corner),c.i(1)),c.and(c.right(c.i(0b101100),corner),c.i(1))));
+        c.position(c.mul(c.uniform(SPRITE,"ProjectionMatrix"),c.uniform(SPRITE,"SpriteMatrix"),c.join(at,c.f(0),c.f(1))));
+        V beyond=c.join(c.uniform(SPRITE,"UPadding"),c.uniform(SPRITE,"VPadding"));
+        c.out("uv",c.add(at,c.mul(beyond,c.sub(c.mul(at,c.f(2)),c.f(1)))));
+        c.out("progress",c.div(c.real(c.right(id,c.i(3))),c.f(1000)));
+    }
+    private static V frame(ShaderCode c,String texture){return c.sample(texture,c.from("uv"),c.real(c.uniform(SPRITE,"MipMapLevel")));}
+
+    /** The colour of every pair of block light (across) and sky light (up), 16 levels each. */
+    private static void lightTexture(ShaderCode c){
+        V place=c.from("place"), level=c.div(c.floor(c.mul(place,c.f(16))),c.f(15)), curve=c.div(level,c.sub(c.f(4),c.mul(level,c.f(3))));
+        V block=c.mul(c.get(curve,0),c.uniform(LIGHTMAP,"BlockFactor")), sky=c.mul(c.get(curve,1),c.uniform(LIGHTMAP,"SkyFactor"));
+        V ambient=c.uniform(LIGHTMAP,"AmbientLightFactor"), overworld=c.equal(ambient,c.f(0));
+        // Torches: red follows the curve, green falls behind in the middle, blue more so.
+        V green=c.add(c.mul(c.add(c.mul(block,c.f(0.6)),c.f(0.4)),c.f(0.6)),c.f(0.4)), blue=c.add(c.mul(c.mul(block,block),c.f(0.6)),c.f(0.4));
+        V color=c.join(block,c.mul(block,green),c.mul(block,blue));
+        color=c.mix(color,c.uniform(LIGHTMAP,"AmbientColor"),ambient);
+        color=c.add(color,c.mul(c.uniform(LIGHTMAP,"SkyLightColor"),sky));
+        color=grey(c,color);
+        // A boss that darkens the sky.
+        V dark=c.mix(color,c.mul(color,c.constant(0.7,0.6,0.6)),c.uniform(LIGHTMAP,"DarkenWorldFactor"));
+        color=c.choose(overworld,dark,color);
+        // Night vision: up to where the strongest colour is full.
+        V vision=c.uniform(LIGHTMAP,"NightVisionFactor"), most=largest(c,color);
+        V seen=c.choose(c.less(most,c.f(1)),c.mix(color,c.div(color,most),vision),color);
+        color=c.choose(c.less(c.f(0),vision),seen,color);
+        color=c.choose(overworld,c.sub(color,c.uniform(LIGHTMAP,"DarknessScale")),color);
+        color=c.clamp(color,0,1);
+        // The brightness option.
+        V strongest=largest(c,color), missing=c.sub(c.f(1),strongest), square=c.mul(missing,missing);
+        V raised=c.mul(color,c.div(c.sub(c.f(1),c.mul(square,square)),strongest));
+        color=grey(c,c.mix(color,raised,c.uniform(LIGHTMAP,"BrightnessFactor")));
+        c.color(c.join(color,c.f(1)));
+    }
+    private static V grey(ShaderCode c,V color){return c.mix(color,c.constant(0.75,0.75,0.75),c.f(0.04));}
+    private static V largest(ShaderCode c,V color){return c.max(c.get(color,0),c.max(c.get(color,1),c.get(color,2)));}
 }

@@ -402,7 +402,7 @@ public final class GpuScene{
         for(int i=0;i<bytes;i++)b.put((byte)r.nextInt(256));
         return b.flip();
     }
-    private static ByteBuffer direct(int bytes){return ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder());}
+    static ByteBuffer direct(int bytes){return ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder());}
 
     /** DynamicTransforms: model view matrix, colour, model offset, texture matrix. */
     private static ByteBuffer transform(float x,float y,float r,float g,float b,float a){
@@ -444,7 +444,7 @@ public final class GpuScene{
     interface Draw{void on(RenderPass pass,int vertices);}
 
     /** One job's device, objects and results. */
-    private static final class Kit implements AutoCloseable{
+    static final class Kit implements AutoCloseable{
         final GpuDevice device;
         final CommandEncoder encoder;
         final GpuBuffer projection;
@@ -562,7 +562,8 @@ public final class GpuScene{
 
         /** Every depth value as the red of a pixel of its own. */
         void depth(String name,GpuTexture d,boolean picture){
-            GpuTexture t=texture("depth as colour",TextureFormat.RGBA8,W,H,1);
+            int w=d.getWidth(0), h=d.getHeight(0);
+            GpuTexture t=texture("depth as colour",TextureFormat.RGBA8,w,h,1);
             RenderPipeline p=textured("show_depth",b->b);
             ByteBuffer identity=direct(64);
             for(int m=0;m<16;m++)identity.putFloat(m%5==0?1:0);
@@ -579,7 +580,7 @@ public final class GpuScene{
                 r.setIndexBuffer(i,SHORTS);
                 r.drawIndexed(0,0,6,1);
             });
-            read(name,t,0,0,0,W,H,picture);
+            read(name,t,0,0,0,w,h,picture);
         }
 
         void shot(String name,GpuTexture t,int mip){read(name,t,mip,0,0,t.getWidth(mip),t.getHeight(mip),true);}

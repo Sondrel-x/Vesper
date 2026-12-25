@@ -180,7 +180,8 @@ not, the values have to be converted, or `frame` differs from Sodium's picture w
 
 1. Minecraft's `GpuDevice` and `CommandEncoder` on Vulkan, used by the game. They exist (`VulkanGpu`) and match OpenGL in an
    offline probe, but every texture, buffer and render pass of the game is still an OpenGL object.
-2. Vulkan versions of the game's shaders. Three exist; they cover 17 of the game's 87 pipelines.
+2. Vulkan versions of the shaders. Those of the game's 87 pipelines exist and match OpenGL in the same offline probe. Missing:
+   the post effects, and shaders from resource packs and mods.
 3. Everything that is not terrain: entities, block entities, particles, sky, clouds, weather, hand, GUI, text.
 4. Chunk fade with Sodium, and lightmap, fog, the texture filtering setting and chunk fade outside `frame`.
 5. The main window without an OpenGL context, with a swapchain on it.
@@ -277,9 +278,9 @@ not been reviewed. It has to be before step 7 ships.
 | Part | Plan |
 | --- | --- |
 | `GpuDevice`, `CommandEncoder`, `RenderPass` | `VulkanGpu` (exists). Every image stays in one layout and a full barrier separates every two operations. That is simple and right, and probably slow; it is to be measured before it is changed. |
-| Shaders | See below. The largest open decision. |
-| Textures, light texture, atlas | Ordinary textures of the device. Block animations are draws into the atlas and need two more shaders. No readbacks from OpenGL any more. |
-| GUI, text, entities, particles, sky, clouds, weather | No code of their own: they work as soon as their shaders do. Clouds also need texel buffers; whether others do was not checked. |
+| Shaders | Written for the 87 pipelines (see below). Open: post effects, resource packs and mods. |
+| Textures, light texture, atlas | Ordinary textures of the device. Block animations and the light texture are draws; their shaders exist. No readbacks from OpenGL any more. |
+| GUI, text, entities, particles, sky, clouds, weather | No code of their own; their shaders exist. Only clouds read a texel buffer, which exists too. |
 | Swapchain | `presentTexture` draws the finished picture into a swapchain image, upside down (see "Coordinates"). Rules for resizing, minimising and loss exist in `VkPresenter`, `SwapchainPlan` and `RecoveringPresenter`, but for a thread and a window of their own. Vsync and the frame limit map to present modes. |
 | Screenshots, F3 GPU timer | Screenshots use `copyTextureToBuffer` (exists). The timer needs timestamp queries. |
 | Mods that call OpenGL | They cannot work without a context: the call crashes the process. So they are looked for before the window opens. Any found: OpenGL, with the mod named. |
@@ -297,16 +298,22 @@ vertex shaders end with `z = (z + w) / 2`, and a front face turns the other way.
 **Shaders.** The game, resource packs and mods bring GLSL 330. Vulkan takes SPIR-V, and neither the game nor its LWJGL
 contains a compiler. The choices:
 
-1. A compiler at run time (`lwjgl-shaderc`). Every shader works, also from resource packs, after rewriting uniforms and
-   depth. Cost: a new native library per platform in the release (size not checked) and its licence notice.
-   **Recommended.**
-2. Vesper's own SPIR-V for each game shader, as for the three now. No dependency, but 36 more shader pairs to write and to
-   compare, some in several variants, plus those of the post effects, which are not in the game's list of 87. Resource packs
-   with shaders have to be refused.
+1. A compiler at run time (`lwjgl-shaderc`). Every shader could work, also from resource packs, after rewriting uniforms and
+   depth. Cost: a native library per platform and its licence notice. It was to be tried as a dependency for development
+   only, but the download from Maven Central was refused on the development machine. So its size per platform, its hashes and
+   its licence are **not recorded**, and nothing depends on it.
+2. Vesper's own SPIR-V for each game shader. No dependency. **This is what exists**, for all 39 shader pairs of the 87
+   pipelines with every define they use. Not covered: the post effects, which are not in the game's list of 87. Resource packs
+   and mods that bring or replace shaders have to be refused.
 3. Vesper's own GLSL compiler. Too large.
 4. Shipping compiled versions of the game's shaders. Not acceptable: they are Mojang's.
 
-**Owner decision needed** between 1 and 2 before step 3. Nothing may be taken out of VulkanMod's jar.
+How choice 2 is built: `ShaderCode` writes a shader stage from typed Java calls and refuses type mistakes, `GpuShaders`
+describes each shader pair with it, and `Spirv` assembles the words. No GLSL of the game is in the repository; the probe
+reads it from the installed game's jar when it runs. A shader pair or a define that is not known is refused with its name.
+
+**Still open for the owner:** whether shaders from resource packs and mods justify choice 1 in addition. Without it, a pack or
+mod with such shaders means OpenGL. Nothing may be taken out of VulkanMod's jar.
 
 ### Falling back
 
@@ -320,15 +327,15 @@ The API has to be chosen before the window exists, because a window with an Open
 3. **Later:** a lost device cannot become OpenGL in a running game. Every texture and buffer is gone with the device, and nothing
    found in the game makes them all again. Plan: save the world, close with a message, and start with OpenGL next time (a marker file written
    before the first Vulkan frame and removed after a clean exit also covers crashes and hangs).
-4. **A shader that cannot be compiled:** the game's own are compiled before the window opens, so a failure there means OpenGL.
-   One from a resource pack is replaced by the game's own.
+4. **A shader that is not known or that the driver refuses:** the game's own are tried before the window opens, so a failure
+   there means OpenGL. Whether a resource pack replaces shaders has to be found out at the same point, and means OpenGL too.
 
 ### Platforms
 
 | | State |
 | --- | --- |
 | Windows, NVIDIA | The device was run on an RTX 5060 (driver 621.47). |
-| Windows, AMD and Intel | Not run. The device uses only Vulkan 1.0 and checks what is optional (logic operations, wireframe, anisotropy). Integrated GPUs share memory with the CPU, for which the present memory choice is not made. |
+| Windows, AMD and Intel | Not run. The device needs only Vulkan 1.0 and checks what is optional: logic operations, wireframe, anisotropy, large points, texel buffers, and two extensions (`VK_EXT_provoking_vertex`, `VK_EXT_line_rasterization`). Without the first, `leash` is refused. Integrated GPUs share memory with the CPU, for which the present memory choice is not made. |
 | Linux | Not run. The loader is found by name. X11 and Wayland surfaces come from GLFW. |
 | macOS | Not planned. It would need MoltenVK, which was not looked at. |
 
@@ -337,10 +344,10 @@ Two GPUs: the first discrete one is taken. A laptop whose display hangs on the i
 ### The first step: `vkgpu`
 
 `VulkanGpu` implements the game's `GpuDevice`, on a Vulkan device of its own and without a window: buffers, textures with mip
-levels, cube maps, samplers, copies, clears, readbacks, fences and render passes, with the blending, depth tests, culling, scissors
-and draw modes of the game's pipelines (except points). It draws with the pipelines whose shader is known (`position_tex_color`, `position_color`,
-`gui`) and refuses every other one with its name. Not there yet, and refused: other shaders and shader defines, points, texel
-buffers in shaders, timers, and `presentTexture`.
+levels, cube maps, samplers, texel buffers, copies, clears, readbacks, fences and render passes, with the blending, depth tests,
+culling, scissors and draw modes of the game's pipelines, points included. It draws with each of the game's 87 pipelines (see
+"The game's pipelines"). Not there yet, and refused: shaders and defines that are not the game's, post effects, timers, and
+`presentTexture`.
 
 `vesper.engine.vkgpu=on` runs a self-test at startup: when the game has made its OpenGL device, the same 94 small jobs run on
 that device and on Vulkan, and the results are compared. The Vulkan device is then closed. **The game keeps OpenGL whatever
@@ -349,11 +356,54 @@ It is refused next to VulkanMod. It has never run in a real game.
 
 Known differences to the game's OpenGL backend:
 
-- Lines and wireframes may lie a pixel beside OpenGL's; anisotropic filtering takes other samples. Neither API prescribes these.
+- Anisotropic filtering takes other samples. Neither API prescribes them.
+- Thin lines and wireframes cover OpenGL's pixels if the driver has `VK_EXT_line_rasterization`. Without it they may lie a pixel
+  beside.
+- The constant part of a depth bias has another unit in Vulkan's float depth than in the depth format the game asks OpenGL for.
+  This follows from the specifications and was not measured. The pictures with a bias agree, but they show depth with 8 bits.
+- Shaders read uniform blocks that their pipeline does not declare: `Fog` in `crumbling` and `translucent_moving_block`, `Globals` in
+  the five terrain pipelines. On OpenGL such a block has an effect if it is set. `VulkanGpu` uses it too, and throws if it is not set.
 - Copying a rectangle that is not in the corner, or not mip level 0: the game's backend copies the wrong pixels (it takes a size for a
   corner, and ignores the level). `VulkanGpu` does what the parameters say. The game itself never does this.
 - Depth can be read back. The game's backend fails there with an OpenGL error.
 - Mistakes such as a missing uniform throw. The game's backend finds them only in a development environment, and otherwise skips the draw.
+
+### The game's pipelines
+
+`GpuDeviceProbe` draws with every pipeline of the game's own list (`class_10799.method_67886`) on both devices: the game's GLSL
+on OpenGL, Vesper's SPIR-V on Vulkan. Each is drawn three times at 160x120 with other values in every uniform, texture and
+vertex attribute, and colour and written depth are compared byte by byte. It also checks that each OpenGL picture shows
+something and that the three differ. Measured on 2026-12-25 on an RTX 5060 (driver 621.47):
+
+| Result | Pipelines |
+| --- | --- |
+| identical | 72 |
+| within tolerance: at most 1 of 255 apart | 13 |
+| within tolerance, but for at most 4 single pixels in a picture | 2 |
+| differs | 0 |
+| missing | 0 |
+
+By use. Names without a mark are identical, ¹ = at most 1 of 255 apart, ² = single pixels:
+
+| Use | Pipelines |
+| --- | --- |
+| Terrain, blocks | `solid_terrain`, `cutout_terrain`, `translucent_terrain`, `tripwire_terrain`, `wireframe`, `solid_block`, `cutout_block`, `tripwire_block`, `translucent_moving_block`, `crumbling`, `water_mask` |
+| Entities | `entity_solid`, `entity_solid_offset_forward`, `entity_cutout`, `entity_cutout_no_cull`¹, `entity_cutout_no_cull_z_offset`¹, `entity_smooth_cutout`¹, `entity_translucent`¹, `entity_translucent_emissive`, `entity_no_outline`, `entity_shadow`, `entity_decal`¹, `item_entity_translucent_cull`, `armor_cutout_no_cull`¹, `armor_decal_cutout_no_cull`¹, `armor_translucent`¹, `eyes`, `breeze_wind`, `energy_swirl`, `glint`, `leash`, `dragon_explosion_alpha`¹, `dragon_rays`, `dragon_rays_depth`, `beacon_beam_opaque`, `beacon_beam_translucent`, `end_portal`², `end_gateway`², `outline_cull`, `outline_no_cull`, `entity_outline_blit` |
+| Text | `text`, `text_see_through`, `text_polygon_offset`¹, `text_background`, `text_background_see_through`, `text_intensity`¹, `text_intensity_see_through`, `gui_text`, `gui_text_intensity` |
+| GUI | `gui`, `gui_invert`, `gui_text_highlight`, `gui_textured`, `gui_textured_premultiplied_alpha`, `gui_opaque_textured_background`, `gui_nausea_overlay`, `crosshair`, `vignette`, `block_screen_effect`, `fire_screen_effect`, `mojang_logo`, `panorama` |
+| Particles | `opaque_particle`, `translucent_particle` |
+| Sky | `sky`, `stars`, `celestial`, `sunrise_sunset`, `end_sky` |
+| Clouds | `clouds`, `flat_clouds` |
+| Weather, world | `weather_depth_write`¹, `weather_no_depth_write`, `lightning`, `world_border`¹ |
+| Light texture | `lightmap` |
+| Block animation | `animate_sprite_blit`, `animate_sprite_interpolate` |
+| Lines, debugging | `lines`, `lines_translucent`, `secondary_block_outline`, `debug_filled_box`, `debug_quads`, `debug_triangle_fan`, `debug_points`, `tracy_blit` |
+
+The single pixels: at most 3 of 19200, by at most 3 of 255. Not traced; both shaders use sine and cosine, whose last digits
+Vulkan leaves to the driver.
+
+What this does not show: that the game sets the same uniforms and textures as the probe, anything on another GPU, and
+combinations of a pipeline with a target or vertex format that the probe does not use.
 
 ### Steps
 
@@ -363,7 +413,8 @@ Each can be tested alone and leaves the game on OpenGL until step 5. Size: S = o
 | --- | --- | --- | --- | --- |
 | 1 | The device, offline | `GpuDeviceProbe`: done on one GPU | L | done; AMD, Intel and the validation layer open |
 | 2 | `vkgpu` in a real game | One launch, and the report entry | S | low |
-| 3 | All of the game's shaders, texel buffers, points | The probe draws with each of the 87 pipelines on both devices | L with choice 2, M with choice 1 | high: owner decision; precision differs between compilers |
+| 3 | All of the game's shaders, texel buffers, points | The probe draws with each of the 87 pipelines on both devices: done on one GPU, 0 differ, 0 missing | L | done with choice 2; AMD, Intel and the validation layer open |
+| 3b | Post effects (blur, entity outline, Fabulous graphics and others, not in the list of 87); refusing packs and mods with shaders of their own, or choice 1 for them | The probe, with the pipelines the game makes for them | M | medium: owner decision about choice 1 |
 | 4 | A window without OpenGL: surface, swapchain, vsync, resizing, timer | A probe window; then loss and resizing by hand | M | medium: drivers differ most here |
 | 5 | The game on Vulkan without Sodium: device swapped in `initRenderer`, checks before the window, falling back | A launch with only Vesper; pictures compared with OpenGL's at the same place | M | high: first time everything meets |
 | 6 | Barriers, layouts, uploads and memory made fast | The probe still agrees; measurements against step 5 | M | medium: mistakes show on other GPUs only; needs the validation layer |
@@ -451,12 +502,14 @@ acceptable has not been reviewed, and it should be before this is ever more than
   and the memory allocator. With the mapped game jar on the classpath also the hooked method and the comparison rules.
 - `vesper.engine.vulkan.GpuDeviceProbe` runs the self-test's 94 jobs without the game, on its own OpenGL backend in a hidden
   window and on `VulkanGpu`, and compares every byte. It also checks refusals, a readback through `RenderSystem`, a missing Vulkan
-  loader, that nothing is left open, and lists the game's pipelines that have no Vulkan shader yet. Class path as for
+  loader and that nothing is left open. Then it draws with each of the game's 87 pipelines on both (`PipelineScene`, see "The
+  game's pipelines") and fails if one differs or is missing. Class path as for
   `SharedProbe`, plus these libraries of the game: jtracy, logging, datafixerupper, brigadier (Mojang), commons-lang3, slf4j-api, log4j
   (api, core, slf4j2-impl), fastutil, guava, netty (common, buffer, codec-base). The game's log settings make it leave a `logs` folder where it is
-  started. Passed on 2026-12-25 on the RTX 5060: 89
-  results are the same bytes and one differs by 1 of 255. Four are compared by looser rules: three line pictures
-  (each pixel at most one beside) and anisotropic filtering (nearer to OpenGL's than half of what leaving it out would cost).
+  started. Passed on 2026-12-25 on the RTX 5060: of the 94 results 92 are the same bytes, one differs by 1 of 255, and
+  anisotropic filtering is compared by a looser rule (nearer to OpenGL's than half of what leaving it out would cost). The three
+  line pictures may differ by a pixel beside, for drivers without `VK_EXT_line_rasterization`; here they are the same bytes.
+  The validation layer was not installed.
 - Not yet run anywhere: `vkgpu`, `inset`, `full`, `frame` and `replace` in a real game, the test window with Sodium in a real game, the mixins
   applied by a real launch, and a real device loss.
 - To look at first when `frame` runs in a real game: that new chunks fade in together with the game's own drawing of them

@@ -45,19 +45,25 @@ final class GpuPipelines implements AutoCloseable{
     }
 
     static GpuShaders.Program program(RenderPipeline p){
-        return GpuShaders.find(p.getVertexShader().toString(),p.getFragmentShader().toString());
+        return GpuShaders.find(p.getVertexShader().toString(),p.getFragmentShader().toString(),defines(p));
     }
+    private static GpuShaders.Defines defines(RenderPipeline p){return new GpuShaders.Defines(p.getShaderDefines().comp_3103(),p.getShaderDefines().comp_3104());}
 
     /** Why this device cannot draw with `p`; null = it can. */
-    static String problem(RenderPipeline p,boolean logicOp,boolean wireframe){
+    static String problem(RenderPipeline p,GpuContext gpu){
+        String shaders=GpuShaders.problem(p.getVertexShader().toString(),p.getFragmentShader().toString(),defines(p));
+        if(shaders!=null)return shaders;
         GpuShaders.Program program=program(p);
-        if(program==null)return "no Vulkan version of the shaders "+p.getVertexShader()+" and "+p.getFragmentShader();
-        if(!p.getShaderDefines().method_62930())return "shader defines are not supported yet";
         for(GpuShaders.Attribute a:program.attributes())if(attribute(p.getVertexFormat(),a)<0)return "the vertex format has no "+a.name()+" as the shader needs it";
-        if(p.getColorLogic()!=LogicOp.NONE&&!logicOp)return "this GPU has no colour logic operations";
-        if(p.getPolygonMode()!=PolygonMode.FILL&&!wireframe)return "this GPU cannot draw wireframes";
-        // A point's size is up to the vertex shader in Vulkan, and ours do not set one.
-        if(p.getVertexFormatMode()==VertexFormat.class_5596.field_63316)return "points are not supported yet";
+        if(p.getColorLogic()!=LogicOp.NONE&&!gpu.logicOp)return "this GPU has no colour logic operations";
+        if(p.getPolygonMode()!=PolygonMode.FILL&&!gpu.wireframe)return "this GPU cannot draw wireframes";
+        if(p.getVertexFormatMode()==VertexFormat.class_5596.field_63316){
+            // Without a size from the vertex shader a point has none in Vulkan.
+            if(!program.points())return "the shader sets no size for points";
+            if(!gpu.largePoints)return "this GPU has no points larger than a pixel";
+        }
+        if(gpu.maxTexels==0&&program.textures().stream().anyMatch(t->t.shape()==GpuShaders.Shape.LIST))return "this GPU has no texel buffers of bytes";
+        if(program.flat()&&!gpu.lastVertex)return "this GPU cannot take a triangle's colour from its last vertex";
         return null;
     }
 
@@ -69,7 +75,11 @@ final class GpuPipelines implements AutoCloseable{
         boolean fits=switch(a.kind()){
             case FLOAT3->e.type()==VertexFormatElement.Type.FLOAT&&e.count()==3;
             case FLOAT2->e.type()==VertexFormatElement.Type.FLOAT&&e.count()==2;
+            case FLOAT1->e.type()==VertexFormatElement.Type.FLOAT&&e.count()==1;
             case COLOR->e.type()==VertexFormatElement.Type.UBYTE&&e.count()==4&&e.usage()==VertexFormatElement.Usage.COLOR;
+            case SHORT2->e.type()==VertexFormatElement.Type.SHORT&&e.count()==2&&e.usage()==VertexFormatElement.Usage.UV;
+            // Read as four bytes, which every GPU can; the fourth has to be the vertex's own.
+            case NORMAL->e.type()==VertexFormatElement.Type.BYTE&&e.count()==3&&e.usage()==VertexFormatElement.Usage.NORMAL&&format.getOffset(e)+4<=format.getVertexSize();
         };
         return fits?format.getOffset(e):-1;
     }
@@ -102,7 +112,8 @@ final class GpuPipelines implements AutoCloseable{
         long vertex=0, fragment=0, set=0;
         try{
             for(GpuShaders.Block b:p.blocks())binding(bindings+(long)DSLB_SIZE*i++,b.binding(),DESCRIPTOR_UNIFORM_BUFFER,b.stages());
-            for(GpuShaders.Texture b:p.textures())binding(bindings+(long)DSLB_SIZE*i++,b.binding(),DESCRIPTOR_COMBINED_IMAGE_SAMPLER,SHADER_STAGE_FRAGMENT);
+            for(GpuShaders.Texture b:p.textures())
+                binding(bindings+(long)DSLB_SIZE*i++,b.binding(),b.shape()==GpuShaders.Shape.LIST?DESCRIPTOR_UNIFORM_TEXEL_BUFFER:DESCRIPTOR_COMBINED_IMAGE_SAMPLER,b.stages());
             MemoryUtil.memPutInt(info+DSLCI_COUNT,n);
             MemoryUtil.memPutAddress(info+DSLCI_BINDINGS,bindings);
             vertex=shader(p.vertex());
@@ -168,7 +179,7 @@ final class GpuPipelines implements AutoCloseable{
         Key key=new Key(p,color,depth);
         Long known=pipelines.get(key);
         if(known!=null)return known;
-        String problem=problem(p,gpu.logicOp,gpu.wireframe);
+        String problem=problem(p,gpu);
         if(problem!=null)throw new GpuContext.Refused(p.getLocation()+": "+problem);
         long made=createPipeline(p,color,depth);
         pipelines.put(key,made);
@@ -208,11 +219,12 @@ final class GpuPipelines implements AutoCloseable{
         Layout l=layout(program(p));
         List<GpuShaders.Attribute> attributes=l.program().attributes();
         int n=attributes.size();
-        long stages=gpu.c.alloc(2L*PSS_SIZE), binding=gpu.c.alloc(VIB_SIZE), attrs=gpu.c.alloc((long)VIA_SIZE*n), vi=gpu.struct(PVI_SIZE,ST_PIPELINE_VERTEX_INPUT),
+        long stages=gpu.c.alloc(2L*PSS_SIZE), binding=gpu.c.alloc(VIB_SIZE), attrs=gpu.c.alloc((long)VIA_SIZE*Math.max(1,n)), vi=gpu.struct(PVI_SIZE,ST_PIPELINE_VERTEX_INPUT),
                 ia=gpu.struct(PIA_SIZE,ST_PIPELINE_INPUT_ASSEMBLY), vp=gpu.struct(PVS_SIZE,ST_PIPELINE_VIEWPORT), rs=gpu.struct(PRS_SIZE,ST_PIPELINE_RASTERIZATION),
                 ms=gpu.struct(PMS_SIZE,ST_PIPELINE_MULTISAMPLE), ds=gpu.struct(PDS_SIZE,ST_PIPELINE_DEPTH_STENCIL), blend=gpu.c.alloc(PCBA_SIZE),
                 cb=gpu.struct(PCB_SIZE,ST_PIPELINE_COLOR_BLEND), states=gpu.c.alloc(8), dynamic=gpu.struct(PDY_SIZE,ST_PIPELINE_DYNAMIC),
-                info=gpu.struct(GPCI_SIZE,ST_GRAPHICS_PIPELINE_CREATE_INFO), out=gpu.c.alloc(8);
+                info=gpu.struct(GPCI_SIZE,ST_GRAPHICS_PIPELINE_CREATE_INFO), out=gpu.c.alloc(8), provoking=gpu.struct(PVS2_SIZE,ST_PROVOKING_STATE),
+                lines=gpu.struct(LRS_SIZE,ST_LINE_STATE);
         try{
             for(int i=0;i<2;i++){
                 long s=stages+(long)PSS_SIZE*i;
@@ -230,11 +242,15 @@ final class GpuPipelines implements AutoCloseable{
                 MemoryUtil.memPutInt(at+VIA_FORMAT,switch(a.kind()){
                     case FLOAT3->FORMAT_R32G32B32_SFLOAT;
                     case FLOAT2->FORMAT_R32G32_SFLOAT;
+                    case FLOAT1->FORMAT_R32_SFLOAT;
                     case COLOR->FORMAT_R8G8B8A8_UNORM;
+                    case SHORT2->FORMAT_R16G16_SINT;
+                    case NORMAL->FORMAT_R8G8B8A8_SNORM;
                 });
                 MemoryUtil.memPutInt(at+VIA_OFFSET,attribute(p.getVertexFormat(),a));
             }
-            MemoryUtil.memPutInt(vi+PVI_BINDING_COUNT,1);
+            // Some shaders make their vertices from the vertex number alone.
+            MemoryUtil.memPutInt(vi+PVI_BINDING_COUNT,n>0?1:0);
             MemoryUtil.memPutAddress(vi+PVI_BINDINGS,binding);
             MemoryUtil.memPutInt(vi+PVI_ATTRIBUTE_COUNT,n);
             MemoryUtil.memPutAddress(vi+PVI_ATTRIBUTES,attrs);
@@ -249,6 +265,18 @@ final class GpuPipelines implements AutoCloseable{
                 MemoryUtil.memPutInt(rs+PRS_BIAS,VK_TRUE);
                 MemoryUtil.memPutFloat(rs+PRS_BIAS_CONSTANT,p.getDepthBiasConstant());
                 MemoryUtil.memPutFloat(rs+PRS_BIAS_SLOPE,p.getDepthBiasScaleFactor());
+            }
+            long last=rs;
+            if(l.program().flat()){
+                MemoryUtil.memPutInt(provoking+PVS2_MODE,PROVOKING_LAST);
+                MemoryUtil.memPutAddress(last+NEXT,provoking);
+                last=provoking;
+            }
+            int topology=topology(p.getVertexFormatMode());
+            // OpenGL's rule for which pixels a thin line covers. Without the extension the driver has its own, a pixel beside at most.
+            if(gpu.bresenham&&(p.getPolygonMode()!=PolygonMode.FILL||topology==TOPOLOGY_LINE_LIST||topology==TOPOLOGY_LINE_STRIP)){
+                MemoryUtil.memPutInt(lines+LRS_MODE,LINES_BRESENHAM);
+                MemoryUtil.memPutAddress(last+NEXT,lines);
             }
             MemoryUtil.memPutFloat(rs+PRS_LINE_WIDTH,1f);
             MemoryUtil.memPutInt(ms+PMS_SAMPLES,SAMPLES_1);
@@ -295,7 +323,7 @@ final class GpuPipelines implements AutoCloseable{
             GpuContext.check(gpu.t.pjipppi(gpu.device,0,1,info,0,out,fnPipelines),"vkCreateGraphicsPipelines ("+p.getLocation()+")");
             return MemoryUtil.memGetLong(out);
         }finally{
-            for(long m:new long[]{out,info,dynamic,states,cb,blend,ds,ms,rs,vp,ia,vi,attrs,binding,stages})gpu.c.release(m);
+            for(long m:new long[]{lines,provoking,out,info,dynamic,states,cb,blend,ds,ms,rs,vp,ia,vi,attrs,binding,stages})gpu.c.release(m);
         }
     }
 

@@ -176,7 +176,7 @@ final class VulkanPass implements RenderPass{
     private void ready(boolean indexed){
         open();
         if(pipeline==null)throw state("No pipeline is set");
-        if(vertices==null||vertices.isClosed())throw state("No open vertex buffer is set");
+        if(!layout.program().attributes().isEmpty()&&(vertices==null||vertices.isClosed()))throw state("No open vertex buffer is set");
         if(indexed&&(indices==null||indices.isClosed()))throw state("No open index buffer is set");
         if(!stale)return;
         writeSet();
@@ -201,9 +201,16 @@ final class VulkanPass implements RenderPass{
                 MemoryUtil.memPutAddress(write(writes+(long)WDS_SIZE*i++,set,b.binding(),DESCRIPTOR_UNIFORM_BUFFER)+WDS_BUFFER,info);
             }
             for(GpuShaders.Texture t:p.textures()){
+                if(t.shape()==GpuShaders.Shape.LIST){
+                    long texels=infos+(long)DBI_SIZE*i;
+                    MemoryUtil.memPutLong(texels,list(t.name()));
+                    MemoryUtil.memPutAddress(write(writes+(long)WDS_SIZE*i++,set,t.binding(),DESCRIPTOR_UNIFORM_TEXEL_BUFFER)+WDS_TEXELS,texels);
+                    continue;
+                }
                 Bound b=textures.get(t.name());
                 if(b==null)throw state("The shader needs the texture "+t.name());
                 VulkanEncoder.view(b.view());
+                if(b.view().texture.cube!=(t.shape()==GpuShaders.Shape.CUBE))throw state("The shader needs "+(t.shape()==GpuShaders.Shape.CUBE?"a cube map":"an ordinary texture")+" as "+t.name());
                 if(b.sampler().isClosed())throw state("The sampler of "+t.name()+" is closed");
                 long info=infos+(long)DII_SIZE*i;
                 MemoryUtil.memPutLong(info+DII_SAMPLER,b.sampler().handle);
@@ -219,6 +226,16 @@ final class VulkanPass implements RenderPass{
             gpu.c.release(infos);
             gpu.c.release(writes);
         }
+    }
+    /** A texel buffer, set like a uniform; its elements are always signed bytes (the game has no others). */
+    private long list(String name){
+        GpuBufferSlice s=uniforms.get(name);
+        if(s==null)throw state("The shader needs the texel buffer "+name);
+        VulkanObjects.Buffer own=VulkanEncoder.buffer(s.buffer(),GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER,"texels");
+        require(s.length()>0&&s.offset()+s.length()<=own.size(),s.length()+" bytes at "+s.offset()+" are outside "+name);
+        require(s.offset()%gpu.texelAlignment==0,"texel buffer offset "+s.offset()+" is not a multiple of "+gpu.texelAlignment);
+        if(s.length()>gpu.maxTexels)throw new GpuContext.Refused(name+" has "+s.length()+" elements, this GPU reads up to "+gpu.maxTexels);
+        return gpu.byteList(own.vk,s.offset(),s.length());
     }
     private static long write(long at,long set,int binding,int type){
         MemoryUtil.memPutInt(at,ST_WRITE_DESCRIPTOR_SET);

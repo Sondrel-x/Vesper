@@ -13,10 +13,16 @@ import com.mojang.blaze3d.textures.TextureFormat;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
-import java.util.TreeMap;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import net.minecraft.class_10789;
 import net.minecraft.class_10799;
 import net.minecraft.class_10865;
 import net.minecraft.class_2960;
@@ -67,7 +73,7 @@ public final class GpuDeviceProbe{
                 refusals(gl,vulkan);
                 depth(vulkan);
                 asTheGamesDevice(gl,vulkan);
-                inventory(vulkan);
+                pipelines(gl,vulkan);
                 check(vulkan.open()==0,"every object made on the Vulkan device was closed");
                 System.out.println("Vulkan: "+vulkan.describe());
             }
@@ -95,9 +101,25 @@ public final class GpuDeviceProbe{
         f.set(null,d);
     }
 
-    /** Shaders from the game's jar; only those without imports are asked for. */
+    private static final Pattern IMPORT=Pattern.compile("\\s*#moj_import\\s*<(?:minecraft:)?([a-z0-9_/]+\\.glsl)>\\s*");
+    /** Shaders from the game's jar, read when its OpenGL backend compiles them; each import once, in its first place. */
     private static String source(class_2960 id,ShaderType type){
-        String path="assets/"+id.method_12836()+"/shaders/"+id.method_12832()+(type==ShaderType.VERTEX?".vsh":".fsh");
+        String text=text("assets/"+id.method_12836()+"/shaders/"+id.method_12832()+(type==ShaderType.VERTEX?".vsh":".fsh"));
+        if(text==null)return null;
+        StringBuilder out=new StringBuilder();
+        Set<String> imported=new HashSet<>();
+        for(String line:text.split("\\R")){
+            Matcher m=IMPORT.matcher(line);
+            if(!m.matches())out.append(line).append('\n');
+            else if(imported.add(m.group(1))){
+                String part=text("assets/minecraft/shaders/include/"+m.group(1));
+                if(part==null)return null;
+                out.append(part.replaceAll("(?m)^#version.*$","")).append('\n');
+            }
+        }
+        return out.toString();
+    }
+    private static String text(String path){
         try(InputStream in=GpuDeviceProbe.class.getClassLoader().getResourceAsStream(path)){
             return in==null?null:new String(in.readAllBytes(),StandardCharsets.UTF_8);
         }catch(IOException e){
@@ -190,7 +212,8 @@ public final class GpuDeviceProbe{
             refused("a cube map with one layer",()->vulkan.createTexture("x",1|GpuTexture.USAGE_CUBEMAP_COMPATIBLE,TextureFormat.RGBA8,8,8,1,1));
             refused("showing a picture in the window",()->e.presentTexture(v));
             refused("a GPU timer",e::timerQueryBegin);
-            RenderPipeline unknown=class_10799.method_67886().stream().filter(p->vulkan.problem(p)!=null).findFirst().orElseThrow();
+            RenderPipeline unknown=other("core/gui","core/position_tex"), defined=other("core/block","core/block","VESPER_UNKNOWN");
+            refused("a define the Vulkan shader does not know",()->{String why=vulkan.problem(defined);if(why!=null)throw new IllegalStateException(why);});
             check(!vulkan.precompilePipeline(unknown,null).isValid(),"a pipeline without a Vulkan shader is reported as not valid");
             RenderPass p=e.createRenderPass(()->"refusals",v,OptionalInt.of(0));
             refused("a pipeline without a Vulkan shader",()->p.setPipeline(unknown));
@@ -239,17 +262,52 @@ public final class GpuDeviceProbe{
         }
     }
 
-    /** How far the shaders of this step reach: the game's own list of pipelines. */
-    private static void inventory(VulkanGpu vulkan){
-        Map<String,Integer> shaders=new TreeMap<>();
-        int can=0;
-        List<RenderPipeline> all=class_10799.method_67886();
-        for(RenderPipeline p:all){
-            if(vulkan.problem(p)==null)can++;
-            else shaders.merge(p.getVertexShader()+" + "+p.getFragmentShader()+(p.getShaderDefines().method_62930()?"":" with defines"),1,Integer::sum);
+    private static RenderPipeline other(String vertex,String fragment,String... flags){
+        RenderPipeline.Builder b=RenderPipeline.builder().withLocation("vesper_probe/other").withVertexShader(vertex).withFragmentShader(fragment)
+                .withUniform("DynamicTransforms",class_10789.field_60031).withUniform("Projection",class_10789.field_60031)
+                .withVertexFormat(net.minecraft.class_290.field_1590,com.mojang.blaze3d.vertex.VertexFormat.class_5596.field_27382);
+        for(String f:flags)b=b.withShaderDefine(f);
+        return b.build();
+    }
+
+    /** Every pipeline of the game's own list, drawn by the game's shaders on OpenGL and by Vesper's on Vulkan. */
+    private static void pipelines(GpuDevice gl,VulkanGpu vulkan){
+        List<RenderPipeline> all=class_10799.method_67886(), sorted=new ArrayList<>(all);
+        sorted.sort(Comparator.comparing((RenderPipeline p)->p.getFragmentShader().toString()).thenComparing(p->p.getLocation().toString()));
+        int identical=0, near=0, single=0, differ=0, missing=0;
+        List<String> silent=new ArrayList<>();
+        for(RenderPipeline p:sorted){
+            String name=p.getLocation().method_12832()+" ("+p.getFragmentShader().method_12832()+")", why=vulkan.problem(p);
+            if(why!=null){
+                missing++;
+                System.out.println("MISSING    "+name+": "+why);
+                continue;
+            }
+            Map<String,GpuScene.Shot> expected=PipelineScene.run(gl,p,all);
+            if(GL11C.glGetError()!=GL11C.GL_NO_ERROR)throw new AssertionError(name+": OpenGL error in the reference");
+            // A picture that shows nothing, or the same for all values, would prove nothing.
+            List<GpuScene.Shot> pictures=PipelineScene.telling(p,expected);
+            int least=pictures.stream().mapToInt(s->PipelineScene.drawn(p,s)).min().orElse(0);
+            if(least<150)silent.add(name+": OpenGL changed only "+least+" pixels");
+            for(int i=0;i<pictures.size();i++)for(int j=0;j<i;j++)if(java.util.Arrays.equals(pictures.get(i).bytes(),pictures.get(j).bytes()))silent.add(name+": two sets of values, one picture");
+            Map<String,GpuScene.Shot> actual=PipelineScene.run(vulkan,p,all);
+            List<GpuScene.Difference> d=GpuScene.compare(expected,actual);
+            int largest=d.stream().mapToInt(GpuScene.Difference::largest).max().orElse(0);
+            boolean same=d.stream().allMatch(GpuScene.Difference::same);
+            int pixels=expected.keySet().stream().mapToInt(k->PipelineScene.pixels(expected.get(k),actual.get(k))).max().orElse(0);
+            boolean few=pixels<=PipelineScene.SINGLE;
+            if(largest==0)identical++;else if(same)near++;else if(few)single++;else differ++;
+            System.out.println((largest==0?"identical  ":same?"within "+GpuScene.TOLERANCE+"   ":few?pixels+" pixel(s) ":"DIFFERS    ")+name+", "+least+" pixels or more"+(same||few?"":", "+pixels+" differ"));
+            for(GpuScene.Difference x:d)if(!x.same())System.out.println("             "+x);
+            // Blocks a pipeline does not declare although its shader reads them: does OpenGL see them?
+            for(GpuShaders.Block b:GpuPipelines.program(p).blocks())if(p.getUniforms().stream().noneMatch(u->u.name().equals(b.name()))){
+                boolean seen=GpuScene.compare(expected,PipelineScene.run(gl,p,all,b.name())).stream().anyMatch(x->x.largest()>0);
+                System.out.println("             the pipeline does not declare "+b.name()+"; the game's OpenGL backend "+(seen?"uses it all the same":"does not use what is set"));
+            }
         }
-        check(can>0,can+" of the game's "+all.size()+" pipelines have a Vulkan shader; the others are refused");
-        shaders.forEach((name,n)->System.out.println("     missing for "+n+": "+name));
+        check(silent.isEmpty(),"every OpenGL picture of a pipeline shows something of its own"+(silent.isEmpty()?"":", not: "+silent));
+        check(differ==0&&missing==0,all.size()+" pipelines of the game: "+identical+" identical, "+near+" within "+GpuScene.TOLERANCE+" of 255, "
+                +single+" with up to "+PipelineScene.SINGLE+" single pixels beyond that, "+differ+" differ, "+missing+" missing");
     }
 
     /** Without Vulkan there is a reason instead of a device or an exception, and OpenGL works on. */

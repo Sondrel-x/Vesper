@@ -3,8 +3,12 @@ package vesper.engine.vulkan;
 import com.mojang.blaze3d.platform.DestFactor;
 import com.mojang.blaze3d.platform.SourceFactor;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 
 /**
  * The parts of VulkanGpu that need no driver: struct layouts, native call names, shaders, the memory allocator, and with
@@ -24,15 +28,53 @@ public final class GpuCheck{
     }
 
     private static void shaders(){
-        check(GpuShaders.all().size()==3,"three programs");
-        for(GpuShaders.Program p:GpuShaders.all()){
-            check(Spirv.problem(p.vertex())==null,p.name()+" vertex: "+Spirv.problem(p.vertex()));
-            check(Spirv.problem(p.fragment())==null,p.name()+" fragment: "+Spirv.problem(p.fragment()));
-            check(GpuShaders.find(p.name(),p.name())==p,p.name()+" is found by name");
-            check(p.blocks().size()<=GpuContext.UNIFORMS_PER_SET&&p.textures().size()<=GpuContext.TEXTURES_PER_SET,p.name()+" fits a descriptor pool");
+        int programs=0;
+        for(String pair:GpuShaders.names()){
+            String[] names=pair.split(" ");
+            // Every combination of the defines it knows; those with a value as the game uses them.
+            List<String> defines=List.copyOf(GpuShaders.defines(pair));
+            for(int set=0;set<1<<defines.size();set++){
+                Map<String,String> values=new HashMap<>();
+                Set<String> flags=new HashSet<>();
+                for(int i=0;i<defines.size();i++)if((set>>i&1)!=0)switch(defines.get(i)){
+                    case "ALPHA_CUTOUT"->values.put("ALPHA_CUTOUT","0.1");
+                    case "PORTAL_LAYERS"->values.put("PORTAL_LAYERS","16");
+                    default->flags.add(defines.get(i));
+                }
+                var d=new GpuShaders.Defines(values,flags);
+                GpuShaders.Program p=GpuShaders.find(names[0],names[1],d);
+                check(p!=null&&GpuShaders.find(names[0],names[1],d)==p,pair+" "+d+" is made once");
+                check(Spirv.problem(p.vertex())==null,p.name()+" vertex: "+Spirv.problem(p.vertex()));
+                check(Spirv.problem(p.fragment())==null,p.name()+" fragment: "+Spirv.problem(p.fragment()));
+                long lists=p.textures().stream().filter(t->t.shape()==GpuShaders.Shape.LIST).count();
+                check(p.blocks().size()<=GpuContext.UNIFORMS_PER_SET&&p.textures().size()-lists<=GpuContext.TEXTURES_PER_SET&&lists<=GpuContext.LISTS_PER_SET,p.name()+" fits a descriptor pool");
+                Set<Integer> bindings=new HashSet<>();
+                p.blocks().forEach(b->bindings.add(b.binding()));
+                p.textures().forEach(t->bindings.add(t.binding()));
+                check(bindings.size()==p.blocks().size()+p.textures().size(),p.name()+": one binding for each");
+                programs++;
+            }
         }
-        check(GpuShaders.find("minecraft:core/gui","minecraft:core/position_color")==null&&GpuShaders.find("minecraft:core/terrain","minecraft:core/terrain")==null,
-                "other shaders are not known");
+        check(programs>=GpuShaders.names().size(),"programs");
+        String gui="minecraft:core/gui", block="minecraft:core/block";
+        check(GpuShaders.find(gui,"minecraft:core/position_tex",GpuShaders.Defines.NONE)==null&&GpuShaders.find("other:core/gui",gui,GpuShaders.Defines.NONE)==null,"other shaders are not known");
+        check(GpuShaders.find(gui,gui,new GpuShaders.Defines(Map.of(),Set.of("EMISSIVE")))==null,"a define the shader does not know");
+        check(GpuShaders.find(block,block,new GpuShaders.Defines(Map.of("ALPHA_CUTOUT","high"),Set.of()))==null,"a cutoff that is no number");
+        // The places of a uniform block by the std140 rules, worked out by hand.
+        check(GpuShaders.TRANSFORMS.bytes()==160&&GpuShaders.TRANSFORMS.members().get(3).offset()==96,"DynamicTransforms");
+        check(GpuShaders.GLOBALS.members().stream().map(ShaderCode.Member::offset).toList().equals(List.of(0,16,32,40,44,48,52)),"Globals");
+        check(GpuShaders.SECTION.members().stream().map(ShaderCode.Member::offset).toList().equals(List.of(0,64,72,80)),"ChunkSection");
+        check(GpuShaders.LIGHTMAP.members().get(7).offset()==32&&GpuShaders.LIGHTMAP.bytes()==60,"LightmapInfo");
+        // Mistakes in a shader are found when it is written.
+        var c=new ShaderCode(new ShaderCode.Link(),true);
+        wrong("vectors of two sizes",()->c.add(c.constant(1,2),c.constant(1,2,3)));
+        wrong("a fourth component of three",()->c.alpha(c.constant(1,2,3)));
+        wrong("a value nobody handed on",()->c.from("nothing"));
+        wrong("a uniform that is not there",()->c.uniform(GpuShaders.FOG,"FogColour"));
+    }
+    private static void wrong(String what,Runnable r){
+        try{r.run();}catch(IllegalArgumentException e){return;}
+        throw new AssertionError("vkgpu: not noticed: "+what);
     }
 
     /** Random use against a plain list of what is taken: never two owners of a byte, always aligned, everything comes back. */

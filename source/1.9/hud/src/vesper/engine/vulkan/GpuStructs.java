@@ -21,16 +21,30 @@ public final class GpuStructs{
     static final int TOPOLOGY_POINT_LIST=0, TOPOLOGY_LINE_LIST=1, TOPOLOGY_LINE_STRIP=2, TOPOLOGY_TRIANGLE_STRIP=4, TOPOLOGY_TRIANGLE_FAN=5;
     static final int POLYGON_LINE=1, FRONT_CW=1, INDEX_UINT16=0, LOGIC_OP_OR_REVERSE=11;
     static final int COMPARE_LESS=1, COMPARE_EQUAL=2, COMPARE_GREATER=4;
-    static final int DESCRIPTOR_UNIFORM_BUFFER=6;
+    static final int DESCRIPTOR_UNIFORM_TEXEL_BUFFER=4, DESCRIPTOR_UNIFORM_BUFFER=6;
+    static final int ST_BUFFER_VIEW_CREATE_INFO=13, FORMAT_R8G8B8A8_SNORM=38, FORMAT_R16G16_SINT=82, FEATURE_UNIFORM_TEXEL_BUFFER=0x8, FORMAT_PROPS_BUFFER=8;
+    // VK_KHR_get_physical_device_properties2, VK_EXT_provoking_vertex and VK_EXT_line_rasterization
+    static final String PROPERTIES2_EXT="VK_KHR_get_physical_device_properties2", PROVOKING_VERTEX_EXT="VK_EXT_provoking_vertex",
+            LINES_EXT="VK_EXT_line_rasterization";
+    static final int ST_FEATURES2=1000059000, ST_PROVOKING_FEATURES=1000254000, ST_PROVOKING_STATE=1000254001, PROVOKING_LAST=1,
+            ST_LINE_FEATURES=1000259000, ST_LINE_STATE=1000259001, LINES_BRESENHAM=2;
     static final int MIPMAP_NEAREST=0, ADDRESS_REPEAT=0;
 
     // VkPhysicalDeviceFeatures (index of the VkBool32)
-    static final int FEATURE_LOGIC_OP=8*4, FEATURE_FILL_MODE_NON_SOLID=13*4;
+    static final int FEATURE_LOGIC_OP=8*4, FEATURE_FILL_MODE_NON_SOLID=13*4, FEATURE_LARGE_POINTS=16*4;
     // VkPhysicalDeviceProperties: the head, then VkPhysicalDeviceLimits
     static final int P_VENDOR=8, LIMITS=296, LIMIT_IMAGE_2D=LIMITS+4, LIMIT_UNIFORM_RANGE=LIMITS+24,
-            LIMIT_ANISOTROPY=LIMITS+272, LIMIT_UNIFORM_ALIGNMENT=LIMITS+320;
+            LIMIT_ANISOTROPY=LIMITS+272, LIMIT_UNIFORM_ALIGNMENT=LIMITS+320, LIMIT_TEXELS=LIMITS+20, LIMIT_TEXEL_ALIGNMENT=LIMITS+312;
     // Members of structs whose other offsets are in TerrainStructs
-    static final int IMCI_FLAGS=16, PRS_BIAS=40, PRS_BIAS_CONSTANT=44, PRS_BIAS_SLOPE=52, PCB_LOGIC_ENABLE=20, PCB_LOGIC_OP=24, WDS_BUFFER=48;
+    static final int IMCI_FLAGS=16, PRS_BIAS=40, PRS_BIAS_CONSTANT=44, PRS_BIAS_SLOPE=52, PCB_LOGIC_ENABLE=20, PCB_LOGIC_OP=24, WDS_BUFFER=48, WDS_TEXELS=56;
+    /** Where every "create info" struct, and the features one, has its pNext. */
+    static final int NEXT=8;
+    // VkPhysicalDeviceFeatures2, VkPhysicalDeviceProvokingVertexFeaturesEXT, VkPipelineRasterizationProvokingVertexStateCreateInfoEXT
+    static final int F2_SIZE=240, PVF_SIZE=24, PVF_LAST=16, PVS2_SIZE=24, PVS2_MODE=16;
+    // VkPhysicalDeviceLineRasterizationFeaturesEXT, VkPipelineRasterizationLineStateCreateInfoEXT
+    static final int LRF_SIZE=40, LRF_BRESENHAM=20, LRS_SIZE=32, LRS_MODE=16;
+    // VkBufferViewCreateInfo
+    static final int BVCI_SIZE=56, BVCI_BUFFER=24, BVCI_FORMAT=32, BVCI_OFFSET=40, BVCI_RANGE=48;
     // VkMemoryBarrier
     static final int MB_SIZE=24, MB_SRC_ACCESS=16, MB_DST_ACCESS=20;
     // VkBufferCopy
@@ -87,14 +101,29 @@ public final class GpuStructs{
         eq(bad,"limit uniform range",LIMIT_UNIFORM_RANGE-LIMITS,l[6]);
         eq(bad,"limit anisotropy",LIMIT_ANISOTROPY-LIMITS,l[11+2+39+3+1+3+5+1]);
         eq(bad,"limit uniform alignment",LIMIT_UNIFORM_ALIGNMENT-LIMITS,l[l.length-2]);
-        int[] s=walk(4,8,4);
+        eq(bad,"limit texel alignment",LIMIT_TEXEL_ALIGNMENT-LIMITS,l[l.length-3]);
+        eq(bad,"limit texels",LIMIT_TEXELS-LIMITS,l[5]);
+        int[] s=walk(4,8,4,4);
+        eq(bad,"next",NEXT,s[1]); eq(bad,"provoking feature",PVF_LAST,s[2]); eq(bad,"provoking features",PVF_SIZE,s[4]);
+        s=walk(4,8,4);
+        eq(bad,"provoking mode",PVS2_MODE,s[2]); eq(bad,"provoking state",PVS2_SIZE,s[3]);
+        eq(bad,"features 2",F2_SIZE,(s[2]+55*4+7)/8*8);
+        s=walk(4,8,4,4,4,4,4,4);
+        eq(bad,"line feature",LRF_BRESENHAM,s[3]); eq(bad,"line features",LRF_SIZE,s[8]);
+        // The last member is a uint16_t; padding gives it the room of a uint32_t.
+        s=walk(4,8,4,4,4,4);
+        eq(bad,"line mode",LRS_MODE,s[2]); eq(bad,"line state",LRS_SIZE,s[6]);
+        s=walk(4,8,4,8,4,8,8);
+        eq(bad,"buffer view buffer",BVCI_BUFFER,s[3]); eq(bad,"buffer view format",BVCI_FORMAT,s[4]); eq(bad,"buffer view offset",BVCI_OFFSET,s[5]);
+        eq(bad,"buffer view range",BVCI_RANGE,s[6]); eq(bad,"buffer view",BVCI_SIZE,s[7]);
+        s=walk(4,8,4);
         eq(bad,"image flags",IMCI_FLAGS,s[2]);
         s=walk(4,8,4,4,4,4,4,4,4,4,4,4,4);
         eq(bad,"raster bias",PRS_BIAS,s[8]); eq(bad,"raster bias constant",PRS_BIAS_CONSTANT,s[9]); eq(bad,"raster bias slope",PRS_BIAS_SLOPE,s[11]);
         s=walk(4,8,4,4,4);
         eq(bad,"blend logic enable",PCB_LOGIC_ENABLE,s[3]); eq(bad,"blend logic op",PCB_LOGIC_OP,s[4]);
         s=walk(4,8,8,4,4,4,4,8,8,8);
-        eq(bad,"write buffer info",WDS_BUFFER,s[8]);
+        eq(bad,"write buffer info",WDS_BUFFER,s[8]); eq(bad,"write texel buffer",WDS_TEXELS,s[9]);
         s=walk(4,8,4,4);
         eq(bad,"memory barrier src",MB_SRC_ACCESS,s[2]); eq(bad,"memory barrier dst",MB_DST_ACCESS,s[3]); eq(bad,"memory barrier",MB_SIZE,s[4]);
         s=walk(8,8,8);

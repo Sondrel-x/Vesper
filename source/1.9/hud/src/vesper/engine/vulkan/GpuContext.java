@@ -54,7 +54,7 @@ final class GpuContext implements AutoCloseable{
         long used;
     }
 
-    static final int BATCHES=4, SETS=256, UNIFORMS_PER_SET=4, TEXTURES_PER_SET=2;
+    static final int BATCHES=4, SETS=256, UNIFORMS_PER_SET=4, TEXTURES_PER_SET=3, LISTS_PER_SET=1;
     static final long BLOCK=32L<<20, OWN=BLOCK/4, STAGING=4L<<20, STAGING_LIMIT=64L<<20;
     /** Longest wait for the GPU before it counts as hung. */
     static final long STUCK_NS=10_000_000_000L;
@@ -67,13 +67,18 @@ final class GpuContext implements AutoCloseable{
     long device;
     private int family=-1;
     String gpu="", validationState="off";
-    int api, vendor, maxImage, uniformRange, uniformAlignment, maxAnisotropy;
-    boolean logicOp, wireframe;
+    int api, vendor, maxImage, uniformRange, uniformAlignment, maxAnisotropy, texelAlignment;
+    /** How many bytes a texel buffer of bytes may show, 0 if there can be none. */
+    long maxTexels;
+    /** lastVertex: `flat` values can come from a triangle's last vertex, as in OpenGL; bresenham: thin lines cover OpenGL's pixels. */
+    boolean logicOp, wireframe, largePoints, lastVertex, bresenham;
+    private boolean properties2;
     private long memProps;
 
     private long fnDestroyDevice, fnWaitIdle, fnCreateBuffer, fnDestroyBuffer, fnBufferReq, fnBindBuffer, fnCreateImage, fnDestroyImage, fnImageReq,
             fnBindImage, fnAllocate, fnFree, fnMap, fnCreateView, fnDestroyView, fnBarrier, fnBegin, fnEnd, fnReset, fnSubmit, fnWaitFences,
-            fnResetFences, fnCreatePool, fnResetPool, fnAllocSets, fnDestroyPool, fnDestroyFence, fnDestroyCommandPool, fnCopyBuffer;
+            fnResetFences, fnCreatePool, fnResetPool, fnAllocSets, fnDestroyPool, fnDestroyFence, fnDestroyCommandPool, fnCopyBuffer,
+            fnBufferView, fnDestroyBufferView;
     private long commandPool, pHandle, req, beginInfo, submit, commandSlots, fenceSlot, memoryBarrier, imageBarrier, setAlloc, setLayoutSlot;
 
     private final List<Block> blocks=new ArrayList<>();
@@ -171,6 +176,27 @@ final class GpuContext implements AutoCloseable{
         }
     }
 
+    /** What vkEnumerateInstanceExtensionProperties (physical = 0) or vkEnumerateDeviceExtensionProperties lists; empty if it cannot be asked. */
+    private Set<String> extensions(long physical,long fn){
+        Set<String> out=new java.util.HashSet<>();
+        long n=c.alloc(4), props=0;
+        try{
+            if(fn==0||extensions(physical,n,0,fn)!=SUCCESS)return out;
+            int count=Math.min(MemoryUtil.memGetInt(n),VkPresenter.MAX_EXTENSIONS);
+            if(count<=0)return out;
+            props=c.alloc((long)EXT_SIZE*count);
+            MemoryUtil.memPutInt(n,count);
+            int r=extensions(physical,n,props,fn);
+            for(int i=0;(r==SUCCESS||r==INCOMPLETE)&&i<Math.min(count,MemoryUtil.memGetInt(n));i++)
+                out.add(VkCalls.string(props+(long)EXT_SIZE*i,NAME_MAX));
+            return out;
+        }finally{
+            if(props!=0)c.release(props);
+            c.release(n);
+        }
+    }
+    private int extensions(long physical,long n,long props,long fn){return physical==0?c.pppi(0,n,props,fn):c.ppppi(physical,0,n,props,fn);}
+
     private void createInstance(){
         long app=struct(APP_SIZE,ST_APPLICATION_INFO);
         MemoryUtil.memPutAddress(app+APP_NAME,c.cstr("Vesper vkgpu"));
@@ -188,6 +214,14 @@ final class GpuContext implements AutoCloseable{
                 MemoryUtil.memPutInt(info+ICI_LAYER_COUNT,1);
                 MemoryUtil.memPutAddress(info+ICI_LAYERS,names);
             }
+        }
+        // Only to ask for VK_EXT_provoking_vertex and VK_EXT_line_rasterization.
+        properties2=extensions(0,proc(0,"vkEnumerateInstanceExtensionProperties")).contains(PROPERTIES2_EXT);
+        if(properties2){
+            long names=c.alloc(8);
+            MemoryUtil.memPutAddress(names,c.cstr(PROPERTIES2_EXT));
+            MemoryUtil.memPutInt(info+ICI_EXT_COUNT,1);
+            MemoryUtil.memPutAddress(info+ICI_EXTS,names);
         }
         long create=proc(0,"vkCreateInstance");
         if(create==0)throw new Refused("the Vulkan loader has no vkCreateInstance");
@@ -230,6 +264,8 @@ final class GpuContext implements AutoCloseable{
             uniformRange=MemoryUtil.memGetInt(props+LIMIT_UNIFORM_RANGE);
             uniformAlignment=(int)Math.max(1,MemoryUtil.memGetLong(props+LIMIT_UNIFORM_ALIGNMENT));
             maxAnisotropy=(int)MemoryUtil.memGetFloat(props+LIMIT_ANISOTROPY);
+            maxTexels=Integer.toUnsignedLong(MemoryUtil.memGetInt(props+LIMIT_TEXELS));
+            texelAlignment=(int)Math.max(1,MemoryUtil.memGetLong(props+LIMIT_TEXEL_ALIGNMENT));
         }
         if(physical==0)throw new Refused("no Vulkan device with a graphics queue ("+count+" found)");
     }
@@ -237,29 +273,30 @@ final class GpuContext implements AutoCloseable{
     private void createDevice(){
         long supported=c.alloc(FEATURES_SIZE), enabled=c.alloc(FEATURES_SIZE), formats=c.alloc(FORMAT_PROPS_SIZE);
         t.ppv(physical,supported,need("vkGetPhysicalDeviceFeatures"));
-        for(int f:new int[]{FEATURE_LOGIC_OP,FEATURE_FILL_MODE_NON_SOLID,FEATURE_SAMPLER_ANISOTROPY})
+        for(int f:new int[]{FEATURE_LOGIC_OP,FEATURE_FILL_MODE_NON_SOLID,FEATURE_SAMPLER_ANISOTROPY,FEATURE_LARGE_POINTS})
             MemoryUtil.memPutInt(enabled+f,MemoryUtil.memGetInt(supported+f));
+        largePoints=MemoryUtil.memGetInt(enabled+FEATURE_LARGE_POINTS)!=0;
         logicOp=MemoryUtil.memGetInt(enabled+FEATURE_LOGIC_OP)!=0;
         wireframe=MemoryUtil.memGetInt(enabled+FEATURE_FILL_MODE_NON_SOLID)!=0;
         if(MemoryUtil.memGetInt(enabled+FEATURE_SAMPLER_ANISOTROPY)==0)maxAnisotropy=1;
         t.pipv(physical,FORMAT_D32_SFLOAT,formats,need("vkGetPhysicalDeviceFormatProperties"));
         if((MemoryUtil.memGetInt(formats+FORMAT_PROPS_OPTIMAL)&FEATURE_DEPTH_STENCIL_ATTACHMENT)==0)
             throw new Refused(gpu+" cannot draw with 32-bit depth");
+        t.pipv(physical,FORMAT_R8_SINT,formats,need("vkGetPhysicalDeviceFormatProperties"));
+        if((MemoryUtil.memGetInt(formats+FORMAT_PROPS_BUFFER)&FEATURE_UNIFORM_TEXEL_BUFFER)==0)maxTexels=0;
         memProps=c.alloc(MEMPROPS_SIZE);
         t.ppv(physical,memProps,need("vkGetPhysicalDeviceMemoryProperties"));
 
+        Set<String> offered=extensions(physical,need("vkEnumerateDeviceExtensionProperties"));
+        List<String> wanted=new ArrayList<>();
         // A driver that is only a subset of Vulkan (MoltenVK) wants to be asked for by that name.
-        long n=c.alloc(4), fnExtensions=need("vkEnumerateDeviceExtensionProperties");
-        boolean subset=false;
-        if(c.ppppi(physical,0,n,0,fnExtensions)==SUCCESS){
-            int count=Math.min(MemoryUtil.memGetInt(n),VkPresenter.MAX_EXTENSIONS);
-            long props=c.alloc((long)EXT_SIZE*Math.max(1,count));
-            MemoryUtil.memPutInt(n,count);
-            int r=c.ppppi(physical,0,n,props,fnExtensions);
-            for(int i=0;(r==SUCCESS||r==INCOMPLETE)&&i<Math.min(count,MemoryUtil.memGetInt(n));i++)
-                subset|=PORTABILITY_SUBSET_EXT.equals(VkCalls.string(props+(long)EXT_SIZE*i,NAME_MAX));
-            c.release(props);
-        }
+        if(offered.contains(PORTABILITY_SUBSET_EXT))wanted.add(PORTABILITY_SUBSET_EXT);
+        long provoking=struct(PVF_SIZE,ST_PROVOKING_FEATURES), lines=struct(LRF_SIZE,ST_LINE_FEATURES),
+                fnFeatures2=properties2?proc(instance,"vkGetPhysicalDeviceFeatures2KHR"):0;
+        lastVertex=feature(fnFeatures2,offered,PROVOKING_VERTEX_EXT,provoking,PVF_LAST);
+        bresenham=feature(fnFeatures2,offered,LINES_EXT,lines,LRF_BRESENHAM);
+        if(lastVertex)wanted.add(PROVOKING_VERTEX_EXT);
+        if(bresenham)wanted.add(LINES_EXT);
         long priority=c.alloc(4), queueInfo=struct(DQCI_SIZE,ST_DEVICE_QUEUE_CREATE_INFO), info=struct(DCI_SIZE,ST_DEVICE_CREATE_INFO);
         MemoryUtil.memPutFloat(priority,1f);
         MemoryUtil.memPutInt(queueInfo+DQCI_FAMILY,family);
@@ -268,12 +305,18 @@ final class GpuContext implements AutoCloseable{
         MemoryUtil.memPutInt(info+DCI_QUEUE_COUNT,1);
         MemoryUtil.memPutAddress(info+DCI_QUEUES,queueInfo);
         MemoryUtil.memPutAddress(info+DCI_FEATURES,enabled);
-        if(subset){
-            long names=c.alloc(8);
-            MemoryUtil.memPutAddress(names,c.cstr(PORTABILITY_SUBSET_EXT));
-            MemoryUtil.memPutInt(info+DCI_EXT_COUNT,1);
+        if(!wanted.isEmpty()){
+            long names=c.alloc(8L*wanted.size());
+            for(int i=0;i<wanted.size();i++)MemoryUtil.memPutAddress(names+8L*i,c.cstr(wanted.get(i)));
+            MemoryUtil.memPutInt(info+DCI_EXT_COUNT,wanted.size());
             MemoryUtil.memPutAddress(info+DCI_EXTS,names);
         }
+        long last=info;
+        if(lastVertex){
+            MemoryUtil.memPutAddress(last+NEXT,provoking);
+            last=provoking;
+        }
+        if(bresenham)MemoryUtil.memPutAddress(last+NEXT,lines);
         int r=c.ppppi(physical,info,0,pHandle,need("vkCreateDevice"));
         if(r!=SUCCESS)throw new Refused("vkCreateDevice returned "+SwapchainPlan.result(r));
         device=MemoryUtil.memGetAddress(pHandle);
@@ -286,9 +329,18 @@ final class GpuContext implements AutoCloseable{
         fnSubmit=fn("vkQueueSubmit"); fnWaitFences=fn("vkWaitForFences"); fnResetFences=fn("vkResetFences");
         fnCreatePool=fn("vkCreateDescriptorPool"); fnResetPool=fn("vkResetDescriptorPool"); fnAllocSets=fn("vkAllocateDescriptorSets");
         fnDestroyPool=fn("vkDestroyDescriptorPool"); fnDestroyFence=fn("vkDestroyFence"); fnDestroyCommandPool=fn("vkDestroyCommandPool");
-        fnCopyBuffer=fn("vkCmdCopyBuffer");
+        fnCopyBuffer=fn("vkCmdCopyBuffer"); fnBufferView=fn("vkCreateBufferView"); fnDestroyBufferView=fn("vkDestroyBufferView");
         c.piipv(device,family,0,pHandle,fn("vkGetDeviceQueue"));
         queue=MemoryUtil.memGetAddress(pHandle);
+    }
+
+    /** Fills `features`, the struct of an extension, and says whether the one at `offset` is there. */
+    private boolean feature(long fnFeatures2,Set<String> offered,String extension,long features,int offset){
+        if(fnFeatures2==0||!offered.contains(extension))return false;
+        long features2=struct(F2_SIZE,ST_FEATURES2);
+        MemoryUtil.memPutAddress(features2+NEXT,features);
+        c.ppv(physical,features2,fnFeatures2);
+        return MemoryUtil.memGetInt(features+offset)!=0;
     }
 
     private void createBatches(){
@@ -587,6 +639,21 @@ final class GpuContext implements AutoCloseable{
             c.release(info);
         }
     }
+    /** A part of a buffer as a list of signed bytes for shaders, gone once the GPU is done with what is recorded now. */
+    long byteList(Buffer of,long offset,long bytes){
+        long info=struct(BVCI_SIZE,ST_BUFFER_VIEW_CREATE_INFO);
+        try{
+            MemoryUtil.memPutLong(info+BVCI_BUFFER,of.handle());
+            MemoryUtil.memPutInt(info+BVCI_FORMAT,FORMAT_R8_SINT);
+            MemoryUtil.memPutLong(info+BVCI_OFFSET,offset);
+            MemoryUtil.memPutLong(info+BVCI_RANGE,bytes);
+            long view=create(info,fnBufferView,"vkCreateBufferView");
+            later(()->c.pjpv(device,view,0,fnDestroyBufferView));
+            return view;
+        }finally{
+            c.release(info);
+        }
+    }
     void destroyView(long view){if(view!=0)c.pjpv(device,view,0,fnDestroyView);}
 
     // ---------------------------------------------------------------- staging and descriptors
@@ -648,14 +715,15 @@ final class GpuContext implements AutoCloseable{
         return MemoryUtil.memGetLong(pHandle);
     }
     private long descriptorPool(){
-        long sizes=c.alloc(2L*DPS_SIZE), info=struct(DPCI_SIZE,ST_DESCRIPTOR_POOL_CREATE_INFO);
+        int[][] kinds={{DESCRIPTOR_UNIFORM_BUFFER,UNIFORMS_PER_SET},{DESCRIPTOR_COMBINED_IMAGE_SAMPLER,TEXTURES_PER_SET},{DESCRIPTOR_UNIFORM_TEXEL_BUFFER,LISTS_PER_SET}};
+        long sizes=c.alloc((long)kinds.length*DPS_SIZE), info=struct(DPCI_SIZE,ST_DESCRIPTOR_POOL_CREATE_INFO);
         try{
-            MemoryUtil.memPutInt(sizes+DPS_TYPE,DESCRIPTOR_UNIFORM_BUFFER);
-            MemoryUtil.memPutInt(sizes+DPS_COUNT,SETS*UNIFORMS_PER_SET);
-            MemoryUtil.memPutInt(sizes+DPS_SIZE+DPS_TYPE,DESCRIPTOR_COMBINED_IMAGE_SAMPLER);
-            MemoryUtil.memPutInt(sizes+DPS_SIZE+DPS_COUNT,SETS*TEXTURES_PER_SET);
+            for(int i=0;i<kinds.length;i++){
+                MemoryUtil.memPutInt(sizes+(long)i*DPS_SIZE+DPS_TYPE,kinds[i][0]);
+                MemoryUtil.memPutInt(sizes+(long)i*DPS_SIZE+DPS_COUNT,SETS*kinds[i][1]);
+            }
             MemoryUtil.memPutInt(info+DPCI_MAX_SETS,SETS);
-            MemoryUtil.memPutInt(info+DPCI_SIZE_COUNT,2);
+            MemoryUtil.memPutInt(info+DPCI_SIZE_COUNT,kinds.length);
             MemoryUtil.memPutAddress(info+DPCI_SIZES,sizes);
             check(c.ppppi(device,info,0,pHandle,fnCreatePool),"vkCreateDescriptorPool");
             return MemoryUtil.memGetLong(pHandle);

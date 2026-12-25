@@ -22,8 +22,8 @@ import org.lwjgl.system.MemoryUtil;
 
 /**
  * The game's GpuDevice on Vulkan: first step of running the whole game without OpenGL (VULKAN-BACKEND.md). Buffers, textures,
- * views, samplers, fences and render passes work for every use the contract has; of the shaders only the three in GpuShaders
- * do, and there is no window to show a picture in (missing()). Everything else throws with the reason, so nothing can be drawn
+ * views, samplers, fences and render passes work for every use the contract has; of the shaders those in GpuShaders
+ * do (every pipeline of the game's own list), and there is no window to show a picture in (missing()). Everything else throws with the reason, so nothing can be drawn
  * wrongly without notice. The game never gets this device yet: open() is called by vkgpu's self-test and by GpuDeviceProbe.
  *
  * What the calls mean was read from the interfaces and from what the game's OpenGL backend does with them; GpuDeviceProbe
@@ -60,8 +60,8 @@ public final class VulkanGpu implements GpuDevice,AutoCloseable{
 
     /** What keeps this from being the game's device, in the order of VULKAN-BACKEND.md. Empty = it could be. */
     public static List<String> missing(){
-        return List.of("the game's other shaders","a window with a swapchain instead of an OpenGL context (presentTexture)",
-                "texel buffers and points in shaders","GPU timer queries","Sodium's terrain on Vulkan buffers");
+        return List.of("shaders of post effects, resource packs and mods","a window with a swapchain instead of an OpenGL context (presentTexture)",
+                "GPU timer queries","Sodium's terrain on Vulkan buffers");
     }
 
     static IllegalStateException state(String why){return new IllegalStateException(why);}
@@ -125,7 +125,7 @@ public final class VulkanGpu implements GpuDevice,AutoCloseable{
 
     /** Why this device cannot draw with a pipeline; null = it can. */
     public String problem(RenderPipeline p){
-        return refused.computeIfAbsent(p,q->{String s=GpuPipelines.problem(q,gpu.logicOp,gpu.wireframe);return s==null?"":s;}) instanceof String s&&!s.isEmpty()?s:null;
+        return refused.computeIfAbsent(p,q->{String s=GpuPipelines.problem(q,gpu);return s==null?"":s;}) instanceof String s&&!s.isEmpty()?s:null;
     }
     /** The game's shader source is not read: Vulkan runs GpuShaders' version, or refuses. */
     @Override public CompiledRenderPipeline precompilePipeline(RenderPipeline p,class_12289 source){
