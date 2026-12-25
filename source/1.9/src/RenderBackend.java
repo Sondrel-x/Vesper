@@ -113,7 +113,9 @@ enum RenderBackend {
     /** What the player accepted while no renderer mod was there, until Vesper closes: these exact files in this profile. */
     private static final Set<String> ACCEPTED=java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static List<ModScanner.Entry> unknown(List<ModScanner.Entry> loads){return loads.stream().filter(ModScanner.Entry::unknown).toList();}
-    private static String accepted(Engine.Profile p,ModScanner.Entry e){return p.dir().toAbsolutePath().normalize()+"|"+e.file()+"="+e.sha512();}
+    private static String key(Engine.Profile p,ModScanner.Entry e){return p.dir().toAbsolutePath().normalize()+"|"+e.file()+"="+e.sha512();}
+    /** Without a digest (the file could not even be read) nothing tells this file from its replacement, so it never counts as accepted. */
+    private static boolean accepted(Engine.Profile p,ModScanner.Entry e){return e.sha512()!=null&&ACCEPTED.contains(key(p,e));}
     /** The renderer mods that load, with their files: "Sodium (sodium.jar)". Empty when there is none. */
     private static String renderers(List<ModScanner.Entry> loads){
         var out=new ArrayList<String>();
@@ -124,9 +126,16 @@ enum RenderBackend {
         return String.join(" and ",out);
     }
     enum Answer{OFF,FOLDER,CANCEL,ACCEPT}
-    /** One jar that could not be read completely. ACCEPT is only a choice when the profile has no renderer mod at all. */
-    record Unchecked(Engine.Profile profile,String file,String renderers,List<Answer> choices){
+    /**
+     * One jar that could not be read completely. ACCEPT is only a choice when the profile has no renderer mod at all.
+     * identified: its digest is known. If not, neither OFF nor ACCEPT is a choice: either could hit another file.
+     */
+    record Unchecked(Engine.Profile profile,String file,String renderers,boolean identified,List<Answer> choices){
         String text(){
+            if(!identified)return "Vesper could not read "+file+".\n\n"
+                +(renderers.isEmpty()?"There may be a renderer in it. ":"This profile loads "+renderers+", and there may be a second renderer in "+file+". ")
+                +NEVER_BOTH+" Minecraft does not start until Vesper can read this file.\n\n"
+                +"Another program may be using it, or you may not have permission to open it. Close other programs and launch again, or open the folder and replace or remove the file. Vesper has not changed it.";
             boolean off=choices.contains(Answer.OFF);
             return "Vesper could not check everything inside "+file+".\n\n"
                 +(renderers.isEmpty()?"There may be a renderer in it. "+NEVER_BOTH+" Launch with it only if you know this file."
@@ -139,20 +148,21 @@ enum RenderBackend {
     /**
      * Before every launch: jars that could not be read completely. Next to a renderer mod the launch is refused until the
      * jar is switched off or replaced, because both renderers cannot be ruled out. Without one, the player may accept it.
+     * Both answers are for the exact file that was scanned, so a jar without a digest gets neither.
      */
     static void unchecked(Engine.Profile p,Function<Unchecked,Answer> ask)throws IOException{
         while(true){
             var loads=loads(p,false);String renderers=renderers(loads);
-            var open=unknown(loads).stream().filter(e->!renderers.isEmpty()||!ACCEPTED.contains(accepted(p,e))).toList();
+            var open=unknown(loads).stream().filter(e->!renderers.isEmpty()||!accepted(p,e)).toList();
             if(open.isEmpty())return;
-            var jar=open.getFirst();
+            var jar=open.getFirst();boolean identified=jar.sha512()!=null;
             var choices=new ArrayList<Answer>();
             // A running mod search or backend test keeps its own list of what is on.
-            if(!Bisect.running(p)&&!Engine.read(ProfileUpgrade.settings(p.dir(),"vesper.properties")).containsKey(BackendTrial.REC_ORIGINAL))choices.add(Answer.OFF);
+            if(identified&&!Bisect.running(p)&&!Engine.read(ProfileUpgrade.settings(p.dir(),"vesper.properties")).containsKey(BackendTrial.REC_ORIGINAL))choices.add(Answer.OFF);
             choices.add(Answer.FOLDER);
-            if(renderers.isEmpty())choices.add(Answer.ACCEPT);
+            if(identified&&renderers.isEmpty())choices.add(Answer.ACCEPT);
             choices.add(Answer.CANCEL);
-            var answer=ask.apply(new Unchecked(p,jar.file(),renderers,List.copyOf(choices)));
+            var answer=ask.apply(new Unchecked(p,jar.file(),renderers,identified,List.copyOf(choices)));
             if(answer==null||!choices.contains(answer))answer=Answer.CANCEL;
             switch(answer){
                 case OFF -> {
@@ -160,9 +170,10 @@ enum RenderBackend {
                         "could not be checked completely",jar.sha512())),"Switched off: "+jar.file());
                     if(!done.skipped().isEmpty())throw new IOException("Minecraft was not started. The mod was not switched off: "+String.join("; ",done.skipped()));
                 }
-                case ACCEPT -> ACCEPTED.add(accepted(p,jar));
+                case ACCEPT -> ACCEPTED.add(key(p,jar));
                 case FOLDER -> throw new IOException("Launch cancelled. Replace or remove "+jar.file()+" in "+p.game().resolve("mods")+", then launch again.");
-                case CANCEL -> throw new IOException("Launch cancelled. "+jar.file()+" could not be checked completely. Switch it off under Content, then launch again.");
+                case CANCEL -> throw new IOException("Launch cancelled. "+jar.file()+(identified?" could not be checked completely. Switch it off under Content, then launch again."
+                    :" could not be read. Close programs that may be using it, or replace it, then launch again."));
             }
         }
     }
@@ -198,7 +209,7 @@ enum RenderBackend {
         // Nothing the player accepted counts next to a renderer mod.
         if(!renderers.isEmpty())throw new IOException("Minecraft was not started. This profile loads "+renderers+", and "+names(unknown)
             +" could not be checked completely. "+NEVER_BOTH+" Launch again to switch it off, or turn it off under Content.");
-        if(!unknown.stream().allMatch(e->ACCEPTED.contains(accepted(p,e))))
+        if(!unknown.stream().allMatch(e->accepted(p,e)))
             throw new IOException("Minecraft was not started. "+names(unknown)+" could not be checked completely. Launch again to decide about it.");
     }
     /** The question, on the UI thread. */

@@ -32,6 +32,7 @@ class RenderBackendTest {
         engineSwitch();
         lineEndings();
         deepRenderer();
+        exactFile();
         officialLauncher();
         nothingLost();
         System.out.println("RenderBackendTest passed");
@@ -286,6 +287,59 @@ class RenderBackendTest {
         Files.write(mods(clean).resolve("server.jar"),jar(declares.formatted(",\"environment\":\"server\""),Map.of("in.jar",broken)));
         Files.write(mods(clean).resolve("plain.jar"),plain.toByteArray());
         RenderBackend.unchecked(clean,q->{throw new AssertionError(q);});RenderBackend.neverBoth(clean);
+    }
+    /** Puts a file there that exists but cannot be opened for reading, so hashing it really fails. Replaces what was there. */
+    static void unreadable(Path file,byte[] data)throws Exception{
+        Files.deleteIfExists(file);Files.write(file,data);
+        var acl=Files.getFileAttributeView(file,java.nio.file.attribute.AclFileAttributeView.class);
+        if(acl==null)Files.setPosixFilePermissions(file,Set.of());
+        else{
+            var rules=new ArrayList<>(acl.getAcl());
+            rules.addFirst(java.nio.file.attribute.AclEntry.newBuilder().setType(java.nio.file.attribute.AclEntryType.DENY)
+                .setPrincipal(acl.getOwner()).setPermissions(java.nio.file.attribute.AclEntryPermission.READ_DATA).build());
+            // The owner may be the Administrators group: deny the user who runs this as well.
+            rules.addFirst(java.nio.file.attribute.AclEntry.newBuilder(rules.getFirst())
+                .setPrincipal(file.getFileSystem().getUserPrincipalLookupService().lookupPrincipalByName(System.getProperty("user.name"))).build());
+            acl.setAcl(rules);
+        }
+        assert !stopped(()->ModScanner.sha512(file)).isEmpty():"this test needs a user who can be denied reading a file (not root)";
+    }
+    /** Accepting and switching off are for the file that was scanned. One that cannot be hashed gets neither. */
+    static void exactFile()throws Exception{
+        var e=new Engine(Files.createTempDirectory("exact"));byte[] sodium=mod("sodium",""),bad={1,2,3},other={4,5,6};
+        for(boolean renderer:new boolean[]{false,true})for(boolean official:new boolean[]{false,true})for(var answer:RenderBackend.Answer.values()){
+            var p=e.create("Unhashed "+renderer+official+answer,"Custom");Path odd=mods(p).resolve("odd.jar");
+            if(renderer)Files.write(mods(p).resolve("s.jar"),sodium);
+            unreadable(odd,bad);var all=names(mods(p));
+            // Replaced during the dialog, by a file that can be read or by another that cannot: it stays, and nothing is accepted.
+            for(boolean readable:new boolean[]{false,true}){
+                assert stopped(()->RenderBackend.unchecked(p,q->{
+                    assert !q.identified()&&q.choices().equals(List.of(RenderBackend.Answer.FOLDER,RenderBackend.Answer.CANCEL)):q.choices();
+                    assert q.text().contains("could not read odd.jar")&&q.text().contains("Sodium (s.jar)")==renderer&&!q.text().contains("Switch this mod off"):q.text();
+                    try{if(readable){Files.delete(odd);Files.write(odd,other);}else unreadable(odd,other);}catch(Exception ex){throw new AssertionError(ex);}
+                    return answer;
+                })).startsWith("Launch cancelled. "):answer;
+                assert names(mods(p)).equals(all)&&names(p.dir().resolve("disabled-mods")).isEmpty()&&ModActions.history(p).isEmpty():answer;
+                assert stopped(()->RenderBackend.neverBoth(p,official)).contains("odd.jar could not be checked completely"):answer;
+                unreadable(odd,bad);
+            }
+        }
+        // A file with a digest, replaced during the dialog. Accepting asks again about the new one; switching off leaves it alone.
+        for(boolean hashed:new boolean[]{true,false}){
+            var p=e.create("Swapped "+hashed,"Custom");Path odd=mods(p).resolve("odd.jar");Files.write(odd,bad);
+            Attempt swap=()->{if(hashed)Files.write(odd,other);else unreadable(odd,other);};
+            var asked=new ArrayList<Boolean>();
+            assert stopped(()->RenderBackend.unchecked(p,q->{
+                asked.add(q.identified());
+                if(asked.size()>1)return RenderBackend.Answer.CANCEL;
+                assert stopped(swap).isEmpty();return RenderBackend.Answer.ACCEPT;
+            })).startsWith("Launch cancelled. ")&&asked.equals(List.of(true,hashed)):asked;
+            assert !stopped(()->RenderBackend.neverBoth(p)).isEmpty();
+            Files.delete(odd);Files.write(odd,bad);RenderBackend.neverBoth(p); // the accepted file itself still counts
+            Files.write(mods(p).resolve("s.jar"),sodium);
+            assert !stopped(()->RenderBackend.unchecked(p,q->{assert stopped(swap).isEmpty();return RenderBackend.Answer.OFF;})).isEmpty();
+            assert names(mods(p)).equals(Set.of("odd.jar","s.jar"))&&names(p.dir().resolve("disabled-mods")).isEmpty()&&ModActions.history(p).isEmpty();
+        }
     }
     /** The official launcher opens only after one more look at the folder, and the message does not promise more than that. */
     static void officialLauncher()throws Exception{
