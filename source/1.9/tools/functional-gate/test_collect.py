@@ -121,6 +121,22 @@ class CollectTest(unittest.TestCase):
             self.assertEqual(evidence.read_text(), "other run")
             self.assertFalse((tmp / "out").exists())
 
+    def test_quiet_game_is_not_a_hang(self):
+        """run_local must not close a healthy step because its log is silent while the driver takes its images."""
+        seen = []
+
+        def runner():
+            seen.extend(collect.sys.argv)
+            print("Status exited, exit code 0 after 70 s; no test instance left running")
+        with self.sandbox() as tmp, mock.patch.object(collect.run_local, "main", runner):
+            out = tmp / "evidence"
+            out.mkdir()
+            record = collect.play(self.step["vanilla"], self.plan, out, tmp / "world", tmp / "hud.jar", tmp / "driver.jar")
+        self.assertEqual((record["runner"], record["exitCode"]), ("exited", 0))
+        stop = seen[seen.index("--seconds") + 1]
+        self.assertEqual(int(stop), self.plan["timeoutSeconds"] - collect.SHUTDOWN)
+        self.assertGreaterEqual(int(seen[seen.index("--freeze") + 1]), int(stop))
+
     def collected(self, **changes):
         """collect() with every game step replaced by a good record, except for the given changes."""
         def play(step, *_):
