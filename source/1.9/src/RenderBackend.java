@@ -157,7 +157,8 @@ enum RenderBackend {
             var jar=unknown.getFirst();boolean identified=jar.sha512()!=null;
             var choices=new ArrayList<Answer>();
             // A running mod search or backend test keeps its own list of what is on.
-            if(identified&&!Bisect.running(p)&&!Engine.read(ProfileUpgrade.settings(p.dir(),"vesper.properties")).containsKey(BackendTrial.REC_ORIGINAL))choices.add(Answer.OFF);
+            boolean search=Bisect.running(p),trial=Engine.read(ProfileUpgrade.settings(p.dir(),"vesper.properties")).containsKey(BackendTrial.REC_ORIGINAL);
+            if(identified&&!search&&!trial)choices.add(Answer.OFF);
             choices.add(Answer.FOLDER);
             choices.add(Answer.CANCEL);
             String others=names(unknown.stream().filter(e->e!=jar).toList());
@@ -168,7 +169,8 @@ enum RenderBackend {
                     // Engine.prepare lists the preset's files here and installs one that is missing again, so that kind needs an "off" entry.
                     boolean preset=Engine.read(p.dir().resolve("verified-mods.properties")).containsKey(jar.file());
                     var types=new ArrayList<ConflictResolver.ActionType>();
-                    if(preset)types.add(ConflictResolver.ActionType.KEEP_OFF);
+                    // One that has the entry already (switched off under Content, without the HUD) only has to leave the folder.
+                    if(preset&&Content.active(Engine.read(Content.stateFile(p)),jar.file()))types.add(ConflictResolver.ActionType.KEEP_OFF);
                     // Without the HUD, Fabric loads the whole folder whatever is switched off.
                     if(!preset||!p.hud())types.add(ConflictResolver.ActionType.PARK);
                     var done=ModActions.apply(p,types.stream().map(type->new ConflictResolver.Action(type,jar.file(),jar.id(),false,
@@ -176,8 +178,10 @@ enum RenderBackend {
                     if(!done.skipped().isEmpty())throw new IOException("Minecraft was not started. The mod was not switched off: "+String.join("; ",done.skipped()));
                 }
                 case FOLDER -> throw new IOException("Launch cancelled. Replace or remove "+jar.file()+" in "+p.game().resolve("mods")+", then launch again.");
-                case CANCEL -> throw new IOException("Launch cancelled. "+jar.file()+(identified?" could not be checked completely. Switch it off under Content, then launch again."
-                    :" could not be read. Close programs that may be using it, or replace it, then launch again."));
+                case CANCEL -> throw new IOException("Launch cancelled. "+jar.file()+(!identified?" could not be read. Close programs that may be using it, or replace it, then launch again."
+                    :" could not be checked completely. "+(search?"Stop \"Find a broken mod\" in Settings first, then switch this mod off under Content and launch again."
+                    :trial?"Stop \"Find the fastest setup\" first, then switch this mod off under Content and launch again."
+                    :"Switch it off under Content, then launch again.")));
             }
         }
     }
