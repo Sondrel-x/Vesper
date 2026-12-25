@@ -247,7 +247,8 @@ final class VkTerrainOutputCheck{
         int shows, closes, target=-1;
         @Override public boolean show(int target,OutputMode mode,int width,int height){this.target=target;shows++;return ready;}
         int composes;
-        @Override public boolean compose(int color,int depth,int width,int height){composes++;return ready;}
+        boolean alone;
+        @Override public boolean compose(int color,int depth,int width,int height,boolean alone){composes++;this.alone=alone;return ready;}
         @Override public void close(){closes++;}
     }
 
@@ -328,12 +329,12 @@ final class VkTerrainOutputCheck{
         FrameDemand d=new FrameDemand();
         VkTerrainOutput o=new VkTerrainOutput(OutputMode.FRAME,gl,(w,h)->{w[0]=64;h[0]=32;},d,SECOND/200);
         gl.ready=true;
-        o.compose(1,2,64,32);
+        o.compose(1,2,64,32,false);
         check(gl.composes==0&&o.framesNotReady==1&&o.framesAsked==0,"no session yet: frame untouched");
         d.open();
-        o.compose(1,2,0,32);
+        o.compose(1,2,0,32,false);
         check(o.framesAsked==0,"no size, nothing asked");
-        o.compose(1,2,64,32);
+        o.compose(1,2,64,32,false);
         check(gl.composes==0&&o.framesLate==1&&o.framesShown==0,"late: frame untouched and counted");
         o.show();
         check(gl.shows==0,"nothing is copied over the finished frame");
@@ -343,24 +344,37 @@ final class VkTerrainOutputCheck{
         FakeGl drawn=new FakeGl();
         VkTerrainOutput live=new VkTerrainOutput(OutputMode.FRAME,drawn,(w,h)->{w[0]=64;h[0]=32;},d,10*SECOND);
         Server server=serving(d,r->true);
-        live.compose(1,2,64,32);
+        live.compose(1,2,64,32,false);
         check(drawn.composes==1&&live.framesShown==0&&live.framesUnusable==1,"finished but not usable: counted, not shown");
         drawn.ready=true;
-        live.compose(1,2,64,32);
+        live.compose(1,2,64,32,false);
         JsonObject e=new JsonObject();
         live.json(e);
         JsonObject f=e.getAsJsonObject("frameInWorld");
         check(VkTerrain.shown(live,on).equals(on)&&e.get("framesShownInGameWindow").getAsLong()==1&&f.get("asked").getAsLong()==2
                 &&f.get("late").getAsLong()==0&&f.get("waitLimitMs").getAsDouble()==10000&&f.has("waitMsMax"),"engaged and reported: "+e);
+        // Instead of the game's terrain: only a whole picture, and with its own depth.
+        check(!live.compose(1,2,64,32,true)&&live.framesPartial==1&&drawn.composes==2,"a picture that lacks something is not used alone");
         end(server);
+        var isWhole=new java.util.concurrent.atomic.AtomicBoolean(true);
+        Server vouching=serving(d,r->{d.finish(r,isWhole.get());return false;});
+        check(live.compose(1,2,64,32,true)&&drawn.alone&&drawn.composes==3,"a whole picture is");
+        check(live.compose(1,2,64,32,false)&&!drawn.alone,"next to the game's terrain it is moved a little nearer");
+        isWhole.set(false);
+        check(!live.compose(1,2,64,32,true)&&live.framesPartial==2,"whole counts for its own frame only");
+        isWhole.set(true);
+        drawn.ready=false;
+        check(!live.compose(1,2,64,32,true),"finished but not usable is not drawn");
+        end(vouching);
+        TerrainHandoverCheck.run();   // late, refused and failing pictures among others
 
         String gaveUp=null;
         int tries=0;
-        while(gaveUp==null&&tries<100)try{tries++;o.compose(1,2,64,32);}catch(IllegalStateException x){gaveUp=x.getMessage();}
+        while(gaveUp==null&&tries<100)try{tries++;o.compose(1,2,64,32,false);}catch(IllegalStateException x){gaveUp=x.getMessage();}
         check(gaveUp!=null&&gaveUp.contains("in a row")&&tries==VkTerrainOutput.MAX_TIMEOUTS-1&&gl.composes==0,
                 "gives up after "+VkTerrainOutput.MAX_TIMEOUTS+" late frames in a row: "+gaveUp+" ("+tries+")");
         o.destroy(1);
-        o.compose(1,2,64,32);
+        o.compose(1,2,64,32,false);
         check(gl.closes==1&&o.framesLate==VkTerrainOutput.MAX_TIMEOUTS,"closed: nothing asked any more");
     }
 

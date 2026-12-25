@@ -28,7 +28,7 @@ final class VkTerrainOutput implements TestWindowHost{
     private final FrameDemand demand;
     private final long timeoutNs;
     volatile long framesShown;
-    volatile long framesAsked, framesLate, framesNotReady, framesStopped, framesUnusable, waitNsTotal, waitNsMax;
+    volatile long framesAsked, framesLate, framesNotReady, framesStopped, framesUnusable, framesPartial, waitNsTotal, waitNsMax;
     private int lateInARow;
     private boolean closed;
     private final int[] w=new int[1], h=new int[1], box=new int[4];
@@ -64,13 +64,14 @@ final class VkTerrainOutput implements TestWindowHost{
 
     /**
      * While the game draws its world, after sky and before terrain and entities: this frame's Vulkan terrain into the
-     * game's colour and depth textures. Whatever goes wrong, nothing has been drawn into them.
+     * game's colour and depth textures. Whatever goes wrong, nothing has been drawn into them. alone: the picture is to stand
+     * in for the game's own terrain, so one that lacks any of it is not used. True = the picture is in the frame.
      */
-    void compose(int color,int depth,int width,int height){
-        if(closed||demand==null||width<=0||height<=0)return;
+    boolean compose(int color,int depth,int width,int height,boolean alone){
+        if(closed||demand==null||width<=0||height<=0)return false;
         long t0=System.nanoTime();
         FrameDemand.Result r=demand.draw(width,height,timeoutNs);
-        if(r==FrameDemand.Result.NOT_READY){framesNotReady++;return;}
+        if(r==FrameDemand.Result.NOT_READY){framesNotReady++;return false;}
         long waited=System.nanoTime()-t0;
         framesAsked++;
         waitNsTotal+=waited;
@@ -78,8 +79,9 @@ final class VkTerrainOutput implements TestWindowHost{
         switch(r){
             case DONE->{
                 lateInARow=0;
-                if(gl.compose(color,depth,width,height))framesShown++;
-                else framesUnusable++;
+                if(alone&&!demand.whole()){framesPartial++;return false;}
+                if(gl.compose(color,depth,width,height,alone)){framesShown++;return true;}
+                framesUnusable++;
             }
             case TIMEOUT->{
                 framesLate++;
@@ -88,6 +90,7 @@ final class VkTerrainOutput implements TestWindowHost{
             }
             default->framesStopped++;
         }
+        return false;
     }
 
     void json(JsonObject e){
@@ -99,6 +102,7 @@ final class VkTerrainOutput implements TestWindowHost{
         f.addProperty("late",framesLate);
         f.addProperty("sessionEndedMeanwhile",framesStopped);
         f.addProperty("finishedButUnusable",framesUnusable);
+        f.addProperty("finishedButIncomplete",framesPartial);
         f.addProperty("notAskedNoSession",framesNotReady);
         f.addProperty("waitMsAverage",framesAsked==0?0:waitNsTotal/1e6/framesAsked);
         f.addProperty("waitMsMax",waitNsMax/1e6);

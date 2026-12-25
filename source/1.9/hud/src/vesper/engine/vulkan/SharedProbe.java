@@ -11,17 +11,22 @@ import org.lwjgl.opengl.GL30C;
  * Developer tool, never called by the game: runs the whole Vulkan-to-OpenGL hand-over on this machine's real drivers,
  * without Minecraft, and checks the pixels OpenGL ends up with. Opens one hidden window for an OpenGL 3.3 core context.
  * SharedFrameProbe, called from here, does the same for terrain drawn into the game's frame with depth, and
- * SharedLightProbe for its light and fog.
+ * SharedLightProbe for its light and fog, SharedFilterProbe for its texture filtering and animated textures.
  *
- *   java -cp <engine classes>;<libs with the LWJGL natives>;<game jar> vesper.engine.vulkan.SharedProbe [validation]
+ *   java -cp <engine classes>;<libs with the LWJGL natives>;<mapped game jar>;<game jar> vesper.engine.vulkan.SharedProbe [validation] [part...]
  *
- * The game's jar is only the source of its terrain shader; without it the light and fog part is skipped.
+ * Parts: copy, frame, light, filter; all of them if none is named.
+ *
+ * The game's jar is only the source of its terrain shader; without it the last two parts are skipped. The mapped one is the
+ * source of its sampler class; without it the filtering part uses a sampler with the same values, and says so.
  *
  * Exit code 0 = every check passed, 2 = this machine cannot share images (the reason is printed), 1 = a check failed.
  * With "validation" and the Vulkan SDK installed, the validation layer prints any misuse to stdout.
  */
 public final class SharedProbe{
     private SharedProbe(){}
+    /** Independent of each other: may be named as arguments, and run in processes next to each other. */
+    private static final java.util.List<String> PARTS=java.util.List.of("copy","frame","light","filter");
     private static final int SIZE=256;
     private static int target, texture;
 
@@ -31,7 +36,10 @@ public final class SharedProbe{
     }
 
     public static void main(String[] args){
-        boolean validation=args.length>0&&args[0].equals("validation");
+        java.util.List<String> asked=new java.util.ArrayList<>(java.util.List.of(args));
+        boolean validation=asked.remove("validation");
+        if(!PARTS.containsAll(asked))throw new IllegalArgumentException("parts: "+PARTS+", not "+asked);
+        java.util.List<String> parts=asked.isEmpty()?PARTS:asked;
         if(!GLFW.glfwInit())throw new IllegalStateException("glfwInit failed");
         GLFW.glfwWindowHint(GLFW.GLFW_VISIBLE,GLFW.GLFW_FALSE);
         GLFW.glfwWindowHint(GLFW.GLFW_CONTEXT_VERSION_MAJOR,3);
@@ -49,18 +57,21 @@ public final class SharedProbe{
                 System.out.println("cannot share images: "+problem);
                 exit=2;
             }else{
-                createTarget();
-                picture(validation);
-                recovery(validation);
-                refusedSync(validation,false,1);
-                refusedSync(validation,false,5);
-                refusedSync(validation,true,3);
-                refusedCopy(validation);
-                wrongGpu(validation);
-                SharedFrameProbe.run(validation);
-                SharedLightProbe.run(validation);
+                if(parts.contains("copy")){
+                    createTarget();
+                    picture(validation);
+                    recovery(validation);
+                    refusedSync(validation,false,1);
+                    refusedSync(validation,false,5);
+                    refusedSync(validation,true,3);
+                    refusedCopy(validation);
+                    wrongGpu(validation);
+                }
+                if(parts.contains("frame"))SharedFrameProbe.run(validation);
+                if(parts.contains("light"))SharedLightProbe.run(validation);
+                if(parts.contains("filter"))SharedFilterProbe.run(validation);
                 check(GL11C.glGetError()==GL11C.GL_NO_ERROR,"no OpenGL error left behind");
-                System.out.println("Vesper shared image probe passed.");
+                System.out.println("Vesper shared image probe passed: "+String.join(", ",parts)+".");
             }
         }catch(AssertionError e){
             System.out.println("FAIL "+e.getMessage());

@@ -30,6 +30,11 @@ public interface Scene{
     void prepare(long commandBuffer,int slot);
     /** Inside the render pass: record the draws. */
     void draw(long commandBuffer,int slot,int width,int height);
+    /**
+     * After draw: whether that frame holds everything solid and cutout the game itself would have drawn, so that it may be
+     * shown instead of the game's own drawing. Only a scene that knows says yes.
+     */
+    default boolean whole(){return false;}
     /** RGBA clear colour. */
     float[] clearColor();
     /** The device is idle: release every object. Never throws. */

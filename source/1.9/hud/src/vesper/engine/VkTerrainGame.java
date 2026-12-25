@@ -1,5 +1,6 @@
 package vesper.engine;
 
+import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.GpuTexture;
@@ -9,8 +10,14 @@ import com.mojang.blaze3d.vertex.VertexFormatElement;
 import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import net.minecraft.class_1044;
+import net.minecraft.class_1058;
 import net.minecraft.class_1059;
+import net.minecraft.class_11515;
+import net.minecraft.class_11531;
 import net.minecraft.class_10859;
 import net.minecraft.class_10868;
 import net.minecraft.class_276;
@@ -21,6 +28,7 @@ import org.joml.Matrix4f;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL12C;
+import vesper.engine.bridge.TerrainHandover;
 import vesper.engine.vulkan.FrameDemand;
 import vesper.engine.vulkan.GlRead;
 import vesper.engine.vulkan.GlShare;
@@ -75,7 +83,9 @@ final class VkTerrainGame{
         boolean exact=VkTerrain.OUTPUT==OutputMode.FRAME;
         if(clip!=null&&exact)clip=drawnWith(clip);
         if(clip==null)return false;
-        VkTerrain.FEED.camera(new TerrainFeed.Camera(clip,x,y,z,exact?light():TerrainFeed.Light.APPROXIMATE));
+        // Before the frame's lists are published: the picture has to show the animation frames the game draws with.
+        if(exact)animation(VkTerrain.FEED);
+        VkTerrain.FEED.camera(new TerrainFeed.Camera(clip,x,y,z,exact?light():TerrainFeed.Light.APPROXIMATE,exact?filter():TerrainFeed.Filter.PLAIN));
         VkTerrain.cameraStatus="ok";
         return true;
     }
@@ -116,6 +126,14 @@ final class VkTerrainGame{
                 floats(RenderSystem.getShaderFog(),TerrainFeed.Light.FOG,"the game's fog buffer"));
     }
 
+    /** The game's texture filtering: supersampling as this frame's shader is told, anisotropy as its terrain sampler gets it. */
+    private static TerrainFeed.Filter filter(){
+        GpuBuffer globals=RenderSystem.getGlobalSettingsUniform();
+        if(globals==null)throw new IllegalStateException("the game's globals buffer does not exist");
+        float rgss=floats(globals.slice(GlRead.USE_RGSS,4),1,"the game's globals buffer")[0];
+        return new TerrainFeed.Filter(Float.floatToRawIntBits(rgss)!=0,class_310.method_1551().field_1690.method_76248());
+    }
+
     private static float[] projection(){return floats(RenderSystem.getProjectionMatrixBuffer(),16,"the game's projection buffer");}
 
     private static Field bufferId;
@@ -136,12 +154,22 @@ final class VkTerrainGame{
         return GlRead.floats(id,slice.offset(),count,what);
     }
 
-    /** Output frame: into the framebuffer the game is drawing its world into. */
-    static void compose(VkTerrainOutput output){
+    /** The terrain layers of a group, as TerrainHandover bits; 0 if it has neither solid nor cutout. */
+    static int layers(Object group){
+        class_11531 g=(class_11531)group;
+        int layers=0;
+        for(class_11515 l:g.method_72167())
+            layers|=l==class_11515.field_60923?TerrainHandover.SOLID:l==class_11515.field_60925?TerrainHandover.CUTOUT:TerrainHandover.OTHER;
+        if((layers&(TerrainHandover.SOLID|TerrainHandover.CUTOUT))==0)return 0;
+        return g.method_72168()==class_310.method_1551().method_1522()?layers:layers|TerrainHandover.OTHER;
+    }
+
+    /** Output frame: into the framebuffer the game is drawing its world into. True = the picture is in it. */
+    static boolean compose(VkTerrainOutput output,boolean alone){
         class_276 frame=class_310.method_1551().method_1522();
         if(frame==null||!(frame.method_30277() instanceof class_10868 color)||!(frame.method_30278() instanceof class_10868 depth))
             throw new IllegalStateException("the game's framebuffer has no OpenGL colour and depth textures");
-        output.compose(color.method_68427(),depth.method_68427(),color.getWidth(0),color.getHeight(0));
+        return output.compose(color.method_68427(),depth.method_68427(),color.getWidth(0),color.getHeight(0),alone);
     }
 
     // ---- output in the game's window ----
@@ -190,7 +218,13 @@ final class VkTerrainGame{
     // ---- block atlas ----
     static final int CHECK_EVERY=32, MAX_LEVELS=16;
     private static int atlasGlId=-1;
-    static void invalidateAtlas(){atlasGlId=-1;ticks=0;}
+    static void invalidateAtlas(){
+        atlasGlId=-1;
+        ticks=0;
+        atlasVersion=0;
+        animatedRects=new int[0];
+        heldAnimation=null;
+    }
     static boolean needsAtlas(int id){return id>0&&id!=atlasGlId;}
     static void atlasRead(int id){atlasGlId=id;}
 
@@ -222,13 +256,8 @@ final class VkTerrainGame{
      */
     static void atlas(TerrainFeed feed){
         if(ticks++%CHECK_EVERY!=0)return;
-        class_310 client=class_310.method_1551();
-        if(client==null||client.method_1531()==null)return;
-        class_1044 texture=client.method_1531().method_4619(class_1059.field_5275);
-        if(texture==null)return;
-        GpuTexture gpu=texture.method_68004();
-        if(!(gpu instanceof class_10868 gl))return;
-        int id=gl.method_68427();
+        class_1044 texture=atlasTexture();
+        int id=glId(texture);
         if(!needsAtlas(id))return;
         int[] widths, heights;
         ByteBuffer pixels;
@@ -259,8 +288,78 @@ final class VkTerrainGame{
             }
             pixels.position(0);
         }
-        feed.atlas(widths,heights,pixels);
+        atlasVersion=feed.atlas(widths,heights,pixels);
         atlasRead(id);
-        VkTerrain.atlasStatus="read "+widths[0]+"x"+heights[0]+" with "+widths.length+" level(s) from GL texture "+id;
+        animatedRects=TerrainFeed.animationRects(animatedSprites(texture,widths[0],heights[0]),widths,heights);
+        heldAnimation=null;
+        animationDrawn=false;   // what is drawn so far is in the readback
+        VkTerrain.atlasStatus="read "+widths[0]+"x"+heights[0]+" with "+widths.length+" level(s) from GL texture "+id
+                +", animated parts "+animatedRects.length/TerrainFeed.Animation.INTS;
+    }
+    private static class_1044 atlasTexture(){
+        class_310 client=class_310.method_1551();
+        return client==null||client.method_1531()==null?null:client.method_1531().method_4619(class_1059.field_5275);
+    }
+    /** 0 = none (not made yet, or not an OpenGL texture). */
+    private static int glId(class_1044 texture){
+        if(texture==null)return 0;
+        GpuTexture gpu=texture.method_68004();
+        return gpu instanceof class_10868 gl?gl.method_68427():0;
+    }
+    /** The atlas the game draws with now is the one the feed was given (after a reload it is not, until the next readback). */
+    static boolean atlasCurrent(){return atlasGlId>0&&glId(atlasTexture())==atlasGlId;}
+
+    // ---- animated textures ----
+    /** The feed's version of the last readback, the animated parts on every mip level, and what they held when last sent. */
+    private static long atlasVersion;
+    private static int[] animatedRects=new int[0];
+    private static ByteBuffer heldAnimation;
+    private static boolean animationDrawn;
+    private static Field atlasSprites, spritePadding;
+    private static java.lang.reflect.Method spriteAnimated;
+
+    /** The game has drawn animation frames into an atlas. */
+    static void animated(Object atlas){if(atlas==atlasTexture())animationDrawn=true;}
+
+    /**
+     * The animated parts of the atlas as the game has just drawn them (it blends some between two frames, so they are read
+     * back, not worked out again). Nothing is read while nothing was drawn, and nothing is sent when nothing changed.
+     */
+    static void animation(TerrainFeed feed){
+        if(!animationDrawn||atlasVersion==0||animatedRects.length==0||!atlasCurrent())return;
+        animationDrawn=false;
+        ByteBuffer now=GlRead.parts(atlasGlId,animatedRects);
+        if(now.equals(heldAnimation))return;
+        heldAnimation=now;
+        feed.animation(atlasVersion,animatedRects,now);
+    }
+
+    /** {x, y, width, height} on level 0 of every animated sprite with its padding: the game draws that border as well. */
+    private static List<int[]> animatedSprites(class_1044 atlas,int width,int height){
+        List<int[]> out=new ArrayList<>();
+        try{
+            if(atlasSprites==null){
+                Field sprites=class_1059.class.getDeclaredField("field_5280"), padding=class_1058.class.getDeclaredField("field_64248");
+                sprites.setAccessible(true);
+                padding.setAccessible(true);
+                java.lang.reflect.Method moves=class_1058.class.getDeclaredMethod("method_76321");
+                moves.setAccessible(true);
+                spriteAnimated=moves;
+                spritePadding=padding;
+                atlasSprites=sprites;
+            }
+            for(Object o:((Map<?,?>)atlasSprites.get(atlas)).values()){
+                if(!(o instanceof class_1058 s)||!(boolean)spriteAnimated.invoke(s))continue;
+                int pad=spritePadding.getInt(s);
+                int x0=Math.min(s.method_35806(),Math.round(s.method_4594()*width)-pad), x1=Math.round(s.method_4577()*width)+pad;
+                int y0=Math.min(s.method_35807(),Math.round(s.method_4593()*height)-pad), y1=Math.round(s.method_4575()*height)+pad;
+                x0=Math.max(0,x0);
+                y0=Math.max(0,y0);
+                out.add(new int[]{x0,y0,Math.min(width,x1)-x0,Math.min(height,y1)-y0});
+            }
+        }catch(ReflectiveOperationException e){
+            throw new IllegalStateException("the block atlas does not say which textures are animated: "+e);
+        }
+        return out;
     }
 }

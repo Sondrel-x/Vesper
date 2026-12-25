@@ -46,7 +46,8 @@ public final class TerrainStructs{
     public static final int FILTER_NEAREST=0, FILTER_LINEAR=1, MIPMAP_LINEAR=1, ADDRESS_CLAMP_TO_EDGE=2;
 
     // VkPhysicalDeviceFeatures: 55 VkBool32 members
-    public static final int FEATURES_SIZE=55*4, FEATURE_MULTI_DRAW_INDIRECT=9*4, FEATURE_DRAW_INDIRECT_FIRST_INSTANCE=10*4;
+    public static final int FEATURES_SIZE=55*4, FEATURE_MULTI_DRAW_INDIRECT=9*4, FEATURE_DRAW_INDIRECT_FIRST_INSTANCE=10*4,
+            FEATURE_SAMPLER_ANISOTROPY=19*4;
     // VkPhysicalDeviceMemoryProperties: count, VkMemoryType[32]{flags, heap}, count, VkMemoryHeap[16]{size, flags}
     public static final int MEMPROPS_SIZE=520, MEMPROPS_TYPE_COUNT=0, MEMPROPS_TYPES=4, MEMTYPE_SIZE=8, MEMTYPE_FLAGS=0;
     // VkFormatProperties
@@ -107,10 +108,10 @@ public final class TerrainStructs{
     public static final int WDS_SIZE=64, WDS_SET=16, WDS_BINDING=24, WDS_ARRAY=28, WDS_COUNT=32, WDS_TYPE=36, WDS_IMAGE=40;
     // VkSamplerCreateInfo
     public static final int SCI2_SIZE=80, SCI2_MAG=20, SCI2_MIN=24, SCI2_MIPMAP=28, SCI2_U=32, SCI2_V=36, SCI2_W=40,
-            SCI2_MIN_LOD=64, SCI2_MAX_LOD=68;
+            SCI2_ANISOTROPY=48, SCI2_MAX_ANISOTROPY=52, SCI2_MIN_LOD=64, SCI2_MAX_LOD=68;
     // VkBufferImageCopy
     public static final int BIC_SIZE=56, BIC_OFFSET=0, BIC_ROW=8, BIC_HEIGHT=12, BIC_ASPECT=16, BIC_MIP=20,
-            BIC_LAYER=24, BIC_LAYERS=28, BIC_X=32, BIC_W=44, BIC_H=48, BIC_D=52;
+            BIC_LAYER=24, BIC_LAYERS=28, BIC_X=32, BIC_Y=36, BIC_W=44, BIC_H=48, BIC_D=52;
     // VkImageMemoryBarrier
     public static final int IMB_SIZE=72, IMB_SRC_ACCESS=16, IMB_DST_ACCESS=20, IMB_OLD=24, IMB_NEW=28, IMB_SRC_QF=32,
             IMB_DST_QF=36, IMB_IMAGE=40, IMB_ASPECT=48, IMB_BASE_MIP=52, IMB_LEVELS=56, IMB_BASE_LAYER=60, IMB_LAYERS=64;

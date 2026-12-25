@@ -110,12 +110,12 @@ public final class GlShare implements GlOutput{
      * Call right after FrameDemand.draw said DONE: the newest image is then the frame that was asked for. An older one is
      * never drawn, because its terrain would stand where the camera was before. Throws like show().
      */
-    @Override public boolean compose(int color,int depth,int width,int height){
+    @Override public boolean compose(int color,int depth,int width,int height,boolean alone){
         try{
             follow();
             if(images==null||!images.depth||images.width!=width||images.height!=height||!sync.advance(images.ring))return false;
             int shown=sync.shown();
-            compose.draw(textures[shown],depthTextures[shown],color,depth,width,height,sync);
+            compose.draw(textures[shown],depthTextures[shown],color,depth,width,height,alone,sync);
             sync.requireNoError("drawing into the game's frame");
             return true;
         }catch(RuntimeException|LinkageError e){

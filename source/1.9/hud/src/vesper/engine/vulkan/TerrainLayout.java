@@ -33,6 +33,8 @@ public final class TerrainLayout{
         // sampleRateShading, dualSrcBlend, logicOp, multiDrawIndirect, drawIndirectFirstInstance
         eq(bad,"features multiDrawIndirect",FEATURE_MULTI_DRAW_INDIRECT,9*4);
         eq(bad,"features drawIndirectFirstInstance",FEATURE_DRAW_INDIRECT_FIRST_INSTANCE,10*4);
+        // depthClamp, depthBiasClamp, fillModeNonSolid, depthBounds, wideLines, largePoints, alphaToOne, multiViewport, samplerAnisotropy
+        eq(bad,"features samplerAnisotropy",FEATURE_SAMPLER_ANISOTROPY,(10+9)*4);
 
         s=new S(); int mpCount=s.u32(), mpTypes=s.skip(32*2); s.u32(); s.u64(); for(int i=1;i<32;i++)s.u64();
         eq(bad,"memprops type count",MEMPROPS_TYPE_COUNT,mpCount); eq(bad,"memprops types",MEMPROPS_TYPES,mpTypes);
@@ -156,14 +158,16 @@ public final class TerrainLayout{
         eq(bad,"wds count",WDS_COUNT,wdCount); eq(bad,"wds type",WDS_TYPE,wdType); eq(bad,"wds image",WDS_IMAGE,wdImage);
         eq(bad,"wds size",WDS_SIZE,s.size());
 
-        s=S.head(); s.u32(); int saMag=s.u32(), saMin=s.u32(), saMip=s.u32(), saU=s.u32(), saV=s.u32(), saW=s.u32(); s.u32(); s.u32(); s.u32();
+        s=S.head(); s.u32(); int saMag=s.u32(), saMin=s.u32(), saMip=s.u32(), saU=s.u32(), saV=s.u32(), saW=s.u32(); s.u32();
+        int saAnisotropy=s.u32(), saMaxAnisotropy=s.u32();
+        eq(bad,"sampler anisotropy",SCI2_ANISOTROPY,saAnisotropy); eq(bad,"sampler max anisotropy",SCI2_MAX_ANISOTROPY,saMaxAnisotropy);
         s.u32(); s.u32(); int saMinLod=s.u32(), saMaxLod=s.u32(); s.u32(); s.u32();
         eq(bad,"sampler mag",SCI2_MAG,saMag); eq(bad,"sampler min",SCI2_MIN,saMin); eq(bad,"sampler mipmap",SCI2_MIPMAP,saMip);
         eq(bad,"sampler u",SCI2_U,saU); eq(bad,"sampler v",SCI2_V,saV); eq(bad,"sampler w",SCI2_W,saW);
         eq(bad,"sampler min lod",SCI2_MIN_LOD,saMinLod); eq(bad,"sampler max lod",SCI2_MAX_LOD,saMaxLod); eq(bad,"sampler size",SCI2_SIZE,s.size());
 
         s=new S(); int bOffset=s.u64(), bRow=s.u32(), bHeight=s.u32(), bAspect=s.u32(), bMip=s.u32(), bLayer=s.u32(), bLayers=s.u32(),
-                bX=s.u32(); s.u32(); s.u32(); int bW=s.u32(), bH=s.u32(), bD=s.u32();
+                bX=s.u32(), bY=s.u32(); s.u32(); eq(bad,"bic y",BIC_Y,bY); int bW=s.u32(), bH=s.u32(), bD=s.u32();
         eq(bad,"bic offset",BIC_OFFSET,bOffset); eq(bad,"bic row",BIC_ROW,bRow); eq(bad,"bic height",BIC_HEIGHT,bHeight);
         eq(bad,"bic aspect",BIC_ASPECT,bAspect); eq(bad,"bic mip",BIC_MIP,bMip); eq(bad,"bic layer",BIC_LAYER,bLayer);
         eq(bad,"bic layers",BIC_LAYERS,bLayers); eq(bad,"bic x",BIC_X,bX); eq(bad,"bic w",BIC_W,bW); eq(bad,"bic h",BIC_H,bH);

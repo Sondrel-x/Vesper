@@ -18,6 +18,7 @@ import org.lwjgl.opengl.GL20C;
 import org.lwjgl.opengl.GL21C;
 import org.lwjgl.opengl.GL30C;
 import org.lwjgl.opengl.GL31C;
+import org.lwjgl.opengl.GL33C;
 
 /**
  * SharedProbe's third part: light, fog and chunk fade of terrain inside the frame, compared pixel by pixel with the game's
@@ -25,7 +26,7 @@ import org.lwjgl.opengl.GL31C;
  * the reference cannot repeat a mistake of ours. Without the jar this part is skipped, and says so.
  *
  * The light texture and fog reach Vulkan as in the game: read back from OpenGL objects (GlRead). The atlas has one colour,
- * so this says nothing about texture filtering. Three sections, two of them in one region and so in one draw call, each fade
+ * so this says nothing about texture filtering (SharedFilterProbe does). Three sections, two of them in one region and so in one draw call, each fade
  * on their own; frames without fade values, or with those of the frame before, must show everything fully visible. All of
  * it runs twice: one draw per region, and one per section as on a GPU without the two indirect draw features.
  */
@@ -75,10 +76,12 @@ final class SharedLightProbe{
 
     private static void check(boolean ok,String what){SharedProbe.check(ok,what);}
 
+    static boolean shaderPresent(){return SharedLightProbe.class.getClassLoader().getResource(SHADERS+"core/terrain.vsh")!=null;}
+
     static void run(boolean validation){for(boolean multiDraw:new boolean[]{true,false})run(validation,multiDraw);}
 
     private static void run(boolean validation,boolean multiDraw){
-        if(SharedLightProbe.class.getClassLoader().getResource(SHADERS+"core/terrain.vsh")==null){
+        if(!shaderPresent()){
             System.out.println("SKIP light and fog against the game's terrain shader: the game's jar is not on the classpath");
             return;
         }
@@ -123,7 +126,7 @@ final class SharedLightProbe{
             TerrainFeed.Light read=new TerrainFeed.Light(GlRead.lightmap(light),
                     GlRead.floats(opaque.fogBuffer(),0,TerrainFeed.Light.FOG,"the fog block"));
             got.clear(1);
-            if(run.ask(i,W,H,SharedFrameProbe.WAIT,read)!=FrameDemand.Result.DONE||!run.share.compose(got.color,got.depth,W,H)){
+            if(run.ask(i,W,H,SharedFrameProbe.WAIT,read)!=FrameDemand.Result.DONE||!run.share.compose(got.color,got.depth,W,H,false)){
                 problem="frame "+i+" not drawn";
                 break;
             }
@@ -159,9 +162,13 @@ final class SharedLightProbe{
         check(GL11C.glGetError()==GL11C.GL_NO_ERROR,"light: no OpenGL error left behind");
     }
 
-    /** Null = equal. worst: largest colour difference, most edge pixels, fewest covered pixels, pixels that differ. */
-    private static String compare(int[] got,float[] gotDepth,int[] want,float[] wantDepth,int[] worst){
-        int covered=0, edge=0;
+    private static String compare(int[] got,float[] gotDepth,int[] want,float[] wantDepth,int[] worst){return compare(got,gotDepth,want,wantDepth,worst,1,0);}
+    /**
+     * Null = equal up to `limit` of 255, except for `strays` pixels. worst: largest colour difference, most edge pixels, fewest
+     * covered pixels, pixels that differ and, if there is room, most strays.
+     */
+    static String compare(int[] got,float[] gotDepth,int[] want,float[] wantDepth,int[] worst,int limit,int strays){
+        int covered=0, edge=0, stray=0;
         for(int i=0;i<got.length;i++){
             boolean in=wantDepth[i]<1;
             if(in!=gotDepth[i]<1){edge++;continue;}
@@ -171,12 +178,14 @@ final class SharedLightProbe{
             for(int shift=0;shift<24;shift+=8)off=Math.max(off,Math.abs((got[i]>>shift&255)-(want[i]>>shift&255)));
             if(off>0)worst[3]++;
             worst[0]=Math.max(worst[0],off);
-            if(off>1)return "pixel "+i%W+","+i/W+" is 0x"+Integer.toHexString(got[i])+", the game's shader gives 0x"+Integer.toHexString(want[i]);
+            if(off>limit&&++stray>strays)return "pixel "+i%W+","+i/W+" is 0x"+Integer.toHexString(got[i])+", the game's shader gives 0x"+Integer.toHexString(want[i]);
         }
         worst[1]=Math.max(worst[1],edge);
         worst[2]=Math.min(worst[2],covered);
+        if(worst.length>4)worst[4]=Math.max(worst[4],stray);
         if(covered<2000)return "only "+covered+" pixels of terrain";
-        return edge>covered/200?edge+" pixels covered differently ("+covered+" equal)":null;
+        // Where colours may differ freely, so may the alpha that the cutoff goes by.
+        return edge>covered/(strays<Integer.MAX_VALUE?200:20)?edge+" pixels covered differently ("+covered+" equal)":null;
     }
 
     /** GlRead with unusual state around it, and with things it must refuse. */
@@ -223,7 +232,7 @@ final class SharedLightProbe{
         }
         return v.flip();
     }
-    private static int texture(int w,int h,byte[] pixels){
+    static int texture(int w,int h,byte[] pixels){
         int t=GL11C.glGenTextures();
         GL11C.glBindTexture(GL11C.GL_TEXTURE_2D,t);
         GL11C.glTexParameteri(GL11C.GL_TEXTURE_2D,GL11C.GL_TEXTURE_MIN_FILTER,GL11C.GL_LINEAR);
@@ -242,8 +251,11 @@ final class SharedLightProbe{
     // ---------------------------------------------------------------- the game's shader
 
     /** One variant of the game's terrain program with its uniform blocks and the mesh it draws. */
-    private static final class Reference{
+    static final class Reference{
         final int program, array, vertices, count;
+        /** The atlas and its filtering; sampler 0 = the texture's own settings. */
+        int atlasWidth=16, atlasHeight=16, sampler;
+        boolean rgss;
         final int[] buffers;
         final ByteBuffer[] blocks;
         /** Uniform name to {block, byte offset}. */
@@ -301,7 +313,8 @@ final class SharedLightProbe{
             return m;
         }
         int offset(String name){return member(name)[1];}
-        int fogBuffer(){return buffers[member("FogColor")[0]];}
+        int buffer(String member){return buffers[member(member)[0]];}
+        int fogBuffer(){return buffer("FogColor");}
         private void put(String name,float... values){
             int[] m=member(name);
             for(int i=0;i<values.length;i++)blocks[m[0]].putFloat(m[1]+4*i,values[i]);
@@ -315,7 +328,8 @@ final class SharedLightProbe{
         void frame(int i,float[] fog){
             put("ProjMat",SharedFrameProbe.projection(W,H).get(new float[16]));
             put("ModelViewMat",SharedFrameProbe.view(i).get(new float[16]));
-            put("TextureSize",16,16);
+            put("TextureSize",atlasWidth,atlasHeight);
+            put("UseRgss",rgss?1:0);
             // Whole blocks, so the offset inside the camera's block is 0.
             put("CameraBlockPos",(int)SharedFrameProbe.CX,(int)SharedFrameProbe.CY,(int)SharedFrameProbe.CZ);
             put("FogColor",fog[0],fog[1],fog[2],fog[3]);
@@ -341,12 +355,14 @@ final class SharedLightProbe{
             GL11C.glBindTexture(GL11C.GL_TEXTURE_2D,light);
             GL13C.glActiveTexture(GL13C.GL_TEXTURE0+UNIT_ATLAS);
             GL11C.glBindTexture(GL11C.GL_TEXTURE_2D,atlas);
+            GL33C.glBindSampler(UNIT_ATLAS,sampler);
             GL20C.glUseProgram(program);
             for(int b=0;b<buffers.length;b++)GL30C.glBindBufferBase(GL31C.GL_UNIFORM_BUFFER,b,buffers[b]);
             GL30C.glBindVertexArray(array);
             GL11C.glDrawElements(GL11C.GL_TRIANGLES,count,GL11C.GL_UNSIGNED_INT,0);
             GL30C.glBindVertexArray(0);
             GL20C.glUseProgram(0);
+            GL33C.glBindSampler(UNIT_ATLAS,0);
             GL11C.glDisable(GL11C.GL_CULL_FACE);
             GL11C.glDisable(GL11C.GL_DEPTH_TEST);
         }

@@ -3,6 +3,7 @@ package vesper.engine.vulkan;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -51,16 +52,24 @@ public final class TerrainFeed{
     /**
      * The game camera from its culling frustum: clip = projection * view for camera-relative positions (OpenGL clip
      * space, column-major float[16], as JOML's Matrix4f.get(float[])); x/y/z = the camera position in blocks; light = what
-     * lights this same frame.
+     * lights this same frame; filter = how it samples the atlas.
      */
-    public record Camera(float[] clip,double x,double y,double z,Light light){
+    public record Camera(float[] clip,double x,double y,double z,Light light,Filter filter){
         public Camera{
             Objects.requireNonNull(clip);
             Objects.requireNonNull(light);
+            Objects.requireNonNull(filter);
             if(clip.length!=16)throw new IllegalArgumentException("clip matrix needs 16 floats");
             clip=clip.clone();
         }
+        public Camera(float[] clip,double x,double y,double z,Light light){this(clip,x,y,z,light,Filter.PLAIN);}
         public Camera(float[] clip,double x,double y,double z){this(clip,x,y,z,Light.APPROXIMATE);}
+    }
+    /** The game's texture filtering setting: supersampled small texels, or anisotropy (1 = off, at most 16), or neither. */
+    public record Filter(boolean supersample,int anisotropy){
+        public static final int MAX_ANISOTROPY=16;
+        public static final Filter PLAIN=new Filter(false,1);
+        public Filter{anisotropy=Math.max(1,Math.min(MAX_ANISOTROPY,anisotropy));}
     }
     /**
      * lightmap: the game's 16x16 light texture, RGBA8, column = block light, row = sky light. fog: the first eight floats of
@@ -96,14 +105,47 @@ public final class TerrainFeed{
     }
     /**
      * One producer frame: per layer, visible section keys in the producer's draw order (null = layer not published), with
-     * the camera and the fades of that same frame.
+     * the camera and the fades of that same frame. complete: the producer vouches that the solid and cutout lists name every
+     * section the game is about to draw in those layers; only then may a picture of this view stand in for the game's.
      */
-    public record View(long serial,long[][] layers,Camera camera,Fades fades){
+    public record View(long serial,long[][] layers,Camera camera,Fades fades,boolean complete){
+        public View(long serial,long[][] layers,Camera camera,Fades fades){this(serial,layers,camera,fades,false);}
         public View(long serial,long[][] layers,Camera camera){this(serial,layers,camera,Fades.NONE);}
     }
     /** The block atlas, RGBA8, mip chain: widths[i] x heights[i] texels at offsets[i] in pixels (tightly packed). */
     public record Atlas(long version,int[] widths,int[] heights,long[] offsets,ByteBuffer pixels){
         public int levels(){return widths.length;}
+    }
+    /**
+     * Every part of the atlas that the game animates, as it is now: rects = {mip level, x, y, width, height} each, pixels =
+     * their RGBA8 texels in that order, tightly packed. atlas: the version of the readback it belongs to. Always all parts, so
+     * the newest one alone is enough and older ones can be skipped.
+     */
+    public record Animation(long version,long atlas,int[] rects,ByteBuffer pixels){
+        public static final int INTS=5;
+        public int count(){return rects.length/INTS;}
+    }
+
+    /**
+     * Animation.rects for sprites given as {x, y, width, height} on level 0 of an atlas with these level sizes: on every
+     * level each texel that has a share of the sprite, inside the atlas.
+     */
+    public static int[] animationRects(List<int[]> sprites,int[] widths,int[] heights){
+        int[] out=new int[sprites.size()*widths.length*Animation.INTS];
+        int n=0;
+        for(int[] s:sprites)for(int level=0;level<widths.length;level++){
+            int x0=Math.max(0,s[0]>>level), y0=Math.max(0,s[1]>>level);
+            int x1=Math.min(widths[level],(s[0]+s[2]+(1<<level)-1)>>level), y1=Math.min(heights[level],(s[1]+s[3]+(1<<level)-1)>>level);
+            if(s[2]<=0||s[3]<=0||x1<=x0||y1<=y0)continue;
+            for(int v:new int[]{level,x0,y0,x1-x0,y1-y0})out[n++]=v;
+        }
+        return Arrays.copyOf(out,n);
+    }
+    /** Texels in all of these rects. */
+    public static long texels(int[] rects){
+        long n=0;
+        for(int i=0;i<rects.length;i+=Animation.INTS)n+=(long)rects[i+3]*rects[i+4];
+        return n;
     }
 
     private final long maxQueuedBytes;
@@ -114,13 +156,15 @@ public final class TerrainFeed{
     private volatile View view;
     private final AtomicReference<Atlas> atlas=new AtomicReference<>();
     private final AtomicLong atlasVersions=new AtomicLong();
+    private volatile Animation animation;
     private volatile boolean closed;
 
     // ---- counters (producer side) ----
     public final AtomicLong uploads=new AtomicLong(), uploadBytes=new AtomicLong(), drops=new AtomicLong(), resorts=new AtomicLong(),
             refusedFormat=new AtomicLong(), refusedShape=new AtomicLong(), refusedQueueFull=new AtomicLong(), refusedClosed=new AtomicLong(),
             fadeFrames=new AtomicLong(), fadesMissing=new AtomicLong(), fadesStale=new AtomicLong(), fadesUnknown=new AtomicLong(),
-            views=new AtomicLong(), viewsRepeated=new AtomicLong(), cameras=new AtomicLong(), atlases=new AtomicLong();
+            views=new AtomicLong(), viewsRepeated=new AtomicLong(), cameras=new AtomicLong(), atlases=new AtomicLong(),
+            animations=new AtomicLong(), viewsComplete=new AtomicLong();
 
     public TerrainFeed(long maxQueuedBytes){this.maxQueuedBytes=Math.max(1,maxQueuedBytes);}
 
@@ -218,7 +262,9 @@ public final class TerrainFeed{
         release();
         view=null;
         pendingFades=null;
+        completeSerial=NEVER;
         atlas.set(null);
+        animation=null;
     }
     public boolean closed(){return closed;}
     /**
@@ -229,7 +275,9 @@ public final class TerrainFeed{
         release();
         view=null;
         pendingFades=null;
+        completeSerial=NEVER;
         atlas.set(null);
+        animation=null;
     }
     private void release(){
         // Shutdown can follow allocation failure. Discard without allocating a drain list.
@@ -289,12 +337,24 @@ public final class TerrainFeed{
         return Fades.NONE;
     }
 
+    private static final long NEVER=Long.MIN_VALUE;
+    private volatile long completeSerial=NEVER;
+    /** The frame published next, with this same serial, lists every solid and cutout section the game is about to draw. */
+    public void complete(long serial){if(!closed)completeSerial=serial;}
+    /** Counts for one frame only, and only if it was said about this very frame. */
+    private boolean takeComplete(long serial){
+        boolean c=completeSerial==serial;
+        completeSerial=NEVER;
+        if(c)viewsComplete.incrementAndGet();
+        return c;
+    }
+
     /** The producer's visible lists for one frame, paired with the latest camera (no camera yet = not published). */
     public boolean view(long serial,long[] solid,long[] cutout,long[] translucent){
         Camera c=camera;
         if(c==null||closed)return false;
         if(!publish(new View(serial,new long[][]{solid==null?null:solid.clone(),cutout==null?null:cutout.clone(),
-                translucent==null?null:translucent.clone()},c,takeFades(serial))))return false;
+                translucent==null?null:translucent.clone()},c,takeFades(serial),takeComplete(serial))))return false;
         views.incrementAndGet();
         return true;
     }
@@ -308,7 +368,7 @@ public final class TerrainFeed{
         Camera c=camera;
         View last=view;
         if(c==null||last==null||closed)return false;
-        if(!publish(new View(serial,last.layers(),c,takeFades(serial))))return false;
+        if(!publish(new View(serial,last.layers(),c,takeFades(serial),takeComplete(serial))))return false;
         viewsRepeated.incrementAndGet();
         return true;
     }
@@ -320,8 +380,8 @@ public final class TerrainFeed{
         return false;
     }
 
-    /** A new block atlas readback (replaces any earlier one not yet taken). */
-    public void atlas(int[] widths,int[] heights,ByteBuffer pixels){
+    /** A new block atlas readback (replaces any earlier one not yet taken). Returns its version, 0 when closed. */
+    public long atlas(int[] widths,int[] heights,ByteBuffer pixels){
         if(widths.length==0||widths.length!=heights.length)throw new IllegalArgumentException("atlas levels");
         long[] offsets=new long[widths.length];
         long at=0;
@@ -331,10 +391,24 @@ public final class TerrainFeed{
             at+=(long)widths[i]*heights[i];
         }
         if(pixels.remaining()<at*4)throw new IllegalArgumentException("atlas pixels: "+pixels.remaining()+" bytes for "+at+" texels");
-        if(closed)return;
-        atlas.set(new Atlas(atlasVersions.incrementAndGet(),widths.clone(),heights.clone(),offsets,pixels));
+        if(closed)return 0;
+        long version=atlasVersions.incrementAndGet();
+        atlas.set(new Atlas(version,widths.clone(),heights.clone(),offsets,pixels));
         atlases.incrementAndGet();
         if(closed)atlas.set(null);
+        return version;
+    }
+
+    /**
+     * The animated parts of atlas readback `atlas` as they are now (replaces any earlier state). pixels is kept, not copied:
+     * the caller must not write to it again. The rects must lie inside that atlas (animationRects).
+     */
+    public void animation(long atlas,int[] rects,ByteBuffer pixels){
+        if(rects.length%Animation.INTS!=0||pixels.remaining()<texels(rects)*4)
+            throw new IllegalArgumentException("atlas animation: "+pixels.remaining()+" bytes for "+texels(rects)+" texels");
+        if(closed||rects.length==0)return;
+        animation=new Animation(animations.incrementAndGet(),atlas,rects.clone(),pixels);
+        if(closed)animation=null;
     }
 
     // ---- consumer (presenter thread) ----
@@ -354,6 +428,11 @@ public final class TerrainFeed{
             else if(op instanceof Resort r)queuedBytes.addAndGet(-r.sortedIndices().capacity());
     }
     public View latestView(){return view;}
+    /** The newest animation state of atlas readback `atlas` if newer than `have`, else null. */
+    public Animation animationNewerThan(long have,long atlas){
+        Animation a=animation;
+        return a!=null&&a.atlas()==atlas&&a.version()>have?a:null;
+    }
     /** The latest atlas if newer than `have` (by version), else null. */
     public Atlas atlasNewerThan(long have){
         Atlas a=atlas.get();

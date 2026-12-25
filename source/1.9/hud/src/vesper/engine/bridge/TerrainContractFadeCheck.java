@@ -160,6 +160,7 @@ final class TerrainContractFadeCheck {
             fadeSerials.add(serial);
             feed.fades(serial,f.sections(),f.visibility(),f.unknown());
         }
+        @Override public void complete(long serial) { feed.complete(serial); }
         @Override public void visible(long serial, long[] solid, long[] cutout, long[] translucent) {
             super.visible(serial,solid,cutout,translucent);
             check(feed.view(serial,solid,cutout,translucent),"view published");
@@ -197,6 +198,15 @@ final class TerrainContractFadeCheck {
             TerrainBridge.frame(draws,t->false,null);
             check(sink.fadeSerials.size()==3&&sink.feed.latestView().fades().of(ka)==1f&&sink.feed.fadesMissing.get()==1
                     &&sink.feed.fadesStale.get()==0,"a producer without values: fully visible, never the last frame's");
+            // Whether a picture of these lists could stand in for the game's draw: every solid and cutout draw known, each frame anew.
+            check(!sink.feed.latestView().complete(),"no cutout list: not complete");
+            Map<Layer,List<Object>> both=Map.of(Layer.SOLID,List.of(a,b),Layer.CUTOUT,List.of());
+            for (int i=0; i<2; i++) {
+                TerrainBridge.frame(both,t->false,null);
+                check(sink.feed.latestView().complete(),"every draw known, frame "+i);
+            }
+            TerrainBridge.frame(Map.of(Layer.SOLID,List.of(a,b,new Object()),Layer.CUTOUT,List.of()),t->false,null);
+            check(!sink.feed.latestView().complete(),"one draw without a published mesh: not complete");
         } finally {
             TerrainBridge.sink(old);
         }

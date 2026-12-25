@@ -14,7 +14,7 @@ import org.lwjgl.opengl.GL33C;
  * Vulkan's row 0 is the top, OpenGL's the bottom. Pixels are fetched one to one, never filtered: blended depth would be
  * the depth of nothing. Vulkan's depth equals OpenGL's window depth because TerrainPlan.vulkanClip maps [-w,w] to [0,w].
  *
- * The game still draws the same terrain itself afterwards. Both agree only up to rounding, so without help the two would
+ * Unless this picture stands in for it (alone), the game still draws the same terrain itself afterwards. Both agree only up to rounding, so without help the two would
  * fight pixel by pixel. BIAS lets Vulkan's win: a few steps of a 24 bit depth buffer. It is meant to stay below the offset
  * the game gives block outlines, cracks and shadows on a block's face; that has not been looked at in the game yet.
  *
@@ -32,20 +32,21 @@ final class GlCompose{
             #version 330 core
             uniform sampler2D terrain;
             uniform sampler2D terrainDepth;
+            uniform float bias;
             out vec4 color;
             void main(){
                 ivec2 p=ivec2(gl_FragCoord.xy);
                 p.y=textureSize(terrainDepth,0).y-1-p.y;
                 float d=texelFetch(terrainDepth,p,0).r;
                 if(d>=1.0)discard;
-                gl_FragDepth=max(0.0,d-%s);
+                gl_FragDepth=max(0.0,d-bias);
                 color=vec4(texelFetch(terrain,p,0).rgb,1.0);
             }
-            """.formatted(Float.toString(BIAS));
+            """;
     /** Without blending: that and the colour mask exist once per draw buffer. Only buffer 0 is drawn into, so only its are touched. */
     private static final int[] CAPS={GL11C.GL_DEPTH_TEST,GL11C.GL_CULL_FACE,GL11C.GL_STENCIL_TEST,GL11C.GL_COLOR_LOGIC_OP};
 
-    private int program, vertexArray, framebuffer;
+    private int program, vertexArray, framebuffer, bias;
     private final boolean[] enabled=new boolean[CAPS.length];
     private final GlViewport viewport=new GlViewport();
     private final int[] colorMask=new int[4], polygon=new int[2], textures=new int[2], samplers=new int[2];
@@ -54,7 +55,7 @@ final class GlCompose{
      * Throws, with nothing drawn, when the driver refuses the program or the target, or reports any OpenGL error up to the
      * draw call. No error from before may be pending (SharedSync.advance has just asked).
      */
-    void draw(int terrain,int terrainDepth,int targetColor,int targetDepth,int w,int h,SharedSync errors){
+    void draw(int terrain,int terrainDepth,int targetColor,int targetDepth,int w,int h,boolean alone,SharedSync errors){
         int oldFramebuffer=GL11C.glGetInteger(GL30C.GL_DRAW_FRAMEBUFFER_BINDING), oldProgram=GL11C.glGetInteger(GL20C.GL_CURRENT_PROGRAM),
                 oldArray=GL11C.glGetInteger(GL30C.GL_VERTEX_ARRAY_BINDING), oldActive=GL11C.glGetInteger(GL13C.GL_ACTIVE_TEXTURE),
                 oldFunc=GL11C.glGetInteger(GL11C.GL_DEPTH_FUNC);
@@ -78,6 +79,7 @@ final class GlCompose{
             if(status!=GL30C.GL_FRAMEBUFFER_COMPLETE)
                 throw new IllegalStateException("the game's frame cannot be drawn into (framebuffer status 0x"+Integer.toHexString(status)+")");
             GL20C.glUseProgram(program);
+            GL20C.glUniform1f(bias,alone?0:BIAS);
             GL30C.glBindVertexArray(vertexArray);
             for(int unit=0;unit<2;unit++){
                 GL13C.glActiveTexture(GL13C.GL_TEXTURE0+unit);
@@ -130,6 +132,7 @@ final class GlCompose{
             GL20C.glUseProgram(linked);
             GL20C.glUniform1i(GL20C.glGetUniformLocation(linked,"terrain"),0);
             GL20C.glUniform1i(GL20C.glGetUniformLocation(linked,"terrainDepth"),1);
+            bias=GL20C.glGetUniformLocation(linked,"bias");
             vertexArray=GL30C.glGenVertexArrays();
             framebuffer=GL30C.glGenFramebuffers();
             program=linked;

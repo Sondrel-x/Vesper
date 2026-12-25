@@ -20,8 +20,9 @@ import org.lwjgl.system.MemoryUtil;
  *                 translucent blend: src alpha, one minus src alpha; one, one minus src alpha), both depth-tested
  *                 (LESS_OR_EQUAL) and depth-writing, back faces culled (counter-clockwise front, as vanilla's GL).
  *   depth         one D32_SFLOAT (else X8_D24, else D16) image at the swapchain extent.
- *   atlas         the game's block atlas, read back from GL with its mip chain, sampled nearest with linear mip blend
- *                 (vanilla's filter); one descriptor set per frame in flight, rewritten only once its frame completed.
+ *   atlas         the game's block atlas, read back from GL with its mip chain, sampled as the game's shader does (Spirv),
+ *                 with the filter setting that came with the camera; one descriptor set per frame in flight, rewritten only
+ *                 once its frame completed. Animated parts are copied into the same image whenever the feed has newer ones.
  *   light         the frame's 16x16 lightmap, one image and staging buffer per frame in flight, copied again only when it
  *                 changed, sampled linearly in the vertex shader; the fog colour and distances are push constants. Both come
  *                 with the camera (TerrainFeed.Light); without the game's values they are an approximation without fog.
@@ -36,7 +37,7 @@ import org.lwjgl.system.MemoryUtil;
  *
  * Nothing the GPU may still read is rewritten or destroyed: mesh spans and replaced objects (atlas image, staging) wait
  * FRAMES frames; each frame slot's buffer of commands and fades is rewritten only after that slot's fence. Presenter
- * thread only. Not drawn as the game does: animated textures, and texture filtering near texel edges.
+ * thread only.
  */
 public final class TerrainScene implements Scene{
     /**
@@ -80,7 +81,14 @@ public final class TerrainScene implements Scene{
     private final int[] indirectCapacity=new int[FRAMES];
     private ByteBuffer vertexView, indexView;
     private long depthImage, depthMemory, depthView;
-    private long atlasImage, atlasMemory, atlasView, sampler, lightSampler, atlasVersion;
+    private long atlasImage, atlasMemory, atlasView, lightSampler, atlasVersion, animationVersion;
+    /** Atlas samplers by anisotropy, made when first asked for. */
+    private final long[] samplers=new long[TerrainFeed.Filter.MAX_ANISOTROPY+1];
+    private boolean anisotropy;
+    private TerrainFeed.Filter filter=TerrainFeed.Filter.PLAIN;
+    /** Per frame slot: the texels of an atlas update (grown, never shrunk). */
+    private final Buf[] animationStaging=new Buf[FRAMES];
+    private boolean whole;
     private final long[] lightImage=new long[FRAMES], lightMemory=new long[FRAMES], lightView=new long[FRAMES];
     private final Buf[] lightStaging=new Buf[FRAMES];
     /** What each frame slot's lightmap image holds; null = nothing yet. */
@@ -88,7 +96,8 @@ public final class TerrainScene implements Scene{
     private float[] fog;
     private long setLayout, descriptorPool, pipelineLayout, vertexShader, fragmentShader, opaquePipeline,
             translucentPipeline, pipelineRenderPass;
-    private final long[] sets=new long[FRAMES], setVersion=new long[FRAMES];
+    /** setVersion: which atlas readback, and setSampler: which atlas sampler, each slot's descriptor set names. */
+    private final long[] sets=new long[FRAMES], setVersion=new long[FRAMES], setSampler=new long[FRAMES];
     private final ArrayDeque<Retired> retired=new ArrayDeque<>();
     private TerrainPlan plan;
     private TerrainFeed.Layout layout;
@@ -104,7 +113,8 @@ public final class TerrainScene implements Scene{
 
     // ---- counters (written on the presenter thread, read by the report) ----
     public volatile long drawCalls, framesDrawn, framesEmpty, frameNsTotal, frameNsMax, intervalNsTotal, intervals,
-            uploadsApplied, uploadsRefusedIndices, uploadsNoSlot, dropsApplied, resortsApplied, atlasUploads, atlasBytes, lightUploads;
+            uploadsApplied, uploadsRefusedIndices, uploadsNoSlot, dropsApplied, resortsApplied, atlasUploads, atlasBytes, lightUploads,
+            animationUploads, framesWhole;
     public volatile int lastDrawCalls, lastRegions, lastCulled, lastSections, lastMissing, lastFading, slots, atlasWidth, atlasHeight,
             atlasLevels;
     public volatile long regionsDrawn, regionsCulled, sectionsDrawn, sectionsFaded, missingSections, vertexBytesUsed, vertexBytesPeak,
@@ -144,11 +154,14 @@ public final class TerrainScene implements Scene{
         c.ppv(physical,supported,fnFeatures);
         multiDraw=options.multiDraw()&&MemoryUtil.memGetInt(supported+FEATURE_MULTI_DRAW_INDIRECT)!=0
                 &&MemoryUtil.memGetInt(supported+FEATURE_DRAW_INDIRECT_FIRST_INSTANCE)!=0;
+        anisotropy=MemoryUtil.memGetInt(supported+FEATURE_SAMPLER_ANISOTROPY)!=0;
         c.release(supported);
         multiDrawIndirect=multiDraw;
-        // Only what is used is enabled: multiDrawIndirect (drawCount > 1 per vkCmdDrawIndexedIndirect) and
-        // drawIndirectFirstInstance (each command names its section's fade value).
+        // Only what is used is enabled: multiDrawIndirect (drawCount > 1 per vkCmdDrawIndexedIndirect),
+        // drawIndirectFirstInstance (each command names its section's fade value), and samplerAnisotropy for the game's
+        // texture filtering setting (a device that has it allows at least 16).
         features=c.alloc(FEATURES_SIZE);
+        if(anisotropy)MemoryUtil.memPutInt(features+FEATURE_SAMPLER_ANISOTROPY,VK_TRUE);
         if(multiDraw){
             MemoryUtil.memPutInt(features+FEATURE_MULTI_DRAW_INDIRECT,VK_TRUE);
             MemoryUtil.memPutInt(features+FEATURE_DRAW_INDIRECT_FIRST_INSTANCE,VK_TRUE);
@@ -197,8 +210,7 @@ public final class TerrainScene implements Scene{
         fragmentShader=shader(Spirv.terrainFragment(),"fragment");
         createDescriptors();
         createLayout();
-        sampler=createSampler(FILTER_NEAREST);
-        lightSampler=createSampler(FILTER_LINEAR);
+        lightSampler=createSampler(1);
         createLightmaps();
         long vb=Math.max(16L<<20,Math.min(1L<<30,options.vertexBytes()));
         long sortedUnits=Math.max(1L<<20,Math.min(256L<<20,options.sortedBytes()))/4;
@@ -435,12 +447,20 @@ public final class TerrainScene implements Scene{
         }
     }
 
-    private long createSampler(int filter){
+    private long atlasSampler(){
+        int a=anisotropy?filter.anisotropy():1;
+        if(samplers[a]==0)samplers[a]=createSampler(a);
+        return samplers[a];
+    }
+    /** Linear in both directions and between mip levels, clamped to the edge. */
+    private long createSampler(int maxAnisotropy){
         long info=c.alloc(SCI2_SIZE);
         try{
             MemoryUtil.memPutInt(info,ST_SAMPLER_CREATE_INFO);
-            MemoryUtil.memPutInt(info+SCI2_MAG,filter);
-            MemoryUtil.memPutInt(info+SCI2_MIN,filter);
+            MemoryUtil.memPutInt(info+SCI2_MAG,FILTER_LINEAR);
+            MemoryUtil.memPutInt(info+SCI2_MIN,FILTER_LINEAR);
+            MemoryUtil.memPutInt(info+SCI2_ANISOTROPY,maxAnisotropy>1?VK_TRUE:0);
+            MemoryUtil.memPutFloat(info+SCI2_MAX_ANISOTROPY,maxAnisotropy);
             MemoryUtil.memPutInt(info+SCI2_MIPMAP,MIPMAP_LINEAR);
             MemoryUtil.memPutInt(info+SCI2_U,ADDRESS_CLAMP_TO_EDGE);
             MemoryUtil.memPutInt(info+SCI2_V,ADDRESS_CLAMP_TO_EDGE);
@@ -599,13 +619,20 @@ public final class TerrainScene implements Scene{
         prepareStartNs=now;
         updateTerrain();
         uploadAtlas(cb);
+        uploadAnimation(cb,slot);
         TerrainFeed.View v=feed.latestView();   // read once: the light must be the drawn camera's
         TerrainFeed.Light light=v!=null?v.camera().light():TerrainFeed.Light.APPROXIMATE;
         uploadLight(cb,slot,light.lightmap());
         fog=light.fog();
-        if(atlasView!=0&&setVersion[slot]!=atlasVersion)writeSet(slot);
+        if(v!=null)filter=v.camera().filter();
+        if(atlasView!=0&&(setVersion[slot]!=atlasVersion||setSampler[slot]!=atlasSampler()))writeSet(slot);
         buildDraws(slot,v);
+        // A view without a mesh for one of its sections, or without the textures, would leave a hole.
+        whole=options.inFrame()&&built!=null&&v.complete()&&v.layers()[TerrainFeed.SOLID]!=null&&v.layers()[TerrainFeed.CUTOUT]!=null
+                &&plan.lastMissing==0;
+        if(whole)framesWhole++;
     }
+    @Override public boolean whole(){return whole;}
 
     @Override public void idle(){updateTerrain();}
 
@@ -638,7 +665,7 @@ public final class TerrainScene implements Scene{
     public static TerrainFeed.View opaque(TerrainFeed.View v){
         long[][] layers=v.layers().clone();
         if(layers.length>TerrainFeed.TRANSLUCENT)layers[TerrainFeed.TRANSLUCENT]=null;
-        return new TerrainFeed.View(v.serial(),layers,v.camera(),v.fades());
+        return new TerrainFeed.View(v.serial(),layers,v.camera(),v.fades(),v.complete());
     }
     /** The view with every section fully visible (outputs without the game's fog colour to fade from). */
     public static TerrainFeed.View unfaded(TerrainFeed.View v){return new TerrainFeed.View(v.serial(),v.layers(),v.camera());}
@@ -767,6 +794,51 @@ public final class TerrainScene implements Scene{
         feed.atlasTaken(a.version());
     }
 
+    /**
+     * The newest animated parts into the atlas image. A frame still in flight may be sampling that image: the first barrier
+     * makes the copy wait for it. Parts of an atlas that is not the one held are left for the frame that has it.
+     */
+    private void uploadAnimation(long cb,int slot){
+        if(atlasImage==0)return;
+        TerrainFeed.Animation a=feed.animationNewerThan(animationVersion,atlasVersion);
+        if(a==null)return;
+        long bytes=TerrainFeed.texels(a.rects())*4;
+        if(animationStaging[slot]==null||animationStaging[slot].bytes()<bytes){
+            Buf fresh=buffer("atlas animation staging",bytes,BUFFER_USAGE_TRANSFER_SRC,false);
+            destroyBuffer(animationStaging[slot]);   // its last reader has completed
+            animationStaging[slot]=fresh;
+        }
+        Buf staging=animationStaging[slot];
+        MemoryUtil.memCopy(MemoryUtil.memAddress(a.pixels()),staging.mapped(),bytes);
+        imageBarrier(cb,atlasImage,atlasLevels,0,ACCESS_TRANSFER_WRITE,LAYOUT_SHADER_READ_ONLY,LAYOUT_TRANSFER_DST,
+                STAGE_FRAGMENT_SHADER,STAGE_TRANSFER);
+        int n=a.count();
+        long regions=c.alloc((long)BIC_SIZE*n), at=0;
+        try{
+            for(int i=0;i<n;i++){
+                long r=regions+(long)BIC_SIZE*i;
+                int q=i*TerrainFeed.Animation.INTS, w=a.rects()[q+3], h=a.rects()[q+4];
+                MemoryUtil.memPutLong(r+BIC_OFFSET,at);
+                MemoryUtil.memPutInt(r+BIC_ASPECT,ASPECT_COLOR);
+                MemoryUtil.memPutInt(r+BIC_MIP,a.rects()[q]);
+                MemoryUtil.memPutInt(r+BIC_LAYERS,1);
+                MemoryUtil.memPutInt(r+BIC_X,a.rects()[q+1]);
+                MemoryUtil.memPutInt(r+BIC_Y,a.rects()[q+2]);
+                MemoryUtil.memPutInt(r+BIC_W,w);
+                MemoryUtil.memPutInt(r+BIC_H,h);
+                MemoryUtil.memPutInt(r+BIC_D,1);
+                at+=4L*w*h;
+            }
+            c.pjjiipv(cb,staging.buffer(),atlasImage,LAYOUT_TRANSFER_DST,n,regions,fnCopyImage);
+        }finally{
+            c.release(regions);
+        }
+        imageBarrier(cb,atlasImage,atlasLevels,ACCESS_TRANSFER_WRITE,ACCESS_SHADER_READ,LAYOUT_TRANSFER_DST,LAYOUT_SHADER_READ_ONLY,
+                STAGE_TRANSFER,STAGE_FRAGMENT_SHADER);
+        animationVersion=a.version();
+        animationUploads++;
+    }
+
     /** This frame's lightmap into the slot's image, unless it is there already (the slot's previous frame has completed). */
     private void uploadLight(long cb,int slot,byte[] pixels){
         if(Arrays.equals(pixels,lightHeld[slot]))return;
@@ -813,7 +885,7 @@ public final class TerrainScene implements Scene{
         MemoryUtil.memSet(write,0,2L*WDS_SIZE);
         for(int i=0;i<2;i++){
             long info=imageInfo+(long)DII_SIZE*i, w=write+(long)WDS_SIZE*i;
-            MemoryUtil.memPutLong(info+DII_SAMPLER,i==0?sampler:lightSampler);
+            MemoryUtil.memPutLong(info+DII_SAMPLER,i==0?atlasSampler():lightSampler);
             MemoryUtil.memPutLong(info+DII_VIEW,i==0?atlasView:lightView[slot]);
             MemoryUtil.memPutInt(info+DII_LAYOUT,LAYOUT_SHADER_READ_ONLY);
             MemoryUtil.memPutInt(w,ST_WRITE_DESCRIPTOR_SET);
@@ -826,6 +898,7 @@ public final class TerrainScene implements Scene{
         }
         c.pipipv(device,2,write,0,0,fnUpdateSets);
         setVersion[slot]=atlasVersion;
+        setSampler[slot]=atlasSampler();
     }
 
     /**
@@ -884,6 +957,10 @@ public final class TerrainScene implements Scene{
         for(int i=0;i<16;i++)MemoryUtil.memPutFloat(push+4L*i,clip[i]);
         c.pjiiipv(cb,pipelineLayout,stages,0,Spirv.PUSH_REGION_OFFSET,push,fnPush);
         for(int i=0;i<TerrainFeed.Light.FOG;i++)MemoryUtil.memPutFloat(push+Spirv.PUSH_FOG_OFFSET+4L*i,fog[i]);
+        MemoryUtil.memPutFloat(push+Spirv.PUSH_FILTER_OFFSET,1f/atlasWidth);
+        MemoryUtil.memPutFloat(push+Spirv.PUSH_FILTER_OFFSET+4,1f/atlasHeight);
+        MemoryUtil.memPutFloat(push+Spirv.PUSH_FILTER_OFFSET+8,filter.supersample()?1f:0f);
+        MemoryUtil.memPutFloat(push+Spirv.PUSH_FILTER_OFFSET+12,0f);
         c.pjiiipv(cb,pipelineLayout,stages,Spirv.PUSH_FOG_OFFSET,Spirv.PUSH_BYTES-Spirv.PUSH_FOG_OFFSET,push+Spirv.PUSH_FOG_OFFSET,fnPush);
         long bound=0, buffer=indirect[slot].buffer();
         long region=push+Spirv.PUSH_REGION_OFFSET;
@@ -985,10 +1062,12 @@ public final class TerrainScene implements Scene{
                 }
             });
             attempt("samplers",()->{
-                if(sampler!=0)c.pjpv(device,sampler,0,fnDestroySampler);
+                for(long s:samplers)if(s!=0)c.pjpv(device,s,0,fnDestroySampler);
+                Arrays.fill(samplers,0);
                 if(lightSampler!=0)c.pjpv(device,lightSampler,0,fnDestroySampler);
-                sampler=lightSampler=0;
+                lightSampler=0;
             });
+            attempt("atlas animation",()->{for(int i=0;i<FRAMES;i++){destroyBuffer(animationStaging[i]);animationStaging[i]=null;}});
             attempt("pipeline layout",()->{if(pipelineLayout!=0)c.pjpv(device,pipelineLayout,0,fnDestroyLayout);pipelineLayout=0;});
             attempt("descriptor pool",()->{if(descriptorPool!=0)c.pjpv(device,descriptorPool,0,fnDestroyPool);descriptorPool=0;});
             attempt("set layout",()->{if(setLayout!=0)c.pjpv(device,setLayout,0,fnDestroySetLayout);setLayout=0;});

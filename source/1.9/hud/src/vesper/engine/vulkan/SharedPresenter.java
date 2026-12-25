@@ -606,7 +606,7 @@ public final class SharedPresenter{
             }
             draw(slot);
             simulateLoss();
-            demand.finish(r);
+            demand.finish(r,scene.whole());
         }
     }
 

@@ -199,6 +199,7 @@ final class SharedFrameProbe{
             live.prepare(cb,slot);
         }
         @Override public void draw(long cb,int slot,int w,int h){live.draw(cb,slot,w,h);}
+        @Override public boolean whole(){return live.whole();}
         @Override public float[] clearColor(){return live.clearColor();}
         @Override public void destroy(){live.destroy();}
     }
@@ -216,6 +217,7 @@ final class SharedFrameProbe{
         /** What ask() publishes; fades: called with the frame's serial right before its view, as a producer does. */
         long[] sections={KEY};
         java.util.function.LongConsumer fades=s->{};
+        TerrainFeed.Filter filter=TerrainFeed.Filter.PLAIN;
         Run(boolean validation,long loss,java.util.function.UnaryOperator<SharedSync.Driver> wrap,java.util.function.Consumer<TerrainFeed> supply){
             this(validation,loss,wrap,supply,true);
         }
@@ -244,13 +246,13 @@ final class SharedFrameProbe{
         /** The game's part before terrain: publish the visible sections with frame i's camera, then ask. */
         FrameDemand.Result ask(int i,int w,int h,long waitNs){return ask(i,w,h,waitNs,TerrainFeed.Light.APPROXIMATE);}
         FrameDemand.Result ask(int i,int w,int h,long waitNs,TerrainFeed.Light light){
-            feed.camera(new TerrainFeed.Camera(camera(i,w,h),CX,CY,CZ,light));
+            feed.camera(new TerrainFeed.Camera(camera(i,w,h),CX,CY,CZ,light,filter));
             fades.accept(++serial);
             feed.view(serial,sections,sections,sections);
             return demand.draw(w,h,waitNs);
         }
         boolean frame(int i,Target t){
-            return ask(i,t.w,t.h,WAIT)==FrameDemand.Result.DONE&&share.compose(t.color,t.depth,t.w,t.h);
+            return ask(i,t.w,t.h,WAIT)==FrameDemand.Result.DONE&&share.compose(t.color,t.depth,t.w,t.h,false);
         }
         void stop(){
             state.stop.set(true);
@@ -331,11 +333,11 @@ final class SharedFrameProbe{
         for(int[] size:new int[][]{{200,121},{64,64},{321,180}}){
             Target other=new Target(size[0],size[1],depthFormat), ref=new Target(size[0],size[1],depthFormat);
             other.clear(1);
-            check(!run.share.compose(other.color,other.depth,other.w,other.h)&&other.untouched(1),
+            check(!run.share.compose(other.color,other.depth,other.w,other.h,false)&&other.untouched(1),
                     kind+": an image of another size is not drawn into "+size[0]+"x"+size[1]);
             String wrong=run.frame(3,other)?compare(other,ref,camera(3,size[0],size[1]),worst):"not drawn";
             check(wrong==null,kind+": first frame at "+size[0]+"x"+size[1]+(wrong==null?" is right":": "+wrong));
-            check(!run.share.compose(other.color,other.depth,other.w,other.h),kind+": the same frame is not used twice");
+            check(!run.share.compose(other.color,other.depth,other.w,other.h,false),kind+": the same frame is not used twice");
             other.delete();
             ref.delete();
         }
@@ -497,7 +499,7 @@ final class SharedFrameProbe{
         for(int i=0;i<3;i++)check(run.frame(1,t.clear(1)),"good frame "+i);
         t.clear(1);
         // A colour texture where the depth texture belongs.
-        try{if(run.ask(1,64,64,WAIT)==FrameDemand.Result.DONE)run.share.compose(t.color,t.color,64,64);}catch(IllegalStateException e){error=e.getMessage();}
+        try{if(run.ask(1,64,64,WAIT)==FrameDemand.Result.DONE)run.share.compose(t.color,t.color,64,64,false);}catch(IllegalStateException e){error=e.getMessage();}
         check(error!=null&&error.contains("cannot be drawn into")&&t.untouched(1),"unusable game framebuffer: "+error+", frame untouched");
         while(GL11C.glGetError()!=GL11C.GL_NO_ERROR){}   // attaching it is an OpenGL error too on some drivers
         t.delete();

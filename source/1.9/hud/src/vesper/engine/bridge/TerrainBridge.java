@@ -117,6 +117,12 @@ public final class TerrainBridge {
          * the producer knows it. No call = not known for that frame. Values never carry over to another frame.
          */
         default void fades(long serial, TerrainContract.Fades fades) {}
+        /**
+         * The solid and cutout lists of this frame name every section the renderer is about to draw in those layers, each
+         * with its current mesh published: right before visible or repeated, with the same serial, every frame it is true.
+         * Only then may the consumer's picture stand in for the renderer's own draw (TerrainHandover). No call = not known.
+         */
+        default void complete(long serial) {}
         void producerStopped(String why);
     }
     private static final AtomicReference<MeshSink> SINK=new AtomicReference<>();
@@ -165,12 +171,18 @@ public final class TerrainBridge {
         }
         try {
             if (fades!=null) s.fades(frames,fades);
+            if (complete(f,Layer.SOLID)&&complete(f,Layer.CUTOUT)) s.complete(frames);
             if (f==sinkSent&&s==sinkSentTo&&s.repeated(frames)) { sinkRepeats++; return; }
             s.visible(frames,keys(f,Layer.SOLID),keys(f,Layer.CUTOUT),keys(f,Layer.TRANSLUCENT));
             sinkSent=f;
             sinkSentTo=s;
             sinkFrames++;
         } catch (RuntimeException|LinkageError|OutOfMemoryError e) { sinkFailed(s,e); }
+    }
+    /** Every draw of this layer was resolved to a published mesh. */
+    private static boolean complete(Frame f, Layer l) {
+        LayerView v=f.layer(l);
+        return v!=null&&v.unknown()==0;
     }
     private static long[] keys(Frame f, Layer l) {
         LayerView v=f.layer(l);

@@ -48,7 +48,7 @@ final class BackendPlan{
         "a Vulkan implementation of Minecraft's GpuDevice/CommandEncoder: every game texture, buffer and render pass is OpenGL",
         "Vulkan versions of the game's shader pipelines (GLSL to SPIR-V, uniforms, samplers)",
         "everything that is not terrain: entities, block entities, particles, sky, clouds, weather, hand, GUI, text",
-        "animated atlas sprites and vanilla's texture filtering; lightmap, fog and (without Sodium) chunk fade only with vkterrain's output=frame",
+        "lightmap, fog, the texture filtering setting and (without Sodium) chunk fade outside vkterrain's output=frame",
         "the main window without an OpenGL context, and a swapchain on it",
         "a block atlas source other than OpenGL readback",
         "mods that draw with OpenGL directly");

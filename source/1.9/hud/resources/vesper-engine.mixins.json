@@ -7,7 +7,7 @@
 "terraincontract.UploadMixin","terraincontract.FrameMixin","terraincontract.DrawMixin",
 "vkprobe.WindowMixin",
 "vkdevice.WindowMixin","vkdevice.FrameMixin",
-"vkterrain.WindowMixin","vkterrain.FrameMixin","vkterrain.CameraMixin",
+"vkterrain.WindowMixin","vkterrain.FrameMixin","vkterrain.CameraMixin","vkterrain.DrawMixin","vkterrain.AnimationMixin",
 "sodiumbridge.UploadMixin","sodiumbridge.SectionMixin",
 "entityocclusion.WorldRendererMixin","entityocclusion.EntityRendererMixin",
 "latencyprobe.KeyMixin","latencyprobe.MouseMixin","latencyprobe.FrameMixin","latencyprobe.ArrivalMixin","latencyprobe.EntryMixin"],"injectors":{"defaultRequire":0}}

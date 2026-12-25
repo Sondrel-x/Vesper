@@ -10,9 +10,10 @@ import java.util.Set;
  * vkterrain's two shaders, assembled as SPIR-V 1.0 words in plain Java (the game ships no shader compiler, and a
  * checked-in binary could not be reviewed). Written from the SPIR-V specification only.
  *
- * Push constants (one range, vertex + fragment, 112 bytes): mat4 clip at 0 (camera-relative clip matrix, already
+ * Push constants (one range, vertex + fragment, 128 bytes): mat4 clip at 0 (camera-relative clip matrix, already
  * converted to Vulkan clip space), vec4 region at 64 (xyz = region origin minus camera in blocks, w = alpha cutoff),
- * vec4 fogColor at 80 (a = strength), vec4 fogRange at 96 (environmental start, end, render distance start, end).
+ * vec4 fogColor at 80 (a = strength), vec4 fogRange at 96 (environmental start, end, render distance start, end),
+ * vec4 filter at 112 (xy = size of an atlas texel, z = 1 for supersampling).
  * Descriptors: binding 0 = block atlas (fragment), binding 1 = the 16x16 lightmap, linear and clamped (vertex).
  *
  * Vertex:
@@ -23,18 +24,22 @@ import java.util.Set;
  *   the lightmap is read at the middle of the light level's texel and tints the vertex colour
  *   in float fade (loc 4, per instance: one value per section, 1 = fully visible), handed on unchanged
  * Fragment:
- *   atlas texel times vertex colour; mixed with the fog colour (its strength times the texel's alpha as alpha) by how far
+ *   the atlas is sampled with a linear sampler at a moved position: inside a texel at its middle, so the texel's own colour
+ *   comes back, and across an edge over the width of one screen pixel, so edges are smooth. Mip levels follow the unmoved
+ *   position. With supersampling, texels smaller than a pixel (fading in from one to two texels a pixel) are the mean of
+ *   four samples in a rotated grid, on the two nearest mip levels of the geometric mean of both derivatives.
+ *   That colour times vertex colour; mixed with the fog colour (its strength times the texel's alpha as alpha) by how far
  *   the section has faded in; discarded below the cutoff; then blended towards the fog colour by the stronger of
  *   the two fogs, each rising linearly from start to end (0 up to start is decided first, then 1 from end on, so equal
  *   or swapped ends are defined), times the fog colour's strength. Alpha is left alone.
- * SharedFrameProbe compares the result with the game's own terrain shader, pixel by pixel.
+ * SharedLightProbe compares the result with the game's own terrain shader, pixel by pixel.
  */
 public final class Spirv{
     private Spirv(){}
 
     public static final int MAGIC=0x07230203, VERSION_1_0=0x00010000;
-    /** Push constant block in bytes (mat4 + 3 vec4); every Vulkan device allows at least 128. */
-    public static final int PUSH_BYTES=112, PUSH_REGION_OFFSET=64, PUSH_FOG_OFFSET=80;
+    /** Push constant block in bytes (mat4 + 4 vec4); every Vulkan device allows at least 128. */
+    public static final int PUSH_BYTES=128, PUSH_REGION_OFFSET=64, PUSH_FOG_OFFSET=80, PUSH_FILTER_OFFSET=112;
 
     // Opcodes (SPIR-V specification, section 3.32).
     static final int OP_EXT_INST_IMPORT=11, OP_EXT_INST=12, OP_MEMORY_MODEL=14, OP_ENTRY_POINT=15, OP_EXECUTION_MODE=16,
@@ -45,13 +50,14 @@ public final class Spirv{
             OP_COMPOSITE_CONSTRUCT=80, OP_COMPOSITE_EXTRACT=81, OP_IMAGE_SAMPLE_IMPLICIT_LOD=87,
             OP_IMAGE_SAMPLE_EXPLICIT_LOD=88, OP_FADD=129, OP_FSUB=131, OP_FMUL=133, OP_FDIV=136,
             OP_VECTOR_TIMES_SCALAR=142, OP_MATRIX_TIMES_VECTOR=145, OP_SELECT=169, OP_FORD_LESS_THAN=184,
-            OP_FORD_LESS_EQUAL=188, OP_FORD_GREATER_EQUAL=190, OP_SELECTION_MERGE=247, OP_LABEL=248, OP_BRANCH_CONDITIONAL=250, OP_KILL=252, OP_RETURN=253;
+            OP_FORD_LESS_EQUAL=188, OP_FORD_GREATER_EQUAL=190, OP_DPDX=207, OP_DPDY=208, OP_PHI=245, OP_SELECTION_MERGE=247, OP_LABEL=248,
+            OP_BRANCH=249, OP_BRANCH_CONDITIONAL=250, OP_KILL=252, OP_RETURN=253;
     // Enumerants.
     static final int CAP_SHADER=1, ADDRESSING_LOGICAL=0, MEMORY_GLSL450=1, MODEL_VERTEX=0, MODEL_FRAGMENT=4,
             MODE_ORIGIN_UPPER_LEFT=7, SC_UNIFORM_CONSTANT=0, SC_INPUT=1, SC_OUTPUT=3, SC_PUSH_CONSTANT=9, DEC_BLOCK=2,
             DEC_COL_MAJOR=5, DEC_MATRIX_STRIDE=7, DEC_BUILTIN=11, DEC_FLAT=14, DEC_LOCATION=30, DEC_BINDING=33, DEC_DESCRIPTOR_SET=34,
-            DEC_OFFSET=35, BUILTIN_POSITION=0, DIM_2D=1, IMAGE_OPERAND_LOD=2, GLSL_FABS=4, GLSL_FMAX=40, GLSL_FCLAMP=43,
-            GLSL_FMIX=46, GLSL_LENGTH=66;
+            DEC_OFFSET=35, BUILTIN_POSITION=0, DIM_2D=1, IMAGE_OPERAND_LOD=2, IMAGE_OPERAND_GRAD=4, GLSL_ROUND=1, GLSL_FABS=4,
+            GLSL_FLOOR=8, GLSL_LOG2=30, GLSL_SQRT=31, GLSL_FMIN=37, GLSL_FMAX=40, GLSL_FCLAMP=43, GLSL_FMIX=46, GLSL_SMOOTHSTEP=49, GLSL_LENGTH=66;
     /** Opcodes whose result id is word 1 (types, labels, imports); value instructions have type at 1 and result at 2. */
     static final Set<Integer> RESULT_AT_1=Set.of(OP_EXT_INST_IMPORT,OP_TYPE_VOID,OP_TYPE_BOOL,OP_TYPE_INT,OP_TYPE_FLOAT,
             OP_TYPE_VECTOR,OP_TYPE_MATRIX,OP_TYPE_IMAGE,OP_TYPE_SAMPLED_IMAGE,OP_TYPE_STRUCT,OP_TYPE_POINTER,
@@ -59,7 +65,7 @@ public final class Spirv{
     static final Set<Integer> RESULT_AT_2=Set.of(OP_EXT_INST,OP_CONSTANT,OP_FUNCTION,OP_VARIABLE,OP_LOAD,OP_ACCESS_CHAIN,
             OP_VECTOR_SHUFFLE,OP_COMPOSITE_CONSTRUCT,OP_COMPOSITE_EXTRACT,OP_IMAGE_SAMPLE_IMPLICIT_LOD,
             OP_IMAGE_SAMPLE_EXPLICIT_LOD,OP_FADD,OP_FSUB,OP_FMUL,OP_FDIV,OP_VECTOR_TIMES_SCALAR,OP_MATRIX_TIMES_VECTOR,
-            OP_SELECT,OP_FORD_LESS_THAN,OP_FORD_LESS_EQUAL,OP_FORD_GREATER_EQUAL);
+            OP_SELECT,OP_FORD_LESS_THAN,OP_FORD_LESS_EQUAL,OP_FORD_GREATER_EQUAL,OP_DPDX,OP_DPDY,OP_PHI);
 
     /** Module builder: one word list per logical-layout section, emitted in the specification's order. */
     static final class Builder{
@@ -122,6 +128,7 @@ public final class Spirv{
         Builder.op(b.decorations,OP_MEMBER_DECORATE,struct,1,DEC_OFFSET,PUSH_REGION_OFFSET);
         Builder.op(b.decorations,OP_MEMBER_DECORATE,struct,2,DEC_OFFSET,PUSH_FOG_OFFSET);
         Builder.op(b.decorations,OP_MEMBER_DECORATE,struct,3,DEC_OFFSET,PUSH_FOG_OFFSET+16);
+        Builder.op(b.decorations,OP_MEMBER_DECORATE,struct,4,DEC_OFFSET,PUSH_FILTER_OFFSET);
     }
     private static void texture(Builder b,int variable,int binding){
         Builder.op(b.decorations,OP_DECORATE,variable,DEC_DESCRIPTOR_SET,0);
@@ -168,7 +175,7 @@ public final class Spirv{
         Builder.op(g,OP_TYPE_VECTOR,tVec3,tFloat,3);
         Builder.op(g,OP_TYPE_VECTOR,tVec4,tFloat,4);
         Builder.op(g,OP_TYPE_MATRIX,tMat4,tVec4,4);
-        Builder.op(g,OP_TYPE_STRUCT,tPc,tMat4,tVec4,tVec4,tVec4);
+        Builder.op(g,OP_TYPE_STRUCT,tPc,tMat4,tVec4,tVec4,tVec4,tVec4);
         Builder.op(g,OP_TYPE_POINTER,pPc,SC_PUSH_CONSTANT,tPc);
         Builder.op(g,OP_VARIABLE,pPc,vPc,SC_PUSH_CONSTANT);
         Builder.op(g,OP_TYPE_INT,tInt,32,1);
@@ -249,7 +256,8 @@ public final class Spirv{
                 pPc=b.id(), vPc=b.id(), tInt=b.id(), cI1=b.id(), cI2=b.id(), cI3=b.id(), pPcVec4=b.id(), tImage=b.id(),
                 tSampled=b.id(), pSampled=b.id(), atlas=b.id(), pInVec4=b.id(), pInVec2=b.id(), inColor=b.id(), inUv=b.id(),
                 inDistance=b.id(), pOutVec4=b.id(), outColor=b.id(), tBool=b.id(), cZero=b.id(), cOne=b.id(),
-                pInFloat=b.id(), inFade=b.id(), main=b.id();
+                pInFloat=b.id(), inFade=b.id(), cI4=b.id(), cHalf=b.id(), cTwo=b.id(), cQuarter=b.id(), cNear=b.id(), cFar=b.id(),
+                cNearBack=b.id(), cFarBack=b.id(), main=b.id();
         Builder.op(b.entries,OP_ENTRY_POINT,cat(new int[]{MODEL_FRAGMENT,main},string("main"),
                 new int[]{inColor,inUv,inDistance,inFade,outColor}));
         Builder.op(b.modes,OP_EXECUTION_MODE,main,MODE_ORIGIN_UPPER_LEFT);
@@ -269,7 +277,7 @@ public final class Spirv{
         Builder.op(g,OP_TYPE_VECTOR,tVec3,tFloat,3);
         Builder.op(g,OP_TYPE_VECTOR,tVec4,tFloat,4);
         Builder.op(g,OP_TYPE_MATRIX,tMat4,tVec4,4);
-        Builder.op(g,OP_TYPE_STRUCT,tPc,tMat4,tVec4,tVec4,tVec4);
+        Builder.op(g,OP_TYPE_STRUCT,tPc,tMat4,tVec4,tVec4,tVec4,tVec4);
         Builder.op(g,OP_TYPE_POINTER,pPc,SC_PUSH_CONSTANT,tPc);
         Builder.op(g,OP_VARIABLE,pPc,vPc,SC_PUSH_CONSTANT);
         Builder.op(g,OP_TYPE_INT,tInt,32,1);
@@ -290,12 +298,68 @@ public final class Spirv{
         Builder.op(g,OP_TYPE_BOOL,tBool);
         Builder.op(g,OP_CONSTANT,tFloat,cZero,f(0f));
         Builder.op(g,OP_CONSTANT,tFloat,cOne,f(1f));
+        Builder.op(g,OP_CONSTANT,tInt,cI4,4);
+        Builder.op(g,OP_CONSTANT,tFloat,cHalf,f(0.5f));
+        Builder.op(g,OP_CONSTANT,tFloat,cTwo,f(2f));
+        Builder.op(g,OP_CONSTANT,tFloat,cQuarter,f(0.25f));
+        Builder.op(g,OP_CONSTANT,tFloat,cNear,f(0.125f));
+        Builder.op(g,OP_CONSTANT,tFloat,cFar,f(0.375f));
+        Builder.op(g,OP_CONSTANT,tFloat,cNearBack,f(-0.125f));
+        Builder.op(g,OP_CONSTANT,tFloat,cFarBack,f(-0.375f));
 
         Builder.op(b.code,OP_FUNCTION,tVoid,main,0,tFn);
-        Builder.op(b.code,OP_LABEL,b.id());
+        int entry=b.id();
+        Builder.op(b.code,OP_LABEL,entry);
         int sampler=b.val(OP_LOAD,tSampled,atlas);
         int uv=b.val(OP_LOAD,tVec2,inUv);
-        int texel=b.val(OP_IMAGE_SAMPLE_IMPLICIT_LOD,tVec4,sampler,uv);
+        int aFilter=b.val(OP_ACCESS_CHAIN,pPcVec4,vPc,cI4), filter=b.val(OP_LOAD,tVec4,aFilter);
+        int unit=b.val(OP_VECTOR_SHUFFLE,tVec2,filter,filter,0,1);   // size of one texel
+        int du=b.val(OP_DPDX,tVec2,uv), dv=b.val(OP_DPDY,tVec2,uv);
+        int du2=b.val(OP_FMUL,tVec2,du,du), dv2=b.val(OP_FMUL,tVec2,dv,dv), sum2=b.val(OP_FADD,tVec2,du2,dv2);
+        int perPixel=b.val(OP_EXT_INST,tVec2,glsl,GLSL_SQRT,sum2);   // how far one screen pixel goes, per axis
+        // Texel-edge smoothing.
+        int half2=b.val(OP_COMPOSITE_CONSTRUCT,tVec2,cHalf,cHalf), zero2=b.val(OP_COMPOSITE_CONSTRUCT,tVec2,cZero,cZero),
+                one2=b.val(OP_COMPOSITE_CONSTRUCT,tVec2,cOne,cOne);
+        int texels=b.val(OP_FDIV,tVec2,uv,unit), edge=b.val(OP_EXT_INST,tVec2,glsl,GLSL_ROUND,texels);
+        int before2=b.val(OP_FSUB,tVec2,edge,half2);   // middle of the texel before the nearest edge
+        int along=b.val(OP_FSUB,tVec2,texels,before2), fromEdge=b.val(OP_FSUB,tVec2,along,half2);
+        int fromEdgeUv=b.val(OP_FMUL,tVec2,fromEdge,unit), pixels=b.val(OP_FDIV,tVec2,fromEdgeUv,perPixel);
+        int across=b.val(OP_FADD,tVec2,pixels,half2), step=b.val(OP_EXT_INST,tVec2,glsl,GLSL_FCLAMP,across,zero2,one2);
+        int movedTexels=b.val(OP_FADD,tVec2,before2,step), moved=b.val(OP_FMUL,tVec2,movedTexels,unit);
+        int sharp=b.val(OP_IMAGE_SAMPLE_EXPLICIT_LOD,tVec4,sampler,moved,IMAGE_OPERAND_GRAD,du,dv);
+        // Supersampling.
+        int wanted=b.val(OP_COMPOSITE_EXTRACT,tFloat,filter,2), super4=b.val(OP_FORD_GREATER_EQUAL,tBool,wanted,cHalf);
+        int many=b.id(), sampled=b.id();
+        Builder.op(b.code,OP_SELECTION_MERGE,sampled,0);
+        Builder.op(b.code,OP_BRANCH_CONDITIONAL,super4,many,sampled);
+        Builder.op(b.code,OP_LABEL,many);
+        int unitX=b.val(OP_COMPOSITE_EXTRACT,tFloat,unit,0), unitY=b.val(OP_COMPOSITE_EXTRACT,tFloat,unit,1);
+        int unitMin=b.val(OP_EXT_INST,tFloat,glsl,GLSL_FMIN,unitX,unitY), unitTwo=b.val(OP_FMUL,tFloat,unitMin,cTwo);
+        int perX=b.val(OP_COMPOSITE_EXTRACT,tFloat,perPixel,0), perY=b.val(OP_COMPOSITE_EXTRACT,tFloat,perPixel,1);
+        int perMax=b.val(OP_EXT_INST,tFloat,glsl,GLSL_FMAX,perX,perY);
+        int share=b.val(OP_EXT_INST,tFloat,glsl,GLSL_SMOOTHSTEP,unitMin,unitTwo,perMax);
+        int duLength=b.val(OP_EXT_INST,tFloat,glsl,GLSL_LENGTH,du), dvLength=b.val(OP_EXT_INST,tFloat,glsl,GLSL_LENGTH,dv);
+        int area=b.val(OP_FMUL,tFloat,duLength,dvLength), mean=b.val(OP_EXT_INST,tFloat,glsl,GLSL_SQRT,area);
+        int ratio=b.val(OP_FDIV,tFloat,mean,unitMin), log=b.val(OP_EXT_INST,tFloat,glsl,GLSL_LOG2,ratio);
+        int level=b.val(OP_EXT_INST,tFloat,glsl,GLSL_FMAX,cZero,log), low=b.val(OP_EXT_INST,tFloat,glsl,GLSL_FLOOR,level);
+        int high=b.val(OP_FADD,tFloat,low,cOne), between=b.val(OP_FSUB,tFloat,level,low);
+        int[][] grid={{cNear,cFar},{cNearBack,cFarBack},{cFar,cNearBack},{cFarBack,cNear}};
+        int[] sums=new int[2];
+        for(int[] point:grid){
+            int offset=b.val(OP_COMPOSITE_CONSTRUCT,tVec2,point[0],point[1]), offsetUv=b.val(OP_FMUL,tVec2,offset,unit);
+            int place=b.val(OP_FADD,tVec2,uv,offsetUv);
+            for(int l=0;l<2;l++){
+                int s=b.val(OP_IMAGE_SAMPLE_EXPLICIT_LOD,tVec4,sampler,place,IMAGE_OPERAND_LOD,l==0?low:high);
+                sums[l]=sums[l]==0?s:b.val(OP_FADD,tVec4,sums[l],s);
+            }
+        }
+        int lowMean=b.val(OP_VECTOR_TIMES_SCALAR,tVec4,sums[0],cQuarter), highMean=b.val(OP_VECTOR_TIMES_SCALAR,tVec4,sums[1],cQuarter);
+        int between4=b.val(OP_COMPOSITE_CONSTRUCT,tVec4,between,between,between,between), share4=b.val(OP_COMPOSITE_CONSTRUCT,tVec4,share,share,share,share);
+        int smooth=b.val(OP_EXT_INST,tVec4,glsl,GLSL_FMIX,lowMean,highMean,between4);
+        int mixed=b.val(OP_EXT_INST,tVec4,glsl,GLSL_FMIX,sharp,smooth,share4);
+        Builder.op(b.code,OP_BRANCH,sampled);
+        Builder.op(b.code,OP_LABEL,sampled);
+        int texel=b.val(OP_PHI,tVec4,sharp,entry,mixed,many);
         int tint=b.val(OP_LOAD,tVec4,inColor);
         int full=b.val(OP_FMUL,tVec4,texel,tint);
         int aFog=b.val(OP_ACCESS_CHAIN,pPcVec4,vPc,cI2), fog=b.val(OP_LOAD,tVec4,aFog);

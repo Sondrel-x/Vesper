@@ -115,7 +115,7 @@ final class VkTerrainCheck{
         check(Modules.state(m,"vulkanmod"::equals).equals(new Modules.State(false,"conflicts with vulkanmod")),"refused under VulkanMod");
         System.setProperty(key,"off");
         check(!Modules.state(m,id->false).on(),"explicit off");
-        for(String mixin:List.of(VkTerrain.WINDOW_MIXIN,VkTerrain.FRAME_MIXIN,VkTerrain.CAMERA_MIXIN)){
+        for(String mixin:List.of(VkTerrain.WINDOW_MIXIN,VkTerrain.FRAME_MIXIN,VkTerrain.CAMERA_MIXIN,VkTerrain.DRAW_MIXIN,VkTerrain.ANIMATION_MIXIN)){
             check(plugin.applies(mixin,Map.of(VkTerrain.ID,on)),mixin+" applies when on");
             check(!plugin.applies(mixin,Map.of(VkTerrain.ID,new Modules.State(false,"off"))),mixin+" skipped when off");
         }
@@ -139,8 +139,9 @@ final class VkTerrainCheck{
         check(vs[0]==Spirv.MAGIC&&vs[1]==Spirv.VERSION_1_0&&fs[0]==Spirv.MAGIC,"SPIR-V header");
         check(Arrays.equals(Spirv.string("main"),new int[]{0x6E69616D,0}),"literal string packing");
         check(contains(vs,Spirv.string("main"))&&contains(fs,Spirv.string("main"))&&contains(vs,Spirv.string("GLSL.std.450")),"entry name and import");
-        check(Spirv.PUSH_REGION_OFFSET==64&&Spirv.PUSH_FOG_OFFSET==80&&Spirv.PUSH_BYTES==80+4*TerrainFeed.Light.FOG&&Spirv.PUSH_BYTES<=128,
-                "push constant layout (mat4 + region + fog, within the 128-byte minimum)");
+        check(Spirv.PUSH_REGION_OFFSET==64&&Spirv.PUSH_FOG_OFFSET==80&&Spirv.PUSH_FILTER_OFFSET==80+4*TerrainFeed.Light.FOG
+                &&Spirv.PUSH_BYTES==Spirv.PUSH_FILTER_OFFSET+16&&Spirv.PUSH_BYTES<=128,
+                "push constant layout (mat4 + region + fog + filter, within the 128-byte minimum)");
         // The checker itself rejects broken modules.
         int[] bad=vs.clone();
         bad[5]=(0xFFFF<<16)|(bad[5]&0xFFFF);
@@ -270,6 +271,68 @@ final class VkTerrainCheck{
 
         closing();
         atlasRace();
+        animation();
+        complete();
+    }
+
+    /** Animated parts: which texels on which level, tied to one atlas readback, newest wins, nothing kept once closed. */
+    static void animation(){
+        int[] widths={64,32,16}, heights={32,16,8};
+        check(Arrays.equals(TerrainFeed.animationRects(List.of(new int[]{16,8,16,16}),widths,heights),
+                new int[]{0,16,8,16,16, 1,8,4,8,8, 2,4,2,4,4}),"a sprite on every level");
+        // Odd edges: every smaller texel with a share of the sprite. Outside the atlas: cut off, or left out.
+        check(Arrays.equals(TerrainFeed.animationRects(List.of(new int[]{3,1,6,5},new int[]{60,30,9,9},new int[]{64,0,4,4},new int[]{0,0,0,4}),widths,heights),
+                new int[]{0,3,1,6,5, 1,1,0,4,3, 2,0,0,3,2, 0,60,30,4,2, 1,30,15,2,1, 2,15,7,1,1}),"odd edges and the atlas border");
+        TerrainFeed f=new TerrainFeed(1<<20);
+        ByteBuffer px=ByteBuffer.allocateDirect(64*32*4);
+        long first=f.atlas(new int[]{64},new int[]{32},px), second=f.atlas(new int[]{64},new int[]{32},px);
+        int[] rects={0,1,2,3,4};
+        f.animation(second,rects,ByteBuffer.allocateDirect(48));
+        TerrainFeed.Animation a=f.animationNewerThan(0,second);
+        check(a!=null&&a.count()==1&&TerrainFeed.texels(a.rects())==12&&f.animationNewerThan(a.version(),second)==null,"sent once");
+        check(f.animationNewerThan(0,first)==null,"never into another atlas");
+        rects[1]=9;
+        check(a.rects()[1]==1,"rects copied");
+        f.animation(second,rects,ByteBuffer.allocateDirect(48));
+        check(f.animationNewerThan(a.version(),second).rects()[1]==9,"the newest state alone");
+        boolean refused=false;
+        try{f.animation(second,rects,ByteBuffer.allocateDirect(47));}catch(IllegalArgumentException e){refused=true;}
+        check(refused,"too few texels refused");
+        f.restart();
+        check(f.animationNewerThan(0,second)==null,"a restarted consumer gets none of the old ones");
+        f.animation(second,rects,ByteBuffer.allocateDirect(48));
+        f.close();
+        f.animation(second,rects,ByteBuffer.allocateDirect(48));
+        check(f.animationNewerThan(0,second)==null&&f.atlas(new int[]{64},new int[]{32},px)==0,"nothing once closed");
+        var wild=new TerrainFeed.Filter(true,99);
+        check(wild.anisotropy()==16&&new TerrainFeed.Filter(false,0).equals(TerrainFeed.Filter.PLAIN)
+                &&new TerrainFeed.Camera(ortho(1),0,0,0).filter()==TerrainFeed.Filter.PLAIN,"filter setting limited, plain by default");
+    }
+
+    /** A producer's word that its lists are complete counts for the frame it was given for, and no other. */
+    static void complete(){
+        TerrainFeed f=new TerrainFeed(1<<20);
+        long[] none={};
+        f.camera(new TerrainFeed.Camera(ortho(1),0,0,0));
+        f.view(1,none,none,none);
+        check(!f.latestView().complete(),"not complete unless said");
+        f.complete(2);
+        f.view(2,none,none,none);
+        check(f.latestView().complete()&&TerrainScene.opaque(f.latestView()).complete(),"complete, also without its water");
+        f.viewAgain(3);
+        check(!f.latestView().complete(),"not carried into a repeated frame");
+        f.complete(4);
+        f.viewAgain(4);
+        check(f.latestView().complete(),"a repeated frame can be complete");
+        f.complete(5);
+        f.viewAgain(6);
+        check(!f.latestView().complete(),"another frame's word refused");
+        f.viewAgain(5);
+        check(!f.latestView().complete()&&f.viewsComplete.get()==2,"and gone");
+        f.complete(7);
+        f.restart();
+        f.view(7,none,none,none);
+        check(!f.latestView().complete(),"restart forgets it");
     }
 
     private static boolean refusedLight(int bytes,float... fog){

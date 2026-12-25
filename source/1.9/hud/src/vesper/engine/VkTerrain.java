@@ -6,6 +6,7 @@ import java.util.function.Function;
 import vesper.engine.bridge.SodiumBridge;
 import vesper.engine.bridge.TerrainBridge;
 import vesper.engine.bridge.TerrainContract;
+import vesper.engine.bridge.TerrainHandover;
 import vesper.engine.vulkan.GlfwHost;
 import vesper.engine.vulkan.OutputMode;
 import vesper.engine.vulkan.PresentState;
@@ -17,7 +18,8 @@ import vesper.engine.vulkan.VkPresenter;
 
 /**
  * vkterrain (M16 Vulkan V2): draws the game's terrain with a native Vulkan graphics pipeline into a separate test
- * window. The game's GL window stays the real output; nothing here changes what it draws. Off by default, test only.
+ * window. The game's GL window stays the real output; nothing here changes what it draws, except with
+ * vesper.vkterrain.replace (below). Off by default, test only.
  *
  * Lifecycle: the vkdevice machinery (VkDevice: GLFW test window without a client API, presenter thread, exit handling
  * with surface revoke) with VkPresenter hosting a TerrainScene, which adds a depth buffer, the terrain pipelines, the
@@ -34,8 +36,9 @@ import vesper.engine.vulkan.VkPresenter;
  *   camera   the game's culling frustum (WorldRenderer.updateCamera) and the camera position (renderBlockLayers), via
  *            this module's own mixins (VkTerrainGame).
  *   atlas    the block atlas, read back from GL with its mip chain at the first swapBuffers it exists, again when its GL
- *            texture changes (resource reload). The readback is a synchronous GL read on the render thread; its cost
- *            has not been measured (test path only).
+ *            texture changes (resource reload). Its animated parts are read again after the game has drawn new animation
+ *            frames into it. Both are synchronous GL reads on the render thread; their cost has not been measured (test
+ *            path only).
  *
  * vkterrain is a consumer only: it never owns the game's terrain submission (TerrainContract.Submitters).
  *
@@ -55,8 +58,13 @@ import vesper.engine.vulkan.VkPresenter;
  * published (inside WorldRenderer.renderBlockLayers or, with Sodium, before its first layer; the sky is drawn, terrain and
  * entities are not), the render thread asks for a Vulkan frame with this frame's own projection and view, waits for it at
  * most vesper.vkterrain.waitMs (50), and draws it with depth into the game's framebuffer. OpenGL then sorts everything it
- * draws later against it. The game still draws its own terrain and all water. A late frame is simply left out. Light and
- * fog are the game's own for that frame (VkTerrainGame.light); every other output approximates light and has no fog.
+ * draws later against it. The game still draws its own terrain and all water. A late frame is simply left out. Light, fog and
+ * the texture filtering setting are the game's own for that frame (VkTerrainGame.light, filter); every other output
+ * approximates light, has no fog and uses the plain filter.
+ *
+ * vesper.vkterrain.replace=true (default false, only with output=frame): the game's own solid and cutout draw is skipped,
+ * but only in a frame whose finished and complete picture has just been drawn in its place (TerrainHandover, drawTaken).
+ * In every other frame the game draws its terrain and the Vulkan picture stays out of it.
  *
  * Properties: vesper.vkterrain.vertexMb (256), sortedMb (32), queueMb (64), cull (back | none), multiDraw (true); the
  * window/device options are vkdevice's (vesper.vkdevice.presentMode, validation, maxFps, gpu, closeTimeoutMs).
@@ -70,6 +78,8 @@ public final class VkTerrain{
     static final String WINDOW_MIXIN="vesper.engine.mixin.vkterrain.WindowMixin";
     static final String FRAME_MIXIN="vesper.engine.mixin.vkterrain.FrameMixin";
     static final String CAMERA_MIXIN="vesper.engine.mixin.vkterrain.CameraMixin";
+    static final String DRAW_MIXIN="vesper.engine.mixin.vkterrain.DrawMixin";
+    static final String ANIMATION_MIXIN="vesper.engine.mixin.vkterrain.AnimationMixin";
     static final int WIDTH=854, HEIGHT=480;
     static final String TITLE="Vesper Vulkan terrain test window (vkterrain)";
 
@@ -79,6 +89,14 @@ public final class VkTerrain{
     static final OutputMode OUTPUT=OutputMode.of(System.getProperty("vesper.vkterrain.output"));
     /** Set once the game-window output has been opened (OUTPUT inset, full or frame). */
     static volatile VkTerrainOutput output;
+    /** Output frame only, off by default: skip the game's solid and cutout draw in frames that have the Vulkan picture. */
+    static final String REPLACE_KEY="vesper.vkterrain.replace";
+    static final boolean REPLACE=replaces(OUTPUT,System.getProperty(REPLACE_KEY));
+    static boolean replaces(OutputMode output,String value){return output==OutputMode.FRAME&&value!=null&&value.trim().equalsIgnoreCase("true");}
+    static final TerrainHandover HANDOVER=new TerrainHandover();
+    static final String VANILLA="vanilla", SODIUM="sodium";
+    /** Replacing: frames in which no picture was offered, by reason. */
+    static volatile long framesUnlisted, framesOldAtlas, framesOtherRenderer;
     static volatile String failure;
     static volatile String cameraStatus="no frustum yet", atlasStatus="not read";
     static volatile boolean frameHooked, cameraHooked;
@@ -139,6 +157,7 @@ public final class VkTerrain{
         @Override public void visible(long serial,long[] solid,long[] cutout,long[] translucent){sectionsVisible(serial,solid,cutout,translucent);}
         @Override public boolean repeated(long serial){return sectionsRepeated(serial);}
         @Override public void fades(long serial,TerrainContract.Fades fades){sectionsFading(serial,fades);}
+        @Override public void complete(long serial){if(enabled())FEED.complete(serial);}
         @Override public void producerStopped(String why){
             if(failure==null){
                 failure="the mesh producer stopped: "+why;
@@ -155,6 +174,7 @@ public final class VkTerrain{
     }
     public static void frame(){
         frameHooked=true;
+        HANDOVER.clear();
         if(OUTPUT.inGame()&&output==null&&failure==null){
             try{VkTerrainGame.openOutput(OUTPUT);}catch(RuntimeException|LinkageError e){refuseOutput(e);}
         }
@@ -170,7 +190,10 @@ public final class VkTerrain{
             FEED.restart();
             try{VkTerrainGame.resupply();}catch(RuntimeException|LinkageError e){fault("resupply",e);return;}
         }
-        readAtlas(()->VkTerrainGame.atlas(FEED));
+        readAtlas(()->{
+            VkTerrainGame.atlas(FEED);
+            if(OUTPUT!=OutputMode.FRAME)VkTerrainGame.animation(FEED);
+        });
         VkTerrainOutput o=output;
         if(o!=null&&failure==null)try{o.show();}catch(RuntimeException|LinkageError e){fault("game-window output",e);}
     }
@@ -191,6 +214,11 @@ public final class VkTerrain{
         try{read.run();}catch(RuntimeException|LinkageError|OutOfMemoryError e){atlasStatus="readback failed: "+e;fault("atlas",e);}
     }
     public static void atlasReloaded(){VkTerrainGame.invalidateAtlas();}
+    /** SpriteAtlasTexture.uploadAnimations RETURN, any atlas. */
+    public static void atlasAnimated(Object atlas){
+        if(failure!=null)return;
+        try{VkTerrainGame.animated(atlas);}catch(RuntimeException|LinkageError e){fault("atlas animation",e);}
+    }
     public static void close(){
         try{DEVICE.stop();}catch(RuntimeException|LinkageError e){fault("close",e);}
         stopIngest();
@@ -202,6 +230,7 @@ public final class VkTerrain{
     }
     /** WorldRenderer.renderBlockLayers HEAD: camera position. */
     public static void camera(double x,double y,double z){
+        HANDOVER.clear();
         if(failure!=null)return;
         frameCamera=false;
         try{frameCamera=VkTerrainGame.camera(x,y,z);}catch(RuntimeException|LinkageError e){fault("camera",e);}
@@ -215,7 +244,35 @@ public final class VkTerrain{
         VkTerrainOutput o=output;
         if(OUTPUT!=OutputMode.FRAME||o==null||failure!=null||!frameCamera)return;
         frameCamera=false;
-        try{VkTerrainGame.compose(o);}catch(RuntimeException|LinkageError e){fault("terrain in the game's frame",e);}
+        if(!REPLACE){draw(o,false);return;}
+        // Replacing: the picture waits for the renderer's own draw and goes in only instead of it, never next to it.
+        TerrainFeed.View v=FEED.latestView();
+        String renderer=SodiumBridge.enabled()?SODIUM:TerrainBridge.holdsScreen(VANILLA)?VANILLA:null;
+        if(renderer==null)framesOtherRenderer++;
+        else if(v==null||!v.complete())framesUnlisted++;
+        else if(!VkTerrainGame.atlasCurrent())framesOldAtlas++;
+        else HANDOVER.offer(renderer,()->draw(o,true));
+    }
+    private static boolean draw(VkTerrainOutput o,boolean alone){
+        if(failure!=null)return false;
+        try{return VkTerrainGame.compose(o,alone);}
+        catch(RuntimeException|LinkageError e){fault("terrain in the game's frame",e);return false;}
+    }
+
+    /**
+     * For a renderer's hook, on the render thread, right before it draws these terrain layers (TerrainHandover bits) into
+     * the game's main framebuffer: true = skip exactly this draw, the picture is in the frame. Anything but plain solid and
+     * cutout into that framebuffer has to be passed as OTHER, or not at all if it is a separate draw. renderer: "vanilla" or
+     * "sodium". Always false without vesper.vkterrain.replace=true. Never throws.
+     */
+    public static boolean drawTaken(String renderer,int layers){return REPLACE&&HANDOVER.taken(renderer,layers);}
+    /** SectionRenderState.renderSection HEAD (the argument is the game's BlockRenderLayerGroup). */
+    public static boolean vanillaDrawTaken(Object group){
+        if(!REPLACE||SodiumBridge.enabled())return false;
+        int layers;
+        try{layers=VkTerrainGame.layers(group);}
+        catch(RuntimeException|LinkageError e){fault("terrain draw hook",e);return false;}
+        return drawTaken(VANILLA,layers);
     }
 
     /** The test window: vkdevice's GLFW host with this module's title and a larger default size. */
@@ -327,7 +384,24 @@ public final class VkTerrain{
         entry.addProperty("light",OUTPUT==OutputMode.FRAME?"the game's lightmap and fog":"approximated, no fog");
         VkTerrainOutput o=output;
         if(o!=null)o.json(entry);
+        entry.add("replaceGameTerrain",replacing(REPLACE,HANDOVER));
         return shown(o,snapshot(entry,state,DEVICE,scene,FEED,failure));
+    }
+    static JsonObject replacing(boolean on,TerrainHandover h){
+        JsonObject r=new JsonObject();
+        r.addProperty("on",on);
+        if(!on)return r;
+        r.addProperty("framesReplaced",h.replaced);
+        r.addProperty("drawsSkipped",h.drawsSkipped);
+        r.addProperty("framesOriginal",h.original);
+        r.addProperty("lastReasonOriginal",h.lastReason);
+        // Offered, but the renderer never asked before drawing: its hook is missing (or it drew no solid or cutout terrain).
+        r.addProperty("framesNeverAsked",h.neverAsked);
+        // Not offered, so drawn by the game alone.
+        r.addProperty("framesListIncomplete",framesUnlisted);
+        r.addProperty("framesAtlasNotRead",framesOldAtlas);
+        r.addProperty("framesOtherRenderer",framesOtherRenderer);
+        return r;
     }
     /** With output in the game's window, terrain counts as drawn only once OpenGL has shown it there. */
     static Modules.State shown(VkTerrainOutput o,Modules.State state){
@@ -368,6 +442,8 @@ public final class VkTerrain{
         f.addProperty("sectionFadesUnknown",feed.fadesUnknown.get());
         f.addProperty("cameras",feed.cameras.get());
         f.addProperty("atlasReadbacks",feed.atlases.get());
+        f.addProperty("atlasAnimationReadbacks",feed.animations.get());
+        f.addProperty("completeLists",feed.viewsComplete.get());
         f.addProperty("queuedBytes",feed.queuedBytes());
         e.add("feed",f);
         if(s!=null){
@@ -403,6 +479,8 @@ public final class VkTerrain{
             e.addProperty("atlas",s.atlasWidth+"x"+s.atlasHeight+", "+s.atlasLevels+" level(s)");
             e.addProperty("atlasUploads",s.atlasUploads);
             e.addProperty("atlasBytes",s.atlasBytes);
+            e.addProperty("atlasAnimationUploads",s.animationUploads);
+            e.addProperty("framesWhole",s.framesWhole);
             e.addProperty("lightmapUploads",s.lightUploads);
             if(s.failure!=null)e.addProperty("sceneTeardown",s.failure);
         }else{

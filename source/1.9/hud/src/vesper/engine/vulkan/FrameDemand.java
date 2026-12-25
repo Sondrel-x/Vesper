@@ -27,7 +27,7 @@ public final class FrameDemand{
     private final Condition asked=lock.newCondition(), changed=lock.newCondition();
     private Request pending;
     private long serial, finished;
-    private boolean open;
+    private boolean open, finishedWhole;
 
     // ---- presenter thread ----
     public void open(){
@@ -51,13 +51,24 @@ public final class FrameDemand{
             return null;   // nothing interrupts the presenter on purpose; it ends through PresentState
         }finally{lock.unlock();}
     }
-    /** The GPU has finished this request's frame and it is published. */
-    public void finish(Request r){
+    /** The GPU has finished this request's frame and it is published. whole: Scene.whole for that frame. */
+    public void finish(Request r,boolean whole){
         lock.lock();
-        try{finished=Math.max(finished,r.serial());changed.signalAll();}finally{lock.unlock();}
+        try{
+            if(r.serial()<=finished)return;
+            finished=r.serial();
+            finishedWhole=whole;
+            changed.signalAll();
+        }finally{lock.unlock();}
     }
+    public void finish(Request r){finish(r,false);}
 
     // ---- render thread ----
+    /** Whether the frame that draw() has just reported as DONE holds everything the game itself would have drawn. */
+    public boolean whole(){
+        lock.lock();
+        try{return finished==serial&&finishedWhole;}finally{lock.unlock();}
+    }
     /** Asks for a frame of this size and waits for it. An interrupt does not cut the wait short; it stays recorded. */
     public Result draw(int width,int height,long timeoutNs){
         boolean interrupted=false;
