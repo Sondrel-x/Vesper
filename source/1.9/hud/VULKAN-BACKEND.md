@@ -263,10 +263,8 @@ Sodium uploads and draws through OpenGL, so it cannot run unchanged. Its parts d
 This swaps the floor under Sodium and leaves the rest in place. Meshes go from Sodium's workers into Vulkan memory once; no
 second copy exists, and `sodiumbridge` is not involved.
 
-The interfaces are not airtight. These call OpenGL directly and need a mixin each: the constructors of `GlBuffer` and
-`GlVertexArray`, `GlFence`, `GlBufferStreamer`, `GlAbstractTessellation`, `BufferStorageFunctions`, the capability checks of
-`GLRenderDevice`, `MinecraftMixin`'s frame limiter and the WGL query in the driver workarounds. `RenderDevice.INSTANCE` is a
-static final field, set when the class loads, so Vesper has to be there first.
+The interfaces are not airtight, but most of what calls OpenGL directly needs no mixin (see "The layer under Sodium").
+`RenderDevice.INSTANCE` is a static final field, set when the class loads, so Vesper has to be there first.
 
 Rejected: taking over higher up, at Sodium's upload results, with region buffers of our own. Sodium's region and storage
 classes (`GlBufferSegment`, `SectionRenderDataStorage`) are used all through its renderer. It would mean rebuilding more of
@@ -275,6 +273,44 @@ Sodium, and tying Vesper to more of its internals.
 Costs of the decision: it holds for one exact Sodium version at a time (refused for any other), and it mixes into Sodium and
 implements its interfaces. **Open for the owner:** whether that is acceptable under Sodium's licence (Polyform Shield) has
 not been reviewed. It has to be before step 7 ships.
+
+### The layer under Sodium
+
+Groundwork for step 7, in `hud/sodium-vulkan` (package `vesper.engine.sodiumvk`): Sodium's `RenderDevice` and `CommandList` on
+`VulkanGpu`. It needs Sodium's jar to compile, so **no build script compiles or packs it**, and nothing in the game uses it. Only
+`GpuProgress`, which knows nothing of Sodium, is in `hud/src`. `SodiumDevice.open` refuses every version but 0.8.12+mc1.21.11.
+Buffers, copies, mapping and fences work. Everything about drawing throws.
+
+Every place where Sodium 0.8.12 reaches OpenGL, read from its class files (`tools/interop-scan`, `uses` and `trace`; the 9 jars
+inside its jar were not opened). "Hook" = still to be written:
+
+| Place | Without OpenGL |
+| --- | --- |
+| `RenderDevice`'s constant (makes `GLRenderDevice`, which asks for capabilities) | **Hook**, the only one the region buffers need: take `SodiumDevice.instance()`. The probe makes this change in memory. |
+| `GlBuffer` (its constructor makes an OpenGL buffer) | No hook: subclasses, made without running a constructor |
+| `GlFence`, `DeviceFunctions`, `BufferStorageFunctions` | No hook: subclasses, and "no persistent buffers" as the answer |
+| `GlVertexArray`, `GlAbstractTessellation`, `GlStateTracker` | Never reached: Vesper has its own `GlTessellation` |
+| `GlBufferStreamer` (fade times) | No hook while the answer is "no persistent buffers". With them it asks for OpenGL's capabilities itself: **hook** |
+| `RenderSectionManager`'s constructor: makes `DefaultChunkRenderer` | **Hook**, was missing here: make Vesper's `ChunkRenderer`. Then `ShaderChunkRenderer`, `DefaultShaderInterface` and all of `client/gl/shader` are never reached |
+| `mixin/core/MinecraftMixin`: `glFenceSync` after every frame, waits before it | **Hook**. Not a setting: the fence is made whatever the limit is |
+| `mixin/workarounds/context_creation/RenderSystemMixin`: `glGetString` when `initRenderer` returns, then checks that may call `glEnable` (`NvidiaWorkarounds`); `wglGetCurrentContext` there and in every `flipFrame` | **Hook**. `glGetString` was missing here, and without a context it ends the process |
+| `mixin/workarounds/context_creation/WindowMixin` and `mixin/core/WindowMixin`: both on the `glfwCreateWindow` that `vkgame` redirects | Was missing here. By Mixin's rules Sodium's redirect wins (priority 1000 against 500), so `vkgame` would find its hook missing and use OpenGL: safe, but Vulkan could never start. **Needs another hook** for the window |
+| `SodiumConfigBuilder`: capabilities for the "no error" setting | **Hook**, was only described as something to grey out: opening the settings would throw |
+| `GlScan`, `ShaderScan` in `vkgame`, and its list of refused mods | Sodium has to be exempt from all three, not only from the search for shaders |
+
+A mixin cannot change another mod's mixin. So the two hooks on Sodium's own mixins have to change what these have left in the
+game's classes, after Sodium's were applied, and Vulkan has to be refused if they are not found there. Switching Sodium's mixins off in our
+`fabric.mod.json` (its `FabricMixinOverrides` reads such entries) is no way out: that holds for OpenGL starts too.
+
+`tools/sodium-probe/SodiumLayerProbe` runs Sodium's own region code (`GlBufferArena`, both staging buffers, `RenderRegion`,
+`SectionRenderDataStorage`, `SharedQuadIndexBuffer`, `GlBufferStreamer`) on Sodium's OpenGL device and on this one, the latter without any
+OpenGL context. Checked are the bytes of every live section, Sodium's tables, the buffer sizes, the order of copies, mappings and fences.
+Passed on 2026-12-25 on an Intel Arc iGPU (Core Ultra 9 185H, driver 32.0.101.8991): with each staging buffer 40 results compared, 0 differ, over 705
+uploads of 74 MiB, 571 removals, 8 times grown and 123 sections moved while growing. A byte changed on purpose is found. The class path is in its
+header; it leaves a `logs` folder where it is started. The validation layer was not installed.
+
+Not shown by it: `RenderRegionManager` itself (it needs the game's camera; the probe makes the same calls in its place), Sodium's worker
+threads, a real launch, and speed. With the simple staging buffer every upload is copied once more than with the mapped one.
 
 ### What each part becomes
 
@@ -496,7 +532,7 @@ Each can be tested alone. The game stays on OpenGL unless `vkgame` (step 5) is s
 | 4 | A window without OpenGL: surface, swapchain, vsync, resizing, timer, the decision and the way back | `GpuWindowProbe`: done on one GPU, losses only pretended. Open: the list for a person (see "Checking it") | M | medium: drivers differ most here; AMD, Intel, Linux and the validation layer open |
 | 5 | The game on Vulkan without Sodium: device swapped in `initRenderer`, checks before the window, falling back | Written; `StartProbe` runs the start without the game: done on one GPU. Open: the first real start (see "The first real start"), then pictures compared with OpenGL's at the same place | M | high: first time everything meets |
 | 6 | Barriers, layouts, uploads and memory made fast | The probe still agrees; measurements against step 5 | M | medium: mistakes show on other GPUs only; needs the validation layer |
-| 7 | Sodium on Vulkan: `RenderDevice`, `ChunkRenderer`, terrain shader | Sodium's region code runs offline on both devices, buffers compared; then the drawn terrain | L | high: licence question, one Sodium version, shader has to match Sodium's look |
+| 7 | Sodium on Vulkan: `RenderDevice`, `ChunkRenderer`, terrain shader | Sodium's region code runs offline on both devices, buffers compared: done on one GPU (`SodiumLayerProbe`). Open: the hooks, the chunk renderer, then the drawn terrain | L | high: licence question, one Sodium version, shader has to match Sodium's look |
 | 8 | Real use: other mods, AMD and Intel, Linux, long sessions | The game | L | high |
 
 **When a speed comparison makes sense.** After step 6 for vanilla: Vulkan alone against OpenGL alone, without Sodium. After
