@@ -22,7 +22,7 @@ version=$(node -e 'console.log(require(process.argv[1]).version)' "$res/fabric.m
 # Engine jar: its packages, its mixin configs, its own metadata.
 mkdir -p "$work/engine/vesper"
 cp -r "$work/all/vesper/engine" "$work/all/vesper/render" "$work/engine/vesper/"
-for m in $engine_mixins; do cp "$res/$m" "$work/engine/"; done
+for m in $engine_mixins; do cp "$work/all/$m" "$work/engine/"; done
 node -e '
 const [v,list]=[process.argv[1],process.argv[2].trim().split(/\s+/)];
 console.log(JSON.stringify({schemaVersion:1,id:"vesper_engine",version:v,name:"Vesper Engine",
@@ -42,6 +42,7 @@ m.mixins=m.mixins.filter(x=>!drop.has(x));delete m.entrypoints;m.suggests=Object
 fs.writeFileSync(process.argv[3],JSON.stringify(m));' "$res/fabric.mod.json" "$engine_mixins" "$work/hud/fabric.mod.json"
 rm -f "$base/build/vesper-hud-noengine.jar"; jar cf "$base/build/vesper-hud-noengine.jar" -C "$work/hud" .
 
+java "$base/tools/CheckEngineJar.java" "$base/build/vesper-engine.jar"
 # Checks: the split is clean in both directions, and the engine's own checks pass against the engine jar alone.
 if grep -rlaE "vesper/(engine|render)/" "$work/hud" --include=*.class --include=*.json; then
   echo "HUD-without-engine still references engine classes (listed above); use reflection there." >&2; exit 1; fi

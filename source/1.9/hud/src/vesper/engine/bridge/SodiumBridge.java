@@ -14,7 +14,7 @@ import vesper.engine.Modules;
 
 /**
  * sodiumbridge module, off by default, test only: Sodium stays the only renderer on screen, and its finished section
- * meshes and visible-section lists are also handed to the registered MeshSink (including in-game frame output). Read only:
+ * meshes and visible-section lists are also handed to the registered MeshSink (vkterrain's Vulkan test window). Read only:
  * nothing Sodium owns is changed, delayed or kept past the call.
  *
  * Exact Sodium 0.8.12+mc1.21.11 only (Environment.ADAPTERS), without Iris or Nvidium (both change what the buffers hold)
@@ -48,10 +48,7 @@ public final class SodiumBridge{
         if(failure!=null)return;
         try{
             if(!MESHES.wanted())return;
-            for(Object result:results){
-                take(MESHES,result);
-                if(MESHES.refusedShape!=0)throw new IllegalArgumentException("invalid Sodium mesh shape");
-            }
+            for(Object result:results)take(MESHES,result);
         }catch(Throwable e){fail("upload",e);}
     }
     public static void removed(int x,int y,int z){
@@ -59,7 +56,6 @@ public final class SodiumBridge{
         try{MESHES.removed(TerrainContract.sectionKey(x,y,z));}catch(Throwable e){fail("section removal",e);}
     }
     public static void destroyed(){
-        armed=false;
         if(failure!=null)return;
         try{MESHES.clear();}catch(Throwable e){fail("renderer teardown",e);}
     }
@@ -202,10 +198,6 @@ public final class SodiumBridge{
         e.addProperty("resorts",m.resorts);
         e.addProperty("refusedShape",m.refusedShape);
         e.addProperty("orderUnknown",m.orderUnknown);
-        // No verified per-section Sodium fade accessor. Omit fades even for repeated lists.
-        e.addProperty("chunkFade","missing - fully visible");
-        e.addProperty("framesWithoutFades",m.frames);
-        e.addProperty("retainedIndexBytes",m.retainedBytes());
         e.addProperty("frames",m.frames);
         e.addProperty("framesRepeated",m.framesRepeated);
         e.addProperty("sections",m.known());

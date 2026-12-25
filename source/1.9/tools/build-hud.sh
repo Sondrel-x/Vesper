@@ -35,11 +35,12 @@ if [ ! -s "$cache/mapped.jar" ]; then
   (cd "$cache" && jar xf inter.jar mappings/mappings.tiny && mv -f mappings/mappings.tiny map.tiny && java -jar remap.jar mc.jar mapped.jar map.tiny official intermediary)
 fi
 work="$(mktemp -d)"; work_raw="$work"; work="$(mixed "$work")"; trap 'rm -rf "$work_raw"' EXIT
-find "$base/hud/src" -name '*.java' > "$work/sources.txt"
+node "$base/tools/stage-engine.cjs" "$work/staged"
+find "$work/staged/src" -name '*.java' > "$work/sources.txt"
 javac -proc:none --release 21 -encoding UTF-8 -nowarn -cp "$cache/mapped.jar$sep$cache/loader.jar$sep$cache/libs/*" -d "$work/classes" @"$work/sources.txt"
 rm -f "$out"
 jar cf "$out" -C "$work/classes" .
-(cd "$base/hud/resources" && jar uf "$out" fabric.mod.json *.mixins.json assets)  # every mixin config, incl. new ones
+(cd "$work/staged/resources" && jar uf "$out" fabric.mod.json *.mixins.json assets)  # every mixin config, incl. new ones
 if [ ! -d "$base/hud/resources/assets/vesper/cosmetics" ] && [ -s "$base/resources/vesper-hud.jar" ]; then
   mkdir -p "$work/baked" && (cd "$work/baked" && jar xf "$base/resources/vesper-hud.jar" assets/vesper/cosmetics)
   [ -d "$work/baked/assets" ] && jar uf "$out" -C "$work/baked" assets && echo "Cosmetic artwork copied from the committed vesper-hud.jar (not re-baked)."
@@ -50,6 +51,7 @@ if ! jar tf "$out" | grep -q '^assets/vesper/cosmetics/catalog.json$'; then
   exit 1
 fi
 if jar tf "$out" | grep -i sonder; then echo 'legacy names in HUD' >&2; exit 1; fi
+java "$base/tools/CheckEngineJar.java" "$out"
 echo "Built $out ($(jar tf "$out" | wc -l) entries)"
 # Unit checks that need no running game.
 mkdir -p "$work/tests"

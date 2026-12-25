@@ -34,7 +34,7 @@ final class SodiumMeshes{
     private static final class Entry{
         int layers;
         /** Vertices of the translucent mesh, and its sorted indices (null = shared pattern). */
-        int vertices, maxIndex;
+        int vertices;
         ByteBuffer indices;
         /** Whether Sodium ever told us this mesh's order. */
         boolean ordered;
@@ -45,10 +45,6 @@ final class SodiumMeshes{
     private MeshSink sink;
     private ByteBuffer scratch, shared=SodiumMesh.quadIndices(256);
     private long serial;
-    // Refuse oversized inputs via the hook failure path before allocating native storage.
-    private static final int MAX_SECTIONS=131072, MAX_VERTICES=1<<20, MAX_INDEX_BYTES=128<<20;
-    private int indexBytes;
-    int retainedBytes(){return indexBytes;}
     private long[][] sent;
     private final long[][] lists=new long[LAYERS][256];
     private final int[] counts=new int[LAYERS];
@@ -61,7 +57,6 @@ final class SodiumMeshes{
     // Terminal failure: abandon cached buffers without calling the failing sink.
     void discard(){
         known.clear();
-        indexBytes=0;
         sink=null;
         sent=null;
         scratch=shared=null;
@@ -75,7 +70,6 @@ final class SodiumMeshes{
         if(s!=sink){
             sink=s;
             known.clear();
-            indexBytes=0;
             sent=null;
         }
         return s;
@@ -86,10 +80,7 @@ final class SodiumMeshes{
     void built(long key,IntFunction<ByteBuffer> layers,Order order,ByteBuffer sorted){
         MeshSink s=sink();
         if(s==null)return;
-        Entry e=known.computeIfAbsent(key,k->{
-            if(known.size()>=MAX_SECTIONS)throw new IllegalStateException("section limit");
-            return new Entry();
-        });
+        Entry e=known.computeIfAbsent(key,k->new Entry());
         for(int layer=0;layer<LAYERS;layer++){
             ByteBuffer raw=layers.apply(layer);
             int vertices=raw==null?-1:SodiumMesh.vertices(raw.remaining());
@@ -98,7 +89,6 @@ final class SodiumMeshes{
                 drop(s,key,e,layer);
                 continue;
             }
-            if(vertices>MAX_VERTICES)throw new IllegalStateException("vertex limit");
             int bytes=Math.multiplyExact(vertices,SodiumMesh.STRIDE);
             if(scratch==null||scratch.capacity()<bytes)
                 scratch=ByteBuffer.allocateDirect(Math.max(bytes,1<<18)).order(ByteOrder.nativeOrder());
@@ -134,7 +124,6 @@ final class SodiumMeshes{
         if(now.remaining()!=before){
             refusedShape++;
             drop(s,key,e,TRANSLUCENT);
-            if(e.layers==0)known.remove(key);
             return;
         }
         s.resorted(key,now.remaining()/4,now);
@@ -151,45 +140,28 @@ final class SodiumMeshes{
     /** Sodium threw its whole renderer away (world change, reload). */
     void clear(){
         for(Long key:known.keySet().toArray(new Long[0]))removed(key);
-        discard();
     }
 
     private void drop(MeshSink s,long key,Entry e,int layer){
         if((e.layers&1<<layer)==0)return;
         e.layers&=~(1<<layer);
-        if(layer==TRANSLUCENT){
-            if(e.indices!=null)indexBytes-=e.indices.remaining();
-            e.vertices=0;e.indices=null;e.ordered=false;
-        }
+        if(layer==TRANSLUCENT){e.vertices=0;e.indices=null;e.ordered=false;}
         s.dropped(key,layer);
         drops++;
     }
 
     private void order(Entry e,Order order,ByteBuffer sorted){
-        if(e.indices!=null)indexBytes-=e.indices.remaining();
-        updateOrder(e,order,sorted);
-        if(e.indices!=null)indexBytes+=e.indices.remaining();
-    }
-    private void updateOrder(Entry e,Order order,ByteBuffer sorted){
         switch(order){
             case SORTED->{
                 int bytes=sorted==null?0:sorted.remaining();
                 if(bytes==0||bytes%24!=0||bytes/24*4>e.vertices){refusedShape++;e.indices=null;return;}
-                if(bytes>MAX_INDEX_BYTES-indexBytes)throw new IllegalStateException("index cache limit");
-                ByteBuffer data=sorted.duplicate().order(ByteOrder.nativeOrder());
-                e.maxIndex=-1;
-                while(data.hasRemaining()){
-                    int index=data.getInt();
-                    e.maxIndex=Math.max(index,e.maxIndex);
-                    if(index<0||index>=e.vertices)throw new IllegalArgumentException("invalid vertex index");
-                }
                 e.indices=ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder()).put(sorted.duplicate()).flip();
                 e.ordered=true;
             }
             case SHARED->{e.indices=null;e.ordered=true;}
             case KEEP->{
                 if(!e.ordered)orderUnknown++;   // uploaded before the sink was there
-                else if(e.indices!=null&&(e.maxIndex>=e.vertices||e.indices.remaining()/24*4>e.vertices)){refusedShape++;e.indices=null;}
+                else if(e.indices!=null&&e.indices.remaining()/24*4>e.vertices){refusedShape++;e.indices=null;}
             }
             case UNKNOWN->{orderUnknown++;e.indices=null;}
         }
@@ -231,7 +203,6 @@ final class SodiumMeshes{
         sent=now;
     }
     private void add(int layer,long key){
-        if(counts[layer]>=MAX_SECTIONS)throw new IllegalStateException("visible section limit");
         if(counts[layer]==lists[layer].length)lists[layer]=Arrays.copyOf(lists[layer],counts[layer]*2);
         lists[layer][counts[layer]++]=key;
     }
