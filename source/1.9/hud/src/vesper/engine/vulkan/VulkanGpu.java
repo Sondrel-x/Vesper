@@ -1,0 +1,149 @@
+package vesper.engine.vulkan;
+
+import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.pipeline.CompiledRenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.systems.CommandEncoder;
+import com.mojang.blaze3d.systems.GpuDevice;
+import com.mojang.blaze3d.textures.AddressMode;
+import com.mojang.blaze3d.textures.FilterMode;
+import com.mojang.blaze3d.textures.GpuTexture;
+import com.mojang.blaze3d.textures.GpuTextureView;
+import com.mojang.blaze3d.textures.TextureFormat;
+import java.nio.ByteBuffer;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.OptionalDouble;
+import java.util.function.Supplier;
+import net.minecraft.class_12137;
+import net.minecraft.class_12289;
+import org.lwjgl.system.MemoryUtil;
+
+/**
+ * The game's GpuDevice on Vulkan: first step of running the whole game without OpenGL (VULKAN-BACKEND.md). Buffers, textures,
+ * views, samplers, fences and render passes work for every use the contract has; of the shaders only the three in GpuShaders
+ * do, and there is no window to show a picture in (missing()). Everything else throws with the reason, so nothing can be drawn
+ * wrongly without notice. The game never gets this device yet: open() is called by vkgpu's self-test and by GpuDeviceProbe.
+ *
+ * What the calls mean was read from the interfaces and from what the game's OpenGL backend does with them; GpuDeviceProbe
+ * runs both and compares the bytes.
+ */
+public final class VulkanGpu implements GpuDevice,AutoCloseable{
+    /** Either a device or the reason why there is none. */
+    public record Opened(VulkanGpu device,String refusal){}
+
+    final GpuContext gpu;
+    final GpuPipelines pipelines;
+    private final VulkanEncoder encoder;
+    private final Map<RenderPipeline,String> refused=new IdentityHashMap<>();
+    private boolean closed;
+
+    private VulkanGpu(GpuContext gpu){
+        this.gpu=gpu;
+        pipelines=new GpuPipelines(gpu);
+        encoder=new VulkanEncoder(this);
+    }
+
+    /** Never throws: without Vulkan, a GPU or something it needs, the caller stays with the OpenGL device it has. */
+    public static Opened open(boolean validation){return open(validation,VkPresenter::loader);}
+    static Opened open(boolean validation,java.util.function.LongSupplier loader){
+        GpuContext gpu=null;
+        try{
+            gpu=new GpuContext(validation,loader);
+            return new Opened(new VulkanGpu(gpu),null);
+        }catch(RuntimeException|LinkageError e){
+            if(gpu!=null)try{gpu.close();}catch(RuntimeException ignored){}
+            return new Opened(null,e.getMessage()!=null?e.getMessage():e.toString());
+        }
+    }
+
+    /** What keeps this from being the game's device, in the order of VULKAN-BACKEND.md. Empty = it could be. */
+    public static List<String> missing(){
+        return List.of("the game's other shaders","a window with a swapchain instead of an OpenGL context (presentTexture)",
+                "texel buffers and points in shaders","GPU timer queries","Sodium's terrain on Vulkan buffers");
+    }
+
+    static IllegalStateException state(String why){return new IllegalStateException(why);}
+    static void require(boolean ok,String what){if(!ok)throw new IllegalArgumentException(what);}
+
+    @Override public CommandEncoder createCommandEncoder(){return encoder;}
+
+    @Override public class_12137 createSampler(AddressMode u,AddressMode v,FilterMode min,FilterMode mag,int anisotropy,OptionalDouble maxLod){
+        require(anisotropy>=1&&anisotropy<=getMaxSupportedAnisotropy(),"anisotropy "+anisotropy+" is not in 1.."+getMaxSupportedAnisotropy());
+        return new VulkanObjects.Sampler(gpu,u,v,min,mag,anisotropy,maxLod);
+    }
+
+    @Override public GpuTexture createTexture(Supplier<String> label,int usage,TextureFormat format,int w,int h,int layers,int mips){
+        return createTexture(label==null?null:label.get(),usage,format,w,h,layers,mips);
+    }
+    @Override public GpuTexture createTexture(String label,int usage,TextureFormat format,int w,int h,int layers,int mips){
+        require(w>=1&&h>=1&&w<=gpu.maxImage&&h<=gpu.maxImage,"texture size "+w+"x"+h+", this GPU has up to "+gpu.maxImage);
+        require(mips>=1&&mips<=32-Integer.numberOfLeadingZeros(Math.max(w,h)),mips+" mip levels for "+w+"x"+h);
+        boolean cube=(usage&GpuTexture.USAGE_CUBEMAP_COMPATIBLE)!=0;
+        require(!cube||w==h&&layers==6,"a cube map needs 6 square layers, not "+layers+" of "+w+"x"+h);
+        if(!cube&&layers!=1)throw new UnsupportedOperationException("textures with "+layers+" layers");
+        return new VulkanObjects.Texture(gpu,usage,label==null?"texture":label,format,w,h,layers,mips);
+    }
+
+    @Override public GpuTextureView createTextureView(GpuTexture texture){return createTextureView(texture,0,texture.getMipLevels());}
+    @Override public GpuTextureView createTextureView(GpuTexture texture,int baseMip,int mips){
+        require(!texture.isClosed(),"the texture is closed");
+        require(baseMip>=0&&mips>=1&&baseMip+mips<=texture.getMipLevels(),mips+" mip levels from "+baseMip+" of "+texture.getMipLevels());
+        return new VulkanObjects.View(VulkanEncoder.texture(texture),baseMip,mips);
+    }
+
+    @Override public GpuBuffer createBuffer(Supplier<String> label,int usage,long size){
+        require(size>0,"buffer size "+size);
+        return new VulkanObjects.Buffer(gpu,usage,size);
+    }
+    @Override public GpuBuffer createBuffer(Supplier<String> label,int usage,ByteBuffer data){
+        require(data.hasRemaining(),"a buffer without contents");
+        VulkanObjects.Buffer b=new VulkanObjects.Buffer(gpu,usage,data.remaining());
+        long from=MemoryUtil.memAddress(data);
+        // New, so nothing recorded can be reading it.
+        if(b.vk.span().mapped()!=0)MemoryUtil.memCopy(from,b.vk.span().mapped(),data.remaining());
+        else gpu.fill(b.vk,from,data.remaining());
+        return b;
+    }
+
+    @Override public String getImplementationInformation(){return getRenderer()+", "+getVersion();}
+    @Override public List<String> getLastDebugMessages(){return List.of();}
+    @Override public boolean isDebuggingEnabled(){return gpu.validationState.equals("on");}
+    @Override public String getVendor(){
+        return switch(gpu.vendor){case 0x10DE->"NVIDIA";case 0x1002->"AMD";case 0x8086->"Intel";default->"0x"+Integer.toHexString(gpu.vendor);};
+    }
+    @Override public String getBackendName(){return "Vulkan (Vesper)";}
+    @Override public String getVersion(){return "Vulkan "+GpuInfo.version(gpu.api);}
+    @Override public String getRenderer(){return gpu.gpu;}
+    @Override public int getMaxTextureSize(){return gpu.maxImage;}
+    @Override public int getUniformOffsetAlignment(){return gpu.uniformAlignment;}
+    @Override public List<String> getEnabledExtensions(){return List.of();}
+    @Override public int getMaxSupportedAnisotropy(){return Math.max(1,gpu.maxAnisotropy);}
+    /** Validation layer state and counters, for reports. */
+    public String describe(){return "validation "+gpu.validationState+", "+gpu.describe();}
+
+    /** Why this device cannot draw with a pipeline; null = it can. */
+    public String problem(RenderPipeline p){
+        return refused.computeIfAbsent(p,q->{String s=GpuPipelines.problem(q,gpu.logicOp,gpu.wireframe);return s==null?"":s;}) instanceof String s&&!s.isEmpty()?s:null;
+    }
+    /** The game's shader source is not read: Vulkan runs GpuShaders' version, or refuses. */
+    @Override public CompiledRenderPipeline precompilePipeline(RenderPipeline p,class_12289 source){
+        boolean valid=problem(p)==null;
+        return ()->valid;
+    }
+    @Override public void clearPipelineCache(){
+        refused.clear();
+        pipelines.clear();
+    }
+
+    /** Destroys everything, waiting for the GPU. */
+    @Override public void close(){
+        if(closed)return;
+        closed=true;
+        encoder.end();
+        try{pipelines.close();}finally{gpu.close();}
+    }
+    /** Objects made on this device and not closed. */
+    public int open(){return gpu.live.size();}
+}

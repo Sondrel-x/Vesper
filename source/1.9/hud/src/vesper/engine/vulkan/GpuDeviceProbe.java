@@ -1,0 +1,274 @@
+package vesper.engine.vulkan;
+
+import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.shaders.ShaderType;
+import com.mojang.blaze3d.systems.CommandEncoder;
+import com.mojang.blaze3d.systems.GpuDevice;
+import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.GpuTexture;
+import com.mojang.blaze3d.textures.GpuTextureView;
+import com.mojang.blaze3d.textures.TextureFormat;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.OptionalInt;
+import java.util.TreeMap;
+import net.minecraft.class_10799;
+import net.minecraft.class_10865;
+import net.minecraft.class_2960;
+import org.lwjgl.glfw.GLFW;
+import org.lwjgl.opengl.GL11C;
+
+/**
+ * Developer tool, never called by the game: runs GpuScene on the game's own OpenGL backend (in a hidden window) and on
+ * VulkanGpu, on this machine's real drivers, and compares every byte that comes back. Then what VulkanGpu must refuse.
+ *
+ *   java -cp <engine classes>;<libs with the LWJGL natives>;<mapped game jar>;<game jar>;<game libraries> vesper.engine.vulkan.GpuDeviceProbe [validation]
+ *
+ * The game's jar is the source of the shaders its OpenGL backend compiles. Nothing of Minecraft is started.
+ * Exit code 0 = every check passed, 2 = no usable Vulkan here (the reason is printed), 1 = a check failed.
+ */
+public final class GpuDeviceProbe{
+    private GpuDeviceProbe(){}
+
+    private static void check(boolean ok,String what){
+        if(!ok)throw new AssertionError(what);
+        System.out.println("ok   "+what);
+    }
+
+    public static void main(String[] args) throws Exception{
+        boolean validation=List.of(args).contains("validation");
+        if(!GLFW.glfwInit())throw new IllegalStateException("glfwInit failed");
+        GLFW.glfwWindowHint(GLFW.GLFW_VISIBLE,GLFW.GLFW_FALSE);
+        GLFW.glfwWindowHint(GLFW.GLFW_CONTEXT_VERSION_MAJOR,3);
+        GLFW.glfwWindowHint(GLFW.GLFW_CONTEXT_VERSION_MINOR,3);
+        GLFW.glfwWindowHint(GLFW.GLFW_OPENGL_PROFILE,GLFW.GLFW_OPENGL_CORE_PROFILE);
+        GLFW.glfwWindowHint(GLFW.GLFW_OPENGL_FORWARD_COMPAT,GLFW.GLFW_TRUE);
+        long window=GLFW.glfwCreateWindow(64,64,"Vesper GpuDevice probe",0,0);
+        if(window==0)throw new IllegalStateException("no OpenGL window");
+        int exit=0;
+        try{
+            RenderSystem.initRenderThread();
+            GpuDevice gl=new class_10865(window,0,false,GpuDeviceProbe::source,false);
+            use(gl);
+            System.out.println("OpenGL: "+gl.getRenderer()+", "+gl.getVersion());
+            VulkanGpu.Opened opened=VulkanGpu.open(validation);
+            if(opened.device()==null){
+                System.out.println("no Vulkan device: "+opened.refusal());
+                exit=2;
+            }else try(VulkanGpu vulkan=opened.device()){
+                System.out.println("Vulkan: "+vulkan.getImplementationInformation()+", "+vulkan.describe());
+                compare(gl,vulkan);
+                offsetCopy(gl,vulkan);
+                refusals(gl,vulkan);
+                depth(vulkan);
+                asTheGamesDevice(gl,vulkan);
+                inventory(vulkan);
+                check(vulkan.open()==0,"every object made on the Vulkan device was closed");
+                System.out.println("Vulkan: "+vulkan.describe());
+            }
+            if(exit==0){
+                forgotten(validation);
+                withoutVulkan(gl);
+                check(GL11C.glGetError()==GL11C.GL_NO_ERROR,"no OpenGL error left behind");
+                System.out.println("Vesper GpuDevice probe passed.");
+            }
+        }catch(AssertionError|RuntimeException e){
+            System.out.println("FAIL "+(e instanceof AssertionError?e.getMessage():e));
+            if(!(e instanceof AssertionError))e.printStackTrace(System.out);
+            exit=1;
+        }finally{
+            GLFW.glfwDestroyWindow(window);
+            GLFW.glfwTerminate();
+        }
+        System.exit(exit);
+    }
+
+    /** What the game's device would be; there is no setter. */
+    private static void use(GpuDevice d) throws ReflectiveOperationException{
+        var f=RenderSystem.class.getDeclaredField("DEVICE");
+        f.setAccessible(true);
+        f.set(null,d);
+    }
+
+    /** Shaders from the game's jar; only those without imports are asked for. */
+    private static String source(class_2960 id,ShaderType type){
+        String path="assets/"+id.method_12836()+"/shaders/"+id.method_12832()+(type==ShaderType.VERTEX?".vsh":".fsh");
+        try(InputStream in=GpuDeviceProbe.class.getClassLoader().getResourceAsStream(path)){
+            return in==null?null:new String(in.readAllBytes(),StandardCharsets.UTF_8);
+        }catch(IOException e){
+            return null;
+        }
+    }
+
+    private static void compare(GpuDevice gl,VulkanGpu vulkan){
+        Map<String,GpuScene.Shot> expected=GpuScene.run(gl), again=GpuScene.run(gl), actual=GpuScene.run(vulkan);
+        check(GL11C.glGetError()==GL11C.GL_NO_ERROR,"the scene is valid OpenGL");
+        List<String> empty=GpuScene.empty(expected);
+        check(empty.isEmpty(),"every OpenGL picture shows something"+(empty.isEmpty()?"":", not: "+empty));
+        for(GpuScene.Difference d:GpuScene.compare(expected,again))
+            if(d.largest()!=0)throw new AssertionError("OpenGL differs from itself: "+d);
+        int wrong=0;
+        for(GpuScene.Difference d:GpuScene.compare(expected,actual)){
+            System.out.println((d.same()?"ok   ":"DIFF ")+d);
+            if(!d.same())wrong++;
+        }
+        check(wrong==0,expected.size()+" results from the Vulkan device compared with OpenGL, "+wrong+" differ");
+        // The comparison itself: a changed picture must be found.
+        GpuScene.Shot some=expected.get("draws: triangles");
+        byte[] changed=some.bytes().clone();
+        changed[400]+=9;
+        check(!GpuScene.difference("",some,new GpuScene.Shot(changed,some.width(),some.rule(),true),null).same(),"one changed byte is noticed");
+    }
+
+    /**
+     * A rectangle copied away from the corner. By the names and bounds checks of the contract it is w x h pixels; the game's
+     * OpenGL backend hands x, y, w, h to a call that takes two corners, so it copies another one, and always mip level 0. The
+     * game itself only copies whole depth textures. VulkanGpu does what the contract says.
+     */
+    private static void offsetCopy(GpuDevice gl,VulkanGpu vulkan){
+        for(int mip=0;mip<2;mip++){
+            check(copied(vulkan,mip)==20*20,"a copy away from the corner of mip level "+mip+" has the right size and place");
+            System.out.println("     the game's OpenGL backend copies "+copied(gl,mip)+" pixels there instead of "+20*20+" (a size taken for a corner would give "+17*16+")");
+        }
+    }
+    /** Copies 20x20 pixels at 3,4 to the same place; how many arrived, -1 if one outside was touched or came wrong. */
+    private static int copied(GpuDevice d,int mip){
+        CommandEncoder e=d.createCommandEncoder();
+        int all=GpuTexture.USAGE_COPY_DST|GpuTexture.USAGE_COPY_SRC|GpuTexture.USAGE_RENDER_ATTACHMENT, n=32;
+        try(GpuTexture a=d.createTexture("a",all,TextureFormat.RGBA8,n<<mip,n<<mip,1,mip+1);GpuTexture c=d.createTexture("c",all,TextureFormat.RGBA8,n<<mip,n<<mip,1,mip+1);
+            GpuBuffer b=d.createBuffer(()->"b",GpuBuffer.USAGE_COPY_DST|GpuBuffer.USAGE_MAP_READ,4*n*n)){
+            var from=GpuScene.noise(4*n*n,1);
+            e.writeToTexture(a,from,net.minecraft.class_1011.class_1012.field_4997,mip,0,0,0,n,n);
+            e.writeToTexture(c,java.nio.ByteBuffer.allocateDirect(4*n*n),net.minecraft.class_1011.class_1012.field_4997,mip,0,0,0,n,n);
+            e.copyTextureToTexture(a,c,mip,3,4,3,4,20,20);
+            e.copyTextureToBuffer(c,b,0,()->{},mip);
+            e.createFence().awaitCompletion(5_000_000_000L);
+            int count=0;
+            try(GpuBuffer.MappedView v=e.mapBuffer(b,true,false)){
+                var now=v.data().order(java.nio.ByteOrder.nativeOrder());
+                for(int i=0;i<n*n;i++){
+                    int is=now.getInt(4*i);
+                    if(is==0)continue;
+                    if(is!=from.order(java.nio.ByteOrder.nativeOrder()).getInt(4*i)||i%n<3||i%n>=23||i/n<4||i/n>=24)return -1;
+                    count++;
+                }
+            }
+            return count;
+        }
+    }
+
+    private interface Try{void run() throws Exception;}
+    private static void refused(String what,Try t){
+        try{
+            t.run();
+        }catch(IllegalArgumentException|IllegalStateException|UnsupportedOperationException|GpuContext.Refused e){
+            System.out.println("ok   refused: "+what+" ("+e.getMessage()+")");
+            return;
+        }catch(Exception e){
+            throw new AssertionError(what+" failed with "+e);
+        }
+        throw new AssertionError("not refused: "+what);
+    }
+
+    private static void refusals(GpuDevice gl,VulkanGpu vulkan){
+        CommandEncoder e=vulkan.createCommandEncoder();
+        try(GpuBuffer plain=vulkan.createBuffer(()->"plain",GpuBuffer.USAGE_COPY_SRC,64);
+            GpuTexture t=vulkan.createTexture("t",GpuTexture.USAGE_RENDER_ATTACHMENT,TextureFormat.RGBA8,8,8,1,1);
+            GpuTextureView v=vulkan.createTextureView(t);
+            GpuBuffer foreign=gl.createBuffer(()->"foreign",GpuBuffer.USAGE_COPY_SRC,64)){
+            refused("writing to a buffer not made for it",()->e.writeToBuffer(plain.slice(),GpuScene.noise(8,1)));
+            refused("mapping a buffer not made for it",()->e.mapBuffer(plain,true,false));
+            refused("a buffer of the OpenGL device",()->e.copyToBuffer(foreign.slice(),plain.slice()));
+            refused("writing to a texture not made for it",()->e.writeToTexture(t,GpuScene.noise(256,1),net.minecraft.class_1011.class_1012.field_4997,0,0,0,0,8,8));
+            refused("a texture with too many mip levels",()->vulkan.createTexture("x",1,TextureFormat.RGBA8,8,8,1,5));
+            refused("a texture larger than the GPU allows",()->vulkan.createTexture("x",1,TextureFormat.RGBA8,vulkan.getMaxTextureSize()+1,8,1,1));
+            refused("a cube map with one layer",()->vulkan.createTexture("x",1|GpuTexture.USAGE_CUBEMAP_COMPATIBLE,TextureFormat.RGBA8,8,8,1,1));
+            refused("showing a picture in the window",()->e.presentTexture(v));
+            refused("a GPU timer",e::timerQueryBegin);
+            RenderPipeline unknown=class_10799.method_67886().stream().filter(p->vulkan.problem(p)!=null).findFirst().orElseThrow();
+            check(!vulkan.precompilePipeline(unknown,null).isValid(),"a pipeline without a Vulkan shader is reported as not valid");
+            RenderPass p=e.createRenderPass(()->"refusals",v,OptionalInt.of(0));
+            refused("a pipeline without a Vulkan shader",()->p.setPipeline(unknown));
+            refused("a draw without a pipeline",()->p.draw(0,3));
+            refused("a second render pass",()->e.createRenderPass(()->"second",v,OptionalInt.empty()));
+            refused("a copy inside a render pass",()->e.clearColorTexture(t,0));
+            p.close();
+            refused("a draw after the render pass",()->p.draw(0,3));
+        }
+    }
+
+    /** Depth as it is, which the game's OpenGL backend cannot read back: only against what was asked for. */
+    private static void depth(VulkanGpu vulkan){
+        CommandEncoder e=vulkan.createCommandEncoder();
+        try(GpuTexture c=vulkan.createTexture("c",GpuTexture.USAGE_RENDER_ATTACHMENT,TextureFormat.RGBA8,8,8,1,1);
+            GpuTexture d=vulkan.createTexture("d",GpuTexture.USAGE_RENDER_ATTACHMENT|GpuTexture.USAGE_COPY_SRC,TextureFormat.DEPTH32,8,8,1,1);
+            GpuBuffer b=vulkan.createBuffer(()->"b",GpuBuffer.USAGE_COPY_DST|GpuBuffer.USAGE_MAP_READ,256)){
+            e.clearDepthTexture(d,0.3);
+            e.clearColorAndDepthTextures(c,0,d,0.7,2,1,3,4);
+            e.copyTextureToBuffer(d,b,0,()->{},0);
+            boolean right=true;
+            try(GpuBuffer.MappedView v=e.mapBuffer(b,true,false)){
+                var f=v.data().order(java.nio.ByteOrder.nativeOrder());
+                for(int i=0;i<64;i++)right&=f.getFloat(4*i)==(i%8>=2&&i%8<5&&i/8>=1&&i/8<5?0.7f:0.3f);
+            }
+            check(right,"depth read back directly holds the exact values it was cleared to");
+        }
+    }
+
+    /** RenderSystem runs a readback's callback for its own device, a few frames later. */
+    private static void asTheGamesDevice(GpuDevice gl,VulkanGpu vulkan) throws ReflectiveOperationException{
+        use(vulkan);
+        try(GpuTexture t=vulkan.createTexture("t",GpuTexture.USAGE_RENDER_ATTACHMENT|GpuTexture.USAGE_COPY_SRC,TextureFormat.RGBA8,8,8,1,1);
+            GpuBuffer b=vulkan.createBuffer(()->"b",GpuBuffer.USAGE_COPY_DST|GpuBuffer.USAGE_MAP_READ,256)){
+            CommandEncoder e=vulkan.createCommandEncoder();
+            int[] seen={0,0};
+            e.clearColorTexture(t,0xFF336699);
+            e.copyTextureToBuffer(t,b,0,()->{
+                try(GpuBuffer.MappedView v=e.mapBuffer(b,true,false)){seen[1]=v.data().get(2)&255;}
+                seen[0]++;
+            },0);
+            for(long end=System.nanoTime()+5_000_000_000L;seen[0]==0&&System.nanoTime()<end;)RenderSystem.executePendingTasks();
+            check(seen[0]==1&&seen[1]==0x99,"RenderSystem runs a readback's callback on the Vulkan device, with the pixels there");
+        }finally{
+            use(gl);
+        }
+    }
+
+    /** How far the shaders of this step reach: the game's own list of pipelines. */
+    private static void inventory(VulkanGpu vulkan){
+        Map<String,Integer> shaders=new TreeMap<>();
+        int can=0;
+        List<RenderPipeline> all=class_10799.method_67886();
+        for(RenderPipeline p:all){
+            if(vulkan.problem(p)==null)can++;
+            else shaders.merge(p.getVertexShader()+" + "+p.getFragmentShader()+(p.getShaderDefines().method_62930()?"":" with defines"),1,Integer::sum);
+        }
+        check(can>0,can+" of the game's "+all.size()+" pipelines have a Vulkan shader; the others are refused");
+        shaders.forEach((name,n)->System.out.println("     missing for "+n+": "+name));
+    }
+
+    /** Without Vulkan there is a reason instead of a device or an exception, and OpenGL works on. */
+    private static void withoutVulkan(GpuDevice gl){
+        VulkanGpu.Opened none=VulkanGpu.open(false,()->0), broken=VulkanGpu.open(false,()->{throw new UnsatisfiedLinkError("simulated");});
+        check(none.device()==null&&none.refusal().equals("no Vulkan loader library"),"no loader: refused ("+none.refusal()+")");
+        check(broken.device()==null&&broken.refusal().equals("simulated"),"a loader that cannot be opened: refused ("+broken.refusal()+")");
+        check(copied(gl,0)>0,"OpenGL still draws");
+    }
+
+    /** Closing the device with objects still open frees them; and a second device works after the first. */
+    private static void forgotten(boolean validation){
+        VulkanGpu d=VulkanGpu.open(validation).device();
+        GpuTexture t=d.createTexture("t",GpuTexture.USAGE_RENDER_ATTACHMENT,TextureFormat.RGBA8,8,8,1,1);
+        d.createTextureView(t);
+        d.createCommandEncoder().clearColorTexture(t,-1);
+        check(d.open()==2,"two objects left open");
+        d.close();
+        d.close();
+        check(d.open()==0&&t.isClosed(),"closing the device closes them");
+    }
+}

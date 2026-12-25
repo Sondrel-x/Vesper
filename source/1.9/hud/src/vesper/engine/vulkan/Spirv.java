@@ -49,12 +49,12 @@ public final class Spirv{
             OP_STORE=62, OP_ACCESS_CHAIN=65, OP_DECORATE=71, OP_MEMBER_DECORATE=72, OP_VECTOR_SHUFFLE=79,
             OP_COMPOSITE_CONSTRUCT=80, OP_COMPOSITE_EXTRACT=81, OP_IMAGE_SAMPLE_IMPLICIT_LOD=87,
             OP_IMAGE_SAMPLE_EXPLICIT_LOD=88, OP_FADD=129, OP_FSUB=131, OP_FMUL=133, OP_FDIV=136,
-            OP_VECTOR_TIMES_SCALAR=142, OP_MATRIX_TIMES_VECTOR=145, OP_SELECT=169, OP_FORD_LESS_THAN=184,
+            OP_VECTOR_TIMES_SCALAR=142, OP_MATRIX_TIMES_VECTOR=145, OP_MATRIX_TIMES_MATRIX=146, OP_SELECT=169, OP_FORD_EQUAL=180, OP_FORD_LESS_THAN=184,
             OP_FORD_LESS_EQUAL=188, OP_FORD_GREATER_EQUAL=190, OP_DPDX=207, OP_DPDY=208, OP_PHI=245, OP_SELECTION_MERGE=247, OP_LABEL=248,
             OP_BRANCH=249, OP_BRANCH_CONDITIONAL=250, OP_KILL=252, OP_RETURN=253;
     // Enumerants.
     static final int CAP_SHADER=1, ADDRESSING_LOGICAL=0, MEMORY_GLSL450=1, MODEL_VERTEX=0, MODEL_FRAGMENT=4,
-            MODE_ORIGIN_UPPER_LEFT=7, SC_UNIFORM_CONSTANT=0, SC_INPUT=1, SC_OUTPUT=3, SC_PUSH_CONSTANT=9, DEC_BLOCK=2,
+            MODE_ORIGIN_UPPER_LEFT=7, SC_UNIFORM_CONSTANT=0, SC_INPUT=1, SC_UNIFORM=2, SC_OUTPUT=3, SC_PUSH_CONSTANT=9, DEC_BLOCK=2,
             DEC_COL_MAJOR=5, DEC_MATRIX_STRIDE=7, DEC_BUILTIN=11, DEC_FLAT=14, DEC_LOCATION=30, DEC_BINDING=33, DEC_DESCRIPTOR_SET=34,
             DEC_OFFSET=35, BUILTIN_POSITION=0, DIM_2D=1, IMAGE_OPERAND_LOD=2, IMAGE_OPERAND_GRAD=4, GLSL_ROUND=1, GLSL_FABS=4,
             GLSL_FLOOR=8, GLSL_LOG2=30, GLSL_SQRT=31, GLSL_FMIN=37, GLSL_FMAX=40, GLSL_FCLAMP=43, GLSL_FMIX=46, GLSL_SMOOTHSTEP=49, GLSL_LENGTH=66;
@@ -65,7 +65,7 @@ public final class Spirv{
     static final Set<Integer> RESULT_AT_2=Set.of(OP_EXT_INST,OP_CONSTANT,OP_FUNCTION,OP_VARIABLE,OP_LOAD,OP_ACCESS_CHAIN,
             OP_VECTOR_SHUFFLE,OP_COMPOSITE_CONSTRUCT,OP_COMPOSITE_EXTRACT,OP_IMAGE_SAMPLE_IMPLICIT_LOD,
             OP_IMAGE_SAMPLE_EXPLICIT_LOD,OP_FADD,OP_FSUB,OP_FMUL,OP_FDIV,OP_VECTOR_TIMES_SCALAR,OP_MATRIX_TIMES_VECTOR,
-            OP_SELECT,OP_FORD_LESS_THAN,OP_FORD_LESS_EQUAL,OP_FORD_GREATER_EQUAL,OP_DPDX,OP_DPDY,OP_PHI);
+            OP_MATRIX_TIMES_MATRIX,OP_SELECT,OP_FORD_EQUAL,OP_FORD_LESS_THAN,OP_FORD_LESS_EQUAL,OP_FORD_GREATER_EQUAL,OP_DPDX,OP_DPDY,OP_PHI);
 
     /** Module builder: one word list per logical-layout section, emitted in the specification's order. */
     static final class Builder{
@@ -114,7 +114,7 @@ public final class Spirv{
     }
     static int f(float v){return Float.floatToRawIntBits(v);}
 
-    private static void head(Builder b,int glsl){
+    static void head(Builder b,int glsl){
         Builder.op(b.preamble,OP_CAPABILITY,CAP_SHADER);
         if(glsl!=0)Builder.op(b.preamble,OP_EXT_INST_IMPORT,cat(new int[]{glsl},string("GLSL.std.450")));
         Builder.op(b.preamble,OP_MEMORY_MODEL,ADDRESSING_LOGICAL,MEMORY_GLSL450);
@@ -130,12 +130,12 @@ public final class Spirv{
         Builder.op(b.decorations,OP_MEMBER_DECORATE,struct,3,DEC_OFFSET,PUSH_FOG_OFFSET+16);
         Builder.op(b.decorations,OP_MEMBER_DECORATE,struct,4,DEC_OFFSET,PUSH_FILTER_OFFSET);
     }
-    private static void texture(Builder b,int variable,int binding){
+    static void texture(Builder b,int variable,int binding){
         Builder.op(b.decorations,OP_DECORATE,variable,DEC_DESCRIPTOR_SET,0);
         Builder.op(b.decorations,OP_DECORATE,variable,DEC_BINDING,binding);
     }
     /** Types and the variable of a sampled 2D float texture: not depth, not arrayed, one sample, format Unknown. */
-    private static void sampled2D(List<Integer> g,int tFloat,int tImage,int tSampled,int pSampled,int variable){
+    static void sampled2D(List<Integer> g,int tFloat,int tImage,int tSampled,int pSampled,int variable){
         Builder.op(g,OP_TYPE_IMAGE,tImage,tFloat,DIM_2D,0,0,0,1,0);
         Builder.op(g,OP_TYPE_SAMPLED_IMAGE,tSampled,tImage);
         Builder.op(g,OP_TYPE_POINTER,pSampled,SC_UNIFORM_CONSTANT,tSampled);

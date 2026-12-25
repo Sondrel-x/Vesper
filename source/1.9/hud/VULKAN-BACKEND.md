@@ -1,9 +1,12 @@
 # Vesper's Vulkan path: what it does, what it cannot do
 
-Everything here is off by default and test only. OpenGL still draws every game frame. Vesper's Vulkan path draws terrain
-only: into a separate test window or, when asked, as a picture copied over the finished frame, or into the game's world
-with depth. A further switch lets that picture replace the game's own solid and cutout terrain (see "Replacing the game's
-terrain draw").
+Everything here is off by default and test only. OpenGL still draws every game frame. There are two parts:
+
+- Vulkan terrain next to OpenGL: into a separate test window or, when asked, as a picture copied over the finished frame,
+  or into the game's world with depth. A further switch lets that picture replace the game's own solid and cutout terrain
+  (see "Replacing the game's terrain draw"). This was a step on the way.
+- The goal: the whole game on Vulkan, without OpenGL, together with Sodium and Lithium (see "The whole game on Vulkan").
+  Its first step exists: a Vulkan version of the game's graphics device that only runs a self-test (`vkgpu`).
 
 ## The switch
 
@@ -12,8 +15,8 @@ terrain draw").
 | Value | Effect |
 | --- | --- |
 | `auto` (default) | Nothing changes. The module switches decide. |
-| `opengl` | `vkdevice`, `vkterrain` and `sodiumbridge` stay off, even when set to `on`. |
-| `vulkan` | Switches on the Vulkan terrain path for this render stack. A module set to `off` stays off. |
+| `opengl` | `vkdevice`, `vkterrain`, `sodiumbridge` and `vkgpu` stay off, even when set to `on`. |
+| `vulkan` | Switches on the Vulkan terrain path for this render stack. A module set to `off` stays off. `vkgpu` is not part of it. |
 
 If the path is refused, or fails later, the screen is unaffected and the `backend` section of `vesper-engine.json` says
 why.
@@ -175,9 +178,9 @@ not, the values have to be converted, or `frame` differs from Sodium's picture w
 
 ## Missing before it could present the game's frames
 
-1. A Vulkan implementation of Minecraft's `GpuDevice` and `CommandEncoder`. Every game texture, buffer and render pass
-   is an OpenGL object today.
-2. Vulkan versions of the game's shader pipelines.
+1. Minecraft's `GpuDevice` and `CommandEncoder` on Vulkan, used by the game. They exist (`VulkanGpu`) and match OpenGL in an
+   offline probe, but every texture, buffer and render pass of the game is still an OpenGL object.
+2. Vulkan versions of the game's shaders. Three exist; they cover 17 of the game's 87 pipelines.
 3. Everything that is not terrain: entities, block entities, particles, sky, clouds, weather, hand, GUI, text.
 4. Chunk fade with Sodium, and lightmap, fog, the texture filtering setting and chunk fade outside `frame`.
 5. The main window without an OpenGL context, with a swapchain on it.
@@ -216,8 +219,172 @@ In this order. Steps 1 to 3 are Sodium's side; nothing in `vesper.engine.vulkan`
 7. Only then measurements. Whether this is ever faster is open: the two sides wait for each other in every frame, and the
    readbacks wait for OpenGL as well.
 
-**Then: Vulkan as the only renderer.** That is all seven items above. Items 1 and 2 are a complete graphics backend for the
-game and by far the largest part.
+**The goal: Vulkan as the only renderer.** That is all seven items above, in the steps of the next section. It does not need
+the list above to be finished: nothing in it uses shared images or `sodiumbridge`.
+
+## The whole game on Vulkan
+
+Class names are the game's intermediary names for 1.21.11. Everything stated as a fact was read from the class files of
+Minecraft 1.21.11, Sodium 0.8.12+mc1.21.11 and Lithium 0.21.4 (`tools/interop-scan`, `uses`) or measured by
+`GpuDeviceProbe`. No code of Sodium, VulkanMod or a later Minecraft version was used.
+
+### Where OpenGL sits today
+
+- **The game.** 35 classes use OpenGL or its OpenGL backend. All but one are that backend itself. The exception is
+  `RenderSystem.initRenderer`, which creates the device (`new class_10865(...)`). The 56 classes that draw (GUI, text, entities,
+  particles, sky, clouds, weather, light texture, post effects, screenshots) only use the interfaces `GpuDevice`,
+  `CommandEncoder` and `RenderPass`. So one other device in that one place moves all of the game's own drawing.
+- **The window.** `class_1041` creates it with an OpenGL context. Vulkan needs `GLFW_CLIENT_API = GLFW_NO_API` there.
+- **Sodium.** 30 classes use OpenGL. Nearly all are in its own `client/gl` package, behind three interfaces: `RenderDevice`,
+  `CommandList` and `DrawCommandList`. Outside it: the terrain renderer (`ShaderChunkRenderer`, `DefaultShaderInterface`; both
+  cast the game's device and textures to the OpenGL classes), a frame limiter (`MinecraftMixin`), driver workarounds, and
+  the settings page.
+- **Lithium.** No class uses OpenGL. Nothing has to change for it.
+
+### The central question: Sodium
+
+Sodium uploads and draws through OpenGL, so it cannot run unchanged. Its parts do not depend on OpenGL equally:
+
+| Part of Sodium | Decision |
+| --- | --- |
+| Meshing, its worker threads, vertex format | stays |
+| Visibility: graph search, regions, sorted lists | stays |
+| Region buffers: which section lies where, growing, defragmenting | stays; asks for copies and buffers through its interfaces |
+| Draw batches (`MultiDrawBatch`: three native arrays) | stay; Vesper reads them |
+| Settings | stay; those about OpenGL (persistent mapping, "no error" context, driver workarounds) have no effect and should be greyed out |
+| `RenderDevice` and `CommandList`: buffers, copies, mapping, fences | **Vesper**, on `VulkanGpu`'s memory and batches |
+| `ChunkRenderer`: drawing a layer | **Vesper**, its own class |
+| Terrain shaders and their uniforms | **Vesper**, its own SPIR-V |
+
+This swaps the floor under Sodium and leaves the rest in place. Meshes go from Sodium's workers into Vulkan memory once; no
+second copy exists, and `sodiumbridge` is not involved.
+
+The interfaces are not airtight. These call OpenGL directly and need a mixin each: the constructors of `GlBuffer` and
+`GlVertexArray`, `GlFence`, `GlBufferStreamer`, `GlAbstractTessellation`, `BufferStorageFunctions`, the capability checks of
+`GLRenderDevice`, `MinecraftMixin`'s frame limiter and the WGL query in the driver workarounds. `RenderDevice.INSTANCE` is a
+static final field, set when the class loads, so Vesper has to be there first.
+
+Rejected: taking over higher up, at Sodium's upload results, with region buffers of our own. Sodium's region and storage
+classes (`GlBufferSegment`, `SectionRenderDataStorage`) are used all through its renderer. It would mean rebuilding more of
+Sodium, and tying Vesper to more of its internals.
+
+Costs of the decision: it holds for one exact Sodium version at a time (refused for any other), and it mixes into Sodium and
+implements its interfaces. **Open for the owner:** whether that is acceptable under Sodium's licence (Polyform Shield) has
+not been reviewed. It has to be before step 7 ships.
+
+### What each part becomes
+
+| Part | Plan |
+| --- | --- |
+| `GpuDevice`, `CommandEncoder`, `RenderPass` | `VulkanGpu` (exists). Every image stays in one layout and a full barrier separates every two operations. That is simple and right, and probably slow; it is to be measured before it is changed. |
+| Shaders | See below. The largest open decision. |
+| Textures, light texture, atlas | Ordinary textures of the device. Block animations are draws into the atlas and need two more shaders. No readbacks from OpenGL any more. |
+| GUI, text, entities, particles, sky, clouds, weather | No code of their own: they work as soon as their shaders do. Clouds also need texel buffers; whether others do was not checked. |
+| Swapchain | `presentTexture` draws the finished picture into a swapchain image, upside down (see "Coordinates"). Rules for resizing, minimising and loss exist in `VkPresenter`, `SwapchainPlan` and `RecoveringPresenter`, but for a thread and a window of their own. Vsync and the frame limit map to present modes. |
+| Screenshots, F3 GPU timer | Screenshots use `copyTextureToBuffer` (exists). The timer needs timestamp queries. |
+| Mods that call OpenGL | They cannot work without a context: the call crashes the process. So they are looked for before the window opens. Any found: OpenGL, with the mod named. |
+
+Found so far in the jars at hand (jars nested inside them were not opened): Xaero's minimap 26.6.2 and world map 1.47.2
+cast the device to the OpenGL class and call OpenGL themselves; ImmediatelyFast 1.14.4 has two mixins into the OpenGL
+backend; Ixeris 4.7.1 only on macOS. None in Entity Culling, Sodium Extra, Mod Menu, AppleSkin, Simple Voice Chat, Zoomify,
+Dynamic FPS, Particle Core, More Culling, Exordium, FerriteCore, ModernFix, BadOptimizations and YACL. Iris was not
+scanned and stays refused, as in the provider matrix.
+
+**Coordinates.** Row 0 of an image is y = -1 in both APIs. So drawing into textures, copying, scissors and sampling keep
+their coordinates, and only showing the picture in a window turns it over. Two things differ: depth runs from 0 to w, so
+vertex shaders end with `z = (z + w) / 2`, and a front face turns the other way. The probe confirms this.
+
+**Shaders.** The game, resource packs and mods bring GLSL 330. Vulkan takes SPIR-V, and neither the game nor its LWJGL
+contains a compiler. The choices:
+
+1. A compiler at run time (`lwjgl-shaderc`). Every shader works, also from resource packs, after rewriting uniforms and
+   depth. Cost: a new native library per platform in the release (size not checked) and its licence notice.
+   **Recommended.**
+2. Vesper's own SPIR-V for each game shader, as for the three now. No dependency, but 36 more shader pairs to write and to
+   compare, some in several variants, plus those of the post effects, which are not in the game's list of 87. Resource packs
+   with shaders have to be refused.
+3. Vesper's own GLSL compiler. Too large.
+4. Shipping compiled versions of the game's shaders. Not acceptable: they are Mojang's.
+
+**Owner decision needed** between 1 and 2 before step 3. Nothing may be taken out of VulkanMod's jar.
+
+### Falling back
+
+The API has to be chosen before the window exists, because a window with an OpenGL context cannot be given to Vulkan.
+
+1. **Before the window** (`vkprobe`'s hook is at the right place): the setting asks for Vulkan, no refused mod, a supported
+   Sodium version, and a Vulkan device that can be created, has the needed formats and can present. Any "no" means OpenGL, as if Vesper
+   were not there. The reason goes into `vesper-engine.json`.
+2. **While opening:** if the surface or swapchain fails, the window is destroyed and made again with OpenGL. Nothing has been
+   loaded at that point.
+3. **Later:** a lost device cannot become OpenGL in a running game. Every texture and buffer is gone with the device, and nothing
+   found in the game makes them all again. Plan: save the world, close with a message, and start with OpenGL next time (a marker file written
+   before the first Vulkan frame and removed after a clean exit also covers crashes and hangs).
+4. **A shader that cannot be compiled:** the game's own are compiled before the window opens, so a failure there means OpenGL.
+   One from a resource pack is replaced by the game's own.
+
+### Platforms
+
+| | State |
+| --- | --- |
+| Windows, NVIDIA | The device was run on an RTX 5060 (driver 621.47). |
+| Windows, AMD and Intel | Not run. The device uses only Vulkan 1.0 and checks what is optional (logic operations, wireframe, anisotropy). Integrated GPUs share memory with the CPU, for which the present memory choice is not made. |
+| Linux | Not run. The loader is found by name. X11 and Wayland surfaces come from GLFW. |
+| macOS | Not planned. It would need MoltenVK, which was not looked at. |
+
+Two GPUs: the first discrete one is taken. A laptop whose display hangs on the integrated one still has to be tried.
+
+### The first step: `vkgpu`
+
+`VulkanGpu` implements the game's `GpuDevice`, on a Vulkan device of its own and without a window: buffers, textures with mip
+levels, cube maps, samplers, copies, clears, readbacks, fences and render passes, with the blending, depth tests, culling, scissors
+and draw modes of the game's pipelines (except points). It draws with the pipelines whose shader is known (`position_tex_color`, `position_color`,
+`gui`) and refuses every other one with its name. Not there yet, and refused: other shaders and shader defines, points, texel
+buffers in shaders, timers, and `presentTexture`.
+
+`vesper.engine.vkgpu=on` runs a self-test at startup: when the game has made its OpenGL device, the same 94 small jobs run on
+that device and on Vulkan, and the results are compared. The Vulkan device is then closed. **The game keeps OpenGL whatever
+comes out.** The `vkgpu` entry of `vesper-engine.json` is `on` only if every result agreed; otherwise it gives the reason.
+It is refused next to VulkanMod. It has never run in a real game.
+
+Known differences to the game's OpenGL backend:
+
+- Lines and wireframes may lie a pixel beside OpenGL's; anisotropic filtering takes other samples. Neither API prescribes these.
+- Copying a rectangle that is not in the corner, or not mip level 0: the game's backend copies the wrong pixels (it takes a size for a
+  corner, and ignores the level). `VulkanGpu` does what the parameters say. The game itself never does this.
+- Depth can be read back. The game's backend fails there with an OpenGL error.
+- Mistakes such as a missing uniform throw. The game's backend finds them only in a development environment, and otherwise skips the draw.
+
+### Steps
+
+Each can be tested alone and leaves the game on OpenGL until step 5. Size: S = one task, M = a few, L = many.
+
+| | Step | Tested by | Size | Risk |
+| --- | --- | --- | --- | --- |
+| 1 | The device, offline | `GpuDeviceProbe`: done on one GPU | L | done; AMD, Intel and the validation layer open |
+| 2 | `vkgpu` in a real game | One launch, and the report entry | S | low |
+| 3 | All of the game's shaders, texel buffers, points | The probe draws with each of the 87 pipelines on both devices | L with choice 2, M with choice 1 | high: owner decision; precision differs between compilers |
+| 4 | A window without OpenGL: surface, swapchain, vsync, resizing, timer | A probe window; then loss and resizing by hand | M | medium: drivers differ most here |
+| 5 | The game on Vulkan without Sodium: device swapped in `initRenderer`, checks before the window, falling back | A launch with only Vesper; pictures compared with OpenGL's at the same place | M | high: first time everything meets |
+| 6 | Barriers, layouts, uploads and memory made fast | The probe still agrees; measurements against step 5 | M | medium: mistakes show on other GPUs only; needs the validation layer |
+| 7 | Sodium on Vulkan: `RenderDevice`, `ChunkRenderer`, terrain shader | Sodium's region code runs offline on both devices, buffers compared; then the drawn terrain | L | high: licence question, one Sodium version, shader has to match Sodium's look |
+| 8 | Real use: other mods, AMD and Intel, Linux, long sessions | The game | L | high |
+
+**When a speed comparison makes sense.** After step 6 for vanilla: Vulkan alone against OpenGL alone, without Sodium. After
+step 7 for the setup that matters: Sodium on Vulkan against Sodium on OpenGL, same Sodium version and settings, and against
+VulkanMod. Before that, numbers say nothing about the goal: `frame` and `replace` run two APIs that wait for each other, and
+steps 1 to 5 use barriers that are meant to be replaced. Nothing here says that Vulkan will be faster. Sodium on OpenGL already draws
+many sections with few calls, so the gain could be small.
+
+### Not known
+
+- How Sodium's shader mixes fog, fades sections and filters textures, in detail. Its uniforms are known, its arithmetic was not
+  looked at. How to match it without copying it has to be settled in step 7.
+- What is in the nine jars nested in Sodium and the 43 in Fabric API; they were not opened.
+- Whether anything else in the game calls GLFW functions that need an OpenGL context (`glfwSwapInterval`, `glfwSwapBuffers`).
+  Those in the device's constructor and in `RenderSystem.flipFrame` are known.
+- Whether the device breaks a Vulkan rule that this driver tolerates: the validation layer was not installed.
+- Everything about speed and memory use.
 
 ### In 2.2
 
@@ -280,7 +447,17 @@ acceptable has not been reviewed, and it should be before this is ever more than
   `light`, `filter`. Passed on 2026-12-25 on an RTX 5060 (driver 621.47, Windows 11). Run it on AMD and Intel before relying on `inset`, `full` or
   `frame` there. The validation layer was not installed, so API misuse that this driver tolerates would not have been
   noticed.
-- Not yet run anywhere: `inset`, `full`, `frame` and `replace` in a real game, the test window with Sodium in a real game, the mixins
+- `VkGpuCheck` (part of `EngineCheck`) covers `vkgpu` without a driver: switches, report, struct layouts, native call names, shaders
+  and the memory allocator. With the mapped game jar on the classpath also the hooked method and the comparison rules.
+- `vesper.engine.vulkan.GpuDeviceProbe` runs the self-test's 94 jobs without the game, on its own OpenGL backend in a hidden
+  window and on `VulkanGpu`, and compares every byte. It also checks refusals, a readback through `RenderSystem`, a missing Vulkan
+  loader, that nothing is left open, and lists the game's pipelines that have no Vulkan shader yet. Class path as for
+  `SharedProbe`, plus these libraries of the game: jtracy, logging, datafixerupper, brigadier (Mojang), commons-lang3, slf4j-api, log4j
+  (api, core, slf4j2-impl), fastutil, guava, netty (common, buffer, codec-base). The game's log settings make it leave a `logs` folder where it is
+  started. Passed on 2026-12-25 on the RTX 5060: 89
+  results are the same bytes and one differs by 1 of 255. Four are compared by looser rules: three line pictures
+  (each pixel at most one beside) and anisotropic filtering (nearer to OpenGL's than half of what leaving it out would cost).
+- Not yet run anywhere: `vkgpu`, `inset`, `full`, `frame` and `replace` in a real game, the test window with Sodium in a real game, the mixins
   applied by a real launch, and a real device loss.
 - To look at first when `frame` runs in a real game: that new chunks fade in together with the game's own drawing of them
   (`framesWithFades` rises, `framesWithoutFades` stays near 0, and `sectionsFaded` rises while chunks load, with the

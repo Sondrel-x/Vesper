@@ -1,0 +1,712 @@
+package vesper.engine.vulkan;
+
+import static vesper.engine.vulkan.GpuStructs.*;
+import static vesper.engine.vulkan.TerrainStructs.*;
+import static vesper.engine.vulkan.VkStructs.*;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
+import org.lwjgl.system.MemoryUtil;
+
+/**
+ * One Vulkan 1.0 device without a window, and the order things happen in on it: what VulkanGpu (the game's GpuDevice) stands
+ * on. Knows nothing of the game's classes.
+ *
+ * Work is recorded in the order it is asked for and sent off when somebody needs its result (a fence, a readback) or enough
+ * has gathered. Every batch has a number; "done up to number n" is the only notion of time here. Nothing the GPU may still
+ * use is destroyed or rewritten: that waits for the batch being recorded when it was let go.
+ *
+ * A batch has two command buffers. `early` runs first and only fills objects made while the batch is recorded, which
+ * nothing before can have used; so textures and buffers may be created while a render pass is open.
+ *
+ * Kept simple on purpose, and to be measured before it is changed: every image stays in the GENERAL layout, and a full
+ * memory barrier separates every two operations. Render thread only.
+ */
+final class GpuContext implements AutoCloseable{
+    /** Vulkan is not possible here, or not for this: the game stays with OpenGL. */
+    static final class Refused extends RuntimeException{
+        Refused(String why){super(why);}
+    }
+
+    record Buffer(long handle,Span span,long bytes){}
+    record Image(long handle,Span span){}
+    /** A piece of device memory; mapped = its address, 0 if the CPU cannot see it. */
+    record Span(Block block,long offset,long bytes,long mapped){}
+    static final class Block{
+        long memory, mapped;
+        int type;
+        boolean image, shared;
+        FreeSpace space;
+    }
+    /** Room in a staging buffer that belongs to the batch being recorded. */
+    record Stage(long buffer,long offset,long address){}
+
+    private static final class Batch{
+        long early, main, fence, number;
+        boolean pending;
+        final List<Runnable> after=new ArrayList<>();
+        final List<Buffer> staging=new ArrayList<>();
+        final List<Long> pools=new ArrayList<>();
+        int chunk, pool, sets;
+        long used;
+    }
+
+    static final int BATCHES=4, SETS=256, UNIFORMS_PER_SET=4, TEXTURES_PER_SET=2;
+    static final long BLOCK=32L<<20, OWN=BLOCK/4, STAGING=4L<<20, STAGING_LIMIT=64L<<20;
+    /** Longest wait for the GPU before it counts as hung. */
+    static final long STUCK_NS=10_000_000_000L;
+
+    final VkCalls c;
+    final TerrainCalls t;
+    final GpuCalls g;
+    private final boolean validation;
+    private long gipa, instance, physical, queue, fnDeviceProc, fnDestroyInstance;
+    long device;
+    private int family=-1;
+    String gpu="", validationState="off";
+    int api, vendor, maxImage, uniformRange, uniformAlignment, maxAnisotropy;
+    boolean logicOp, wireframe;
+    private long memProps;
+
+    private long fnDestroyDevice, fnWaitIdle, fnCreateBuffer, fnDestroyBuffer, fnBufferReq, fnBindBuffer, fnCreateImage, fnDestroyImage, fnImageReq,
+            fnBindImage, fnAllocate, fnFree, fnMap, fnCreateView, fnDestroyView, fnBarrier, fnBegin, fnEnd, fnReset, fnSubmit, fnWaitFences,
+            fnResetFences, fnCreatePool, fnResetPool, fnAllocSets, fnDestroyPool, fnDestroyFence, fnDestroyCommandPool, fnCopyBuffer;
+    private long commandPool, pHandle, req, beginInfo, submit, commandSlots, fenceSlot, memoryBarrier, imageBarrier, setAlloc, setLayoutSlot;
+
+    private final List<Block> blocks=new ArrayList<>();
+    private final Batch[] batches=new Batch[BATCHES];
+    private int current;
+    private boolean recording, dirty, earlyUsed, stuck;
+    /** The batch being recorded (or the next one), and the last one known to be done. */
+    private long number=1, done;
+    /** Objects not closed by their owner; close() does it. */
+    final Set<AutoCloseable> live=Collections.newSetFromMap(new IdentityHashMap<>());
+    private boolean closed;
+    // Counters for the report.
+    long submits, waits, allocations;
+
+    /** loader: the address of vkGetInstanceProcAddr, 0 if there is no Vulkan on this machine. */
+    GpuContext(boolean validation,java.util.function.LongSupplier loader){
+        this.validation=validation;
+        try{
+            c=new VkCalls();
+            t=new TerrainCalls();
+            g=new GpuCalls();
+        }catch(ReflectiveOperationException|LinkageError e){
+            throw new Refused("LWJGL lacks a native call: "+e);
+        }
+        try{
+            gipa=loader.getAsLong();
+            setup();
+        }catch(RuntimeException|LinkageError e){
+            close();
+            throw e instanceof Refused r?r:new Refused(String.valueOf(e.getMessage()!=null?e.getMessage():e));
+        }
+    }
+
+    static void check(int result,String what){
+        if(result==SUCCESS)return;
+        String why=what+" returned "+SwapchainPlan.result(result);
+        throw VkLost.lost(result)?new VkLost(why):new IllegalStateException(why);
+    }
+
+    // ---------------------------------------------------------------- setup
+
+    private long proc(long owner,String name){
+        long s=c.cstr(name);
+        try{return c.ppp(owner,s,gipa);}finally{c.release(s);}
+    }
+    private long need(String name){
+        long fn=proc(instance,name);
+        if(fn==0)throw new Refused("the Vulkan loader has no "+name);
+        return fn;
+    }
+    /** A device function; every one used is in Vulkan 1.0. */
+    long fn(String name){
+        long s=c.cstr(name);
+        try{
+            long fn=c.ppp(device,s,fnDeviceProc);
+            if(fn==0)throw new Refused(gpu+" has no "+name);
+            return fn;
+        }finally{
+            c.release(s);
+        }
+    }
+    long struct(int size,int type){
+        long p=c.alloc(size);
+        MemoryUtil.memPutInt(p,type);
+        return p;
+    }
+
+    private void setup(){
+        if(gipa==0)throw new Refused("no Vulkan loader library");
+        pHandle=c.alloc(8);
+        req=c.alloc(MEMREQ_SIZE);
+        createInstance();
+        pickDevice();
+        createDevice();
+        createBatches();
+    }
+
+    private boolean listed(long count,String name){
+        // vkEnumerateInstanceLayerProperties(count, properties)
+        long n=c.alloc(4), props=0;
+        try{
+            if(c.ppi(n,0,count)!=SUCCESS)return false;
+            int layers=Math.min(MemoryUtil.memGetInt(n),VkPresenter.MAX_LAYERS);
+            if(layers<=0)return false;
+            props=c.alloc((long)LAYER_SIZE*layers);
+            MemoryUtil.memPutInt(n,layers);
+            int r=c.ppi(n,props,count);
+            if(r!=SUCCESS&&r!=INCOMPLETE)return false;
+            for(int i=0;i<Math.min(layers,MemoryUtil.memGetInt(n));i++)
+                if(name.equals(VkCalls.string(props+(long)LAYER_SIZE*i,NAME_MAX)))return true;
+            return false;
+        }finally{
+            if(props!=0)c.release(props);
+            c.release(n);
+        }
+    }
+
+    private void createInstance(){
+        long app=struct(APP_SIZE,ST_APPLICATION_INFO);
+        MemoryUtil.memPutAddress(app+APP_NAME,c.cstr("Vesper vkgpu"));
+        MemoryUtil.memPutAddress(app+APP_ENGINE,c.cstr("Vesper"));
+        MemoryUtil.memPutInt(app+APP_API,GpuInfo.makeVersion(1,0,0));
+        long info=struct(ICI_SIZE,ST_INSTANCE_CREATE_INFO);
+        MemoryUtil.memPutAddress(info+ICI_APP,app);
+        if(validation){
+            long layers=proc(0,"vkEnumerateInstanceLayerProperties");
+            boolean has=layers!=0&&listed(layers,VALIDATION_LAYER);
+            validationState=has?"on":"requested, "+VALIDATION_LAYER+" not installed";
+            if(has){
+                long names=c.alloc(8);
+                MemoryUtil.memPutAddress(names,c.cstr(VALIDATION_LAYER));
+                MemoryUtil.memPutInt(info+ICI_LAYER_COUNT,1);
+                MemoryUtil.memPutAddress(info+ICI_LAYERS,names);
+            }
+        }
+        long create=proc(0,"vkCreateInstance");
+        if(create==0)throw new Refused("the Vulkan loader has no vkCreateInstance");
+        int r=c.pppi(info,0,pHandle,create);
+        if(r!=SUCCESS)throw new Refused("vkCreateInstance returned "+SwapchainPlan.result(r));
+        instance=MemoryUtil.memGetAddress(pHandle);
+        fnDestroyInstance=need("vkDestroyInstance");
+    }
+
+    /** The first discrete GPU with a graphics queue, else the first of any kind. */
+    private void pickDevice(){
+        long fnEnumerate=need("vkEnumeratePhysicalDevices"), fnProps=need("vkGetPhysicalDeviceProperties"),
+                fnFamilies=need("vkGetPhysicalDeviceQueueFamilyProperties");
+        fnDeviceProc=need("vkGetDeviceProcAddr");
+        long n=c.alloc(4), handles=c.alloc(8L*VkPresenter.MAX_DEVICES), props=c.alloc(PROPS_SIZE),
+                families=c.alloc((long)QF_SIZE*VkPresenter.MAX_FAMILIES);
+        MemoryUtil.memPutInt(n,VkPresenter.MAX_DEVICES);
+        int r=c.pppi(instance,n,handles,fnEnumerate);
+        if(r!=INCOMPLETE&&r!=SUCCESS)throw new Refused("vkEnumeratePhysicalDevices returned "+SwapchainPlan.result(r));
+        int count=Math.min(MemoryUtil.memGetInt(n),VkPresenter.MAX_DEVICES);
+        boolean discrete=false;
+        for(int i=0;i<count&&!discrete;i++){
+            long dev=MemoryUtil.memGetAddress(handles+8L*i);
+            c.ppv(dev,props,fnProps);
+            int type=MemoryUtil.memGetInt(props+P_TYPE);
+            if(physical!=0&&type!=GpuInfo.TYPE_DISCRETE)continue;
+            MemoryUtil.memPutInt(n,VkPresenter.MAX_FAMILIES);
+            c.pppv(dev,n,families,fnFamilies);
+            int graphics=-1;
+            for(int q=0;q<Math.min(MemoryUtil.memGetInt(n),VkPresenter.MAX_FAMILIES)&&graphics<0;q++)
+                if((MemoryUtil.memGetInt(families+(long)QF_SIZE*q+QF_FLAGS)&QUEUE_GRAPHICS)!=0)graphics=q;
+            if(graphics<0)continue;
+            physical=dev;
+            family=graphics;
+            discrete=type==GpuInfo.TYPE_DISCRETE;
+            gpu=VkCalls.string(props+P_NAME,NAME_MAX);
+            api=MemoryUtil.memGetInt(props+P_API);
+            vendor=MemoryUtil.memGetInt(props+P_VENDOR);
+            maxImage=MemoryUtil.memGetInt(props+LIMIT_IMAGE_2D);
+            uniformRange=MemoryUtil.memGetInt(props+LIMIT_UNIFORM_RANGE);
+            uniformAlignment=(int)Math.max(1,MemoryUtil.memGetLong(props+LIMIT_UNIFORM_ALIGNMENT));
+            maxAnisotropy=(int)MemoryUtil.memGetFloat(props+LIMIT_ANISOTROPY);
+        }
+        if(physical==0)throw new Refused("no Vulkan device with a graphics queue ("+count+" found)");
+    }
+
+    private void createDevice(){
+        long supported=c.alloc(FEATURES_SIZE), enabled=c.alloc(FEATURES_SIZE), formats=c.alloc(FORMAT_PROPS_SIZE);
+        t.ppv(physical,supported,need("vkGetPhysicalDeviceFeatures"));
+        for(int f:new int[]{FEATURE_LOGIC_OP,FEATURE_FILL_MODE_NON_SOLID,FEATURE_SAMPLER_ANISOTROPY})
+            MemoryUtil.memPutInt(enabled+f,MemoryUtil.memGetInt(supported+f));
+        logicOp=MemoryUtil.memGetInt(enabled+FEATURE_LOGIC_OP)!=0;
+        wireframe=MemoryUtil.memGetInt(enabled+FEATURE_FILL_MODE_NON_SOLID)!=0;
+        if(MemoryUtil.memGetInt(enabled+FEATURE_SAMPLER_ANISOTROPY)==0)maxAnisotropy=1;
+        t.pipv(physical,FORMAT_D32_SFLOAT,formats,need("vkGetPhysicalDeviceFormatProperties"));
+        if((MemoryUtil.memGetInt(formats+FORMAT_PROPS_OPTIMAL)&FEATURE_DEPTH_STENCIL_ATTACHMENT)==0)
+            throw new Refused(gpu+" cannot draw with 32-bit depth");
+        memProps=c.alloc(MEMPROPS_SIZE);
+        t.ppv(physical,memProps,need("vkGetPhysicalDeviceMemoryProperties"));
+
+        // A driver that is only a subset of Vulkan (MoltenVK) wants to be asked for by that name.
+        long n=c.alloc(4), fnExtensions=need("vkEnumerateDeviceExtensionProperties");
+        boolean subset=false;
+        if(c.ppppi(physical,0,n,0,fnExtensions)==SUCCESS){
+            int count=Math.min(MemoryUtil.memGetInt(n),VkPresenter.MAX_EXTENSIONS);
+            long props=c.alloc((long)EXT_SIZE*Math.max(1,count));
+            MemoryUtil.memPutInt(n,count);
+            int r=c.ppppi(physical,0,n,props,fnExtensions);
+            for(int i=0;(r==SUCCESS||r==INCOMPLETE)&&i<Math.min(count,MemoryUtil.memGetInt(n));i++)
+                subset|=PORTABILITY_SUBSET_EXT.equals(VkCalls.string(props+(long)EXT_SIZE*i,NAME_MAX));
+            c.release(props);
+        }
+        long priority=c.alloc(4), queueInfo=struct(DQCI_SIZE,ST_DEVICE_QUEUE_CREATE_INFO), info=struct(DCI_SIZE,ST_DEVICE_CREATE_INFO);
+        MemoryUtil.memPutFloat(priority,1f);
+        MemoryUtil.memPutInt(queueInfo+DQCI_FAMILY,family);
+        MemoryUtil.memPutInt(queueInfo+DQCI_COUNT,1);
+        MemoryUtil.memPutAddress(queueInfo+DQCI_PRIORITIES,priority);
+        MemoryUtil.memPutInt(info+DCI_QUEUE_COUNT,1);
+        MemoryUtil.memPutAddress(info+DCI_QUEUES,queueInfo);
+        MemoryUtil.memPutAddress(info+DCI_FEATURES,enabled);
+        if(subset){
+            long names=c.alloc(8);
+            MemoryUtil.memPutAddress(names,c.cstr(PORTABILITY_SUBSET_EXT));
+            MemoryUtil.memPutInt(info+DCI_EXT_COUNT,1);
+            MemoryUtil.memPutAddress(info+DCI_EXTS,names);
+        }
+        int r=c.ppppi(physical,info,0,pHandle,need("vkCreateDevice"));
+        if(r!=SUCCESS)throw new Refused("vkCreateDevice returned "+SwapchainPlan.result(r));
+        device=MemoryUtil.memGetAddress(pHandle);
+        fnDestroyDevice=fn("vkDestroyDevice"); fnWaitIdle=fn("vkDeviceWaitIdle");
+        fnCreateBuffer=fn("vkCreateBuffer"); fnDestroyBuffer=fn("vkDestroyBuffer"); fnBufferReq=fn("vkGetBufferMemoryRequirements");
+        fnBindBuffer=fn("vkBindBufferMemory"); fnCreateImage=fn("vkCreateImage"); fnDestroyImage=fn("vkDestroyImage");
+        fnImageReq=fn("vkGetImageMemoryRequirements"); fnBindImage=fn("vkBindImageMemory"); fnAllocate=fn("vkAllocateMemory");
+        fnFree=fn("vkFreeMemory"); fnMap=fn("vkMapMemory"); fnCreateView=fn("vkCreateImageView"); fnDestroyView=fn("vkDestroyImageView");
+        fnBarrier=fn("vkCmdPipelineBarrier"); fnBegin=fn("vkBeginCommandBuffer"); fnEnd=fn("vkEndCommandBuffer"); fnReset=fn("vkResetCommandBuffer");
+        fnSubmit=fn("vkQueueSubmit"); fnWaitFences=fn("vkWaitForFences"); fnResetFences=fn("vkResetFences");
+        fnCreatePool=fn("vkCreateDescriptorPool"); fnResetPool=fn("vkResetDescriptorPool"); fnAllocSets=fn("vkAllocateDescriptorSets");
+        fnDestroyPool=fn("vkDestroyDescriptorPool"); fnDestroyFence=fn("vkDestroyFence"); fnDestroyCommandPool=fn("vkDestroyCommandPool");
+        fnCopyBuffer=fn("vkCmdCopyBuffer");
+        c.piipv(device,family,0,pHandle,fn("vkGetDeviceQueue"));
+        queue=MemoryUtil.memGetAddress(pHandle);
+    }
+
+    private void createBatches(){
+        long pool=struct(CPCI_SIZE,ST_COMMAND_POOL_CREATE_INFO);
+        MemoryUtil.memPutInt(pool+CPCI_FLAGS,POOL_RESET_COMMAND_BUFFER);
+        MemoryUtil.memPutInt(pool+CPCI_FAMILY,family);
+        check(c.ppppi(device,pool,0,pHandle,fn("vkCreateCommandPool")),"vkCreateCommandPool");
+        commandPool=MemoryUtil.memGetLong(pHandle);
+        long alloc=struct(CBAI_SIZE,ST_COMMAND_BUFFER_ALLOCATE_INFO), buffers=c.alloc(16L*BATCHES), fence=struct(SYNC_CI_SIZE,ST_FENCE_CREATE_INFO);
+        MemoryUtil.memPutLong(alloc+CBAI_POOL,commandPool);
+        MemoryUtil.memPutInt(alloc+CBAI_LEVEL,CB_LEVEL_PRIMARY);
+        MemoryUtil.memPutInt(alloc+CBAI_COUNT,2*BATCHES);
+        check(c.pppi(device,alloc,buffers,fn("vkAllocateCommandBuffers")),"vkAllocateCommandBuffers");
+        long fnFence=fn("vkCreateFence");
+        for(int i=0;i<BATCHES;i++){
+            Batch b=batches[i]=new Batch();
+            b.early=MemoryUtil.memGetAddress(buffers+16L*i);
+            b.main=MemoryUtil.memGetAddress(buffers+16L*i+8);
+            check(c.ppppi(device,fence,0,pHandle,fnFence),"vkCreateFence");
+            b.fence=MemoryUtil.memGetLong(pHandle);
+        }
+        beginInfo=struct(CBBI_SIZE,ST_COMMAND_BUFFER_BEGIN_INFO);
+        MemoryUtil.memPutInt(beginInfo+CBBI_FLAGS,CB_USAGE_ONE_TIME_SUBMIT);
+        commandSlots=c.alloc(16);
+        fenceSlot=c.alloc(8);
+        submit=struct(SUBMIT_SIZE,ST_SUBMIT_INFO);
+        MemoryUtil.memPutInt(submit+SUBMIT_CB_COUNT,2);
+        MemoryUtil.memPutAddress(submit+SUBMIT_CBS,commandSlots);
+        memoryBarrier=struct(MB_SIZE,ST_MEMORY_BARRIER);
+        imageBarrier=c.alloc(IMB_SIZE);
+        setAlloc=struct(DSAI_SIZE,ST_DESCRIPTOR_SET_ALLOCATE_INFO);
+        setLayoutSlot=c.alloc(8);
+        MemoryUtil.memPutInt(setAlloc+DSAI_COUNT,1);
+        MemoryUtil.memPutAddress(setAlloc+DSAI_LAYOUTS,setLayoutSlot);
+    }
+
+    // ---------------------------------------------------------------- batches
+
+    private Batch batch(){
+        Batch b=batches[current];
+        if(!recording){
+            if(b.pending)finish(b,STUCK_NS);
+            for(long cb:new long[]{b.early,b.main}){
+                check(c.pii(cb,0,fnReset),"vkResetCommandBuffer");
+                check(c.ppi(cb,beginInfo,fnBegin),"vkBeginCommandBuffer");
+            }
+            b.number=number;
+            b.chunk=b.pool=b.sets=0;
+            b.used=0;
+            recording=true;
+            dirty=earlyUsed=false;
+        }
+        return b;
+    }
+
+    /** The command buffer for the next operation, separated from everything before it. Not inside a render pass. */
+    long next(){
+        long cb=batch().main;
+        if(dirty)barrier(cb,STAGE_ALL_COMMANDS,STAGE_ALL_COMMANDS,ACCESS_MEMORY_WRITE,ACCESS_MEMORY_READ|ACCESS_MEMORY_WRITE);
+        dirty=true;
+        return cb;
+    }
+    /** The command buffer that runs before all others of this batch, for objects nobody has used yet. */
+    private long early(){
+        long cb=batch().early;
+        earlyUsed=true;
+        return cb;
+    }
+
+    private void barrier(long cb,int from,int to,int written,int read){
+        MemoryUtil.memPutInt(memoryBarrier+MB_SRC_ACCESS,written);
+        MemoryUtil.memPutInt(memoryBarrier+MB_DST_ACCESS,read);
+        t.piiiipipipv(cb,from,to,0,1,memoryBarrier,0,0,0,0,fnBarrier);
+    }
+
+    /** The number of the batch that anything recorded now belongs to. */
+    long number(){return number;}
+
+    /** Sends off what is recorded; returns the number to wait for. */
+    long submit(){
+        if(!recording)return number-1;
+        Batch b=batches[current];
+        if(earlyUsed)barrier(b.early,STAGE_ALL_COMMANDS,STAGE_ALL_COMMANDS,ACCESS_MEMORY_WRITE,ACCESS_MEMORY_READ|ACCESS_MEMORY_WRITE);
+        // What was copied into buffers the CPU maps.
+        barrier(b.main,STAGE_ALL_COMMANDS,STAGE_HOST,ACCESS_MEMORY_WRITE,ACCESS_HOST_READ);
+        // The next batch starts after all of this one.
+        barrier(b.main,STAGE_ALL_COMMANDS,STAGE_ALL_COMMANDS,ACCESS_MEMORY_WRITE,ACCESS_MEMORY_READ|ACCESS_MEMORY_WRITE);
+        check(c.pi(b.early,fnEnd),"vkEndCommandBuffer");
+        check(c.pi(b.main,fnEnd),"vkEndCommandBuffer");
+        MemoryUtil.memPutAddress(commandSlots,b.early);
+        MemoryUtil.memPutAddress(commandSlots+8,b.main);
+        check(c.pipji(queue,1,submit,b.fence,fnSubmit),"vkQueueSubmit");
+        b.pending=true;
+        recording=false;
+        submits++;
+        current=(current+1)%BATCHES;
+        return number++;
+    }
+
+    /** True once every batch up to n is done; waits at most `ns` for it. */
+    boolean await(long n,long ns){
+        if(n<=done)return true;
+        if(n>=number)submit();
+        long start=System.nanoTime();
+        for(int i=0;i<BATCHES&&done<n;i++){
+            Batch b=batches[(current+i)%BATCHES];   // oldest first
+            if(!b.pending)continue;
+            long left=Math.max(0,ns-(System.nanoTime()-start));
+            if(!finish(b,left))return false;
+        }
+        return done>=n;
+    }
+
+    private boolean finish(Batch b,long ns){
+        if(ns>0)waits++;
+        MemoryUtil.memPutLong(fenceSlot,b.fence);
+        int r=c.pipiji(device,1,fenceSlot,VK_TRUE,Math.min(ns,STUCK_NS),fnWaitFences);
+        if(r==TIMEOUT){
+            if(ns<STUCK_NS)return false;
+            stuck=true;
+            throw new VkLost("the GPU did not finish within "+STUCK_NS/1_000_000_000L+" s");
+        }
+        check(r,"vkWaitForFences");
+        check(c.pipi(device,1,fenceSlot,fnResetFences),"vkResetFences");
+        b.pending=false;
+        done=b.number;
+        List<Runnable> after=List.copyOf(b.after);
+        b.after.clear();
+        after.forEach(Runnable::run);
+        return true;
+    }
+
+    /** Runs once the GPU can no longer use anything recorded so far. */
+    void later(Runnable r){
+        if(recording)batches[current].after.add(r);
+        else if(done>=number-1)r.run();
+        else batches[(current+BATCHES-1)%BATCHES].after.add(r);   // the last one sent off
+    }
+
+    // ---------------------------------------------------------------- memory
+
+    private int memoryType(int bits,int flags){
+        int count=Math.min(32,MemoryUtil.memGetInt(memProps+MEMPROPS_TYPE_COUNT));
+        for(int i=0;i<count;i++){
+            int has=MemoryUtil.memGetInt(memProps+MEMPROPS_TYPES+(long)MEMTYPE_SIZE*i+MEMTYPE_FLAGS);
+            if((bits&(1<<i))!=0&&(has&flags)==flags)return i;
+        }
+        return -1;
+    }
+
+    /** From the first kind of memory in `wanted` that exists for this object and has room. */
+    private Span allocate(long bytes,long align,int bits,boolean image,int... wanted){
+        for(int flags:wanted){
+            int type=memoryType(bits,flags);
+            if(type<0)continue;
+            boolean own=bytes>OWN;
+            if(!own)for(Block b:blocks)if(b.shared&&b.type==type&&b.image==image){
+                long at=b.space.take(bytes,align);
+                if(at>=0)return new Span(b,at,bytes,b.mapped==0?0:b.mapped+at);
+            }
+            Block b=block(own?bytes:BLOCK,type,(flags&MEMORY_HOST_VISIBLE)!=0);
+            if(b==null)continue;
+            b.image=image;
+            b.shared=!own;
+            blocks.add(b);
+            long at=b.space.take(bytes,align);
+            return new Span(b,at,bytes,b.mapped==0?0:b.mapped+at);
+        }
+        throw new IllegalStateException("no Vulkan memory for "+bytes+" bytes");
+    }
+    private Block block(long bytes,int type,boolean map){
+        long info=struct(MAI_SIZE,ST_MEMORY_ALLOCATE_INFO);
+        Block b=new Block();
+        try{
+            MemoryUtil.memPutLong(info+MAI_BYTES,bytes);
+            MemoryUtil.memPutInt(info+MAI_TYPE,type);
+            int r=c.ppppi(device,info,0,pHandle,fnAllocate);
+            if(VkLost.lost(r))check(r,"vkAllocateMemory");
+            if(r!=SUCCESS)return null;
+            b.memory=MemoryUtil.memGetLong(pHandle);
+        }finally{
+            c.release(info);
+        }
+        b.type=type;
+        b.space=new FreeSpace(bytes);
+        allocations++;
+        if(map){
+            int r=t.pjjjipi(device,b.memory,0,WHOLE_SIZE,0,pHandle,fnMap);
+            if(r!=SUCCESS){c.pjpv(device,b.memory,0,fnFree);check(r,"vkMapMemory");}
+            b.mapped=MemoryUtil.memGetAddress(pHandle);
+        }
+        return b;
+    }
+    private void free(Span s){
+        s.block().space.give(s.offset(),s.bytes());
+        if(s.block().shared||!s.block().space.empty())return;
+        c.pjpv(device,s.block().memory,0,fnFree);
+        blocks.remove(s.block());
+    }
+
+    /** cpu: 0 = only the GPU sees it, 1 = the CPU writes, 2 = the CPU reads. Mapped for as long as it lives unless 0. */
+    Buffer buffer(long bytes,int usage,int cpu){
+        long info=struct(BCI_SIZE,ST_BUFFER_CREATE_INFO), handle;
+        try{
+            MemoryUtil.memPutLong(info+BCI_BYTES,Math.max(1,bytes));
+            MemoryUtil.memPutInt(info+BCI_USAGE,usage|BUFFER_USAGE_TRANSFER_SRC|BUFFER_USAGE_TRANSFER_DST);
+            MemoryUtil.memPutInt(info+BCI_SHARING,SHARING_EXCLUSIVE);
+            check(c.ppppi(device,info,0,pHandle,fnCreateBuffer),"vkCreateBuffer ("+bytes+" bytes)");
+            handle=MemoryUtil.memGetLong(pHandle);
+        }finally{
+            c.release(info);
+        }
+        Span span=null;
+        try{
+            c.pjpv(device,handle,req,fnBufferReq);
+            int seen=MEMORY_HOST_VISIBLE|MEMORY_HOST_COHERENT;
+            int[] wanted=cpu==0?new int[]{MEMORY_DEVICE_LOCAL,0}:cpu==1?new int[]{seen}:new int[]{seen|MEMORY_HOST_CACHED,seen};
+            span=allocate(MemoryUtil.memGetLong(req+MEMREQ_BYTES),MemoryUtil.memGetLong(req+MEMREQ_ALIGNMENT),MemoryUtil.memGetInt(req+MEMREQ_TYPE_BITS),false,wanted);
+            check(t.pjjji(device,handle,span.block().memory,span.offset(),fnBindBuffer),"vkBindBufferMemory");
+            return new Buffer(handle,span,bytes);
+        }catch(RuntimeException e){
+            c.pjpv(device,handle,0,fnDestroyBuffer);
+            if(span!=null)free(span);
+            throw e;
+        }
+    }
+    void destroy(Buffer b){
+        c.pjpv(device,b.handle(),0,fnDestroyBuffer);
+        free(b.span());
+    }
+
+    /** An image in the GENERAL layout; its contents are undefined, as in OpenGL. */
+    Image image(int format,int aspect,int w,int h,int layers,int mips,int usage,boolean cube){
+        long info=struct(IMCI_SIZE,ST_IMAGE_CREATE_INFO), handle;
+        try{
+            if(cube)MemoryUtil.memPutInt(info+IMCI_FLAGS,IMAGE_CREATE_CUBE_COMPATIBLE);
+            MemoryUtil.memPutInt(info+IMCI_TYPE,IMAGE_TYPE_2D);
+            MemoryUtil.memPutInt(info+IMCI_FORMAT,format);
+            MemoryUtil.memPutInt(info+IMCI_W,w);
+            MemoryUtil.memPutInt(info+IMCI_H,h);
+            MemoryUtil.memPutInt(info+IMCI_D,1);
+            MemoryUtil.memPutInt(info+IMCI_MIPS,mips);
+            MemoryUtil.memPutInt(info+IMCI_LAYERS,layers);
+            MemoryUtil.memPutInt(info+IMCI_SAMPLES,SAMPLES_1);
+            MemoryUtil.memPutInt(info+IMCI_TILING,TILING_OPTIMAL);
+            MemoryUtil.memPutInt(info+IMCI_USAGE,usage);
+            MemoryUtil.memPutInt(info+IMCI_SHARING,SHARING_EXCLUSIVE);
+            MemoryUtil.memPutInt(info+IMCI_INITIAL,LAYOUT_UNDEFINED);
+            check(c.ppppi(device,info,0,pHandle,fnCreateImage),"vkCreateImage ("+w+"x"+h+")");
+            handle=MemoryUtil.memGetLong(pHandle);
+        }finally{
+            c.release(info);
+        }
+        Span span=null;
+        try{
+            c.pjpv(device,handle,req,fnImageReq);
+            span=allocate(MemoryUtil.memGetLong(req+MEMREQ_BYTES),MemoryUtil.memGetLong(req+MEMREQ_ALIGNMENT),MemoryUtil.memGetInt(req+MEMREQ_TYPE_BITS),true,MEMORY_DEVICE_LOCAL,0);
+            check(t.pjjji(device,handle,span.block().memory,span.offset(),fnBindImage),"vkBindImageMemory");
+        }catch(RuntimeException e){
+            c.pjpv(device,handle,0,fnDestroyImage);
+            if(span!=null)free(span);
+            throw e;
+        }
+        MemoryUtil.memSet(imageBarrier,0,IMB_SIZE);
+        MemoryUtil.memPutInt(imageBarrier,ST_IMAGE_MEMORY_BARRIER);
+        MemoryUtil.memPutInt(imageBarrier+IMB_DST_ACCESS,ACCESS_MEMORY_READ|ACCESS_MEMORY_WRITE);
+        MemoryUtil.memPutInt(imageBarrier+IMB_OLD,LAYOUT_UNDEFINED);
+        MemoryUtil.memPutInt(imageBarrier+IMB_NEW,LAYOUT_GENERAL);
+        MemoryUtil.memPutInt(imageBarrier+IMB_SRC_QF,QUEUE_FAMILY_IGNORED);
+        MemoryUtil.memPutInt(imageBarrier+IMB_DST_QF,QUEUE_FAMILY_IGNORED);
+        MemoryUtil.memPutLong(imageBarrier+IMB_IMAGE,handle);
+        MemoryUtil.memPutInt(imageBarrier+IMB_ASPECT,aspect);
+        MemoryUtil.memPutInt(imageBarrier+IMB_LEVELS,mips);
+        MemoryUtil.memPutInt(imageBarrier+IMB_LAYERS,layers);
+        t.piiiipipipv(early(),STAGE_ALL_COMMANDS,STAGE_ALL_COMMANDS,0,0,0,0,0,1,imageBarrier,fnBarrier);
+        return new Image(handle,span);
+    }
+    void destroy(Image i){
+        c.pjpv(device,i.handle(),0,fnDestroyImage);
+        free(i.span());
+    }
+
+    long view(Image image,int type,int format,int aspect,int baseMip,int mips,int layers){
+        long info=struct(IVCI_SIZE,ST_IMAGE_VIEW_CREATE_INFO);
+        try{
+            MemoryUtil.memPutLong(info+IVCI_IMAGE,image.handle());
+            MemoryUtil.memPutInt(info+IVCI_TYPE,type);
+            MemoryUtil.memPutInt(info+IVCI_FORMAT,format);
+            MemoryUtil.memPutInt(info+IVCI_ASPECT,aspect);
+            MemoryUtil.memPutInt(info+IVCI_BASE_MIP,baseMip);
+            MemoryUtil.memPutInt(info+IVCI_LEVELS,mips);
+            MemoryUtil.memPutInt(info+IVCI_LAYER_COUNT,layers);
+            check(c.ppppi(device,info,0,pHandle,fnCreateView),"vkCreateImageView");
+            return MemoryUtil.memGetLong(pHandle);
+        }finally{
+            c.release(info);
+        }
+    }
+    void destroyView(long view){if(view!=0)c.pjpv(device,view,0,fnDestroyView);}
+
+    // ---------------------------------------------------------------- staging and descriptors
+
+    /** Memory the CPU fills now and this batch copies from. */
+    Stage stage(long bytes){
+        Batch b=batch();
+        long at=(b.used+15)/16*16;
+        while(b.chunk<b.staging.size()&&at+bytes>b.staging.get(b.chunk).bytes()){b.chunk++;at=0;}
+        if(b.chunk==b.staging.size()){
+            b.staging.add(buffer(Math.max(STAGING,bytes),BUFFER_USAGE_TRANSFER_SRC,1));
+            at=0;
+        }
+        Buffer s=b.staging.get(b.chunk);
+        b.used=at+bytes;
+        return new Stage(s.handle(),at,s.span().mapped()+at);
+    }
+    /** Sends off a batch that has gathered a lot of staging memory. Only between operations. */
+    void relieve(){
+        if(!recording)return;
+        Batch b=batches[current];
+        long held=0;
+        for(int i=0;i<Math.min(b.chunk+1,b.staging.size());i++)held+=b.staging.get(i).bytes();
+        if(held<STAGING_LIMIT)return;
+        submit();
+        List<Buffer> all=List.copyOf(b.staging);
+        b.staging.clear();
+        b.after.add(()->all.forEach(this::destroy));
+    }
+
+    /** Fills a new buffer that the CPU cannot see, before anything recorded can use it. */
+    void fill(Buffer to,long from,long bytes){
+        Stage s=stage(bytes);
+        MemoryUtil.memCopy(from,s.address(),bytes);
+        copy(early(),s.buffer(),s.offset(),to.handle(),0,bytes);
+    }
+    void copy(long cb,long from,long fromAt,long to,long toAt,long bytes){
+        long region=c.alloc(BC_SIZE);
+        try{
+            MemoryUtil.memPutLong(region+BC_SRC,fromAt);
+            MemoryUtil.memPutLong(region+BC_DST,toAt);
+            MemoryUtil.memPutLong(region+BC_BYTES,bytes);
+            g.copyBuffer(cb,from,to,1,region,fnCopyBuffer);
+        }finally{
+            c.release(region);
+        }
+    }
+
+    /** A descriptor set for this batch only. */
+    long descriptorSet(long layout){
+        Batch b=batch();
+        if(b.sets==SETS){b.pool++;b.sets=0;}
+        if(b.pool==b.pools.size())b.pools.add(descriptorPool());
+        long pool=b.pools.get(b.pool);
+        if(b.sets++==0)check(g.resetPool(device,pool,0,fnResetPool),"vkResetDescriptorPool");
+        MemoryUtil.memPutLong(setAlloc+DSAI_POOL,pool);
+        MemoryUtil.memPutLong(setLayoutSlot,layout);
+        check(c.pppi(device,setAlloc,pHandle,fnAllocSets),"vkAllocateDescriptorSets");
+        return MemoryUtil.memGetLong(pHandle);
+    }
+    private long descriptorPool(){
+        long sizes=c.alloc(2L*DPS_SIZE), info=struct(DPCI_SIZE,ST_DESCRIPTOR_POOL_CREATE_INFO);
+        try{
+            MemoryUtil.memPutInt(sizes+DPS_TYPE,DESCRIPTOR_UNIFORM_BUFFER);
+            MemoryUtil.memPutInt(sizes+DPS_COUNT,SETS*UNIFORMS_PER_SET);
+            MemoryUtil.memPutInt(sizes+DPS_SIZE+DPS_TYPE,DESCRIPTOR_COMBINED_IMAGE_SAMPLER);
+            MemoryUtil.memPutInt(sizes+DPS_SIZE+DPS_COUNT,SETS*TEXTURES_PER_SET);
+            MemoryUtil.memPutInt(info+DPCI_MAX_SETS,SETS);
+            MemoryUtil.memPutInt(info+DPCI_SIZE_COUNT,2);
+            MemoryUtil.memPutAddress(info+DPCI_SIZES,sizes);
+            check(c.ppppi(device,info,0,pHandle,fnCreatePool),"vkCreateDescriptorPool");
+            return MemoryUtil.memGetLong(pHandle);
+        }finally{
+            c.release(info);
+            c.release(sizes);
+        }
+    }
+
+    /** Creates an object from a filled struct with the usual (device, info, allocator, out) call. */
+    long create(long info,long fn,String what){
+        check(c.ppppi(device,info,0,pHandle,fn),what);
+        return MemoryUtil.memGetLong(pHandle);
+    }
+
+    String describe(){
+        return submits+" submits, "+waits+" waits, "+allocations+" memory blocks";
+    }
+
+    /** Waits for the GPU, then destroys everything, also what its owners forgot. Safe to call twice and after a failed start. */
+    @Override public void close(){
+        if(closed)return;
+        closed=true;
+        if(stuck)return;   // destroying what a hung GPU uses is undefined: left to the end of the process
+        RuntimeException first=null;
+        if(device!=0){
+            try{
+                if(recording)submit();
+            }catch(RuntimeException e){first=e;}
+            if(fnWaitIdle!=0)c.pi(device,fnWaitIdle);   // a lost device answers at once, and may be torn down
+            for(AutoCloseable o:List.copyOf(live))try{o.close();}catch(Exception e){if(first==null)first=new IllegalStateException(e);}
+            for(Batch b:batches)if(b!=null){
+                List<Runnable> after=List.copyOf(b.after);
+                b.after.clear();
+                after.forEach(Runnable::run);
+            }
+            for(Batch b:batches)if(b!=null){
+                b.staging.forEach(this::destroy);
+                for(long p:b.pools)c.pjpv(device,p,0,fnDestroyPool);
+                if(b.fence!=0)c.pjpv(device,b.fence,0,fnDestroyFence);
+            }
+            if(commandPool!=0)c.pjpv(device,commandPool,0,fnDestroyCommandPool);
+            for(Block b:blocks)c.pjpv(device,b.memory,0,fnFree);
+            blocks.clear();
+            if(fnDestroyDevice!=0)c.ppv(device,0,fnDestroyDevice);
+            device=0;
+        }
+        if(instance!=0&&fnDestroyInstance!=0)c.ppv(instance,0,fnDestroyInstance);
+        instance=0;
+        t.freeAll();
+        c.freeAll();
+        if(first!=null)throw first;
+    }
+}

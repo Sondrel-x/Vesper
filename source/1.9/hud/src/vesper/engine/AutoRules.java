@@ -95,6 +95,7 @@ final class AutoRules {
         Map.entry("vkdevice", new Rule(false, "Vulkan test window (test only)", f -> true)),
         Map.entry("vkterrain", new Rule(false, "Vulkan terrain test window (test only)", f -> true)),
         Map.entry("sodiumbridge", new Rule(false, "Sodium + vkterrain (test only)", f -> f.renderer().equals("Sodium"))),
+        Map.entry("vkgpu", new Rule(false, "Vulkan GpuDevice self-test (test only)", f -> true)),
         Map.entry("environment", new Rule(false, "all (startup record)", f -> true)),
         Map.entry("entityocclusion", new Rule(false, "standalone (vanilla section graph)", f -> f.profile().equals("standalone")))
     );

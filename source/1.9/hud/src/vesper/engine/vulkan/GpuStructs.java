@@ -1,0 +1,120 @@
+package vesper.engine.vulkan;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Constants for the Vulkan structs and enums the GpuDevice implementation (GpuContext, VulkanGpu) writes by hand, as far
+ * as VkStructs and TerrainStructs do not have them. Vulkan 1.0, 64-bit layout. problem() walks the C member lists again.
+ */
+public final class GpuStructs{
+    private GpuStructs(){}
+
+    static final int ST_MEMORY_BARRIER=46;
+    static final int FORMAT_R8_UNORM=9, FORMAT_R8_SINT=14;
+    static final int LAYOUT_GENERAL=1, LOAD_OP_LOAD=0;
+    static final int IMAGE_USAGE_TRANSFER_SRC=0x1, IMAGE_CREATE_CUBE_COMPATIBLE=0x10, IMAGE_VIEW_CUBE=3;
+    static final int BUFFER_USAGE_TRANSFER_DST=0x2, BUFFER_USAGE_UNIFORM_TEXEL=0x4, BUFFER_USAGE_UNIFORM=0x10;
+    static final int MEMORY_HOST_CACHED=0x8;
+    static final int STAGE_HOST=0x4000, STAGE_ALL_COMMANDS=0x10000;
+    static final int ACCESS_HOST_READ=0x2000, ACCESS_MEMORY_READ=0x8000, ACCESS_MEMORY_WRITE=0x10000;
+    static final int TOPOLOGY_POINT_LIST=0, TOPOLOGY_LINE_LIST=1, TOPOLOGY_LINE_STRIP=2, TOPOLOGY_TRIANGLE_STRIP=4, TOPOLOGY_TRIANGLE_FAN=5;
+    static final int POLYGON_LINE=1, FRONT_CW=1, INDEX_UINT16=0, LOGIC_OP_OR_REVERSE=11;
+    static final int COMPARE_LESS=1, COMPARE_EQUAL=2, COMPARE_GREATER=4;
+    static final int DESCRIPTOR_UNIFORM_BUFFER=6;
+    static final int MIPMAP_NEAREST=0, ADDRESS_REPEAT=0;
+
+    // VkPhysicalDeviceFeatures (index of the VkBool32)
+    static final int FEATURE_LOGIC_OP=8*4, FEATURE_FILL_MODE_NON_SOLID=13*4;
+    // VkPhysicalDeviceProperties: the head, then VkPhysicalDeviceLimits
+    static final int P_VENDOR=8, LIMITS=296, LIMIT_IMAGE_2D=LIMITS+4, LIMIT_UNIFORM_RANGE=LIMITS+24,
+            LIMIT_ANISOTROPY=LIMITS+272, LIMIT_UNIFORM_ALIGNMENT=LIMITS+320;
+    // Members of structs whose other offsets are in TerrainStructs
+    static final int IMCI_FLAGS=16, PRS_BIAS=40, PRS_BIAS_CONSTANT=44, PRS_BIAS_SLOPE=52, PCB_LOGIC_ENABLE=20, PCB_LOGIC_OP=24, WDS_BUFFER=48;
+    // VkMemoryBarrier
+    static final int MB_SIZE=24, MB_SRC_ACCESS=16, MB_DST_ACCESS=20;
+    // VkBufferCopy
+    static final int BC_SIZE=24, BC_SRC=0, BC_DST=8, BC_BYTES=16;
+    // VkImageCopy: subresource, offset, subresource, offset, extent
+    static final int IC_SIZE=68, IC_SRC_ASPECT=0, IC_SRC_MIP=4, IC_SRC_LAYERS=12, IC_SRC_X=16, IC_SRC_Y=20, IC_DST_ASPECT=28,
+            IC_DST_MIP=32, IC_DST_LAYERS=40, IC_DST_X=44, IC_DST_Y=48, IC_W=56, IC_H=60, IC_D=64;
+    // VkImageSubresourceRange
+    static final int ISR_SIZE=20, ISR_ASPECT=0, ISR_BASE_MIP=4, ISR_LEVELS=8, ISR_BASE_LAYER=12, ISR_LAYERS=16;
+    // VkClearAttachment / VkClearRect
+    static final int CA_SIZE=24, CA_ASPECT=0, CA_ATTACHMENT=4, CA_VALUE=8;
+    static final int CR_SIZE=24, CR_X=0, CR_Y=4, CR_W=8, CR_H=12, CR_BASE_LAYER=16, CR_LAYERS=20;
+    // VkDescriptorBufferInfo
+    static final int DBI_SIZE=24, DBI_BUFFER=0, DBI_OFFSET=8, DBI_RANGE=16;
+
+    /** Walks a C struct: 4 = a 32-bit member, 8 = a 64-bit one or a pointer; returns the offsets, then the size. */
+    static int[] walk(int... members){
+        int[] out=new int[members.length+1];
+        int at=0, align=4;
+        for(int i=0;i<members.length;i++){
+            int m=members[i];
+            align=Math.max(align,m);
+            at=(at+m-1)/m*m;
+            out[i]=at;
+            at+=m;
+        }
+        out[members.length]=(at+align-1)/align*align;
+        return out;
+    }
+
+    /** VkPhysicalDeviceLimits up to minUniformBufferOffsetAlignment, in the order of the C header. */
+    private static int[] limits(){
+        List<Integer> m=new ArrayList<>();
+        for(int i=0;i<11;i++)m.add(4);    // maxImageDimension1D .. maxSamplerAllocationCount
+        m.add(8); m.add(8);               // bufferImageGranularity, sparseAddressSpaceSize
+        for(int i=0;i<39;i++)m.add(4);    // maxBoundDescriptorSets .. maxComputeSharedMemorySize
+        for(int i=0;i<3;i++)m.add(4);     // maxComputeWorkGroupCount
+        m.add(4);                         // maxComputeWorkGroupInvocations
+        for(int i=0;i<3;i++)m.add(4);     // maxComputeWorkGroupSize
+        for(int i=0;i<5;i++)m.add(4);     // subPixelPrecisionBits, subTexel, mipmap, maxDrawIndexedIndexValue, maxDrawIndirectCount
+        m.add(4); m.add(4);               // maxSamplerLodBias, maxSamplerAnisotropy
+        for(int i=0;i<6;i++)m.add(4);     // maxViewports, maxViewportDimensions[2], viewportBoundsRange[2], viewportSubPixelBits
+        m.add(8); m.add(8); m.add(8);     // minMemoryMapAlignment, minTexelBufferOffsetAlignment, minUniformBufferOffsetAlignment
+        return walk(m.stream().mapToInt(Integer::intValue).toArray());
+    }
+
+    /** Null when every offset agrees with the C layout. */
+    public static String problem(){
+        List<String> bad=new ArrayList<>();
+        // apiVersion, driverVersion, vendorID, deviceID, deviceType, char[256], uint8[16]; the limits hold 64-bit members.
+        eq(bad,"limits",LIMITS,(5*4+256+16+7)/8*8);
+        int[] l=limits();
+        eq(bad,"limit image 2D",LIMIT_IMAGE_2D-LIMITS,l[1]);
+        eq(bad,"limit uniform range",LIMIT_UNIFORM_RANGE-LIMITS,l[6]);
+        eq(bad,"limit anisotropy",LIMIT_ANISOTROPY-LIMITS,l[11+2+39+3+1+3+5+1]);
+        eq(bad,"limit uniform alignment",LIMIT_UNIFORM_ALIGNMENT-LIMITS,l[l.length-2]);
+        int[] s=walk(4,8,4);
+        eq(bad,"image flags",IMCI_FLAGS,s[2]);
+        s=walk(4,8,4,4,4,4,4,4,4,4,4,4,4);
+        eq(bad,"raster bias",PRS_BIAS,s[8]); eq(bad,"raster bias constant",PRS_BIAS_CONSTANT,s[9]); eq(bad,"raster bias slope",PRS_BIAS_SLOPE,s[11]);
+        s=walk(4,8,4,4,4);
+        eq(bad,"blend logic enable",PCB_LOGIC_ENABLE,s[3]); eq(bad,"blend logic op",PCB_LOGIC_OP,s[4]);
+        s=walk(4,8,8,4,4,4,4,8,8,8);
+        eq(bad,"write buffer info",WDS_BUFFER,s[8]);
+        s=walk(4,8,4,4);
+        eq(bad,"memory barrier src",MB_SRC_ACCESS,s[2]); eq(bad,"memory barrier dst",MB_DST_ACCESS,s[3]); eq(bad,"memory barrier",MB_SIZE,s[4]);
+        s=walk(8,8,8);
+        eq(bad,"buffer copy dst",BC_DST,s[1]); eq(bad,"buffer copy bytes",BC_BYTES,s[2]); eq(bad,"buffer copy",BC_SIZE,s[3]);
+        eq(bad,"buffer info offset",DBI_OFFSET,s[1]); eq(bad,"buffer info range",DBI_RANGE,s[2]); eq(bad,"buffer info",DBI_SIZE,s[3]);
+        s=walk(4,4,4,4, 4,4,4, 4,4,4,4, 4,4,4, 4,4,4);
+        eq(bad,"image copy src mip",IC_SRC_MIP,s[1]); eq(bad,"image copy src layers",IC_SRC_LAYERS,s[3]);
+        eq(bad,"image copy src x",IC_SRC_X,s[4]); eq(bad,"image copy src y",IC_SRC_Y,s[5]);
+        eq(bad,"image copy dst aspect",IC_DST_ASPECT,s[7]); eq(bad,"image copy dst mip",IC_DST_MIP,s[8]); eq(bad,"image copy dst layers",IC_DST_LAYERS,s[10]);
+        eq(bad,"image copy dst x",IC_DST_X,s[11]); eq(bad,"image copy dst y",IC_DST_Y,s[12]);
+        eq(bad,"image copy w",IC_W,s[14]); eq(bad,"image copy h",IC_H,s[15]); eq(bad,"image copy d",IC_D,s[16]); eq(bad,"image copy",IC_SIZE,s[17]);
+        s=walk(4,4,4,4,4);
+        eq(bad,"range base mip",ISR_BASE_MIP,s[1]); eq(bad,"range levels",ISR_LEVELS,s[2]); eq(bad,"range base layer",ISR_BASE_LAYER,s[3]);
+        eq(bad,"range layers",ISR_LAYERS,s[4]); eq(bad,"range",ISR_SIZE,s[5]);
+        s=walk(4,4,4,4,4,4);
+        eq(bad,"clear attachment value",CA_VALUE,s[2]); eq(bad,"clear attachment",CA_SIZE,s[6]);
+        eq(bad,"clear rect layers",CR_LAYERS,s[5]); eq(bad,"clear rect",CR_SIZE,s[6]);
+        return bad.isEmpty()?null:String.join(", ",bad);
+    }
+    private static void eq(List<String> bad,String what,int actual,int derived){
+        if(actual!=derived)bad.add(what+"="+actual+" (C layout "+derived+")");
+    }
+}

@@ -92,6 +92,8 @@ public final class EngineReport implements ClientModInitializer{
             if(id.equals(VkTerrain.ID)&&state.on())state=VkTerrain.report(entry,state);
             // Engaged only when Sodium meshes were handed over and a frame listed sections that have one, with no failure.
             if(id.equals(vesper.engine.bridge.SodiumBridge.ID)&&state.on())state=vesper.engine.bridge.SodiumBridge.report(entry,state);
+            // Engaged only when the startup self-test ran and every result was as in OpenGL.
+            if(id.equals(VkGpu.ID)&&state.on())state=VkGpu.report(entry,state);
             // Engaged only when the startup record was built without a failure and with the overrides honoured.
             if(id.equals(Environment.ID)&&state.on())state=Modules.ENVIRONMENT.report(entry,state);
             // Engaged only when all four hooks fired, at least one entity pass used the section set, and no fallback tripped.
@@ -154,7 +156,7 @@ public final class EngineReport implements ClientModInitializer{
         // vkprobe runs at window creation, after this first write: the final report carries its result.
         counting|=states.get(VkProbe.ID).on();
         // vkdevice and vkterrain present frames after this first write: the final report carries their counters.
-        counting|=states.get(VkDevice.ID).on()||states.get(VkTerrain.ID).on();
+        counting|=states.get(VkDevice.ID).on()||states.get(VkTerrain.ID).on()||states.get(VkGpu.ID).on();
         counting|=states.get("videosettings").on()||states.get(ThreadPlan.ID).on();
         if(counting){
             TaskBudget counters=budget;

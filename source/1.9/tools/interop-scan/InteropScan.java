@@ -11,6 +11,8 @@ import org.objectweb.asm.tree.*;
  *                           (O = @Overwrite, R = @Redirect, I = other injector), with the O/O collisions first.
  *   members X.jar regex     fields and method descriptors of matching classes.
  *   calls X.jar class method   the invocations made by one method (names and descriptors only).
+ *   uses regex X.jar...     per jar, the classes whose code calls a method of, reads a field of, casts to or creates a class
+ *                           that matches, with how often and which. Jars inside a jar are not opened, only named.
  * Needs asm and asm-tree on the classpath. Metadata is printed as text.
  */
 public final class InteropScan{
@@ -20,7 +22,8 @@ public final class InteropScan{
             case "pair"->pair(a[1],a[2]);
             case "members"->members(a[1],a[2]);
             case "calls"->calls(a[1],a[2],a[3]);
-            default->throw new IllegalArgumentException("pair A B | members JAR REGEX | calls JAR CLASS METHOD");
+            case "uses"->uses(a[1],Arrays.asList(a).subList(2,a.length));
+            default->throw new IllegalArgumentException("pair A B | members JAR REGEX | calls JAR CLASS METHOD | uses REGEX JAR...");
         }
     }
 
@@ -113,6 +116,30 @@ public final class InteropScan{
             System.out.println("== "+c.name+" extends "+c.superName+" implements "+c.interfaces);
             for(FieldNode f:c.fields)System.out.println("  F "+Integer.toHexString(f.access)+" "+f.name+" "+f.desc+(f.value!=null?" = "+f.value:""));
             for(MethodNode m:c.methods)System.out.println("  M "+Integer.toHexString(m.access)+" "+m.name+m.desc);
+        }
+    }
+
+    static void uses(String regex,List<String> jars) throws Exception{
+        var wanted=java.util.regex.Pattern.compile(regex);
+        for(String jar:jars){
+            TreeMap<String,TreeMap<String,Integer>> found=new TreeMap<>();
+            for(ClassNode c:classes(jar,ClassReader.SKIP_DEBUG,null))for(MethodNode m:c.methods)for(AbstractInsnNode i:m.instructions){
+                String owner=null, what=null;
+                if(i instanceof MethodInsnNode n){owner=n.owner;what=n.name;}
+                else if(i instanceof FieldInsnNode n){owner=n.owner;what=n.name;}
+                else if(i instanceof TypeInsnNode n){owner=n.desc;what="type";}
+                if(owner==null||owner.equals(c.name)||!wanted.matcher(owner).matches())continue;
+                found.computeIfAbsent(c.name,k->new TreeMap<>()).merge(owner.substring(owner.lastIndexOf('/')+1)+"."+what,1,Integer::sum);
+            }
+            List<String> inner=new ArrayList<>();
+            try(JarFile f=new JarFile(jar)){f.stream().map(JarEntry::getName).filter(n->n.endsWith(".jar")).forEach(inner::add);}
+            int total=found.values().stream().mapToInt(t->t.values().stream().mapToInt(Integer::intValue).sum()).sum();
+            System.out.println("== "+jar.substring(jar.replace('\\','/').lastIndexOf('/')+1)+": "+found.size()+" classes, "+total+" uses"
+                    +(inner.isEmpty()?"":", not opened: "+inner.size()+" jars inside"));
+            found.forEach((k,v)->{
+                String all=v.toString();
+                System.out.println("  "+k+" "+(all.length()>160?all.substring(0,160)+"...":all));
+            });
         }
     }
 

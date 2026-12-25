@@ -24,7 +24,7 @@ final class BackendPlan{
     static final Set<String> VALUES=Collections.unmodifiableSet(new LinkedHashSet<>(List.of(AUTO,OPENGL,VULKAN)));
     static final String BRIDGE=vesper.engine.bridge.SodiumBridge.ID, CONTRACT=vesper.engine.bridge.TerrainBridge.ID;
     /** Modules that create Vulkan objects or feed them. terraincontract is neutral (it also runs without Vulkan). */
-    static final Set<String> VULKAN_MODULES=Set.of(VkDevice.ID,VkTerrain.ID,BRIDGE);
+    static final Set<String> VULKAN_MODULES=Set.of(VkDevice.ID,VkTerrain.ID,BRIDGE,VkGpu.ID);
 
     enum Provider{
         STANDALONE_GL("standalone-gl"), STANDALONE_VULKAN("standalone-vulkan"), SODIUM("sodium"), SODIUM_VULKAN("sodium-vulkan"),
@@ -45,8 +45,8 @@ final class BackendPlan{
 
     /** What Vesper's Vulkan path still lacks before it could present the game's own frames. */
     static final List<String> MISSING=List.of(
-        "a Vulkan implementation of Minecraft's GpuDevice/CommandEncoder: every game texture, buffer and render pass is OpenGL",
-        "Vulkan versions of the game's shader pipelines (GLSL to SPIR-V, uniforms, samplers)",
+        "Minecraft's GpuDevice on Vulkan in the game: it exists (vkgpu) but only runs a self-test, every game texture, buffer and render pass is OpenGL",
+        "Vulkan versions of the game's shaders (GLSL to SPIR-V); three exist",
         "everything that is not terrain: entities, block entities, particles, sky, clouds, weather, hand, GUI, text",
         "lightmap, fog, the texture filtering setting and (without Sodium) chunk fade outside vkterrain's output=frame",
         "the main window without an OpenGL context, and a swapchain on it",
