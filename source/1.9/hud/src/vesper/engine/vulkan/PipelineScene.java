@@ -3,6 +3,7 @@ package vesper.engine.vulkan;
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.platform.DepthTestFunction;
+import com.mojang.blaze3d.platform.PolygonMode;
 import com.mojang.blaze3d.systems.GpuDevice;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.textures.AddressMode;
@@ -56,27 +57,19 @@ final class PipelineScene{
         return shots.entrySet().stream().filter(e->e.getKey().endsWith(kind)).map(Map.Entry::getValue).toList();
     }
     /** How many pixels the pipeline changed in one of them. */
-    static int drawn(RenderPipeline p,Shot s){
-        ByteBuffer before=background();
-        if(!p.isWriteColor()&&!p.isWriteAlpha())for(int i=0;i<before.limit();i++)before.put(i,(byte)255);   // depth 1, drawn white
-        int n=0;
-        for(int i=0;i<s.bytes().length/4;i++){
-            boolean same=true;
-            for(int c=0;c<4;c++)same&=s.bytes()[4*i+c]==before.get(4*i+c);
-            if(!same)n++;
-        }
-        return n;
+    static int drawn(RenderPipeline p,Shot s){return GpuScene.pixels(s.bytes(),before(p.isWriteColor()||p.isWriteAlpha()),0);}
+    /** The colours or the depth (1, shown as white) before anything is drawn. */
+    private static byte[] before(boolean colour){
+        byte[] b=new byte[W*H*4];
+        if(colour)background().get(b);else java.util.Arrays.fill(b,(byte)255);
+        return b;
     }
 
     /** Pixels in which two pictures differ by more than the tolerance. */
-    static int pixels(Shot a,Shot b){
-        int n=0;
-        for(int i=0;i<a.bytes().length/4;i++){
-            boolean far=false;
-            for(int c=0;c<4;c++)far|=Math.abs((a.bytes()[4*i+c]&255)-(b.bytes()[4*i+c]&255))>GpuScene.TOLERANCE;
-            if(far)n++;
-        }
-        return n;
+    static int pixels(Shot a,Shot b){return GpuScene.pixels(a.bytes(),b.bytes(),GpuScene.TOLERANCE);}
+    /** Draws thin lines, whose pixels Vulkan leaves to the driver (GpuScene.Rule.LINES). The game's `lines` are not: those are triangles. */
+    static boolean thinLines(RenderPipeline p){
+        return p.getPolygonMode()!=PolygonMode.FILL||p.getVertexFormatMode()==VertexFormat.class_5596.field_29344||p.getVertexFormatMode()==VertexFormat.class_5596.field_29345;
     }
     /** So many pixels of a picture may differ: where alpha is at the very limit of a cut, or a position between two texels. */
     static final int SINGLE=4;
@@ -105,8 +98,12 @@ final class PipelineScene{
                 shape(k,r,q,variant);
             }
         });
+        boolean lines=thinLines(p);
+        if(lines){k.rule=GpuScene.Rule.LINES;k.before=before(true);}
         k.shot("colour",target,0);
-        if(p.isWriteDepth()&&p.getDepthTestFunction()!=DepthTestFunction.NO_DEPTH_TEST)k.depth("depth",depth,false);
+        if(!p.isWriteDepth()||p.getDepthTestFunction()==DepthTestFunction.NO_DEPTH_TEST)return;
+        if(lines){k.rule=GpuScene.Rule.LINES;k.before=before(false);}
+        k.depth("depth",depth,false);
     }
 
     // ---------------------------------------------------------------- uniforms and textures

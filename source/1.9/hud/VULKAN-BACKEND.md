@@ -86,6 +86,10 @@ All three need Windows and those extensions. If they are missing, the GPU does n
 is copied or drawn and the game's own frame stays on screen. The `vkterrain` entry of `vesper-engine.json` gives the reason.
 No test window opens instead.
 
+**Refused with Intel's OpenGL driver**, `replace` included (`SharedImages.driverProblem`, asked by `GlShare.problem`): an outside test on an Arc GPU
+found that OpenGL reads wrong depth and wrong pixels from the shared images there, although the driver has the extensions. This is not repaired:
+sharing is the old way, and `vkgame` shares nothing. The refusal goes by the driver's name; it has not been run on an Intel GPU.
+
 ### Replacing the game's terrain draw
 
 `-Dvesper.vkterrain.replace=true`, default off, only with `output=frame`. Never run in a real game yet. The game's own solid
@@ -314,6 +318,14 @@ How choice 2 is built: `ShaderCode` writes a shader stage from typed Java calls 
 describes each shader pair with it, and `Spirv` assembles the words. No GLSL of the game is in the repository; the probe
 reads it from the installed game's jar when it runs. A shader pair or a define that is not known is refused with its name.
 
+The numbers that make the game's look are not in the repository either: the end portal's colours, turning, size and movement, the tints and the
+curve of the light texture, the strength of the two lamps, the shades of the clouds' sides, how far lines are drawn in front, and the limits for
+alpha that stand in a shader. `GameNumbers` reads them by name from the installed game's shader files when a shader is made, and expects an exact count.
+If a file, a name or the count is not as expected, that pipeline is refused with the reason, and `vkgame` then uses OpenGL. What is done
+with the numbers is written for 1.21.11: a version that calculates differently with the same names would not be noticed here, only by the probe.
+Still in the source, because they describe a format or a common method and not a look: 16 light levels in 256 steps, sprite progress in
+thousandths, the bits of a cloud face, and the four places of rotated grid supersampling.
+
 **Still open for the owner:** whether shaders from resource packs and mods justify choice 1 in addition. Without it, a pack or
 mod with such shaders means OpenGL. Nothing may be taken out of VulkanMod's jar.
 
@@ -413,7 +425,7 @@ before the window, after it, at the first frame, after a crash and at the end.
 | | State |
 | --- | --- |
 | Windows, NVIDIA | The device and the window were run on an RTX 5060 (driver 621.47). |
-| Windows, AMD and Intel | Not run. The device needs only Vulkan 1.0 and checks what is optional: logic operations, wireframe, anisotropy, large points, texel buffers, and two extensions (`VK_EXT_provoking_vertex`, `VK_EXT_line_rasterization`). Without the first, `leash` is refused. Integrated GPUs share memory with the CPU, for which the present memory choice is not made. |
+| Windows, AMD and Intel | AMD: not run. Intel: an outside test of an earlier state on an Arc GPU led to several of the fixes here; the present state was not run on one. The device needs only Vulkan 1.0 and checks what is optional: logic operations, wireframe, anisotropy, large points, texel buffers, blending of depth values, and two extensions (`VK_EXT_provoking_vertex`, `VK_EXT_line_rasterization`). Without the first, `leash` is refused. GPUs that share memory with the CPU are covered by the memory choice (see "Memory and waiting"), checked with made-up layouts only. |
 | Linux | Not run. The loader is found by name. X11 and Wayland surfaces come from GLFW. |
 | macOS | Not planned. It would need MoltenVK, which was not looked at. |
 
@@ -431,6 +443,24 @@ effects. `presentTexture` works on a device opened with a window (see "The windo
 that device and on Vulkan, and the results are compared. The Vulkan device is then closed. **The game keeps OpenGL whatever
 comes out.** The `vkgpu` entry of `vesper-engine.json` is `on` only if every result agreed; otherwise it gives the reason.
 It is refused next to VulkanMod. It has never run in a real game.
+
+**Memory and waiting.** Both rules make no Vulkan call, so `GpuCheck` tries them with layouts and delays this machine does not have.
+
+- `GpuMemory`: every memory type an object allows is tried once, the best first; types that need a feature of their own (lazily allocated, protected,
+  AMD's uncached) are never taken. Buffers in memory the CPU can see are mapped, whoever asked for the block first: on GPUs that share memory, one block holds
+  buffers of both kinds. What the CPU writes or reads never comes from memory without an address.
+- `GpuWait`: a batch that is not done after 10 seconds means the GPU hangs, and that is an error (`VkLost`) wherever the result is needed. The time
+  is counted for each batch, so several slow ones are not a hang. Shorter waits (the game's fences) just say "not yet". After a hang nothing
+  is destroyed: that could wait forever.
+- A readback's callback may record new work, also while the next batch is waited for.
+
+**Vertices of lines.** The game packs them into 23 bytes: position at 0, colour at 12, normal at 16, line width at 19. Vulkan allows real numbers only at
+multiples of 4, so the line shader reads position and width as single bytes and puts them together (`ShaderCode.inBytes`). All other formats of the
+game fit. A pipeline whose format does not is refused with the attribute and its place.
+
+**Left as they are:** the position is not marked as invariant, so two different shaders could place the same corner a last digit apart (the pipelines that
+need equal depth agree on the tested GPU); and an old swapchain and its semaphores are destroyed after `vkDeviceWaitIdle`, which strictly does not
+cover showing. Only an extension has an exact answer for that.
 
 Known differences to the game's OpenGL backend:
 
@@ -575,8 +605,9 @@ acceptable has not been reviewed, and it should be before this is ever more than
   `light`, `filter`. Passed on 2026-12-25 on an RTX 5060 (driver 621.47, Windows 11). Run it on AMD and Intel before relying on `inset`, `full` or
   `frame` there. The validation layer was not installed, so API misuse that this driver tolerates would not have been
   noticed.
-- `VkGpuCheck` (part of `EngineCheck`) covers `vkgpu` without a driver: switches, report, struct layouts, native call names, shaders
-  and the memory allocator. With the mapped game jar on the classpath also the hooked method and the comparison rules.
+- `VkGpuCheck` (part of `EngineCheck`) covers `vkgpu` without a driver: switches, report, struct layouts, native call names, shaders,
+  reading the game's numbers (from made-up files), the memory allocator and which type it takes, waiting and hanging, and the refusal of Intel's
+  driver. With the mapped game jar on the classpath also the hooked method, the comparison rules and the vertices of lines.
 - `vesper.engine.vulkan.GpuDeviceProbe` runs the self-test's 94 jobs without the game, on its own OpenGL backend in a hidden
   window and on `VulkanGpu`, and compares every byte. It also checks refusals, a readback through `RenderSystem`, a missing Vulkan
   loader and that nothing is left open. Then it draws with each of the game's 87 pipelines on both (`PipelineScene`, see "The
@@ -585,8 +616,9 @@ acceptable has not been reviewed, and it should be before this is ever more than
   (api, core, slf4j2-impl), fastutil, guava, netty (common, buffer, codec-base). The game's log settings make it leave a `logs` folder where it is
   started. Passed on 2026-12-25 on the RTX 5060: of the 94 results 92 are the same bytes, one differs by 1 of 255, and
   anisotropic filtering is compared by a looser rule (nearer to OpenGL's than half of what leaving it out would cost). The three
-  line pictures may differ by a pixel beside, for drivers without `VK_EXT_line_rasterization`; here they are the same bytes.
-  The validation layer was not installed.
+  line pictures and the `wireframe` pipeline may differ by a pixel beside, for drivers without `VK_EXT_line_rasterization`; here they are the same bytes.
+  To try that rule, the wireframe is drawn once more with this driver's own lines: 6 pictures, none like OpenGL's, all accepted. In the picture of 600 small
+  shapes at most 8 pixels may differ, for drivers that round an edge differently; here none does. The validation layer was not installed.
 - `WindowCheck` (part of `EngineCheck`, through `GpuCheck`) covers the window's decisions without a driver: every reason for OpenGL, the way
   back after each kind of failure, the marker, the search for shaders in folders and zip files, present modes and formats.
 - `vesper.engine.vulkan.GpuWindowProbe` opens small windows for a few seconds, one of them fullscreen for a moment. Class path as for

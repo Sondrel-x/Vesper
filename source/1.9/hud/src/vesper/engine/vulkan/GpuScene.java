@@ -30,6 +30,7 @@ import net.minecraft.class_1011;
 import net.minecraft.class_10789;
 import net.minecraft.class_12137;
 import net.minecraft.class_290;
+import org.lwjgl.opengl.GL11C;
 import org.lwjgl.system.MemoryUtil;
 
 /**
@@ -47,12 +48,22 @@ public final class GpuScene{
     /**
      * How two results are compared. EQUAL: every byte, up to TOLERANCE. The other two are for what neither API defines to the pixel:
      * LINES (OpenGL draws them by the Bresenham rule, Vulkan 1.0 lets the driver choose): each covered pixel has one next to it
-     * in the other picture, at most a fifth more or fewer. ANISOTROPIC (which samples are taken is the driver's choice):
-     * nearer to the expected picture than half of what the same filter without anisotropy is.
+     * in the other picture, at most a fifth more or fewer, and of those covered in both at most a fifth in clearly another colour.
+     * ANISOTROPIC (which samples are taken is the driver's choice): nearer to the expected picture than half of what the same filter
+     * without anisotropy is. FEW: every byte, but for the pixels at the edges of many small shapes: where an edge lies almost on the
+     * middle of a pixel, the last digit of a position decides, and neither API prescribes that one. At most FEW_PIXELS.
      */
-    enum Rule{EQUAL,LINES,ANISOTROPIC}
-    /** Bytes read back. width in pixels, for LINES. picture = more than one value must be in it, or nothing was tested. */
-    public record Shot(byte[] bytes,int width,Rule rule,boolean picture){}
+    enum Rule{EQUAL,LINES,ANISOTROPIC,FEW}
+    /**
+     * Bytes read back. width in pixels, for LINES. picture = more than one value must be in it, or nothing was tested. before = what was
+     * there before the lines, null = one colour, that of the first pixel, which no line reaches.
+     */
+    public record Shot(byte[] bytes,int width,Rule rule,boolean picture,byte[] before){
+        Shot(byte[] bytes,int width,Rule rule,boolean picture){this(bytes,width,rule,picture,null);}
+    }
+    static final int FEW_PIXELS=8;
+    /** Two lines' colours at one pixel may be this far apart: a line half a pixel beside has other places between its ends. */
+    private static final int LINE_COLOR=16;
     /** differs = bytes beyond the tolerance; largest = the largest difference of all; same = good enough by the shot's rule. */
     public record Difference(String name,boolean same,int differs,int of,int largest,Rule rule){
         @Override public String toString(){
@@ -101,7 +112,8 @@ public final class GpuScene{
         }
         boolean same=differs==0||switch(e.rule()){
             case EQUAL->false;
-            case LINES->near(e,a)&&near(a,e)&&Math.abs(covered(e)-covered(a))*5<=covered(e);
+            case LINES->near(e,a)&&near(a,e)&&Math.abs(covered(e)-covered(a))*5<=covered(e)&&recolored(e,a)*5<=covered(e);
+            case FEW->pixels(e.bytes(),a.bytes(),TOLERANCE)<=FEW_PIXELS;
             case ANISOTROPIC->2*sum(e.bytes(),a.bytes())<sum(e.bytes(),plain.bytes());
         };
         return new Difference(name,same,differs,n,largest,e.rule());
@@ -111,10 +123,26 @@ public final class GpuScene{
         for(int i=0;i<a.length;i++)s+=Math.abs((a[i]&255)-(b[i]&255));
         return s;
     }
-    /** True where a line was drawn: not the colour of the picture's first pixel, which no line reaches. */
+    private static boolean far(byte[] a,byte[] b,int pixel,int tolerance){
+        for(int k=4*pixel;k<4*pixel+4;k++)if(Math.abs((a[k]&255)-(b[k]&255))>tolerance)return true;
+        return false;
+    }
+    /** Pixels in which two pictures differ by more than that. */
+    static int pixels(byte[] a,byte[] b,int tolerance){
+        int n=0;
+        for(int i=0;i<a.length/4;i++)if(far(a,b,i,tolerance))n++;
+        return n;
+    }
+    /** Pixels with a line in both pictures, but in another colour. */
+    private static int recolored(Shot a,Shot b){
+        int n=0, w=a.width();
+        for(int i=0;i<a.bytes().length/4;i++)if(covered(a,i%w,i/w)&&covered(b,i%w,i/w)&&far(a.bytes(),b.bytes(),i,LINE_COLOR))n++;
+        return n;
+    }
+    /** True where a line was drawn. */
     private static boolean covered(Shot s,int x,int y){
         int at=4*(y*s.width()+x);
-        for(int k=0;k<4;k++)if(s.bytes()[at+k]!=s.bytes()[k])return true;
+        for(int k=0;k<4;k++)if(s.bytes()[at+k]!=(s.before()==null?s.bytes()[k]:s.before()[at+k]))return true;
         return false;
     }
     private static int covered(Shot s){
@@ -184,6 +212,7 @@ public final class GpuScene{
                 r.drawIndexed(0,0,6,1);
             }
         });
+        k.rule=Rule.FEW;
         k.shot("600 draws",target,0);
         k.part("the last upload",source,0,0,size-64,size,64);
     }
@@ -201,7 +230,7 @@ public final class GpuScene{
         GpuBuffer mapped=k.keep(k.device.createBuffer(()->"mapped",GpuBuffer.USAGE_MAP_WRITE|from,256));
         try(GpuBuffer.MappedView v=k.encoder.mapBuffer(mapped,false,true)){v.data().put(noise(256,4));}
         k.shot("mapped",mapped,0,256);
-        k.encoder.createFence().awaitCompletion(Long.MAX_VALUE);
+        await(k.device,k.encoder,Long.MAX_VALUE);
         try(GpuBuffer.MappedView v=k.encoder.mapBuffer(mapped.slice(64,32),false,true)){v.data().put(noise(32,5));}
         k.shot("part mapped",mapped,0,256);
     }
@@ -441,6 +470,14 @@ public final class GpuScene{
         return o.flip();
     }
 
+    /** Waits for everything asked for so far. OpenGL may keep its commands to itself until it is told to send them, the fence included. */
+    static boolean await(GpuDevice device,CommandEncoder encoder,long ns){
+        try(GpuFence f=encoder.createFence()){
+            if(!(device instanceof VulkanGpu))GL11C.glFlush();
+            return f.awaitCompletion(ns);
+        }
+    }
+
     interface Draw{void on(RenderPass pass,int vertices);}
 
     /** One job's device, objects and results. */
@@ -453,6 +490,7 @@ public final class GpuScene{
         private final List<AutoCloseable> objects=new ArrayList<>();
         /** For the next result only. */
         Rule rule=Rule.EQUAL;
+        byte[] before;
 
         Kit(GpuDevice device,String job,Map<String,Shot> out){
             this.device=device;
@@ -602,13 +640,12 @@ public final class GpuScene{
             }
         }
         private void put(String name,GpuBuffer b,int at,int bytes,int width,boolean picture){
-            try(GpuFence f=encoder.createFence()){
-                if(!f.awaitCompletion(10_000_000_000L))throw new IllegalStateException("no result within 10 s");
-            }
+            if(!await(device,encoder,10_000_000_000L))throw new IllegalStateException("no result within 10 s");
             byte[] data=new byte[bytes];
             try(GpuBuffer.MappedView v=encoder.mapBuffer(b.slice(at,bytes),true,false)){v.data().get(data);}
-            if(out.put(job+": "+name,new Shot(data,width,rule,picture))!=null)throw new IllegalStateException("two shots called "+name);
+            if(out.put(job+": "+name,new Shot(data,width,rule,picture,before))!=null)throw new IllegalStateException("two shots called "+name);
             rule=Rule.EQUAL;
+            before=null;
         }
 
         @Override public void close(){

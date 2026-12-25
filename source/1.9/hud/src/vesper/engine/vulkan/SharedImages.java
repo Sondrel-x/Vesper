@@ -23,6 +23,15 @@ public final class SharedImages{
 
     public SharedImages(int width,int height,boolean depth){this.width=width;this.height=height;this.depth=depth;}
 
+    /**
+     * Why images are not shared with this OpenGL driver although it has the extensions; null = nothing is known against it. Intel's
+     * reads other depths and pixels from them than Vulkan wrote (seen on an Arc GPU, Windows).
+     */
+    static String driverProblem(String vendor,String renderer){
+        boolean intel=(vendor+" "+renderer).toLowerCase(java.util.Locale.ROOT).contains("intel");
+        return intel?"Intel's OpenGL driver reads wrong depth and pixels from images shared with Vulkan ("+renderer+")":null;
+    }
+
     /** True for exactly one caller, which must then closeHandles(). */
     public boolean claim(){return claimed.compareAndSet(false,true);}
 

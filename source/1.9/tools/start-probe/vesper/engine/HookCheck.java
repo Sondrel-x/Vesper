@@ -43,6 +43,7 @@ public final class HookCheck{
         Map.entry("VesperTerrain",VesperTerrainPlan.ID),Map.entry("VesperTerrainMdiGl",VesperTerrainPlan.ID),Map.entry("VesperHiz",VesperHizCull.ID),
         Map.entry("VkTerrainGame",VkTerrain.ID),Map.entry("vulkan/GlCompose",VkTerrain.ID),Map.entry("vulkan/GlRead",VkTerrain.ID),
         Map.entry("vulkan/GlShare",VkTerrain.ID),Map.entry("vulkan/GlViewport",VkTerrain.ID),
+        Map.entry("vulkan/GpuScene",VkGpu.ID),
         Map.entry("VkGameHost","asks for the device first"),Map.entry("mixin/vkgame/WindowMixin","names the call it replaces"),Map.entry("mixin/vkgame/DeviceMixin","names the call it replaces"),
         Map.entry("vulkan/GlScan","names only"),Map.entry("vulkan/WindowCheck","names only"));
 

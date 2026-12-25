@@ -26,7 +26,7 @@ import org.lwjgl.system.SharedLibrary;
 public final class VkPresenter implements Runnable{
     static final long WAIT_NS=1_000_000_000L;
     static final int FRAMES=SwapchainPlan.FRAMES_IN_FLIGHT;
-    static final int MAX_DEVICES=16, MAX_FAMILIES=64, MAX_FORMATS=256, MAX_MODES=16, MAX_IMAGES=16, MAX_EXTENSIONS=1024,
+    static final int MAX_DEVICES=16, MAX_FAMILIES=64, MAX_FORMATS=256, MAX_MODES=16, MAX_IMAGES=256, MAX_EXTENSIONS=1024,
             MAX_LAYERS=256;
     static final long IDLE_NS=50_000_000L;
 

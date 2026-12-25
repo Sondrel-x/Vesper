@@ -68,6 +68,13 @@ final class ShaderCode{
         private final Map<String,Varying> varyings=new HashMap<>();
         private int bindings;
         boolean flat, points;
+        final GameNumbers game;
+        /** The game's fragment shader that is written here, as a file. */
+        final String fragment;
+        Link(GameNumbers game,String fragment){
+            this.game=game;
+            this.fragment=fragment;
+        }
 
         int block(Uniforms u,int stage){
             GpuShaders.Block b=blocks.get(u.name());
@@ -212,16 +219,36 @@ final class ShaderCode{
     V fragCoord(){require(fragment,"fragment only");return builtin("fragCoord",BUILTIN_FRAG_COORD,T.VEC4);}
 
     /** A vertex attribute. */
-    V in(String name,GpuShaders.Kind kind){
+    V in(String name,GpuShaders.Kind kind){return in(name,kind,0);}
+    private V in(String name,GpuShaders.Kind kind,int from){
         require(!fragment,"attributes are for the vertex shader");
-        boolean first=!known.containsKey("in "+name);
-        int v=variable("in "+name,SC_INPUT,kind.type);
+        String key=from==0?name:name+"+"+from;
+        boolean first=!known.containsKey("in "+key);
+        int v=variable("in "+key,SC_INPUT,kind.type);
         if(first){
-            var a=new GpuShaders.Attribute(name,link.attributes.size(),kind);
-            require(link.attributes.put(name,a)==null,"two "+name);
+            var a=new GpuShaders.Attribute(name,link.attributes.size(),kind,from);
+            require(link.attributes.put(key,a)==null,"two "+key);
             Builder.op(b.decorations,OP_DECORATE,v,DEC_LOCATION,a.location());
         }
         return new V(b.val(OP_LOAD,type(kind.type),v),kind.type);
+    }
+    /**
+     * An attribute of real numbers that may lie anywhere: Vulkan reads a real number only from a multiple of 4 bytes, but
+     * single bytes from everywhere. Put together again they are the same number to the last bit.
+     */
+    V inBytes(String name,GpuShaders.Kind kind){
+        int n=switch(kind){
+            case BYTES_OF_1->1;
+            case BYTES_OF_3->3;
+            default->throw new IllegalArgumentException("shader: "+kind+" is not read as bytes");
+        };
+        V[] parts=new V[n];
+        for(int k=0;k<n;k++){
+            V four=in(name,kind,4*k), bits=left(get(four,3),i(24));
+            for(int j=0;j<3;j++)bits=or(bits,left(and(get(four,j),i(255)),i(8*j)));
+            parts[k]=new V(b.val(OP_BITCAST,type(T.FLOAT),bits.id()),T.FLOAT);
+        }
+        return n==1?parts[0]:join(parts);
     }
     /** Hands a value to the fragment shader. flat: that of the triangle's last vertex, as in OpenGL. */
     void out(String name,V value,boolean flat){

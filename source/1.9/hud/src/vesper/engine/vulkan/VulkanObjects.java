@@ -36,7 +36,7 @@ final class VulkanObjects{
             if((usage&USAGE_INDEX)!=0)flags|=BUFFER_USAGE_INDEX;
             if((usage&USAGE_UNIFORM)!=0)flags|=BUFFER_USAGE_UNIFORM;
             if((usage&USAGE_UNIFORM_TEXEL_BUFFER)!=0)flags|=BUFFER_USAGE_UNIFORM_TEXEL;
-            vk=gpu.buffer(size,flags,(usage&USAGE_MAP_READ)!=0?2:(usage&(USAGE_MAP_WRITE|USAGE_HINT_CLIENT_STORAGE))!=0?1:0);
+            vk=gpu.buffer(size,flags,(usage&USAGE_MAP_READ)!=0?GpuMemory.Use.READ:(usage&(USAGE_MAP_WRITE|USAGE_HINT_CLIENT_STORAGE))!=0?GpuMemory.Use.WRITE:GpuMemory.Use.GPU);
             gpu.live.add(this);
         }
         @Override public boolean isClosed(){return closed;}
@@ -120,7 +120,9 @@ final class VulkanObjects{
     }
 
     static final class Sampler extends class_12137{
-        final long handle;
+        private final long handle;
+        /** Made when first needed. */
+        private long oneLevel;
         private final GpuContext gpu;
         private final AddressMode u, v;
         private final FilterMode min, mag;
@@ -137,12 +139,16 @@ final class VulkanObjects{
             this.anisotropy=anisotropy;
             this.maxLod=maxLod;
             fnDestroy=gpu.fn("vkDestroySampler");
+            // The game's OpenGL samplers always blend between two mip levels, also with the NEAREST filter.
+            handle=make(MIPMAP_LINEAR);
+            gpu.live.add(this);
+        }
+        private long make(int betweenLevels){
             long info=gpu.struct(SCI2_SIZE,ST_SAMPLER_CREATE_INFO);
             try{
                 MemoryUtil.memPutInt(info+SCI2_MAG,filter(mag));
                 MemoryUtil.memPutInt(info+SCI2_MIN,filter(min));
-                // The game's OpenGL samplers always blend between two mip levels, also with the NEAREST filter.
-                MemoryUtil.memPutInt(info+SCI2_MIPMAP,MIPMAP_LINEAR);
+                MemoryUtil.memPutInt(info+SCI2_MIPMAP,betweenLevels);
                 MemoryUtil.memPutInt(info+SCI2_U,address(u));
                 MemoryUtil.memPutInt(info+SCI2_V,address(v));
                 MemoryUtil.memPutInt(info+SCI2_W,ADDRESS_CLAMP_TO_EDGE);
@@ -152,11 +158,21 @@ final class VulkanObjects{
                     MemoryUtil.memPutFloat(info+SCI2_MAX_ANISOTROPY,used);
                 }
                 MemoryUtil.memPutFloat(info+SCI2_MAX_LOD,(float)maxLod.orElse(TerrainScene.LOD_CLAMP_NONE));
-                handle=gpu.create(info,gpu.fn("vkCreateSampler"),"vkCreateSampler");
+                return gpu.create(info,gpu.fn("vkCreateSampler"),"vkCreateSampler");
             }finally{
                 gpu.c.release(info);
             }
-            gpu.live.add(this);
+        }
+        /**
+         * The Vulkan sampler for this view. Not every GPU can blend depth values, and Vulkan counts a sampler that blends mip levels as
+         * one that does, also where there is only one level: such a view gets a sampler without it, which reads the same.
+         */
+        long of(View v){
+            if(v.texture.aspect!=ASPECT_DEPTH)return handle;
+            if(!gpu.linearDepth&&(min==FilterMode.LINEAR||mag==FilterMode.LINEAR||v.mipLevels()>1))throw new GpuContext.Refused("this GPU cannot blend the values of a depth texture");
+            if(v.mipLevels()>1)return handle;
+            if(oneLevel==0)oneLevel=make(MIPMAP_NEAREST);
+            return oneLevel;
         }
         private static int filter(FilterMode f){return f==FilterMode.LINEAR?FILTER_LINEAR:FILTER_NEAREST;}
         private static int address(AddressMode a){return a==AddressMode.REPEAT?ADDRESS_REPEAT:ADDRESS_CLAMP_TO_EDGE;}
@@ -171,7 +187,10 @@ final class VulkanObjects{
             if(closed)return;
             closed=true;
             gpu.live.remove(this);
-            gpu.later(()->gpu.c.pjpv(gpu.device,handle,0,fnDestroy));
+            gpu.later(()->{
+                gpu.c.pjpv(gpu.device,handle,0,fnDestroy);
+                if(oneLevel!=0)gpu.c.pjpv(gpu.device,oneLevel,0,fnDestroy);
+            });
         }
     }
 

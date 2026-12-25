@@ -2,6 +2,7 @@ package vesper.engine.vulkan;
 
 import static vesper.engine.vulkan.ShaderCode.T.*;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,8 +15,9 @@ import vesper.engine.vulkan.ShaderCode.V;
 
 /**
  * Vesper's own versions of the game's shaders, as SPIR-V, found by the names and defines a RenderPipeline gives them. What is
- * not here is refused by GpuPipelines. The game's shader files are neither contained in nor read by this: these are
- * written to give the same picture from the same uniform blocks, textures and attributes, and GpuDeviceProbe compares them.
+ * not here is refused by GpuPipelines. The game's shader files are not contained in this: these are written to give the same
+ * picture from the same uniform blocks, textures and attributes, and GpuDeviceProbe compares them. The numbers that make the
+ * game's look come from the installed game's files (GameNumbers); a shader whose numbers cannot be read is refused.
  *
  * Most of the game's shaders are one shader with parts left out: Surface. The others follow it.
  *
@@ -31,16 +33,23 @@ final class GpuShaders{
     /** FLAT = an ordinary texture, CUBE = a cube map, LIST = a texel buffer of bytes. */
     enum Shape{FLAT,CUBE,LIST}
     record Texture(String name,int binding,Shape shape,int stages){}
-    /** The place of a vertex attribute and what it must be in the vertex format. */
-    record Attribute(String name,int location,Kind kind){}
+    /** The place of a vertex attribute and what it must be in the vertex format. from = bytes into it, for one read in parts. */
+    record Attribute(String name,int location,Kind kind,int from){}
     enum Kind{
-        FLOAT3(VEC3),FLOAT2(VEC2),FLOAT1(FLOAT),COLOR(VEC4),
+        FLOAT3(VEC3,4),FLOAT2(VEC2,4),FLOAT1(FLOAT,4),COLOR(VEC4,1),
         /** Two whole numbers of 16 bits. */
-        SHORT2(INT2),
+        SHORT2(INT2,2),
         /** Three signed bytes for -1 to 1. */
-        NORMAL(VEC3);
+        NORMAL(VEC3,1),
+        /** FLOAT1 and FLOAT3 where they may not be a multiple of 4 bytes into the buffer (ShaderCode.inBytes): four bytes of it. */
+        BYTES_OF_1(INT4,1),BYTES_OF_3(INT4,1);
         final ShaderCode.T type;
-        Kind(ShaderCode.T type){this.type=type;}
+        /** Its address has to be a multiple of this many bytes: the size of one component. */
+        final int align;
+        Kind(ShaderCode.T type,int align){
+            this.type=type;
+            this.align=align;
+        }
     }
     /** flat = a value handed on is that of a triangle's last vertex, which Vulkan has to be told. points = it sets the size of points. */
     record Program(String name,int[] vertex,int[] fragment,List<Block> blocks,List<Texture> textures,List<Attribute> attributes,boolean flat,boolean points){}
@@ -77,8 +86,10 @@ final class GpuShaders{
     private record Recipe(Set<String> defines,Stage vertex,Stage fragment){}
 
     private static final Map<String,Recipe> RECIPES=new HashMap<>();
-    private static final Map<String,Program> PROGRAMS=new HashMap<>();
-    private static final String CUTOFF="ALPHA_CUTOUT";
+    private static final String CUTOFF="ALPHA_CUTOUT", LIGHT="include/light.glsl", LINES="core/rendertype_lines.vsh", CLOUD="core/rendertype_clouds.vsh",
+            PORTAL="core/rendertype_end_portal.fsh", LIGHTS="core/lightmap.fsh";
+    /** A limit for alpha that stands in the game's shader. */
+    private static final float GAMES=Float.NEGATIVE_INFINITY;
 
     private static void add(String vertex,String fragment,Set<String> defines,Stage v,Stage f){
         RECIPES.put("minecraft:core/"+vertex+" minecraft:core/"+fragment,new Recipe(defines,v,f));
@@ -92,23 +103,23 @@ final class GpuShaders{
         add("terrain","terrain",Set.of(CUTOFF),(c,d)->terrain(c),(c,d)->terrain(c,d.number(CUTOFF)));
         add("block",Set.of(CUTOFF),d->new Surface().color().light(Light.SMOOTH).texture().offset().cut(Cut.ALL,d.number(CUTOFF)).fog(Fog.BLEND));
         add("rendertype_translucent_moving_block",new Surface().color().light(Light.LEVEL).texture().fog(Fog.BLEND));
-        add("rendertype_crumbling",new Surface().color().texture().cut(Cut.TINTED,0.1f).fog(Fog.BLEND));
+        add("rendertype_crumbling",new Surface().color().texture().cut(Cut.TINTED,GAMES).fog(Fog.BLEND));
         add("entity","entity",Set.of(CUTOFF,"PER_FACE_LIGHTING","NO_CARDINAL_LIGHTING","NO_OVERLAY","EMISSIVE","APPLY_TEXTURE_MATRIX"),GpuShaders::entityVertex,GpuShaders::entityFragment);
         add("rendertype_entity_decal",GpuShaders::decalVertex,GpuShaders::decalFragment);
         add("rendertype_entity_alpha",(c,d)->new Surface().color().texture().vertex(c),(c,d)->alphaMask(c));
         add("rendertype_entity_shadow",new Surface().color().texture().clamped().fog(Fog.BLEND));
-        add("rendertype_item_entity_translucent_cull",new Surface().color().lamps().light(Light.LEVEL).texture().cut(Cut.ALL,0.1f).fog(Fog.BLEND));
+        add("rendertype_item_entity_translucent_cull",new Surface().color().lamps().light(Light.LEVEL).texture().cut(Cut.ALL,GAMES).fog(Fog.BLEND));
         add("rendertype_leash",new Surface().color().flat().light(Light.LEVEL).fog(Fog.BLEND));
         add("rendertype_outline",(c,d)->new Surface().color().texture().vertex(c),(c,d)->outline(c));
         add("glint",(c,d)->new Surface().texture().moved().fog(Fog.BLEND).vertex(c),(c,d)->glint(c));
         // Text and GUI.
-        Surface text=new Surface().color().light(Light.LEVEL).texture().cut(Cut.ALL,0.1f).fog(Fog.BLEND);
+        Surface text=new Surface().color().light(Light.LEVEL).texture().cut(Cut.ALL,GAMES).fog(Fog.BLEND);
         add("rendertype_text",text);
         add("rendertype_text_intensity",text.intensity());
-        add("rendertype_text_background",new Surface().color().light(Light.LEVEL).cut(Cut.ALL,0.1f).fog(Fog.BLEND));
-        add("rendertype_text_see_through",new Surface().color().texture().cut(Cut.TINTED,0.1f));
-        add("rendertype_text_intensity_see_through",new Surface().color().texture().intensity().cut(Cut.TINTED,0.1f));
-        add("rendertype_text_background_see_through",new Surface().color().cut(Cut.TINTED,0.1f));
+        add("rendertype_text_background",new Surface().color().light(Light.LEVEL).cut(Cut.ALL,GAMES).fog(Fog.BLEND));
+        add("rendertype_text_see_through",new Surface().color().texture().cut(Cut.TINTED,GAMES));
+        add("rendertype_text_intensity_see_through",new Surface().color().texture().intensity().cut(Cut.TINTED,GAMES));
+        add("rendertype_text_background_see_through",new Surface().color().cut(Cut.TINTED,GAMES));
         Surface colored=new Surface().color().cut(Cut.TINTED,0);
         add("gui",colored);
         add("position_color",colored);
@@ -147,6 +158,16 @@ final class GpuShaders{
 
     /** Why there is no Vulkan version of these shaders; null = there is one. */
     static String problem(String vertex,String fragment,Defines d){
+        String unknown=unknown(vertex,fragment,d);
+        if(unknown!=null)return unknown;
+        try{
+            program(vertex,fragment,d,GameNumbers.INSTALLED);
+            return null;
+        }catch(GpuContext.Refused e){
+            return e.getMessage();
+        }
+    }
+    private static String unknown(String vertex,String fragment,Defines d){
         Recipe r=RECIPES.get(vertex+" "+fragment);
         if(r==null)return "no Vulkan version of the shaders "+vertex+" and "+fragment;
         Set<String> unknown=new TreeSet<>(d.values().keySet());
@@ -159,15 +180,21 @@ final class GpuShaders{
         return null;
     }
     /** Null when there is no Vulkan version; the same object every time for the same names and defines. */
-    static synchronized Program find(String vertex,String fragment,Defines d){
-        if(problem(vertex,fragment,d)!=null)return null;
-        String pair=vertex+" "+fragment, key=pair+" "+new java.util.TreeMap<>(d.values())+new TreeSet<>(d.flags());
-        Program p=PROGRAMS.get(key);
-        if(p==null)PROGRAMS.put(key,p=make(key,RECIPES.get(pair),d));
-        return p;
+    static Program find(String vertex,String fragment,Defines d){
+        return problem(vertex,fragment,d)!=null?null:program(vertex,fragment,d,GameNumbers.INSTALLED);
     }
-    private static Program make(String name,Recipe r,Defines d){
-        Link link=new Link();
+    /** With the numbers of this game; throws Refused with the reason when there is no Vulkan version. */
+    static Program program(String vertex,String fragment,Defines d,GameNumbers game){
+        String unknown=unknown(vertex,fragment,d);
+        if(unknown!=null)throw new GpuContext.Refused(unknown);
+        String pair=vertex+" "+fragment, key=pair+" "+new java.util.TreeMap<>(d.values())+new TreeSet<>(d.flags());
+        synchronized(game.programs){
+            Program p=game.programs.get(key);
+            if(p==null)game.programs.put(key,p=make(key,RECIPES.get(pair),d,new Link(game,fragment.substring(fragment.indexOf(':')+1)+".fsh")));
+            return p;
+        }
+    }
+    private static Program make(String name,Recipe r,Defines d,Link link){
         ShaderCode v=new ShaderCode(link,false), f=new ShaderCode(link,true);
         r.vertex().write(v,d);
         r.fragment().write(f,d);
@@ -211,19 +238,21 @@ final class GpuShaders{
         V normal=c.in("Normal",Kind.NORMAL);
         return c.join(c.dot(c.uniform(LIGHTING,"Light0_Direction"),normal),c.dot(c.uniform(LIGHTING,"Light1_Direction"),normal));
     }
-    /** Two fifths of the light come from everywhere, the rest from the lamps in front. */
+    /** Some light comes from everywhere, the rest from the lamps in front. */
     private static V lit(ShaderCode c,V facing,V color){
-        V lamps=c.max(facing,c.f(0));
-        V all=c.min(c.f(1),c.add(c.mul(c.add(c.get(lamps,0),c.get(lamps,1)),c.f(0.6)),c.f(0.4)));
+        V lamps=c.max(facing,c.f(0)), power=c.f(c.link.game.defined(LIGHT,"MINECRAFT_LIGHT_POWER")), around=c.f(c.link.game.defined(LIGHT,"MINECRAFT_AMBIENT_LIGHT"));
+        V all=c.min(c.f(1),c.add(c.mul(c.add(c.get(lamps,0),c.get(lamps,1)),power),around));
         return c.join(c.mul(c.rgb(color),all),c.alpha(color));
     }
     private static V movedUv(ShaderCode c){return c.get(c.mul(c.uniform(TRANSFORMS,"TextureMat"),c.join(c.in("UV0",Kind.FLOAT2),c.f(0),c.f(1))),0,1);}
     private static void below(ShaderCode c,V alpha,double limit){c.discard(c.less(alpha,c.f(limit)));}
+    /** By the limit in the game's own shader. */
+    private static void below(ShaderCode c,V alpha){below(c,alpha,c.link.game.cutoff(c.link.fragment));}
 
     // ---------------------------------------------------------------- the common shader
 
     private enum Light{NONE,/** One level's texel. */LEVEL,/** Between levels. */SMOOTH}
-    /** What is compared with the limit: texture and vertex colour, or those and the modulator. A limit of 0 means exactly 0. */
+    /** What is compared with the limit: texture and vertex colour, or those and the modulator. A limit of 0 means exactly 0, GAMES the one in the game's shader. */
     private enum Cut{TINTED,ALL}
     private enum Fog{NONE,BLEND,/** By the sky's own distance. */SKY,/** Everything gets fainter. */FADE,/** By the distance that depth tells. */DEPTH}
 
@@ -295,6 +324,7 @@ final class GpuShaders{
         private void cut(ShaderCode c,V color){
             if(Float.isNaN(limit))return;
             if(limit==0)c.discard(c.equal(c.alpha(color),c.f(0)));
+            else if(limit==GAMES)below(c,c.alpha(color));
             else below(c,c.alpha(color),limit);
         }
     }
@@ -374,7 +404,7 @@ final class GpuShaders{
     }
     private static void decalFragment(ShaderCode c,Defines d){
         V color=c.sample("Sampler0",c.from("uv"));
-        below(c,c.alpha(color),0.1);
+        below(c,c.alpha(color));
         c.color(fogged(c,c.mul(overlaid(c,color),c.from("color"),c.uniform(TRANSFORMS,"ColorModulator"))));
     }
     /** The dying dragon: the texture where its alpha reaches the vertex colour's. */
@@ -391,7 +421,7 @@ final class GpuShaders{
     }
     private static void glint(ShaderCode c){
         V color=c.mul(c.sample("Sampler0",c.from("uv")),c.uniform(TRANSFORMS,"ColorModulator"));
-        below(c,c.alpha(color),0.1);
+        below(c,c.alpha(color));
         V visible=c.mul(c.sub(c.f(1),strength(c,c.from("distance"))),c.uniform(GLOBALS,"GlintAlpha"));
         c.color(c.join(c.mul(c.rgb(color),visible),c.alpha(color)));
     }
@@ -418,8 +448,11 @@ final class GpuShaders{
         V at=c.add(c.add(c.mul(c.real(unit),size),c.mul(cell,size)),c.uniform(CLOUDS,"CloudOffset"));
         c.position(clip(c,at));
         c.out("distance",distances(c,at));
-        V shade=c.choose(bright,c.f(1),c.pick(side,c.f(0.7),c.f(1),c.f(0.8),c.f(0.8),c.f(0.9),c.f(0.9),c.f(0),c.f(0)));
-        c.out("color",c.mul(c.join(shade,shade,shade,c.f(1)),c.uniform(CLOUDS,"CloudColor")));
+        // Six sides with a shade each; there are no sides 6 and 7.
+        double[] colors=c.link.game.named(CLOUD,"faceColors",6*4);
+        V[] shades=new V[8];
+        for(int i=0;i<8;i++)shades[i]=i<6?c.constant(Arrays.copyOfRange(colors,4*i,4*i+4)):c.constant(0,0,0,0);
+        c.out("color",c.mul(c.choose(bright,shades[1],c.pick(side,shades)),c.uniform(CLOUDS,"CloudColor")));
     }
 
     private static void portal(ShaderCode c){
@@ -429,41 +462,52 @@ final class GpuShaders{
         c.out("screen",c.join(c.add(c.mul(c.get(clip,0),c.f(0.5)),half),c.add(c.mul(c.get(clip,1),c.f(0.5)),half),c.get(clip,3)));
         c.out("distance",distances(c,at));
     }
-    /** Colours of the layers, as the game has them; the back uses the first one too. */
-    private static final double[][] LAYERS={
-            {0.022087,0.098399,0.110818},{0.011892,0.095924,0.089485},{0.027636,0.101689,0.100326},{0.046564,0.109883,0.114838},
-            {0.064901,0.117696,0.097189},{0.063761,0.086895,0.123646},{0.084817,0.111994,0.166380},{0.097489,0.154120,0.091064},
-            {0.106152,0.131144,0.195191},{0.097721,0.110188,0.187229},{0.133516,0.138278,0.148582},{0.070006,0.243332,0.235792},
-            {0.196766,0.142899,0.214696},{0.047281,0.315338,0.321970},{0.204675,0.390010,0.302066},{0.080955,0.314821,0.661491}};
-    /** The screen seen through layers of stars, each turned by its own angle, larger towards the front, and moving. */
+    /**
+     * The screen seen through layers of stars, each with its own colour (the back uses the first one too), turned by its own angle,
+     * larger towards the front, and moving.
+     */
     private static void portal(ShaderCode c,Defines d){
-        V screen=c.from("screen"), x=c.get(screen,0), y=c.get(screen,1), w=c.get(screen,2), time=c.mul(c.uniform(GLOBALS,"GameTime"),c.f(1.5));
-        V color=c.mul(c.rgb(c.sample("Sampler0",c.join(c.div(x,w),c.div(y,w)))),c.constant(LAYERS[0]));
+        GameNumbers game=c.link.game;
+        double[] colors=game.named(PORTAL,"COLORS",16*3);
+        // How fast a layer turns; its size; matrices, of which only the last row and the stretch are not 0 or 1.
+        float[] turn=floats(game.assigned(PORTAL,"rotate",1,3)), size=floats(game.assigned(PORTAL,"scale",1,3)), move=floats(game.assigned(PORTAL,"translate",1,18)),
+                fit=floats(game.named(PORTAL,"SCALE_TRANSLATE",16));
+        V screen=c.from("screen"), x=c.get(screen,0), y=c.get(screen,1), w=c.get(screen,2), time=c.mul(c.uniform(GLOBALS,"GameTime"),c.f(move[9]));
+        V color=c.mul(c.rgb(c.sample("Sampler0",c.join(c.div(x,w),c.div(y,w)))),c.constant(Arrays.copyOf(colors,3)));
         int layers=(int)d.number("PORTAL_LAYERS");
-        if(layers<0||layers>LAYERS.length)throw new GpuContext.Refused(layers+" portal layers");
+        if(layers<0||layers>colors.length/3)throw new GpuContext.Refused(layers+" portal layers");
         for(int i=0;i<layers;i++){
-            float n=i+1, angle=(n*n*4321+n*9)*2*(float)(Math.PI/180);
-            V scale=c.f((4.5f-n/4)*2), cos=c.mul(c.cos(c.f(angle)),scale), sin=c.mul(c.sin(c.f(angle)),scale);
-            V u=c.add(c.sub(c.mul(x,cos),c.mul(y,sin)),c.mul(w,c.f(17/n)));
-            V v=c.add(c.add(c.mul(x,sin),c.mul(y,cos)),c.mul(w,c.mul(c.f(2+n/1.5f),time)));
-            V at=c.join(c.div(c.add(c.mul(u,c.f(0.5)),c.mul(w,c.f(0.25))),w),c.div(c.add(c.mul(v,c.f(0.5)),c.mul(w,c.f(0.25))),w));
-            color=c.add(color,c.mul(c.rgb(c.sample("Sampler1",at)),c.constant(LAYERS[i])));
+            float n=i+1, angle=(n*n*turn[0]+n*turn[1])*turn[2]*(float)(Math.PI/180);
+            V scale=c.f((size[0]-n/size[1])*size[2]), cos=c.mul(c.cos(c.f(angle)),scale), sin=c.mul(c.sin(c.f(angle)),scale);
+            V u=c.add(c.sub(c.mul(x,cos),c.mul(y,sin)),c.mul(w,c.f(move[3]/n)));
+            V v=c.add(c.add(c.mul(x,sin),c.mul(y,cos)),c.mul(w,c.mul(c.f(move[7]+n/move[8]),time)));
+            V at=c.join(c.div(c.add(c.mul(u,c.f(fit[0])),c.mul(w,c.f(fit[3]))),w),c.div(c.add(c.mul(v,c.f(fit[5])),c.mul(w,c.f(fit[7]))),w));
+            color=c.add(color,c.mul(c.rgb(c.sample("Sampler1",at)),c.constant(Arrays.copyOfRange(colors,3*i,3*i+3))));
         }
         c.color(fogged(c,c.join(color,c.f(1))));
+    }
+    private static float[] floats(double[] v){
+        float[] out=new float[v.length];
+        for(int i=0;i<v.length;i++)out[i]=(float)v[i];
+        return out;
     }
 
     // ---------------------------------------------------------------- lines, whole textures
 
-    /** A line is a strip two vertices wide; the normal is its direction, and odd vertices go to the other side. */
+    /**
+     * A line is a strip two vertices wide; the normal is its direction, and odd vertices go to the other side. The game packs these
+     * vertices into 23 bytes, so their real numbers are read as bytes.
+     */
     private static void line(ShaderCode c){
-        V at=c.in("Position",Kind.FLOAT3), screen=c.uniform(GLOBALS,"ScreenSize");
-        // Drawn a little nearer to the camera than what they lie on.
-        double near=1-1/256.0;
+        V at=c.inBytes("Position",Kind.BYTES_OF_3), screen=c.uniform(GLOBALS,"ScreenSize");
+        // Drawn a little nearer to the camera than what they lie on: a - b/c.
+        double[] shrink=c.link.game.named(LINES,"VIEW_SHRINK",3);
+        double near=shrink[0]-shrink[1]/shrink[2];
         V all=c.mul(c.uniform(PROJECTION,"ProjMat"),c.constant(near,0,0,0, 0,near,0,0, 0,0,near,0, 0,0,0,1),c.uniform(TRANSFORMS,"ModelViewMat"));
         V start=c.mul(all,c.join(at,c.f(1))), end=c.mul(all,c.join(c.add(at,c.in("Normal",Kind.NORMAL)),c.f(1)));
         V w=c.get(start,3), from=c.div(c.rgb(start),w), to=c.div(c.rgb(end),c.get(end,3));
         V along=c.normalize(c.mul(c.sub(c.get(to,0,1),c.get(from,0,1)),screen));
-        V aside=c.div(c.mul(c.join(c.minus(c.get(along,1)),c.get(along,0)),c.in("LineWidth",Kind.FLOAT1)),screen);
+        V aside=c.div(c.mul(c.join(c.minus(c.get(along,1)),c.get(along,0)),c.inBytes("LineWidth",Kind.BYTES_OF_1)),screen);
         aside=c.choose(c.less(c.get(aside,0),c.f(0)),c.minus(aside),aside);
         aside=c.choose(c.equal(c.rest(c.vertexIndex(),c.i(2)),c.i(0)),aside,c.minus(aside));
         c.position(c.join(c.mul(c.add(from,c.join(aside,c.f(0))),w),w));
@@ -492,17 +536,19 @@ final class GpuShaders{
 
     /** The colour of every pair of block light (across) and sky light (up), 16 levels each. */
     private static void lightTexture(ShaderCode c){
-        V place=c.from("place"), level=c.div(c.floor(c.mul(place,c.f(16))),c.f(15)), curve=c.div(level,c.sub(c.f(4),c.mul(level,c.f(3))));
+        GameNumbers game=c.link.game;
+        double[] bend=game.named(LIGHTS,"get_brightness",2), torch=game.assigned(LIGHTS,"color",1,6), night=game.assigned(LIGHTS,"darkened_color",1,3);
+        V place=c.from("place"), level=c.div(c.floor(c.mul(place,c.f(16))),c.f(15)), curve=c.div(level,c.sub(c.f(bend[0]),c.mul(level,c.f(bend[1]))));
         V block=c.mul(c.get(curve,0),c.uniform(LIGHTMAP,"BlockFactor")), sky=c.mul(c.get(curve,1),c.uniform(LIGHTMAP,"SkyFactor"));
         V ambient=c.uniform(LIGHTMAP,"AmbientLightFactor"), overworld=c.equal(ambient,c.f(0));
         // Torches: red follows the curve, green falls behind in the middle, blue more so.
-        V green=c.add(c.mul(c.add(c.mul(block,c.f(0.6)),c.f(0.4)),c.f(0.6)),c.f(0.4)), blue=c.add(c.mul(c.mul(block,block),c.f(0.6)),c.f(0.4));
+        V green=c.add(c.mul(c.add(c.mul(block,c.f(torch[0])),c.f(torch[1])),c.f(torch[2])),c.f(torch[3])), blue=c.add(c.mul(c.mul(block,block),c.f(torch[4])),c.f(torch[5]));
         V color=c.join(block,c.mul(block,green),c.mul(block,blue));
         color=c.mix(color,c.uniform(LIGHTMAP,"AmbientColor"),ambient);
         color=c.add(color,c.mul(c.uniform(LIGHTMAP,"SkyLightColor"),sky));
-        color=grey(c,color);
+        color=grey(c,color,3);
         // A boss that darkens the sky.
-        V dark=c.mix(color,c.mul(color,c.constant(0.7,0.6,0.6)),c.uniform(LIGHTMAP,"DarkenWorldFactor"));
+        V dark=c.mix(color,c.mul(color,c.constant(night)),c.uniform(LIGHTMAP,"DarkenWorldFactor"));
         color=c.choose(overworld,dark,color);
         // Night vision: up to where the strongest colour is full.
         V vision=c.uniform(LIGHTMAP,"NightVisionFactor"), most=largest(c,color);
@@ -513,9 +559,13 @@ final class GpuShaders{
         // The brightness option.
         V strongest=largest(c,color), missing=c.sub(c.f(1),strongest), square=c.mul(missing,missing);
         V raised=c.mul(color,c.div(c.sub(c.f(1),c.mul(square,square)),strongest));
-        color=grey(c,c.mix(color,raised,c.uniform(LIGHTMAP,"BrightnessFactor")));
+        color=grey(c,c.mix(color,raised,c.uniform(LIGHTMAP,"BrightnessFactor")),9);
         c.color(c.join(color,c.f(1)));
     }
-    private static V grey(ShaderCode c,V color){return c.mix(color,c.constant(0.75,0.75,0.75),c.f(0.04));}
+    /** A little of one grey, by the game's nth assignment to the colour. */
+    private static V grey(ShaderCode c,V color,int nth){
+        double[] g=c.link.game.assigned(LIGHTS,"color",nth,2);
+        return c.mix(color,c.constant(g[0],g[0],g[0]),c.f(g[1]));
+    }
     private static V largest(ShaderCode c,V color){return c.max(c.get(color,0),c.max(c.get(color,1),c.get(color,2)));}
 }

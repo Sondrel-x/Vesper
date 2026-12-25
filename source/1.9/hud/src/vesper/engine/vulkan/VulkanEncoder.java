@@ -94,7 +94,7 @@ final class VulkanEncoder implements CommandEncoder{
             require(d.getWidth(0)>=w&&d.getHeight(0)>=h,"the depth texture is smaller than the colour texture");
         }
         long renderPass=device.pipelines.pass(c.texture.format,clearColor.isPresent(),d!=null,d!=null&&clearDepth.isPresent());
-        long framebuffer=begin(c,d,renderPass,w,h,clearColor.orElse(0),(float)clearDepth.orElse(1));
+        long framebuffer=begin(c,d,renderPass,w,h,clearColor.orElse(0),(float)Math.clamp(clearDepth.orElse(1),0,1));
         gpu.later(()->gpu.c.pjpv(gpu.device,framebuffer,0,fnDestroyFramebuffer));
         return pass=new VulkanPass(device,this,command,w,h,c.texture.format,d!=null);
     }
@@ -251,7 +251,7 @@ final class VulkanEncoder implements CommandEncoder{
         require(read||write,"mapped for neither reading nor writing");
         VulkanObjects.Buffer b=buffer(s.buffer(),(read?GpuBuffer.USAGE_MAP_READ:0)|(write?GpuBuffer.USAGE_MAP_WRITE:0),"being mapped like this");
         inside(s);
-        if(read)gpu.await(b.written,Long.MAX_VALUE);
+        if(read)gpu.finishUpTo(b.written);
         return new VulkanObjects.Mapped(b,s.offset(),s.length());
     }
 
@@ -362,6 +362,7 @@ final class VulkanEncoder implements CommandEncoder{
         if(a.getDepthOrLayers()>1||b.getDepthOrLayers()>1)throw new UnsupportedOperationException("copying textures with layers");
         if(a.getFormat()!=b.getFormat())throw new UnsupportedOperationException("copying "+a.getFormat()+" to "+b.getFormat());
         if(w==0||h==0)return;
+        require(a!=b||Math.abs(x-fromX)>=w||Math.abs(y-fromY)>=h,"a copy onto itself");
         long r=gpu.c.alloc(IC_SIZE);
         try{
             MemoryUtil.memPutInt(r+IC_SRC_ASPECT,a.aspect);

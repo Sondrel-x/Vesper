@@ -208,7 +208,7 @@ final class GpuSwapchain implements AutoCloseable{
         for(int attempt=0;attempt<2;attempt++){
             if((swapchain==0||stale||windowW!=builtW||windowH!=builtH)&&!rebuild(windowW,windowH))return false;
             int slot=ring.frame();
-            gpu.await(used[slot],GpuContext.STUCK_NS);
+            gpu.finishUpTo(used[slot]);   // or the semaphore below would still be in use
             int r=pretendAcquire;
             pretendAcquire=0;
             if(r==0)r=c.pjjjjpi(gpu.device,swapchain,VkPresenter.WAIT_NS,acquired[slot],0,indexSlot,fnAcquire);
@@ -268,7 +268,7 @@ final class GpuSwapchain implements AutoCloseable{
         if(reading){
             gpu.imageBarrier(cb,to,STAGE_TRANSFER,ACCESS_TRANSFER_WRITE,layout,STAGE_TRANSFER,ACCESS_TRANSFER_READ,LAYOUT_TRANSFER_SRC);
             layout=LAYOUT_TRANSFER_SRC;
-            copy=gpu.buffer(4L*width*height,0,2);
+            copy=gpu.buffer(4L*width*height,0,GpuMemory.Use.READ);
             long region=c.alloc(BIC_SIZE);
             try{
                 MemoryUtil.memPutInt(region+BIC_ASPECT,ASPECT_COLOR);
@@ -288,7 +288,7 @@ final class GpuSwapchain implements AutoCloseable{
         MemoryUtil.memPutInt(at+8,z);
     }
     private void take(GpuContext.Buffer copy,long batch){
-        gpu.await(batch,GpuContext.STUCK_NS);
+        gpu.finishUpTo(batch);
         byte[] out=new byte[4*width*height];
         MemoryUtil.memByteBuffer(copy.span().mapped(),out.length).get(out);
         gpu.destroy(copy);

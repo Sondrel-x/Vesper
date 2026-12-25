@@ -73,7 +73,10 @@ public final class GpuDeviceProbe{
                 refusals(gl,vulkan);
                 depth(vulkan);
                 asTheGamesDevice(gl,vulkan);
+                callbacksThatRecord(vulkan);
+                lineFormat();
                 pipelines(gl,vulkan);
+                driversOwnLines(gl,vulkan);
                 check(vulkan.open()==0,"every object made on the Vulkan device was closed");
                 System.out.println("Vulkan: "+vulkan.describe());
             }
@@ -169,7 +172,7 @@ public final class GpuDeviceProbe{
             e.writeToTexture(c,java.nio.ByteBuffer.allocateDirect(4*n*n),net.minecraft.class_1011.class_1012.field_4997,mip,0,0,0,n,n);
             e.copyTextureToTexture(a,c,mip,3,4,3,4,20,20);
             e.copyTextureToBuffer(c,b,0,()->{},mip);
-            e.createFence().awaitCompletion(5_000_000_000L);
+            GpuScene.await(d,e,5_000_000_000L);
             int count=0;
             try(GpuBuffer.MappedView v=e.mapBuffer(b,true,false)){
                 var now=v.data().order(java.nio.ByteOrder.nativeOrder());
@@ -211,6 +214,10 @@ public final class GpuDeviceProbe{
             refused("a texture larger than the GPU allows",()->vulkan.createTexture("x",1,TextureFormat.RGBA8,vulkan.getMaxTextureSize()+1,8,1,1));
             refused("a cube map with one layer",()->vulkan.createTexture("x",1|GpuTexture.USAGE_CUBEMAP_COMPATIBLE,TextureFormat.RGBA8,8,8,1,1));
             refused("showing a picture without a window",()->e.presentTexture(v));
+            try(GpuTexture own=vulkan.createTexture("own",GpuTexture.USAGE_COPY_SRC|GpuTexture.USAGE_COPY_DST,TextureFormat.RGBA8,8,8,1,1)){
+                refused("a copy onto itself within a texture",()->e.copyTextureToTexture(own,own,0,2,0,0,0,4,4));
+                e.copyTextureToTexture(own,own,0,4,0,0,0,4,4);   // beside each other is fine
+            }
             RenderPipeline unknown=other("core/gui","core/position_tex"), defined=other("core/block","core/block","VESPER_UNKNOWN");
             refused("a define the Vulkan shader does not know",()->{String why=vulkan.problem(defined);if(why!=null)throw new IllegalStateException(why);});
             check(!vulkan.precompilePipeline(unknown,null).isValid(),"a pipeline without a Vulkan shader is reported as not valid");
@@ -261,6 +268,66 @@ public final class GpuDeviceProbe{
         }
     }
 
+    /**
+     * Readbacks whose callback records the next one, while the ring of batches is used up and used again: the callback then runs
+     * inside the wait for the batch that is to be recorded next. Nothing recorded there may be lost.
+     */
+    private static void callbacksThatRecord(VulkanGpu vulkan){
+        CommandEncoder e=vulkan.createCommandEncoder();
+        int rounds=3*GpuContext.BATCHES, read=GpuBuffer.USAGE_COPY_DST|GpuBuffer.USAGE_MAP_READ;
+        int[] ran={0};
+        try(GpuTexture t=vulkan.createTexture("t",GpuTexture.USAGE_RENDER_ATTACHMENT|GpuTexture.USAGE_COPY_SRC,TextureFormat.RGBA8,8,8,1,1);
+            GpuTexture late=vulkan.createTexture("late",GpuTexture.USAGE_RENDER_ATTACHMENT|GpuTexture.USAGE_COPY_SRC,TextureFormat.RGBA8,8,8,1,1);
+            GpuBuffer first=vulkan.createBuffer(()->"first",read,256);GpuBuffer all=vulkan.createBuffer(()->"all",read,256L*rounds)){
+            for(int i=0;i<rounds;i++){
+                int round=i;
+                e.clearColorTexture(t,0xFF000000|i+1);
+                e.copyTextureToBuffer(t,first,0,()->{
+                    ran[0]++;
+                    e.clearColorTexture(late,0xFF000000|100+round);
+                    e.copyTextureToBuffer(late,all,256L*round,()->{},0);
+                },0);
+                vulkan.gpu.submit();
+            }
+            vulkan.gpu.idle();   // runs the callbacks that are left
+            vulkan.gpu.idle();   // finishes what those recorded
+            int right=0;
+            try(GpuBuffer.MappedView v=e.mapBuffer(all,true,false)){
+                for(int i=0;i<rounds;i++)if((v.data().get(256*i+2)&255)==100+i)right++;
+            }
+            check(ran[0]==rounds&&right==rounds,rounds+" readbacks whose callbacks record new work: "+ran[0]+" ran, the work of "+right+" arrived");
+        }
+    }
+
+    /** Where the attributes of the game's lines are: not where Vulkan could read real numbers. */
+    private static void lineFormat(){
+        var f=net.minecraft.class_290.field_63455;
+        StringBuilder s=new StringBuilder();
+        for(int i=0;i<f.getElements().size();i++)s.append(i==0?"":", ").append(f.getElementAttributeNames().get(i)).append(" at ").append(f.getOffset(f.getElements().get(i)));
+        System.out.println("     vertices of lines: "+f.getVertexSize()+" bytes, "+s);
+    }
+
+    /** The rule for thin lines on lines that really are others: those this driver draws when it is not asked for OpenGL's pixels. */
+    private static void driversOwnLines(GpuDevice gl,VulkanGpu vulkan){
+        boolean had=vulkan.gpu.bresenham;
+        if(!had){System.out.println("     this driver only has its own lines: compared above");return;}
+        List<RenderPipeline> all=class_10799.method_67886();
+        vulkan.pipelines.clear();
+        vulkan.gpu.bresenham=false;
+        try{
+            int differs=0, pictures=0;
+            for(RenderPipeline p:all)if(PipelineScene.thinLines(p))for(GpuScene.Difference d:GpuScene.compare(PipelineScene.run(gl,p,all),PipelineScene.run(vulkan,p,all))){
+                pictures++;
+                if(d.differs()>0)differs++;
+                if(!d.same())throw new AssertionError("this driver's own lines: "+d);
+            }
+            check(pictures>0,pictures+" pictures of thin lines drawn by this driver's own rule: "+differs+" are not OpenGL's, all pass as lines");
+        }finally{
+            vulkan.gpu.bresenham=true;
+            vulkan.pipelines.clear();
+        }
+    }
+
     private static RenderPipeline other(String vertex,String fragment,String... flags){
         RenderPipeline.Builder b=RenderPipeline.builder().withLocation("vesper_probe/other").withVertexShader(vertex).withFragmentShader(fragment)
                 .withUniform("DynamicTransforms",class_10789.field_60031).withUniform("Projection",class_10789.field_60031)
@@ -273,7 +340,7 @@ public final class GpuDeviceProbe{
     private static void pipelines(GpuDevice gl,VulkanGpu vulkan){
         List<RenderPipeline> all=class_10799.method_67886(), sorted=new ArrayList<>(all);
         sorted.sort(Comparator.comparing((RenderPipeline p)->p.getFragmentShader().toString()).thenComparing(p->p.getLocation().toString()));
-        int identical=0, near=0, single=0, differ=0, missing=0;
+        int identical=0, near=0, lines=0, single=0, differ=0, missing=0;
         List<String> silent=new ArrayList<>();
         for(RenderPipeline p:sorted){
             String name=p.getLocation().method_12832()+" ("+p.getFragmentShader().method_12832()+")", why=vulkan.problem(p);
@@ -294,9 +361,9 @@ public final class GpuDeviceProbe{
             int largest=d.stream().mapToInt(GpuScene.Difference::largest).max().orElse(0);
             boolean same=d.stream().allMatch(GpuScene.Difference::same);
             int pixels=expected.keySet().stream().mapToInt(k->PipelineScene.pixels(expected.get(k),actual.get(k))).max().orElse(0);
-            boolean few=pixels<=PipelineScene.SINGLE;
-            if(largest==0)identical++;else if(same)near++;else if(few)single++;else differ++;
-            System.out.println((largest==0?"identical  ":same?"within "+GpuScene.TOLERANCE+"   ":few?pixels+" pixel(s) ":"DIFFERS    ")+name+", "+least+" pixels or more"+(same||few?"":", "+pixels+" differ"));
+            boolean few=pixels<=PipelineScene.SINGLE, moved=same&&pixels>0;
+            if(largest==0)identical++;else if(moved)lines++;else if(same)near++;else if(few)single++;else differ++;
+            System.out.println((largest==0?"identical  ":moved?"as lines   ":same?"within "+GpuScene.TOLERANCE+"   ":few?pixels+" pixel(s) ":"DIFFERS    ")+name+", "+least+" pixels or more"+(same||few?"":", "+pixels+" differ"));
             for(GpuScene.Difference x:d)if(!x.same())System.out.println("             "+x);
             // Blocks a pipeline does not declare although its shader reads them: does OpenGL see them?
             for(GpuShaders.Block b:GpuPipelines.program(p).blocks())if(p.getUniforms().stream().noneMatch(u->u.name().equals(b.name()))){
@@ -306,7 +373,7 @@ public final class GpuDeviceProbe{
         }
         check(silent.isEmpty(),"every OpenGL picture of a pipeline shows something of its own"+(silent.isEmpty()?"":", not: "+silent));
         check(differ==0&&missing==0,all.size()+" pipelines of the game: "+identical+" identical, "+near+" within "+GpuScene.TOLERANCE+" of 255, "
-                +single+" with up to "+PipelineScene.SINGLE+" single pixels beyond that, "+differ+" differ, "+missing+" missing");
+                +lines+" with thin lines on other pixels, "+single+" with up to "+PipelineScene.SINGLE+" single pixels beyond that, "+differ+" differ, "+missing+" missing");
     }
 
     /** Without Vulkan there is a reason instead of a device or an exception, and OpenGL works on. */

@@ -54,7 +54,8 @@ final class GpuPipelines implements AutoCloseable{
         String shaders=GpuShaders.problem(p.getVertexShader().toString(),p.getFragmentShader().toString(),defines(p));
         if(shaders!=null)return shaders;
         GpuShaders.Program program=program(p);
-        for(GpuShaders.Attribute a:program.attributes())if(attribute(p.getVertexFormat(),a)<0)return "the vertex format has no "+a.name()+" as the shader needs it";
+        String vertices=unreadable(p.getVertexFormat(),program);
+        if(vertices!=null)return vertices;
         if(p.getColorLogic()!=LogicOp.NONE&&!gpu.logicOp)return "this GPU has no colour logic operations";
         if(p.getPolygonMode()!=PolygonMode.FILL&&!gpu.wireframe)return "this GPU cannot draw wireframes";
         if(p.getVertexFormatMode()==VertexFormat.class_5596.field_63316){
@@ -67,21 +68,33 @@ final class GpuPipelines implements AutoCloseable{
         return null;
     }
 
-    /** Byte offset of an attribute in the vertex format, -1 if it is not there in the expected form. */
+    /** Why a shader cannot get its attributes from vertices of this format; null = it can. */
+    static String unreadable(VertexFormat format,GpuShaders.Program program){
+        int stride=format.getVertexSize();
+        for(GpuShaders.Attribute a:program.attributes()){
+            int at=attribute(format,a), align=a.kind().align;
+            if(at<0)return "the vertex format has no "+a.name()+" as the shader needs it";
+            // Vulkan's rule for every vertex, also for those after the first.
+            if(at%align!=0||stride%align!=0)return a.name()+" at byte "+at+" of vertices of "+stride+" bytes is not always at a multiple of "+align;
+        }
+        return null;
+    }
+
+    /** Byte offset of an attribute (or that part of it) in the vertex format, -1 if it is not there in the expected form. */
     private static int attribute(VertexFormat format,GpuShaders.Attribute a){
         int i=format.getElementAttributeNames().indexOf(a.name());
         if(i<0)return -1;
         VertexFormatElement e=format.getElements().get(i);
         boolean fits=switch(a.kind()){
-            case FLOAT3->e.type()==VertexFormatElement.Type.FLOAT&&e.count()==3;
+            case FLOAT3,BYTES_OF_3->e.type()==VertexFormatElement.Type.FLOAT&&e.count()==3;
             case FLOAT2->e.type()==VertexFormatElement.Type.FLOAT&&e.count()==2;
-            case FLOAT1->e.type()==VertexFormatElement.Type.FLOAT&&e.count()==1;
+            case FLOAT1,BYTES_OF_1->e.type()==VertexFormatElement.Type.FLOAT&&e.count()==1;
             case COLOR->e.type()==VertexFormatElement.Type.UBYTE&&e.count()==4&&e.usage()==VertexFormatElement.Usage.COLOR;
             case SHORT2->e.type()==VertexFormatElement.Type.SHORT&&e.count()==2&&e.usage()==VertexFormatElement.Usage.UV;
             // Read as four bytes, which every GPU can; the fourth has to be the vertex's own.
             case NORMAL->e.type()==VertexFormatElement.Type.BYTE&&e.count()==3&&e.usage()==VertexFormatElement.Usage.NORMAL&&format.getOffset(e)+4<=format.getVertexSize();
         };
-        return fits?format.getOffset(e):-1;
+        return fits?format.getOffset(e)+a.from():-1;
     }
 
     Layout layout(GpuShaders.Program p){
@@ -246,6 +259,7 @@ final class GpuPipelines implements AutoCloseable{
                     case COLOR->FORMAT_R8G8B8A8_UNORM;
                     case SHORT2->FORMAT_R16G16_SINT;
                     case NORMAL->FORMAT_R8G8B8A8_SNORM;
+                    case BYTES_OF_1,BYTES_OF_3->FORMAT_R8G8B8A8_SINT;
                 });
                 MemoryUtil.memPutInt(at+VIA_OFFSET,attribute(p.getVertexFormat(),a));
             }
