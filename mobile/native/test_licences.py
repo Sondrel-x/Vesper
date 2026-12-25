@@ -1,8 +1,10 @@
 """Run with: python3 mobile/native/test_licences.py
-Uses made-up jars, so it does not show that the real Sodium jar carries its licence."""
+Most tests use made-up jars. PinnedJar checks the real Sodium jar and is skipped without it.
+Set VESPER_SODIUM_JAR to its path, or keep it in ~/.cache/vesper-dev/mods."""
 import hashlib
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -11,7 +13,9 @@ from zipfile import ZipFile
 import licences
 
 NAME = "sodium-fabric-test.jar"
-TEXT = "PolyForm Shield License 1.0.0\n<test stand-in, not the licence>\nRequired Notice: Test & Co\n" + "filler\n" * 400
+TITLE, *SECTIONS = licences.HEADINGS
+TEXT = (f"# {TITLE}\n\n<test stand-in, not the licence>\nRequired Notice: Test & Co\n"
+        + "".join(f"\n## {name}\n\n{'filler ' * 40}\n" for name in SECTIONS))
 SOURCE = licences.MOBILE / "profiles/content.html"
 
 
@@ -24,6 +28,44 @@ def make_jar(files, mod_id="sodium"):
         for name, content in files.items():
             archive.writestr(name, content)
     return data.getvalue()
+
+
+class LicenceText(unittest.TestCase):
+    """Needs no temporary directory."""
+    def text(self, files):
+        return licences.licence_text(make_jar(files), NAME, Path("no-reviewed-copy"))
+
+    def test_title_with_unrelated_text_is_rejected(self):
+        other = "Some other licence.\n" * 300
+        for files in ({"NOTICE": "Uses PolyForm Shield License 1.0.0", "LICENSE-other": other},
+                      {"NOTICE": TITLE, "LICENSE-other": other},
+                      {"LICENSE.md": TITLE + "\n" + other}):
+            with self.assertRaisesRegex(ValueError, "No PolyForm Shield"):
+                self.text(files)
+
+    def test_incomplete_text_is_rejected(self):
+        for name in SECTIONS:
+            with self.subTest(missing=name):
+                self.assertFalse(licences.is_full_licence(TEXT.replace(f"## {name}\n", "") + "filler " * 40))
+        self.assertFalse(licences.is_full_licence("\n".join(licences.HEADINGS) + "\n" + "filler " * 1000))
+        self.assertFalse(licences.is_full_licence(TEXT.replace("filler ", "x ")))
+
+    def test_full_text_keeps_separate_notices(self):
+        shipped = self.text({"LICENSE.md": TEXT.replace("\n", "\r\n"), "NOTICE": "Required Notice: Extra"})
+        self.assertIn(TEXT.strip(), shipped)
+        self.assertIn("Required Notice: Extra", shipped)
+
+
+class PinnedJar(unittest.TestCase):
+    def test_pinned_sodium_carries_its_licence(self):
+        pin = licences.sodium_pin()
+        given = os.environ.get("VESPER_SODIUM_JAR")
+        path = Path(given) if given else Path.home() / ".cache/vesper-dev/mods" / pin["name"]
+        if not given and not path.is_file():
+            self.skipTest("The pinned Sodium jar is not on this machine")
+        jar = path.read_bytes()
+        licences.summary(jar, pin, "")  # refuses any jar but the pinned one
+        licences.licence_text(jar, pin["name"], Path("no-reviewed-copy"))
 
 
 class Licences(unittest.TestCase):

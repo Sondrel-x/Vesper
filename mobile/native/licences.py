@@ -17,6 +17,12 @@ MOBILE = Path(__file__).resolve().parents[1]
 CATALOG = MOBILE.parent / "source/1.9/resources/catalog.tsv"
 REVIEWED = MOBILE / "licences"
 LICENCE = "PolyForm Shield 1.0.0"
+# Title and section headings of the licence, in order.
+HEADINGS = ("PolyForm Shield License 1.0.0", "Acceptance", "Copyright License", "Distribution License",
+            "Notices", "Changes and New Works License", "Patent License", "Noncompete", "Competition",
+            "New Products", "Discontinued Products", "Sales of Business", "Fair Use", "No Other Rights",
+            "Patent Defense", "Violations", "No Liability", "Definitions")
+MINIMUM_LENGTH = 4000
 PLACEHOLDER = "<!-- VESPER_LICENCES -->"
 FOLDER = "vesper-licences"
 
@@ -30,10 +36,29 @@ def sodium_pin(catalog=CATALOG):
     return {"project": project, "name": name, "sha512": sha512, "url": url}
 
 
+def is_full_licence(text):
+    """True when one document has the licence's title and every section, in order, none empty.
+
+    This checks structure, not wording. The jar's SHA-512 pin keeps its wording from changing,
+    but a person still has to read that wording, or a reviewed copy, once.
+    """
+    lines = [line.strip("\ufeff#* \t") for line in text.splitlines()]
+    start = 0
+    for number, heading in enumerate(HEADINGS):
+        if heading not in lines[start:]:
+            return False
+        position = lines.index(heading, start)
+        # Only the title may be followed directly by the next heading.
+        if number > 1 and not any(lines[start:position]):
+            return False
+        start = position + 1
+    return any(lines[start:]) and len(text) >= MINIMUM_LENGTH
+
+
 def licence_text(jar, name, reviewed=REVIEWED):
     copy = Path(reviewed) / (Path(name).stem + ".txt")
     if copy.is_file():
-        text = copy.read_text(encoding="utf-8")
+        found = [copy.read_text(encoding="utf-8")]
     else:
         found = []
         with ZipFile(BytesIO(jar)) as archive:
@@ -42,12 +67,11 @@ def licence_text(jar, name, reviewed=REVIEWED):
                         and not entry.startswith("assets/")
                         and not entry.endswith(("/", ".class", ".json", ".jar"))):
                     found.append(archive.read(entry).decode("utf-8"))
-        text = "\n\n".join(found)
-    # A short file that only mentions the licence is not its text.
-    if len(text) < 2000 or not re.search(r"polyform\s+shield\b.{0,20}\b1\.0\.0", text, re.IGNORECASE | re.DOTALL):
+    # Judge each file alone: a notice naming the licence plus some other long file is not its text.
+    if not any(is_full_licence(text) for text in found):
         raise ValueError(f"No {LICENCE} text for {name}. Save an exact copy from Sodium's "
                          f"official source, with any 'Required Notice:' lines, as {copy}")
-    return text.replace("\r\n", "\n").strip() + "\n"
+    return "\n\n".join(found).replace("\r\n", "\n").strip() + "\n"
 
 
 def summary(jar, pin, delivery):
