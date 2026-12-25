@@ -5,6 +5,7 @@ import java.nio.ByteBuffer;
 import java.util.function.Function;
 import vesper.engine.bridge.SodiumBridge;
 import vesper.engine.bridge.TerrainBridge;
+import vesper.engine.bridge.TerrainContract;
 import vesper.engine.vulkan.GlfwHost;
 import vesper.engine.vulkan.OutputMode;
 import vesper.engine.vulkan.PresentState;
@@ -137,6 +138,7 @@ public final class VkTerrain{
         @Override public void dropped(long key,int layer){meshDropped(key,layer);}
         @Override public void visible(long serial,long[] solid,long[] cutout,long[] translucent){sectionsVisible(serial,solid,cutout,translucent);}
         @Override public boolean repeated(long serial){return sectionsRepeated(serial);}
+        @Override public void fades(long serial,TerrainContract.Fades fades){sectionsFading(serial,fades);}
         @Override public void producerStopped(String why){
             if(failure==null){
                 failure="the mesh producer stopped: "+why;
@@ -294,6 +296,12 @@ public final class VkTerrain{
         if(!enabled()||deferMesh())return;
         try{FEED.drop(sectionKey,layer);}catch(RuntimeException|LinkageError|OutOfMemoryError e){fault("mesh drop",e);}
     }
+    /** How far the sections of the frame published next (same serial) have faded in. */
+    public static void sectionsFading(long serial,TerrainContract.Fades fades){
+        if(!enabled())return;
+        try{FEED.fades(serial,fades.sections(),fades.visibility(),fades.unknown());}
+        catch(RuntimeException|LinkageError|OutOfMemoryError e){fault("section fades",e);}
+    }
     /** One frame's visible sections per layer, in the producer's draw order (translucent: blend order; null = withheld). */
     public static void sectionsVisible(long serial,long[] solid,long[] cutout,long[] translucent){
         if(!enabled())return;
@@ -315,6 +323,7 @@ public final class VkTerrain{
     // ---- report ----
     static Modules.State report(JsonObject entry,Modules.State state){
         entry.addProperty("output",OUTPUT.id());
+        entry.addProperty("chunkFade",OUTPUT==OutputMode.FRAME?"the producer's value per section, fully visible without one":"off, sections appear at once");
         entry.addProperty("light",OUTPUT==OutputMode.FRAME?"the game's lightmap and fog":"approximated, no fog");
         VkTerrainOutput o=output;
         if(o!=null)o.json(entry);
@@ -352,6 +361,11 @@ public final class VkTerrain{
         f.addProperty("refusedClosed",feed.refusedClosed.get());
         f.addProperty("visibleLists",feed.views.get());
         f.addProperty("visibleListsRepeated",feed.viewsRepeated.get());
+        // Sections without a value are drawn fully visible: no values for the frame, values of another frame, unknown ones.
+        f.addProperty("framesWithFades",feed.fadeFrames.get());
+        f.addProperty("framesWithoutFades",feed.fadesMissing.get());
+        f.addProperty("framesWithStaleFades",feed.fadesStale.get());
+        f.addProperty("sectionFadesUnknown",feed.fadesUnknown.get());
         f.addProperty("cameras",feed.cameras.get());
         f.addProperty("atlasReadbacks",feed.atlases.get());
         f.addProperty("queuedBytes",feed.queuedBytes());
@@ -368,6 +382,8 @@ public final class VkTerrain{
             e.addProperty("regionsCulledLastFrame",s.lastCulled);
             e.addProperty("sectionsDrawn",s.sectionsDrawn);
             e.addProperty("sectionsLastFrame",s.lastSections);
+            e.addProperty("sectionsFaded",s.sectionsFaded);
+            e.addProperty("sectionsFadingLastFrame",s.lastFading);
             e.addProperty("missingSections",s.missingSections);
             e.addProperty("missingLastFrame",s.lastMissing);
             e.addProperty("framesDrawn",s.framesDrawn);

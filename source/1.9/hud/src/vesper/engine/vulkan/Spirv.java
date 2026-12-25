@@ -21,8 +21,10 @@ import java.util.Set;
  *   the vertex relative to the camera is pos + region.xyz: transformed by clip, and measured for fog in two ways,
  *   straight (vDistance.x) and as the larger of horizontal and vertical (vDistance.y)
  *   the lightmap is read at the middle of the light level's texel and tints the vertex colour
+ *   in float fade (loc 4, per instance: one value per section, 1 = fully visible), handed on unchanged
  * Fragment:
- *   atlas texel times vertex colour; discarded below the cutoff; then blended towards the fog colour by the stronger of
+ *   atlas texel times vertex colour; mixed with the fog colour (its strength times the texel's alpha as alpha) by how far
+ *   the section has faded in; discarded below the cutoff; then blended towards the fog colour by the stronger of
  *   the two fogs, each rising linearly from start to end (0 up to start is decided first, then 1 from end on, so equal
  *   or swapped ends are defined), times the fog colour's strength. Alpha is left alone.
  * SharedFrameProbe compares the result with the game's own terrain shader, pixel by pixel.
@@ -47,7 +49,7 @@ public final class Spirv{
     // Enumerants.
     static final int CAP_SHADER=1, ADDRESSING_LOGICAL=0, MEMORY_GLSL450=1, MODEL_VERTEX=0, MODEL_FRAGMENT=4,
             MODE_ORIGIN_UPPER_LEFT=7, SC_UNIFORM_CONSTANT=0, SC_INPUT=1, SC_OUTPUT=3, SC_PUSH_CONSTANT=9, DEC_BLOCK=2,
-            DEC_COL_MAJOR=5, DEC_MATRIX_STRIDE=7, DEC_BUILTIN=11, DEC_LOCATION=30, DEC_BINDING=33, DEC_DESCRIPTOR_SET=34,
+            DEC_COL_MAJOR=5, DEC_MATRIX_STRIDE=7, DEC_BUILTIN=11, DEC_FLAT=14, DEC_LOCATION=30, DEC_BINDING=33, DEC_DESCRIPTOR_SET=34,
             DEC_OFFSET=35, BUILTIN_POSITION=0, DIM_2D=1, IMAGE_OPERAND_LOD=2, GLSL_FABS=4, GLSL_FMAX=40, GLSL_FCLAMP=43,
             GLSL_FMIX=46, GLSL_LENGTH=66;
     /** Opcodes whose result id is word 1 (types, labels, imports); value instructions have type at 1 and result at 2. */
@@ -142,9 +144,9 @@ public final class Spirv{
                 pInVec4=b.id(), pInVec2=b.id(), inPos=b.id(), inColor=b.id(), inUv=b.id(), inLight=b.id(), pOutVec4=b.id(),
                 pOutVec2=b.id(), outPos=b.id(), outColor=b.id(), outUv=b.id(), outDistance=b.id(), cZero=b.id(), cOne=b.id(),
                 cLight=b.id(), cFirst=b.id(), cLast=b.id(), tImage=b.id(), tSampled=b.id(), pSampled=b.id(), lightmap=b.id(),
-                main=b.id();
+                pInFloat=b.id(), pOutFloat=b.id(), inFade=b.id(), outFade=b.id(), main=b.id();
         Builder.op(b.entries,OP_ENTRY_POINT,cat(new int[]{MODEL_VERTEX,main},string("main"),
-                new int[]{inPos,inColor,inUv,inLight,outPos,outColor,outUv,outDistance}));
+                new int[]{inPos,inColor,inUv,inLight,inFade,outPos,outColor,outUv,outDistance,outFade}));
         pushBlock(b,tPc);
         texture(b,lightmap,1);
         Builder.op(b.decorations,OP_DECORATE,outDistance,DEC_LOCATION,2);
@@ -152,6 +154,9 @@ public final class Spirv{
         Builder.op(b.decorations,OP_DECORATE,inColor,DEC_LOCATION,1);
         Builder.op(b.decorations,OP_DECORATE,inUv,DEC_LOCATION,2);
         Builder.op(b.decorations,OP_DECORATE,inLight,DEC_LOCATION,3);
+        Builder.op(b.decorations,OP_DECORATE,inFade,DEC_LOCATION,4);
+        Builder.op(b.decorations,OP_DECORATE,outFade,DEC_LOCATION,3);
+        Builder.op(b.decorations,OP_DECORATE,outFade,DEC_FLAT);
         Builder.op(b.decorations,OP_DECORATE,outPos,DEC_BUILTIN,BUILTIN_POSITION);
         Builder.op(b.decorations,OP_DECORATE,outColor,DEC_LOCATION,0);
         Builder.op(b.decorations,OP_DECORATE,outUv,DEC_LOCATION,1);
@@ -192,6 +197,10 @@ public final class Spirv{
         Builder.op(g,OP_CONSTANT,tFloat,cFirst,f(0.5f/16f));
         Builder.op(g,OP_CONSTANT,tFloat,cLast,f(15.5f/16f));
         sampled2D(g,tFloat,tImage,tSampled,pSampled,lightmap);
+        Builder.op(g,OP_TYPE_POINTER,pInFloat,SC_INPUT,tFloat);
+        Builder.op(g,OP_TYPE_POINTER,pOutFloat,SC_OUTPUT,tFloat);
+        Builder.op(g,OP_VARIABLE,pInFloat,inFade,SC_INPUT);
+        Builder.op(g,OP_VARIABLE,pOutFloat,outFade,SC_OUTPUT);
 
         Builder.op(b.code,OP_FUNCTION,tVoid,main,0,tFn);
         Builder.op(b.code,OP_LABEL,b.id());
@@ -225,6 +234,8 @@ public final class Spirv{
         int larger=b.val(OP_EXT_INST,tFloat,glsl,GLSL_FMAX,flat,height);
         int distances=b.val(OP_COMPOSITE_CONSTRUCT,tVec2,straight,larger);
         Builder.op(b.code,OP_STORE,outDistance,distances);
+        int fade=b.val(OP_LOAD,tFloat,inFade);
+        Builder.op(b.code,OP_STORE,outFade,fade);
         Builder.op(b.code,OP_RETURN);
         Builder.op(b.code,OP_FUNCTION_END);
         return b.words();
@@ -237,15 +248,18 @@ public final class Spirv{
         int tVoid=b.id(), tFn=b.id(), tFloat=b.id(), tVec2=b.id(), tVec3=b.id(), tVec4=b.id(), tMat4=b.id(), tPc=b.id(),
                 pPc=b.id(), vPc=b.id(), tInt=b.id(), cI1=b.id(), cI2=b.id(), cI3=b.id(), pPcVec4=b.id(), tImage=b.id(),
                 tSampled=b.id(), pSampled=b.id(), atlas=b.id(), pInVec4=b.id(), pInVec2=b.id(), inColor=b.id(), inUv=b.id(),
-                inDistance=b.id(), pOutVec4=b.id(), outColor=b.id(), tBool=b.id(), cZero=b.id(), cOne=b.id(), main=b.id();
+                inDistance=b.id(), pOutVec4=b.id(), outColor=b.id(), tBool=b.id(), cZero=b.id(), cOne=b.id(),
+                pInFloat=b.id(), inFade=b.id(), main=b.id();
         Builder.op(b.entries,OP_ENTRY_POINT,cat(new int[]{MODEL_FRAGMENT,main},string("main"),
-                new int[]{inColor,inUv,inDistance,outColor}));
+                new int[]{inColor,inUv,inDistance,inFade,outColor}));
         Builder.op(b.modes,OP_EXECUTION_MODE,main,MODE_ORIGIN_UPPER_LEFT);
         pushBlock(b,tPc);
         texture(b,atlas,0);
         Builder.op(b.decorations,OP_DECORATE,inColor,DEC_LOCATION,0);
         Builder.op(b.decorations,OP_DECORATE,inUv,DEC_LOCATION,1);
         Builder.op(b.decorations,OP_DECORATE,inDistance,DEC_LOCATION,2);
+        Builder.op(b.decorations,OP_DECORATE,inFade,DEC_LOCATION,3);
+        Builder.op(b.decorations,OP_DECORATE,inFade,DEC_FLAT);
         Builder.op(b.decorations,OP_DECORATE,outColor,DEC_LOCATION,0);
         List<Integer> g=b.globals;
         Builder.op(g,OP_TYPE_VOID,tVoid);
@@ -269,6 +283,8 @@ public final class Spirv{
         Builder.op(g,OP_VARIABLE,pInVec4,inColor,SC_INPUT);
         Builder.op(g,OP_VARIABLE,pInVec2,inUv,SC_INPUT);
         Builder.op(g,OP_VARIABLE,pInVec2,inDistance,SC_INPUT);
+        Builder.op(g,OP_TYPE_POINTER,pInFloat,SC_INPUT,tFloat);
+        Builder.op(g,OP_VARIABLE,pInFloat,inFade,SC_INPUT);
         Builder.op(g,OP_TYPE_POINTER,pOutVec4,SC_OUTPUT,tVec4);
         Builder.op(g,OP_VARIABLE,pOutVec4,outColor,SC_OUTPUT);
         Builder.op(g,OP_TYPE_BOOL,tBool);
@@ -281,7 +297,16 @@ public final class Spirv{
         int uv=b.val(OP_LOAD,tVec2,inUv);
         int texel=b.val(OP_IMAGE_SAMPLE_IMPLICIT_LOD,tVec4,sampler,uv);
         int tint=b.val(OP_LOAD,tVec4,inColor);
-        int color=b.val(OP_FMUL,tVec4,texel,tint);
+        int full=b.val(OP_FMUL,tVec4,texel,tint);
+        int aFog=b.val(OP_ACCESS_CHAIN,pPcVec4,vPc,cI2), fog=b.val(OP_LOAD,tVec4,aFog);
+        int strength=b.val(OP_COMPOSITE_EXTRACT,tFloat,fog,3);
+        int fullAlpha=b.val(OP_COMPOSITE_EXTRACT,tFloat,full,3);
+        int hiddenAlpha=b.val(OP_FMUL,tFloat,strength,fullAlpha);
+        int fogRgb=b.val(OP_VECTOR_SHUFFLE,tVec3,fog,fog,0,1,2);
+        int hidden=b.val(OP_COMPOSITE_CONSTRUCT,tVec4,fogRgb,hiddenAlpha);
+        int fade=b.val(OP_LOAD,tFloat,inFade);
+        int fade4=b.val(OP_COMPOSITE_CONSTRUCT,tVec4,fade,fade,fade,fade);
+        int color=b.val(OP_EXT_INST,tVec4,glsl,GLSL_FMIX,hidden,full,fade4);
         int aRegion=b.val(OP_ACCESS_CHAIN,pPcVec4,vPc,cI1);
         int region=b.val(OP_LOAD,tVec4,aRegion);
         int cutoff=b.val(OP_COMPOSITE_EXTRACT,tFloat,region,3);
@@ -293,7 +318,6 @@ public final class Spirv{
         Builder.op(b.code,OP_LABEL,kill);
         Builder.op(b.code,OP_KILL);
         Builder.op(b.code,OP_LABEL,merge);
-        int aFog=b.val(OP_ACCESS_CHAIN,pPcVec4,vPc,cI2), fog=b.val(OP_LOAD,tVec4,aFog);
         int aRange=b.val(OP_ACCESS_CHAIN,pPcVec4,vPc,cI3), range=b.val(OP_LOAD,tVec4,aRange);
         int distances=b.val(OP_LOAD,tVec2,inDistance);
         int[] amount=new int[2];
@@ -307,10 +331,9 @@ public final class Spirv{
             amount[i]=b.val(OP_SELECT,tFloat,before,cZero,capped);
         }
         int stronger=b.val(OP_EXT_INST,tFloat,glsl,GLSL_FMAX,amount[0],amount[1]);
-        int strength=b.val(OP_COMPOSITE_EXTRACT,tFloat,fog,3);
         int blend=b.val(OP_FMUL,tFloat,stronger,strength);
         int blend3=b.val(OP_COMPOSITE_CONSTRUCT,tVec3,blend,blend,blend);
-        int rgb=b.val(OP_VECTOR_SHUFFLE,tVec3,color,color,0,1,2), fogRgb=b.val(OP_VECTOR_SHUFFLE,tVec3,fog,fog,0,1,2);
+        int rgb=b.val(OP_VECTOR_SHUFFLE,tVec3,color,color,0,1,2);
         int fogged=b.val(OP_EXT_INST,tVec3,glsl,GLSL_FMIX,rgb,fogRgb,blend3);
         int result=b.val(OP_COMPOSITE_CONSTRUCT,tVec4,fogged,alpha);
         Builder.op(b.code,OP_STORE,outColor,result);

@@ -3,7 +3,9 @@ package vesper.engine.vulkan;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicLong;
@@ -87,8 +89,18 @@ public final class TerrainFeed{
             return new Light(map,new float[]{0,0,0,0,none,none,none,none});
         }
     }
-    /** One producer frame: per layer, visible section keys in the producer's draw order (null = layer not published). */
-    public record View(long serial,long[][] layers,Camera camera){}
+    /** How far sections have faded in: 0 (all fog colour) up to, not including, 1. A section not in here is fully visible. */
+    public record Fades(Map<Long,Float> sections){
+        public static final Fades NONE=new Fades(Map.of());
+        public float of(long key){return sections.isEmpty()?1f:sections.getOrDefault(key,1f);}
+    }
+    /**
+     * One producer frame: per layer, visible section keys in the producer's draw order (null = layer not published), with
+     * the camera and the fades of that same frame.
+     */
+    public record View(long serial,long[][] layers,Camera camera,Fades fades){
+        public View(long serial,long[][] layers,Camera camera){this(serial,layers,camera,Fades.NONE);}
+    }
     /** The block atlas, RGBA8, mip chain: widths[i] x heights[i] texels at offsets[i] in pixels (tightly packed). */
     public record Atlas(long version,int[] widths,int[] heights,long[] offsets,ByteBuffer pixels){
         public int levels(){return widths.length;}
@@ -107,6 +119,7 @@ public final class TerrainFeed{
     // ---- counters (producer side) ----
     public final AtomicLong uploads=new AtomicLong(), uploadBytes=new AtomicLong(), drops=new AtomicLong(), resorts=new AtomicLong(),
             refusedFormat=new AtomicLong(), refusedShape=new AtomicLong(), refusedQueueFull=new AtomicLong(), refusedClosed=new AtomicLong(),
+            fadeFrames=new AtomicLong(), fadesMissing=new AtomicLong(), fadesStale=new AtomicLong(), fadesUnknown=new AtomicLong(),
             views=new AtomicLong(), viewsRepeated=new AtomicLong(), cameras=new AtomicLong(), atlases=new AtomicLong();
 
     public TerrainFeed(long maxQueuedBytes){this.maxQueuedBytes=Math.max(1,maxQueuedBytes);}
@@ -204,6 +217,7 @@ public final class TerrainFeed{
         closed=true;
         release();
         view=null;
+        pendingFades=null;
         atlas.set(null);
     }
     public boolean closed(){return closed;}
@@ -214,6 +228,7 @@ public final class TerrainFeed{
     public void restart(){
         release();
         view=null;
+        pendingFades=null;
         atlas.set(null);
     }
     private void release(){
@@ -239,18 +254,53 @@ public final class TerrainFeed{
     public void camera(Camera c){camera=c;cameras.incrementAndGet();}
     public Camera camera(){return camera;}
 
+    private record PendingFades(long serial,Fades fades){}
+    /** Fades waiting for the view of their frame: at most one frame's. */
+    private volatile PendingFades pendingFades;
+
+    /**
+     * The fades of the frame that is published next, with the same serial. A value outside 0 to 1 is counted as unknown;
+     * unknown: how many more the producer could not tell. Unknown sections are drawn fully visible.
+     */
+    public void fades(long serial,long[] sections,float[] visibility,int unknown){
+        if(closed)return;
+        if(sections.length!=visibility.length)throw new IllegalArgumentException(sections.length+" sections with "+visibility.length+" fade values");
+        Map<Long,Float> map=sections.length==0?Map.of():new HashMap<>(sections.length*2);
+        int bad=unknown;
+        for(int i=0;i<sections.length;i++){
+            float v=visibility[i];
+            if(!(v>=0))bad++;
+            else if(v<1)map.put(sections[i],v);
+        }
+        if(bad>0)fadesUnknown.addAndGet(bad);
+        pendingFades=new PendingFades(serial,map.isEmpty()?Fades.NONE:new Fades(map));
+        if(closed)pendingFades=null;
+    }
+    /** The waiting fades if they are this frame's, else none (everything fully visible). Never used for a second frame. */
+    private Fades takeFades(long serial){
+        PendingFades p=pendingFades;
+        pendingFades=null;
+        if(p==null)fadesMissing.incrementAndGet();
+        else if(p.serial()!=serial)fadesStale.incrementAndGet();
+        else{
+            fadeFrames.incrementAndGet();
+            return p.fades();
+        }
+        return Fades.NONE;
+    }
+
     /** The producer's visible lists for one frame, paired with the latest camera (no camera yet = not published). */
     public boolean view(long serial,long[] solid,long[] cutout,long[] translucent){
         Camera c=camera;
         if(c==null||closed)return false;
         if(!publish(new View(serial,new long[][]{solid==null?null:solid.clone(),cutout==null?null:cutout.clone(),
-                translucent==null?null:translucent.clone()},c)))return false;
+                translucent==null?null:translucent.clone()},c,takeFades(serial))))return false;
         views.incrementAndGet();
         return true;
     }
 
     /**
-     * The same visible lists as the last view() for a new frame: pairs them with the latest camera without copying them
+     * The same visible lists as the last view() for a new frame: pairs them with the latest camera and fades without copying them
      * (a View's arrays are never written after publishing). False = no lists are held (none yet, no camera, closed): the
      * producer must send them with view().
      */
@@ -258,7 +308,7 @@ public final class TerrainFeed{
         Camera c=camera;
         View last=view;
         if(c==null||last==null||closed)return false;
-        if(!publish(new View(serial,last.layers(),c)))return false;
+        if(!publish(new View(serial,last.layers(),c,takeFades(serial))))return false;
         viewsRepeated.incrementAndGet();
         return true;
     }

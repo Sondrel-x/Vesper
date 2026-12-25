@@ -20,12 +20,14 @@ import org.lwjgl.opengl.GL30C;
 import org.lwjgl.opengl.GL31C;
 
 /**
- * SharedProbe's third part: light and fog of terrain inside the frame, compared pixel by pixel with the game's own terrain
- * shader. That shader is read from the game's jar on the classpath and compiled as it is (nothing of it is kept here), so
+ * SharedProbe's third part: light, fog and chunk fade of terrain inside the frame, compared pixel by pixel with the game's
+ * own terrain shader. That shader is read from the game's jar on the classpath and compiled as it is (nothing of it is kept here), so
  * the reference cannot repeat a mistake of ours. Without the jar this part is skipped, and says so.
  *
  * The light texture and fog reach Vulkan as in the game: read back from OpenGL objects (GlRead). The atlas has one colour,
- * so this says nothing about texture filtering, and the game's chunk fade is set to "fully visible".
+ * so this says nothing about texture filtering. Three sections, two of them in one region and so in one draw call, each fade
+ * on their own; frames without fade values, or with those of the frame before, must show everything fully visible. All of
+ * it runs twice: one draw per region, and one per section as on a GPU without the two indirect draw features.
  */
 final class SharedLightProbe{
     private SharedLightProbe(){}
@@ -52,9 +54,30 @@ final class SharedLightProbe{
     /** Its alpha runs from 0 to 1, so the cutoff goes through the middle. */
     private static final float[][][] CUTOUT={{{7,3,10},{13,3,10},{13,8,10},{7,8,10}}};
 
+    /** Straight ahead, its neighbour in the same region, and one in the next region. */
+    private static final long[] SECTIONS={SharedFrameProbe.KEY,TerrainPlan.sectionKey(1,0,-1),TerrainPlan.sectionKey(-1,0,-1)};
+    private static final float[] FADES={1,0,0.5f,0.25f,0.9f,1/3f,0.004f};
+    private static final int WITHOUT=6, STALE=7;
+    /** What the game would put into section s's uniforms in frame i. */
+    private static float fade(int i,int s){return i%8>=WITHOUT?1:FADES[(3*i+2*s+i/7)%FADES.length];}
+    /** The producer's part: sections that are not fully visible; in some frames nothing, or only the last frame's values. */
+    private static void publish(TerrainFeed feed,int i,long serial){
+        if(i%8==WITHOUT)return;
+        long[] keys=new long[SECTIONS.length];
+        float[] values=new float[SECTIONS.length];
+        int n=0;
+        for(int s=0;s<SECTIONS.length;s++){
+            float v=i%8==STALE?0:fade(i,s);
+            if(v<1){keys[n]=SECTIONS[s];values[n++]=v;}
+        }
+        feed.fades(i%8==STALE?serial-1:serial,java.util.Arrays.copyOf(keys,n),java.util.Arrays.copyOf(values,n),0);
+    }
+
     private static void check(boolean ok,String what){SharedProbe.check(ok,what);}
 
-    static void run(boolean validation){
+    static void run(boolean validation){for(boolean multiDraw:new boolean[]{true,false})run(validation,multiDraw);}
+
+    private static void run(boolean validation,boolean multiDraw){
         if(SharedLightProbe.class.getClassLoader().getResource(SHADERS+"core/terrain.vsh")==null){
             System.out.println("SKIP light and fog against the game's terrain shader: the game's jar is not on the classpath");
             return;
@@ -67,20 +90,22 @@ final class SharedLightProbe{
         int atlas=texture(1,1,ATLAS), light=texture(16,16,new byte[TerrainFeed.Light.BYTES]);
         SharedFrameProbe.Run run=new SharedFrameProbe.Run(validation,0,d->d,feed->{
             feed.layout(SharedFrameProbe.LAYOUT);
-            if(!feed.upload(SharedFrameProbe.KEY,TerrainFeed.SOLID,28,0,4*SOLID.length,6*SOLID.length,solid.duplicate(),null)
-                    ||!feed.upload(SharedFrameProbe.KEY,TerrainFeed.CUTOUT,28,0,4*CUTOUT.length,6*CUTOUT.length,cutout.duplicate(),null))
+            for(long key:SECTIONS)if(!feed.upload(key,TerrainFeed.SOLID,28,0,4*SOLID.length,6*SOLID.length,solid.duplicate(),null)
+                    ||!feed.upload(key,TerrainFeed.CUTOUT,28,0,4*CUTOUT.length,6*CUTOUT.length,cutout.duplicate(),null))
                 throw new AssertionError("light probe mesh refused");
             ByteBuffer pixels=ByteBuffer.allocateDirect(16*16*4);
             while(pixels.hasRemaining())pixels.put(ATLAS);
             feed.atlas(new int[]{16},new int[]{16},pixels.flip());
-        });
+        },multiDraw);
+        run.sections=SECTIONS;
+        int fadesBefore=run.feed.fadesStale.intValue();
         SharedFrameProbe.Target got=new SharedFrameProbe.Target(W,H,GL30C.GL_DEPTH_COMPONENT32F),
                 want=new SharedFrameProbe.Target(W,H,GL30C.GL_DEPTH_COMPONENT32F);
         Random random=new Random(20261224);
         int[] worst=new int[4];
         worst[2]=Integer.MAX_VALUE;
         String problem=null;
-        int noticed=0;
+        int noticed=0, fading=0, seen=0;
         int[] before=null;
         for(int i=0;i<FRAMES&&problem==null;i++){
             // A new light texture and other fog every frame: anything left over from the frame before shows up.
@@ -90,9 +115,11 @@ final class SharedLightProbe{
             fill(light,16,16,map);
             float[] fog=FOGS[i%FOGS.length];
             for(Reference r:new Reference[]{opaque,cut})r.frame(i,fog);
+            int frame=i;
+            run.fades=serial->publish(run.feed,frame,serial);
             want.clear(1);
-            opaque.draw(want,atlas,light);
-            cut.draw(want,atlas,light);
+            for(int s=0;s<SECTIONS.length;s++)
+                for(Reference r:new Reference[]{opaque,cut})r.draw(want,atlas,light,SECTIONS[s],fade(i,s));
             TerrainFeed.Light read=new TerrainFeed.Light(GlRead.lightmap(light),
                     GlRead.floats(opaque.fogBuffer(),0,TerrainFeed.Light.FOG,"the fog block"));
             got.clear(1);
@@ -106,9 +133,20 @@ final class SharedLightProbe{
             // The comparison has to be able to fail: the frame before had other light, fog and camera.
             if(before!=null&&compare(before,got.depths(),want.colors(),want.depths(),new int[4])!=null)noticed++;
             before=now;
+            // Neither can the fades be ignored: without them the game's shader gives another picture. Counted where that has to
+            // be so: the section in the middle is at most half visible, and not all of it is behind full fog (the last FOGS).
+            if(fade(i,0)<=0.5f&&i%FOGS.length!=FOGS.length-1){
+                fading++;
+                want.clear(1);
+                for(long key:SECTIONS)for(Reference r:new Reference[]{opaque,cut})r.draw(want,atlas,light,key,1);
+                if(compare(now,got.depths(),want.colors(),want.depths(),new int[4])!=null)seen++;
+            }
         }
-        check(problem==null,problem!=null?problem:FRAMES+" frames, each with its own light texture, fog and camera, match the game's terrain shader"
-                +" (largest difference "+worst[0]+" of 255, "+worst[3]+" pixels differ at all, at most "+worst[1]+" edge pixels, at least "+worst[2]+" covered)");
+        String kind=multiDraw?"one draw per region: ":"one draw per section: ";
+        check(problem!=null||seen==fading&&fading>FRAMES/3,kind+seen+" of "+fading+" frames with fading sections differ from the same frame without fade");
+        check(problem!=null||run.feed.fadesStale.intValue()-fadesBefore==FRAMES/8,kind+"fades of the frame before were refused in "+FRAMES/8+" frames");
+        check(problem==null,kind+(problem!=null?problem:FRAMES+" frames, each with its own light texture, fog, section fades and camera, match the game's terrain shader"
+                +" (largest difference "+worst[0]+" of 255, "+worst[3]+" pixels differ at all, at most "+worst[1]+" edge pixels, at least "+worst[2]+" covered)"));
         check(noticed==FRAMES-1,"the picture of the frame before is told apart every time ("+noticed+" of "+(FRAMES-1)+")");
         reading(light);
         run.stop();
@@ -277,8 +315,6 @@ final class SharedLightProbe{
         void frame(int i,float[] fog){
             put("ProjMat",SharedFrameProbe.projection(W,H).get(new float[16]));
             put("ModelViewMat",SharedFrameProbe.view(i).get(new float[16]));
-            put("ChunkPosition",0,0,-16);
-            put("ChunkVisibility",1f);
             put("TextureSize",16,16);
             // Whole blocks, so the offset inside the camera's block is 0.
             put("CameraBlockPos",(int)SharedFrameProbe.CX,(int)SharedFrameProbe.CY,(int)SharedFrameProbe.CZ);
@@ -287,13 +323,15 @@ final class SharedLightProbe{
             put("FogEnvironmentalEnd",fog[5]);
             put("FogRenderDistanceStart",fog[6]);
             put("FogRenderDistanceEnd",fog[7]);
+        }
+        void draw(SharedFrameProbe.Target t,int atlas,int light,long section,float visibility){
+            put("ChunkPosition",16*TerrainPlan.keyX(section),16*TerrainPlan.keyY(section),16*TerrainPlan.keyZ(section));
+            put("ChunkVisibility",visibility);
             for(int b=0;b<buffers.length;b++){
                 GL15C.glBindBuffer(GL31C.GL_UNIFORM_BUFFER,buffers[b]);
                 GL15C.glBufferData(GL31C.GL_UNIFORM_BUFFER,blocks[b],GL15C.GL_STREAM_DRAW);
             }
             GL15C.glBindBuffer(GL31C.GL_UNIFORM_BUFFER,0);
-        }
-        void draw(SharedFrameProbe.Target t,int atlas,int light){
             GL30C.glBindFramebuffer(GL30C.GL_FRAMEBUFFER,t.framebuffer);
             GL11C.glViewport(0,0,t.w,t.h);
             GL11C.glEnable(GL11C.GL_DEPTH_TEST);

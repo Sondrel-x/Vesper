@@ -112,6 +112,11 @@ public final class TerrainBridge {
         void dropped(long key, int layer);
         void visible(long serial, long[] solid, long[] cutout, long[] translucent);
         boolean repeated(long serial);
+        /**
+         * How far this frame's sections have faded in: right before visible or repeated, with the same serial, every frame
+         * the producer knows it. No call = not known for that frame. Values never carry over to another frame.
+         */
+        default void fades(long serial, TerrainContract.Fades fades) {}
         void producerStopped(String why);
     }
     private static final AtomicReference<MeshSink> SINK=new AtomicReference<>();
@@ -151,7 +156,7 @@ public final class TerrainBridge {
         if (SINK.get()==null||s==null) return;
         if (s.get(e.mesh().layer(),e.mesh().key())==null) sinkDrop(e.mesh().key(),e.mesh().layer());
     }
-    private static void sinkFrame(Frame f) {
+    private static void sinkFrame(Frame f, TerrainContract.Fades fades) {
         MeshSink s=SINK.get();
         if (s==null) {
             sinkSent=null;
@@ -159,6 +164,7 @@ public final class TerrainBridge {
             return;
         }
         try {
+            if (fades!=null) s.fades(frames,fades);
             if (f==sinkSent&&s==sinkSentTo&&s.repeated(frames)) { sinkRepeats++; return; }
             s.visible(frames,keys(f,Layer.SOLID),keys(f,Layer.CUTOUT),keys(f,Layer.TRANSLUCENT));
             sinkSent=f;
@@ -399,9 +405,10 @@ public final class TerrainBridge {
      * RETURN of renderBlockLayers (before the M16 planner): per layer, the producer's draw tokens in list order.
      * TRANSLUCENT is published in vanilla's draw order (reversed if vanilla draws the list reversed; withheld while that
      * order is unknown). dead: whether a token was freed by the producer (vanilla closed that buffer); checked every
-     * SWEEP_FRAMES frames.
+     * SWEEP_FRAMES frames. fades: this frame's fade values for the sink; null = the producer does not know them.
      */
-    static void frame(Map<Layer,? extends List<?>> draws, Predicate<Object> dead) {
+    static void frame(Map<Layer,? extends List<?>> draws, Predicate<Object> dead) { frame(draws,dead,null); }
+    static void frame(Map<Layer,? extends List<?>> draws, Predicate<Object> dead, TerrainContract.Fades fades) {
         releaseIfStopped();
         if (!active()) return;
         MeshStore s=store();
@@ -423,7 +430,7 @@ public final class TerrainBridge {
         }
         sectionsResolved+=lastSections;
         unknownDraws+=lastUnknown;
-        sinkFrame(f);
+        sinkFrame(f,fades);
         if (!replayRunning()) return;
         try {
             replay.replay(f,visibility);

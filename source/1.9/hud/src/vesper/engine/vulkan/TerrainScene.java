@@ -28,11 +28,15 @@ import org.lwjgl.system.MemoryUtil;
  *   camera        the game's culling-frustum matrix (camera-relative clip), converted to Vulkan clip space; the region
  *                 origin minus the camera goes in a push constant per region, so positions stay small floats.
  *   draws         TerrainPlan's per-region indirect commands: one vkCmdDrawIndexedIndirect per region and layer with
- *                 multiDrawIndirect (drawCount = sections of the region), else one per section.
+ *                 multiDrawIndirect and drawIndirectFirstInstance (drawCount = sections of the region), else one per section.
+ *   fade          one float per command, behind the commands in the same buffer, read as a per-instance attribute: by the
+ *                 command's firstInstance, or without that feature by binding the command's value before its draw. In the
+ *                 game's frame only: a section fades from the fog colour, which the other outputs do not know, so there
+ *                 (and for every section without a value) it is 1, fully visible.
  *
  * Nothing the GPU may still read is rewritten or destroyed: mesh spans and replaced objects (atlas image, staging) wait
- * FRAMES frames; each frame slot's indirect buffer is rewritten only after that slot's fence. Presenter thread only.
- * Not drawn as the game does: the fade-in of new sections, animated textures, and texture filtering near texel edges.
+ * FRAMES frames; each frame slot's buffer of commands and fades is rewritten only after that slot's fence. Presenter
+ * thread only. Not drawn as the game does: animated textures, and texture filtering near texel edges.
  */
 public final class TerrainScene implements Scene{
     /**
@@ -46,7 +50,7 @@ public final class TerrainScene implements Scene{
         }
     }
 
-    static final int FRAMES=SwapchainPlan.FRAMES_IN_FLIGHT, MIN_COMMANDS=4096;
+    static final int FRAMES=SwapchainPlan.FRAMES_IN_FLIGHT, MIN_COMMANDS=4096, FADE_BYTES=4;
     static final float[] SKY={0.47f,0.65f,1f,1f};
     /** Alpha cutoff per layer (solid, cutout, translucent). */
     static final float[] CUTOFF={0f,0.5f,0f};
@@ -101,9 +105,9 @@ public final class TerrainScene implements Scene{
     // ---- counters (written on the presenter thread, read by the report) ----
     public volatile long drawCalls, framesDrawn, framesEmpty, frameNsTotal, frameNsMax, intervalNsTotal, intervals,
             uploadsApplied, uploadsRefusedIndices, uploadsNoSlot, dropsApplied, resortsApplied, atlasUploads, atlasBytes, lightUploads;
-    public volatile int lastDrawCalls, lastRegions, lastCulled, lastSections, lastMissing, slots, atlasWidth, atlasHeight,
+    public volatile int lastDrawCalls, lastRegions, lastCulled, lastSections, lastMissing, lastFading, slots, atlasWidth, atlasHeight,
             atlasLevels;
-    public volatile long regionsDrawn, regionsCulled, sectionsDrawn, missingSections, vertexBytesUsed, vertexBytesPeak,
+    public volatile long regionsDrawn, regionsCulled, sectionsDrawn, sectionsFaded, missingSections, vertexBytesUsed, vertexBytesPeak,
             vertexBytesCapacity;
     public volatile String depthFormatName="", memoryKind="", failure;
     public volatile boolean multiDrawIndirect, started;
@@ -138,12 +142,17 @@ public final class TerrainScene implements Scene{
         fnFormatProps=need(instanceProcs,"vkGetPhysicalDeviceFormatProperties");
         long supported=c.alloc(FEATURES_SIZE);
         c.ppv(physical,supported,fnFeatures);
-        multiDraw=options.multiDraw()&&MemoryUtil.memGetInt(supported+FEATURE_MULTI_DRAW_INDIRECT)!=0;
+        multiDraw=options.multiDraw()&&MemoryUtil.memGetInt(supported+FEATURE_MULTI_DRAW_INDIRECT)!=0
+                &&MemoryUtil.memGetInt(supported+FEATURE_DRAW_INDIRECT_FIRST_INSTANCE)!=0;
         c.release(supported);
         multiDrawIndirect=multiDraw;
-        // Only what is used is enabled: multiDrawIndirect (drawCount > 1 per vkCmdDrawIndexedIndirect).
+        // Only what is used is enabled: multiDrawIndirect (drawCount > 1 per vkCmdDrawIndexedIndirect) and
+        // drawIndirectFirstInstance (each command names its section's fade value).
         features=c.alloc(FEATURES_SIZE);
-        if(multiDraw)MemoryUtil.memPutInt(features+FEATURE_MULTI_DRAW_INDIRECT,VK_TRUE);
+        if(multiDraw){
+            MemoryUtil.memPutInt(features+FEATURE_MULTI_DRAW_INDIRECT,VK_TRUE);
+            MemoryUtil.memPutInt(features+FEATURE_DRAW_INDIRECT_FIRST_INSTANCE,VK_TRUE);
+        }
         memProps=c.alloc(MEMPROPS_SIZE);
         c.ppv(physical,memProps,fnMemProps);
         formatProps=c.alloc(FORMAT_PROPS_SIZE);
@@ -181,7 +190,7 @@ public final class TerrainScene implements Scene{
         fnCopyImage=need(d,"vkCmdCopyBufferToImage"); fnBarrier=need(d,"vkCmdPipelineBarrier");
 
         pHandle=c.alloc(8); pPtr=c.alloc(8); req=c.alloc(MEMREQ_SIZE); push=c.alloc(Spirv.PUSH_BYTES);
-        viewport=c.alloc(VIEWPORT_SIZE); scissor=c.alloc(RECT_SIZE); vbSlot=c.alloc(8); vbOffset=c.alloc(8); setSlot=c.alloc(8);
+        viewport=c.alloc(VIEWPORT_SIZE); scissor=c.alloc(RECT_SIZE); vbSlot=c.alloc(16); vbOffset=c.alloc(16); setSlot=c.alloc(8);
         imageInfo=c.alloc(2L*DII_SIZE); write=c.alloc(2L*WDS_SIZE); barrier=c.alloc(IMB_SIZE);
 
         vertexShader=shader(Spirv.terrainVertex(),"vertex");
@@ -453,7 +462,7 @@ public final class TerrainScene implements Scene{
         TerrainFeed.Layout l=layout;
         if(l==null)return;
         long name=c.cstr("main");
-        long stages=c.alloc(2L*PSS_SIZE), bindingDesc=c.alloc(VIB_SIZE), attrs=c.alloc(4L*VIA_SIZE), vi=c.alloc(PVI_SIZE),
+        long stages=c.alloc(2L*PSS_SIZE), bindingDesc=c.alloc(2L*VIB_SIZE), attrs=c.alloc(5L*VIA_SIZE), vi=c.alloc(PVI_SIZE),
                 ia=c.alloc(PIA_SIZE), vp=c.alloc(PVS_SIZE), rs=c.alloc(PRS_SIZE), ms=c.alloc(PMS_SIZE), ds=c.alloc(PDS_SIZE),
                 blendOpaque=c.alloc(PCBA_SIZE), blendTranslucent=c.alloc(PCBA_SIZE), cbOpaque=c.alloc(PCB_SIZE),
                 cbTranslucent=c.alloc(PCB_SIZE), dynStates=c.alloc(8), dyn=c.alloc(PDY_SIZE), infos=c.alloc(2L*GPCI_SIZE),
@@ -469,19 +478,22 @@ public final class TerrainScene implements Scene{
             MemoryUtil.memPutInt(bindingDesc+VIB_BINDING,0);
             MemoryUtil.memPutInt(bindingDesc+VIB_STRIDE,l.stride());
             MemoryUtil.memPutInt(bindingDesc+VIB_RATE,INPUT_RATE_VERTEX);
+            MemoryUtil.memPutInt(bindingDesc+VIB_SIZE+VIB_BINDING,1);
+            MemoryUtil.memPutInt(bindingDesc+VIB_SIZE+VIB_STRIDE,FADE_BYTES);
+            MemoryUtil.memPutInt(bindingDesc+VIB_SIZE+VIB_RATE,INPUT_RATE_INSTANCE);
             int[][] attributes={{0,FORMAT_R32G32B32_SFLOAT,l.position()},{1,FORMAT_R8G8B8A8_UNORM,l.color()},
-                    {2,FORMAT_R32G32_SFLOAT,l.uv0()},{3,FORMAT_R16G16_UNORM,l.uv2()}};
-            for(int i=0;i<4;i++){
+                    {2,FORMAT_R32G32_SFLOAT,l.uv0()},{3,FORMAT_R16G16_UNORM,l.uv2()},{4,FORMAT_R32_SFLOAT,0}};
+            for(int i=0;i<5;i++){
                 long a=attrs+(long)VIA_SIZE*i;
                 MemoryUtil.memPutInt(a+VIA_LOCATION,attributes[i][0]);
-                MemoryUtil.memPutInt(a+VIA_BINDING,0);
+                MemoryUtil.memPutInt(a+VIA_BINDING,i==4?1:0);
                 MemoryUtil.memPutInt(a+VIA_FORMAT,attributes[i][1]);
                 MemoryUtil.memPutInt(a+VIA_OFFSET,attributes[i][2]);
             }
             MemoryUtil.memPutInt(vi,ST_PIPELINE_VERTEX_INPUT);
-            MemoryUtil.memPutInt(vi+PVI_BINDING_COUNT,1);
+            MemoryUtil.memPutInt(vi+PVI_BINDING_COUNT,2);
             MemoryUtil.memPutAddress(vi+PVI_BINDINGS,bindingDesc);
-            MemoryUtil.memPutInt(vi+PVI_ATTRIBUTE_COUNT,4);
+            MemoryUtil.memPutInt(vi+PVI_ATTRIBUTE_COUNT,5);
             MemoryUtil.memPutAddress(vi+PVI_ATTRIBUTES,attrs);
             MemoryUtil.memPutInt(ia,ST_PIPELINE_INPUT_ASSEMBLY);
             MemoryUtil.memPutInt(ia+PIA_TOPOLOGY,TOPOLOGY_TRIANGLE_LIST);
@@ -613,7 +625,7 @@ public final class TerrainScene implements Scene{
     private void buildDraws(int slot,TerrainFeed.View v){
         built=null;
         if(plan!=null&&v!=null&&atlasView!=0&&opaquePipeline!=0){
-            built=plan.build(options.inFrame()?opaque(v):v,scratch);
+            built=plan.build(options.inFrame()?opaque(v):unfaded(v),scratch,multiDraw);
             scratch=built.commands();
             writeCommands(slot,built);
             clip=TerrainPlan.vulkanClip(v.camera().clip());
@@ -626,8 +638,10 @@ public final class TerrainScene implements Scene{
     public static TerrainFeed.View opaque(TerrainFeed.View v){
         long[][] layers=v.layers().clone();
         if(layers.length>TerrainFeed.TRANSLUCENT)layers[TerrainFeed.TRANSLUCENT]=null;
-        return new TerrainFeed.View(v.serial(),layers,v.camera());
+        return new TerrainFeed.View(v.serial(),layers,v.camera(),v.fades());
     }
+    /** The view with every section fully visible (outputs without the game's fog colour to fade from). */
+    public static TerrainFeed.View unfaded(TerrainFeed.View v){return new TerrainFeed.View(v.serial(),v.layers(),v.camera());}
 
     /** The vertex layout arrived: size the plan to the buffers and build the pipelines. */
     private void createPlan(){
@@ -814,19 +828,24 @@ public final class TerrainScene implements Scene{
         setVersion[slot]=atlasVersion;
     }
 
-    /** The frame's commands into this slot's indirect buffer (grown, never shrunk; its last reader has completed). */
+    /**
+     * The frame's commands and, behind room for all of them, the fades into this slot's buffer (grown, never shrunk; its
+     * last reader has completed).
+     */
     private void writeCommands(int slot,TerrainPlan.Built b){
         int n=b.commandCount();
         if(n==0)return;
         if(indirect[slot]==null||n>indirectCapacity[slot]){
             int cap=Math.max(MIN_COMMANDS,Integer.highestOneBit(n-1)<<1);
-            Buf fresh=buffer("indirect",(long)cap*COMMAND_BYTES,BUFFER_USAGE_INDIRECT,true);
+            Buf fresh=buffer("indirect",(long)cap*(COMMAND_BYTES+FADE_BYTES),BUFFER_USAGE_INDIRECT|BUFFER_USAGE_VERTEX,true);
             destroyBuffer(indirect[slot]);
             indirect[slot]=fresh;
             indirectCapacity[slot]=cap;
         }
         MemoryUtil.memIntBuffer(indirect[slot].mapped(),n*TerrainPlan.INTS_PER_COMMAND).put(b.commands(),0,n*TerrainPlan.INTS_PER_COMMAND);
+        MemoryUtil.memFloatBuffer(indirect[slot].mapped()+fadesAt(slot),n).put(b.fades(),0,n);
     }
+    private long fadesAt(int slot){return (long)indirectCapacity[slot]*COMMAND_BYTES;}
 
     @Override public void draw(long cb,int slot,int width,int height){
         TerrainPlan.Built b=built;
@@ -857,7 +876,9 @@ public final class TerrainScene implements Scene{
         c.pijiipipv(cb,BIND_POINT_GRAPHICS,pipelineLayout,0,1,setSlot,0,0,fnBindSets);
         MemoryUtil.memPutLong(vbSlot,vertexBuf.buffer());
         MemoryUtil.memPutLong(vbOffset,0);
-        c.piippv(cb,0,1,vbSlot,vbOffset,fnBindVertex);
+        MemoryUtil.memPutLong(vbSlot+8,indirect[slot].buffer());
+        MemoryUtil.memPutLong(vbOffset+8,fadesAt(slot));
+        c.piippv(cb,0,2,vbSlot,vbOffset,fnBindVertex);
         c.pjjiv(cb,indexBuf.buffer(),0,INDEX_UINT32,fnBindIndex);
         int stages=SHADER_STAGE_VERTEX|SHADER_STAGE_FRAGMENT;
         for(int i=0;i<16;i++)MemoryUtil.memPutFloat(push+4L*i,clip[i]);
@@ -879,6 +900,8 @@ public final class TerrainScene implements Scene{
                 calls++;
             }else{
                 for(int i=0;i<d.count();i++){
+                    MemoryUtil.memPutLong(vbOffset+8,fadesAt(slot)+(long)(d.first()+i)*FADE_BYTES);
+                    c.piippv(cb,1,1,vbSlot+8,vbOffset+8,fnBindVertex);
                     c.pjjiiv(cb,buffer,(long)(d.first()+i)*COMMAND_BYTES,1,COMMAND_BYTES,fnDrawIndirect);
                     calls++;
                 }
@@ -903,6 +926,8 @@ public final class TerrainScene implements Scene{
         lastCulled=p.lastCulled;
         lastSections=p.lastCommands;
         lastMissing=p.lastMissing;
+        lastFading=p.lastFading;
+        sectionsFaded=p.sectionsFaded;
         regionsDrawn=p.regionsDrawn;
         regionsCulled=p.regionsCulled;
         sectionsDrawn=p.sectionsDrawn;

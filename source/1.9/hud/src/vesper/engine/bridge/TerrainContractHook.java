@@ -12,6 +12,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.class_10896;
+import net.minecraft.class_11282;
 import net.minecraft.class_11515;
 import net.minecraft.class_11517;
 import net.minecraft.class_11532;
@@ -128,7 +129,24 @@ public final class TerrainContractHook {
 
     /** HEAD of WorldRenderer.renderBlockLayers: this call's lists may be captured once. */
     public static void beginFrame() {
+        fades=null; // values of an earlier frame are never published with this one
         TerrainBridge.armFrame(); // also when stopped: the RETURN call then releases what the replay held
+    }
+
+    private static final TerrainContract.FadeCollector FADING=new TerrainContract.FadeCollector();
+    /** This frame's fade values; null = the game's values were not seen. */
+    private static TerrainContract.Fades fades;
+
+    /** Inside renderBlockLayers: the uniform values the game is about to write, one per visible section. Read only. */
+    public static void sections(class_11282.class_12294[] values) {
+        if (values==null||TerrainBridge.sink()==null||!TerrainBridge.active()||!renderThread()) return;
+        try {
+            for (class_11282.class_12294 v:values)
+                FADING.add(v.comp_5183(),v.comp_5184(),v.comp_5185(),v.comp_5186());
+            fades=FADING.take();
+        } catch (RuntimeException|LinkageError e) {
+            TerrainBridge.fail("chunk fade capture failed: "+e);
+        }
     }
 
     /**
@@ -153,10 +171,11 @@ public final class TerrainContractHook {
                 for (int k=0, n=list.size(); k<n; k++) tokens.add(token(list.get(k)));
                 DRAWS.put(CONTRACT[i],tokens);
             }
-            TerrainBridge.frame(DRAWS,CLOSED);
+            TerrainBridge.frame(DRAWS,CLOSED,fades);
         } catch (RuntimeException|LinkageError e) {
             TerrainBridge.fail("frame capture failed: "+e);
         } finally {
+            fades=null;
             for (List<Object> tokens:TOKENS) tokens.clear(); // no vanilla buffer stays referenced
         }
     }

@@ -18,7 +18,7 @@ public final class TerrainStructs{
             ST_WRITE_DESCRIPTOR_SET=35, ST_IMAGE_MEMORY_BARRIER=45;
 
     // Formats
-    public static final int FORMAT_R8G8B8A8_UNORM=37, FORMAT_R16G16_UNORM=77, FORMAT_R32G32_SFLOAT=103,
+    public static final int FORMAT_R8G8B8A8_UNORM=37, FORMAT_R16G16_UNORM=77, FORMAT_R32_SFLOAT=100, FORMAT_R32G32_SFLOAT=103,
             FORMAT_R32G32B32_SFLOAT=106, FORMAT_D16_UNORM=124, FORMAT_X8_D24_UNORM=125, FORMAT_D32_SFLOAT=126;
     public static final int FEATURE_DEPTH_STENCIL_ATTACHMENT=0x200;
     // Image layouts / usage / aspects
@@ -41,12 +41,12 @@ public final class TerrainStructs{
     public static final int TOPOLOGY_TRIANGLE_LIST=3, POLYGON_FILL=0, CULL_NONE=0, CULL_BACK=2, FRONT_CCW=0;
     public static final int COMPARE_LESS_OR_EQUAL=3, BLEND_ZERO=0, BLEND_ONE=1, BLEND_SRC_ALPHA=6,
             BLEND_ONE_MINUS_SRC_ALPHA=7, BLEND_OP_ADD=0, COLOR_RGBA=0xF;
-    public static final int DYNAMIC_VIEWPORT=0, DYNAMIC_SCISSOR=1, INPUT_RATE_VERTEX=0, INDEX_UINT32=1;
+    public static final int DYNAMIC_VIEWPORT=0, DYNAMIC_SCISSOR=1, INPUT_RATE_VERTEX=0, INPUT_RATE_INSTANCE=1, INDEX_UINT32=1;
     public static final int DESCRIPTOR_COMBINED_IMAGE_SAMPLER=1;
     public static final int FILTER_NEAREST=0, FILTER_LINEAR=1, MIPMAP_LINEAR=1, ADDRESS_CLAMP_TO_EDGE=2;
 
     // VkPhysicalDeviceFeatures: 55 VkBool32 members
-    public static final int FEATURES_SIZE=55*4, FEATURE_MULTI_DRAW_INDIRECT=9*4;
+    public static final int FEATURES_SIZE=55*4, FEATURE_MULTI_DRAW_INDIRECT=9*4, FEATURE_DRAW_INDIRECT_FIRST_INSTANCE=10*4;
     // VkPhysicalDeviceMemoryProperties: count, VkMemoryType[32]{flags, heap}, count, VkMemoryHeap[16]{size, flags}
     public static final int MEMPROPS_SIZE=520, MEMPROPS_TYPE_COUNT=0, MEMPROPS_TYPES=4, MEMTYPE_SIZE=8, MEMTYPE_FLAGS=0;
     // VkFormatProperties

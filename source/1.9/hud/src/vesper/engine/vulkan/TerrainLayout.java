@@ -30,8 +30,9 @@ public final class TerrainLayout{
 
         eq(bad,"features size",FEATURES_SIZE,55*4);
         // robustBufferAccess, fullDrawIndexUint32, imageCubeArray, independentBlend, geometryShader, tessellationShader,
-        // sampleRateShading, dualSrcBlend, logicOp, multiDrawIndirect
+        // sampleRateShading, dualSrcBlend, logicOp, multiDrawIndirect, drawIndirectFirstInstance
         eq(bad,"features multiDrawIndirect",FEATURE_MULTI_DRAW_INDIRECT,9*4);
+        eq(bad,"features drawIndirectFirstInstance",FEATURE_DRAW_INDIRECT_FIRST_INSTANCE,10*4);
 
         s=new S(); int mpCount=s.u32(), mpTypes=s.skip(32*2); s.u32(); s.u64(); for(int i=1;i<32;i++)s.u64();
         eq(bad,"memprops type count",MEMPROPS_TYPE_COUNT,mpCount); eq(bad,"memprops types",MEMPROPS_TYPES,mpTypes);

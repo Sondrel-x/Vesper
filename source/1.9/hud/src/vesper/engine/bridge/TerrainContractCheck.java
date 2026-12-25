@@ -44,6 +44,7 @@ public final class TerrainContractCheck {
         combinedCapture();
         translucentOrder();
         module();
+        TerrainContractFadeCheck.run();
         System.out.println("Vesper engine terraincontract verified.");
     }
 

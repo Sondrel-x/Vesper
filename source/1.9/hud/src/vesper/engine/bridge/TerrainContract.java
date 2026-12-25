@@ -8,13 +8,15 @@ import java.util.concurrent.atomic.AtomicReference;
  * M15.1 renderer-neutral terrain contract: what any terrain producer (Vesper's M16 path today; a read-only Sodium
  * adapter later) hands to any terrain submitter (vanilla/Blaze3D GL, Vesper's M16 region draws, the Vulkan replay).
  *
- * Three things cross the boundary, and nothing renderer-specific:
+ * Four things cross the boundary, and nothing renderer-specific:
  *   SectionMesh  one section's quads for one layer: section coordinates, vertex layout (stride + float3 position
  *                offset, positions section-local in blocks), vertex and index counts, and how indices are formed
  *                (shared quad pattern 0,1,2,2,3,0 per quad, or the producer's own sorted int indices for translucent).
  *   RegionBounds block-space AABB of the visible sections of one 8x4x8-section region (the region shape the M16 path
  *                draws with, so a region test means the same thing on every submitter).
  *   Frame        per layer, the visible sections in the producer's draw order, and their regions.
+ *   Fades        for one frame, how far its sections have faded in. Apart from Frame, because a Frame is kept for as long
+ *                as its lists do not change, while a fade changes every frame.
  * A Visibility callback (frustum, HiZ) answers per region AABB; every submitter applies it the same way.
  *
  * Exactly one submitter puts terrain on screen: Submitters holds that claim. Offscreen consumers (the Vulkan replay
@@ -80,6 +82,46 @@ public final class TerrainContract {
         public LayerView layer(Layer l) {
             for (LayerView v:layers) if (v.layer()==l) return v;
             return null;
+        }
+    }
+
+    /**
+     * How far sections have faded in, for exactly one frame. A producer lists every section that is not fully visible, each
+     * once: visibility from 0 (all fog colour, still drawn and still solid) up to but not including 1. A section that is
+     * not listed is fully visible. unknown: sections whose value the producer could not tell; they count as fully visible.
+     * The values are the producer's own for the frame it is publishing, never computed by a submitter from a clock.
+     */
+    public record Fades(long[] sections, float[] visibility, int unknown) {
+        public static final Fades NONE=new Fades(new long[0],new float[0],0);
+        public Fades {
+            if (sections.length!=visibility.length)
+                throw new IllegalArgumentException(sections.length+" sections with "+visibility.length+" fade values");
+            for (float v:visibility) if (!(v>=0&&v<1)) throw new IllegalArgumentException("fade value "+v);
+        }
+    }
+
+    /** Collects one frame's Fades from a producer's per-section values. Reused every frame, one thread. */
+    public static final class FadeCollector {
+        private long[] sections=new long[64];
+        private float[] visibility=new float[64];
+        private int n, unknown;
+
+        /** One section: its origin in blocks, and its visibility (1 or more = fully visible). */
+        public void add(int blockX, int blockY, int blockZ, float v) {
+            if (v>=1) return;
+            if (!(v>=0)||((blockX|blockY|blockZ)&15)!=0) { unknown++; return; }
+            if (n==sections.length) {
+                sections=Arrays.copyOf(sections,n*2);
+                visibility=Arrays.copyOf(visibility,n*2);
+            }
+            sections[n]=sectionKey(blockX>>4,blockY>>4,blockZ>>4);
+            visibility[n++]=v;
+        }
+        /** What was added since the last call; the collector is empty again. */
+        public Fades take() {
+            Fades f=n==0&&unknown==0?Fades.NONE:new Fades(Arrays.copyOf(sections,n),Arrays.copyOf(visibility,n),unknown);
+            n=unknown=0;
+            return f;
         }
     }
 

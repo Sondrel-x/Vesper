@@ -213,14 +213,21 @@ final class SharedFrameProbe{
         volatile int holdUpMs;
         long serial;
         Run(boolean validation,long loss,java.util.function.UnaryOperator<SharedSync.Driver> wrap){this(validation,loss,wrap,SharedFrameProbe::supply);}
+        /** What ask() publishes; fades: called with the frame's serial right before its view, as a producer does. */
+        long[] sections={KEY};
+        java.util.function.LongConsumer fades=s->{};
         Run(boolean validation,long loss,java.util.function.UnaryOperator<SharedSync.Driver> wrap,java.util.function.Consumer<TerrainFeed> supply){
+            this(validation,loss,wrap,supply,true);
+        }
+        Run(boolean validation,long loss,java.util.function.UnaryOperator<SharedSync.Driver> wrap,java.util.function.Consumer<TerrainFeed> supply,
+            boolean multiDraw){
             share=new GlShare(exchange,wrap);
             supply.accept(feed);
             var options=new VkPresenter.Options("fifo",validation,0,-1,loss);
             var gpu=GlShare.device();
             thread=new Thread(new RecoveringPresenter(state,new RecoveringPresenter.Policy(3,60_000_000_000L,50_000_000L),
                     attempt->new SharedPresenter(options,state,
-                            new Slow(new TerrainScene(feed,new TerrainScene.Options(16L<<20,1L<<20,true,true,true)),this),
+                            new Slow(new TerrainScene(feed,new TerrainScene.Options(16L<<20,1L<<20,true,multiDraw,true)),this),
                             gpu,exchange,demand)::session),"probe frame presenter");
             thread.setDaemon(true);
             thread.start();
@@ -238,7 +245,8 @@ final class SharedFrameProbe{
         FrameDemand.Result ask(int i,int w,int h,long waitNs){return ask(i,w,h,waitNs,TerrainFeed.Light.APPROXIMATE);}
         FrameDemand.Result ask(int i,int w,int h,long waitNs,TerrainFeed.Light light){
             feed.camera(new TerrainFeed.Camera(camera(i,w,h),CX,CY,CZ,light));
-            feed.view(++serial,new long[]{KEY},new long[]{KEY},new long[]{KEY});
+            fades.accept(++serial);
+            feed.view(serial,sections,sections,sections);
             return demand.draw(w,h,waitNs);
         }
         boolean frame(int i,Target t){

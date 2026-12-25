@@ -16,7 +16,8 @@ import java.util.*;
  *   frees          deferred: a span released while frame N is being prepared is reused only from frame N+FRAMES on,
  *                  when every command buffer that could reference it has completed (the scene prepares frame N only
  *                  after waiting for the fence of frame N-FRAMES).
- *   commands       one VkDrawIndexedIndirectCommand per visible section (indexCount, 1, firstIndex, vertexOffset, 0);
+ *   commands       one VkDrawIndexedIndirectCommand per visible section (indexCount, 1, firstIndex, vertexOffset,
+ *                  command index or 0) and one fade value per command;
  *                  SOLID/CUTOUT grouped per region (first-seen order), TRANSLUCENT kept in the producer's draw order
  *                  (blend order) with a new draw wherever the region changes. One vkCmdDrawIndexedIndirect per Draw.
  *                  Regions outside the camera frustum are skipped.
@@ -253,16 +254,27 @@ public final class TerrainPlan{
     }
 
     // ---------------------------------------------------------------- commands
-    /** A frame's indirect commands (INTS_PER_COMMAND ints each) and the draws over them. */
-    public record Built(int[] commands,int commandCount,List<Draw> draws){}
+    /**
+     * A frame's indirect commands (INTS_PER_COMMAND ints each) and the draws over them. fades: one value per command, how
+     * far its section has faded in (1 = fully). Arrays are reused by the next build and may be longer than commandCount.
+     */
+    public record Built(int[] commands,int commandCount,List<Draw> draws,float[] fades){}
+    private float[] fades=new float[1024];
+    public int lastFading;
+    public long sectionsFaded;
 
     /**
      * Builds the frame for a view: per layer in SOLID, CUTOUT, TRANSLUCENT order, visible sections with a slot become
-     * commands; regions outside the frustum are skipped; sections without a slot are counted missing.
+     * commands; regions outside the frustum are skipped; sections without a slot are counted missing. Fades never change
+     * which sections are drawn, nor their order.
+     *
+     * indexed: a command's firstInstance is its own index, so that one draw over many commands reads each section's value
+     * from a per-instance attribute (needs drawIndirectFirstInstance). Otherwise it is 0, and the attribute has to be bound
+     * at the command's value before every command.
      */
-    public Built build(TerrainFeed.View view,int[] scratch){
+    public Built build(TerrainFeed.View view,int[] scratch,boolean indexed){
         int[] cmd=scratch!=null?scratch:new int[1024*INTS_PER_COMMAND];
-        int n=0, culled=0, miss=0, regions=0;
+        int n=0, culled=0, miss=0, regions=0, fading=0;
         List<Draw> out=new ArrayList<>();
         TerrainFeed.Camera cam=view.camera();
         float[][] planes=planes(cam.clip());
@@ -317,7 +329,10 @@ public final class TerrainPlan{
                     cmd[at+1]=1;
                     cmd[at+2]=(int)s.firstIndex();
                     cmd[at+3]=(int)s.baseVertex();
-                    cmd[at+4]=0;
+                    cmd[at+4]=indexed?n:0;
+                    if(n==fades.length)fades=Arrays.copyOf(fades,n*2);
+                    fades[n]=view.fades().of(k);
+                    if(fades[n]<1)fading++;
                     n++;
                 }
                 if(n>start){
@@ -338,6 +353,9 @@ public final class TerrainPlan{
         lastRegions=regions;
         lastCulled=culled;
         lastMissing=miss;
-        return new Built(cmd,n,List.copyOf(out));
+        lastFading=fading;
+        sectionsFaded+=fading;
+        return new Built(cmd,n,List.copyOf(out),fades);
     }
+    public Built build(TerrainFeed.View view,int[] scratch){return build(view,scratch,false);}
 }
