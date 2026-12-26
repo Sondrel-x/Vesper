@@ -1,21 +1,38 @@
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/Gate.ps1"
 function Assert-Gate($ok, $label) { if (!$ok) { throw $label } }
+# Every failure line has to give a reason after the check's name.
+function Test-Fail($lines, $check) { @($lines -match "^FAIL $([regex]::Escape($check)): \S").Count -eq 1 }
 $plan = Get-GatePlan
 Assert-Gate (($plan.providers.name -join ',') -ceq 'vanilla,standalone,sodium,sodium-engine,vulkanmod,vulkanmod-engine,boost-engine,conflict') 'providers'
 Assert-Gate ($plan.rounds -eq 1 -and $plan.restart.reuse -eq 'standalone' -and 9*$plan.timeoutSeconds -lt 1500) 'budget'
-# The plan must match the build: AutoRules has one row per registered module (AutoRulesCheck), true means on by default.
+# The plan must match the build: AutoRules has one row per registered module (AutoRulesCheck), its two switches are the Sodium and VulkanMod defaults.
 $rules = Get-Content -Raw -LiteralPath "$PSScriptRoot/../../hud/src/vesper/engine/AutoRules.java"
-$rows = [regex]::Matches($rules, 'Map\.entry\((?:"(\w+)"|ThreadPlan\.ID), new Rule\((true|false)')
+$rows = [regex]::Matches($rules, 'Map\.entry\((?:"(\w+)"|ThreadPlan\.ID), new Rule\((true|false), (true|false)')
 $known = @($rows | ForEach-Object { if ($_.Groups[1].Success) { $_.Groups[1].Value } else { 'threadplan' } })
-$defaults = @($rows | Where-Object { $_.Groups[2].Value -ceq 'true' } | ForEach-Object { $_.Groups[1].Value })
+$defaults = @{
+    sodium = @($rows | Where-Object { $_.Groups[2].Value -ceq 'true' } | ForEach-Object { $_.Groups[1].Value })
+    vulkanmod = @($rows | Where-Object { $_.Groups[3].Value -ceq 'true' } | ForEach-Object { $_.Groups[1].Value })
+}
 Assert-Gate ($rows.Count -eq [regex]::Matches($rules, 'Map\.entry\(').Count) 'every AutoRules row parsed'
 Assert-Gate ((($known | Sort-Object) -join ',') -ceq (($plan.modules | Sort-Object) -join ',')) 'module list matches AutoRules'
 foreach ($step in ($plan.providers + $plan.restart)) {
-    # An empty list is a control with the engine disabled.
-    if (@($step.on | Where-Object { $_ }).Count) {
-        foreach ($id in $defaults) { Assert-Gate ($step.on -ccontains $id) "$($step.name) expects default $id" }
+    if ($step.refusal) { continue }
+    $on = @($step.on | Where-Object { $_ })
+    if ($step.defaults) {
+        # No module switches: exactly what AutoRules turns on in this setup.
+        $expected = ($defaults[$step.profile] | Sort-Object) -join ','
+        Assert-Gate ($step.engine -ceq 'on' -and $expected -and (($on | Sort-Object) -join ',') -ceq $expected) "$($step.name) expects the $($step.profile) defaults"
+    } elseif ($on.Count) {
+        Assert-Gate ($on -ccontains 'videosettings') "$($step.name) expects videosettings"
+    } else {
+        Assert-Gate ($step.engine -ceq 'off') "$($step.name) is a control with the engine off"
     }
+}
+foreach ($setup in 'sodium','vulkanmod') {
+    $steps = @($plan.providers | Where-Object { $_.profile -ceq $setup })
+    Assert-Gate (@($steps | Where-Object { $_.defaults }).Count -ge 1 -and
+        @($steps | Where-Object { $_.engine -ceq 'off' }).Count -eq 1) "$setup has steps with the engine on and off"
 }
 $root = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 $img = [Drawing.Bitmap]::new(10,10)
@@ -43,7 +60,8 @@ try {
             $modules.vesperterrain=@{state='off';failure='gate simulated GL failure'
                 reason='fell back to vanilla: gate simulated GL failure';fallbacks=2}
         }
-        @{environment=@{profile=$step.profile;fpsBoost=$true;preset='fps-boost'}
+        @{engine=@{state=if ($step.engine) {$step.engine} else {'off'}}
+          environment=@{profile=$step.profile;fpsBoost=$true;preset='fps-boost'}
           modules=$modules} | ConvertTo-Json -Depth 5 | Set-Content "$dir/vesper-engine.json"
         foreach ($scene in $plan.shots) { $img.Save("$dir/$scene.png",[Drawing.Imaging.ImageFormat]::Png) }
     }
@@ -52,6 +70,20 @@ try {
     $lines = @(Invoke-GateEvaluation $root)
     Assert-Gate ($lines[-1] -eq 0 -and $lines -contains 'PASS standalone hud 1/100 differing pixels' -and !($lines -match 'fps')) "threshold $($lines -match '^FAIL')"
     Assert-ExitCode 0
+    # One opaque colour is no picture. The first real run had VulkanMod's flat sky, a dead renderer gives black.
+    $path = "$root/vulkanmod/opaque.png"
+    $whole = [IO.File]::ReadAllBytes($path)
+    foreach ($case in @(181,208,255,'b5d0ff'),@(0,0,0,'000000')) {
+        $flat = [Drawing.Bitmap]::new(10,10)
+        try {
+            foreach ($x in 0..9) { foreach ($y in 0..9) { $flat.SetPixel($x,$y,[Drawing.Color]::FromArgb(255,$case[0],$case[1],$case[2])) } }
+            $flat.Save($path,[Drawing.Imaging.ImageFormat]::Png)
+        } finally { $flat.Dispose() }
+        $lines = @(Invoke-GateEvaluation $root)
+        Assert-Gate ($lines[-1] -eq 1 -and @($lines -match '^FAIL').Count -eq 1 -and
+            $lines -contains "FAIL vulkanmod opaque: every visible pixel is #$($case[3])") "flat $($case[3])"
+    }
+    [IO.File]::WriteAllBytes($path,$whole)
     # A report cut short is a failure, whether the missing module was expected on or off.
     foreach ($case in @('sodium','vesperterrain'),@('sodium-engine','entityocclusion'),@('boost-engine','videosettings')) {
         $path = "$root/$($case[0])/vesper-engine.json"
@@ -60,7 +92,7 @@ try {
         $report.modules.psobject.Properties.Remove($case[1])
         $report | ConvertTo-Json -Depth 5 | Set-Content $path
         $lines = @(Invoke-GateEvaluation $root)
-        Assert-Gate ($lines[-1] -eq 1 -and $lines -contains "FAIL $($case[0]) modules") "missing $($case[1])"
+        Assert-Gate ($lines[-1] -eq 1 -and @($lines -match "^FAIL $($case[0]) modules: $($case[1]) missing").Count -eq 1) "missing $($case[1])"
         $whole | Set-Content $path
     }
     # What the collector reports as INCOMPLETE must fail here on its own, with everything else in order.
@@ -77,7 +109,7 @@ try {
             $run | ConvertTo-Json | Set-Content $path
             $lines = @(Invoke-GateEvaluation $root)
             Assert-Gate ($lines[-1] -eq 1 -and @($lines -match '^FAIL').Count -eq 1 -and
-                $lines -contains "FAIL $($case[0]) $($case[3])") "$change $($case[0]) $($case[1])"
+                (Test-Fail $lines "$($case[0]) $($case[3])")) "$change $($case[0]) $($case[1])"
         }
         $whole | Set-Content $path
     }
@@ -88,7 +120,7 @@ try {
     $run.origin = $null
     $run | ConvertTo-Json | Set-Content $path
     $lines = @(Invoke-GateEvaluation $root)
-    Assert-Gate ($lines[-1] -eq 1 -and @($lines -match '^FAIL \S+ camera$').Count -eq 8) 'missing vanilla camera'
+    Assert-Gate ($lines[-1] -eq 1 -and @($lines -match '^FAIL \S+ camera: ').Count -eq 8) 'missing vanilla camera'
     $whole | Set-Content $path
     $img.SetPixel(0,1,[Drawing.Color]::Red)
     $img.Save("$root/standalone/hud.png",[Drawing.Imaging.ImageFormat]::Png)
@@ -103,13 +135,14 @@ try {
     finally { $small.Dispose() }
     Rename-Item "$root/vulkanmod-engine" 'missing'
     New-Item -ItemType File -Force "$root/vanilla/crash-reports/crash.txt" | Out-Null
-    foreach ($provider in 'standalone','boost-engine','sodium-engine','restart','vanilla') {
+    foreach ($provider in 'standalone','boost-engine','sodium-engine','sodium','restart','vanilla') {
         $path = "$root/$provider/vesper-engine.json"
         $report = Read-GateObject $path
         switch ($provider) {
             standalone { $report.modules.vesperterrain.drawsSubmitted=0 }
             boost-engine { $report.environment.preset='default' }
-            sodium-engine { $report.modules.taskbudget.state='off' }
+            sodium-engine { $report.modules.lightscan.state='off'; $report.engine.state='off' }
+            sodium { $report.engine.state='on' }
             restart { $report.modules.vesperterrain.fallbacks=1 }
             vanilla { $report.environment | Add-Member NoteProperty failure 'detection failed' }
         }
@@ -117,10 +150,14 @@ try {
     }
     Assert-ExitCode 1
     $lines = @(Invoke-GateEvaluation $root)
-    foreach ($failure in 'standalone renderer','boost-engine profile','sodium-engine modules','restart fallback',
+    foreach ($failure in 'standalone renderer','boost-engine profile','sodium-engine modules','sodium-engine engine','sodium engine','restart fallback',
         'vanilla profile','vanilla no crash report','sodium entities','vulkanmod hud','vulkanmod-engine boot',
-        'vulkanmod-engine driver','vulkanmod-engine time','vulkanmod-engine camera') {
-        Assert-Gate ($lines -contains "FAIL $failure") $failure
+        'vulkanmod-engine driver','vulkanmod-engine time','vulkanmod-engine camera','vulkanmod-engine leaves') {
+        Assert-Gate (Test-Fail $lines $failure) $failure
+    }
+    foreach ($line in 'FAIL sodium entities: every pixel is transparent','FAIL vulkanmod hud: 3x3, vanilla has 10x10',
+        'FAIL vulkanmod-engine leaves: picture missing or unreadable') {
+        Assert-Gate ($lines -contains $line) $line
     }
     'Mixin apply failed' | Set-Content "$root/sodium/latest.log"
     '{}' | Set-Content "$root/restart/run.json"
@@ -132,7 +169,7 @@ try {
     Assert-Gate ($lines[-1] -eq 1) 'failure precedence'
     foreach ($failure in 'sodium log','restart persistence','restart fallback','restart boot','restart exit',
         'restart no crash report','conflict clean refusal','vanilla leaves','vulkanmod engine report','sodium modules','sodium profile') {
-        Assert-Gate ($lines -contains "FAIL $failure") $failure
+        Assert-Gate (Test-Fail $lines $failure) $failure
     }
     'PASS fake gate tests'
 } finally {

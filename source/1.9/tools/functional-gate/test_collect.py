@@ -22,6 +22,10 @@ class CollectTest(unittest.TestCase):
     def test_flags(self):
         flags = {n: collect.props(s, self.plan) for n, s in self.step.items() if not s.get("refusal")}
         self.assertEqual(len(flags), 8)
+        for name, props in flags.items():
+            self.assertEqual(props.get("vesper.gate.video") == "true", "videosettings" in self.step[name]["on"])
+            if self.step[name].get("defaults"):
+                self.assertFalse(any(k.startswith("vesper.engine") for k in props))
         for control in ("vanilla", "sodium", "vulkanmod"):
             self.assertEqual(flags[control]["vesper.engine"], "off")
         self.assertEqual(flags["standalone"]["vesper.engine.vesperterrain"], "on")
@@ -175,7 +179,7 @@ class CollectTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "needs a JDK")
     def test_driver_coordinates(self):
         with tempfile.TemporaryDirectory() as tmp:
-            collect.javac([collect.HERE / "driver" / n for n in ("GateCoords.java", "CoordsCheck.java")], Path(tmp), tmp)
+            collect.javac([collect.HERE / "driver" / n for n in ("GateCoords.java", "GateAim.java", "CoordsCheck.java")], Path(tmp), tmp)
             done = subprocess.run(["java", "-cp", tmp, "vesper.gatedriver.CoordsCheck"], capture_output=True, text=True,
                                   timeout=60)
             self.assertEqual((done.returncode, done.stdout.strip()), (0, "PASS coordinates"), done.stderr)

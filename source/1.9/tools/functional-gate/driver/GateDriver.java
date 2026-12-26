@@ -37,10 +37,11 @@ public final class GateDriver {
     private static final int FLOOR=200, SPACING=24;
     private static final long SECOND=1_000_000_000L;
 
-    private enum Phase { JOIN, SETUP, SCENE, SETTLE, SHOOT, SAVING, SETTINGS, INJECT, RECOVER, PROBE, DONE }
+    private enum Phase { JOIN, SETUP, SCENE, SETTLE, SHOOT, SAVING, VIDEO, SETTINGS, INJECT, RECOVER, PROBE, DONE }
     private static Phase phase=Phase.JOIN;
     private static long since;
     private static int scene, x, z;
+    private static GateAim aim;
     private static final JsonObject result=new JsonObject();
     private static final JsonArray saved=new JsonArray();
 
@@ -56,6 +57,26 @@ public final class GateDriver {
         if (phase==Phase.DONE) return;
         try { step(mc); }
         catch (Exception | LinkageError e) { stop(mc,e.toString()); }
+    }
+
+    /** End of a drawn frame: holds the scene's view against mouse input and takes the picture. */
+    public static void frame(class_310 mc) {
+        if (phase!=Phase.SETTLE&&phase!=Phase.SHOOT) return;
+        try {
+            var p=mc.field_1724;
+            if (p==null) return;
+            boolean steady=aim.steady(System.nanoTime(),p.method_23317(),p.method_23318(),p.method_23321(),p.method_36454(),p.method_36455());
+            if (aim.turned(p.method_36454(),p.method_36455())) {
+                p.method_36456(aim.yaw);
+                p.method_36457(aim.pitch);
+            }
+            synchronized (commands) { if (!commands.isEmpty()) return; }
+            String name=SHOTS.get(scene);
+            if (phase!=Phase.SHOOT||!steady||name.equals("particles")&&(System.nanoTime()-since)<SECOND) return;
+            shotSaved=false;
+            class_318.method_22690(mc.field_1697,"gate-"+name+".png",mc.method_1522(),1,message->shotSaved=true);
+            next(Phase.SAVING);
+        } catch (RuntimeException | LinkageError e) { stop(mc,e.toString()); }
     }
 
     private static void step(class_310 mc) throws Exception {
@@ -95,12 +116,14 @@ public final class GateDriver {
             case SETUP -> {
                 if (waited<8) return; // first chunks
                 if (mc.field_1761.method_2920()!=class_1934.field_9220) { stop(mc,"player is not in creative mode"); return; }
-                next(SHOTS.isEmpty()?Phase.SETTINGS:Phase.SCENE);
+                next(SHOTS.isEmpty()?Phase.VIDEO:Phase.SCENE);
             }
             case SCENE -> {
                 String name=SHOTS.get(scene);
                 mc.field_1690.field_1842=!name.equals("hud"); // the HUD scene is the only one with the interface
                 run(mc,build(name));
+                boolean far=name.equals("far-terrain");
+                aim=new GateAim(x+0.5,FLOOR+1,z+stage(name)*SPACING+0.5,far?90:0,far?25:0); // where build() teleports to
                 next(Phase.SETTLE);
             }
             case SETTLE -> {
@@ -113,18 +136,23 @@ public final class GateDriver {
                         "particle minecraft:campfire_cosy_smoke "+at(-3,FLOOR+2,4*SPACING+6)+" 0.5 0.5 0.5 0 40 force "+PLAYER);
                 next(Phase.SHOOT);
             }
-            case SHOOT -> {
-                if (SHOTS.get(scene).equals("particles")&&waited<1) return;
-                shotSaved=false;
-                String file="gate-"+SHOTS.get(scene)+".png";
-                class_318.method_22690(mc.field_1697,file,mc.method_1522(),1,message->shotSaved=true);
-                next(Phase.SAVING);
+            case SHOOT -> { // frame() takes the picture
+                if (waited>15) stop(mc,SHOTS.get(scene)+": the view never held still, leave mouse and keyboard alone");
             }
             case SAVING -> {
                 if (!shotSaved) { if (waited>15) stop(mc,"screenshot not saved"); return; }
                 saved.add(SHOTS.get(scene));
                 if (++scene<SHOTS.size()) next(Phase.SCENE);
-                else next(Phase.SETTINGS);
+                else next(Phase.VIDEO);
+            }
+            case VIDEO -> {
+                if (Boolean.getBoolean("vesper.gate.video")) {
+                    Class<?> video=Class.forName("vesper.engine.settings.VideoScreen");
+                    video.getMethod("open",net.minecraft.class_437.class).invoke(null,(Object)null);
+                    if (!video.isInstance(mc.field_1755)) throw new IllegalStateException("video settings failed to open");
+                    mc.method_1507(null);
+                }
+                next(Phase.SETTINGS);
             }
             case SETTINGS -> {
                 mc.field_1690.field_1842=false;
@@ -163,10 +191,12 @@ public final class GateDriver {
     private static void next(Phase p) { phase=p; since=System.nanoTime(); }
 
     // ---- scenes: one stage each, seen from its near end looking along +Z ----
-    private static String[] build(String name) {
-        int s=switch (name) { case "opaque","hud" -> 1; case "water-glass" -> 2; case "leaves" -> 3; case "particles" -> 4;
+    private static int stage(String name) {
+        return switch (name) { case "opaque","hud" -> 1; case "water-glass" -> 2; case "leaves" -> 3; case "particles" -> 4;
             case "entities" -> 5; case "far-terrain" -> 0; default -> throw new IllegalArgumentException("unknown scene "+name); };
-        int o=s*SPACING;
+    }
+    private static String[] build(String name) {
+        int s=stage(name), o=s*SPACING;
         var out=new ArrayList<String>();
         if (s==0) return new String[]{"tp "+PLAYER+" "+at(0,FLOOR+1,0)+" 90 25"};
         out.add("tp "+PLAYER+" "+at(0,FLOOR+1,o)+" 0 0");

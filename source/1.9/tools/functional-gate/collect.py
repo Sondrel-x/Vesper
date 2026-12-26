@@ -76,6 +76,10 @@ def folder(step):
 def props(step, plan):
     source = next(s for s in plan["providers"] if s["name"] == step["reuse"]) if step.get("reuse") else step
     out = {f"vesper.engine.{m}": "on" for m in source["on"]} or {"vesper.engine": "off"}
+    if source.get("defaults"):
+        out = {}  # Observe the build's defaults without forcing expected states.
+    if "videosettings" in source["on"]:
+        out["vesper.gate.video"] = "true"
     if step.get("setup") == "fps-boost-preset":
         out["vesper.preset"] = "fps-boost"
     out["vesper.bench.join.delay"] = "2000"
@@ -204,7 +208,7 @@ def build_driver(work):
             "mixins": ["gatedriver.mixins.json"]}))
         jar.writestr("gatedriver.mixins.json", json.dumps({
             "required": True, "package": "vesper.gatedriver.mixin", "compatibilityLevel": "JAVA_21",
-            "client": ["GateTick"], "injectors": {"defaultRequire": 1}}))
+            "client": ["GateTick", "GateFrame"], "injectors": {"defaultRequire": 1}}))
         for item in classes.rglob("*.class"):
             jar.write(item, item.relative_to(classes).as_posix())
     return path
@@ -214,7 +218,7 @@ def probe_conflict(step, work):
     """Both lineups in one throwaway profile, judged by the launcher's own pre-launch check."""
     vendor = str(CACHE / "vendor" / "*")
     classes = work / "probe"
-    javac([HERE / "driver" / "ConflictProbe.java"], classes, vendor, "-sourcepath", str(BASE / "src"))
+    javac([HERE / "driver" / "ConflictProbe.java", *sorted((BASE / "src").glob("*.java"))], classes, vendor)
     # Without the exclusions: they exist to keep these two lineups apart.
     jars = [str(jar) for name in step["setup"] for jar in run_local.mods(matrix.lineup(lineup(name)), [])]
     done = subprocess.run([run_local.java25(), "-Djava.awt.headless=true", "-cp", os.pathsep.join([str(classes), vendor]),
