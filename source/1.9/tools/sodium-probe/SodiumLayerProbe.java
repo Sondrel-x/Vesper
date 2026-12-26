@@ -180,6 +180,10 @@ public final class SodiumLayerProbe{
                 check(ours.changes==2,"two places of Sodium were changed in memory for Vulkan (Math.random, RenderDevice's constant)");
                 compare("simple staging buffer",glSimple,simple);
                 compare("mapped staging buffer",glMapped,mapped);
+                try(VulkanGpu doomed=VulkanGpu.open(false).device()){
+                    ours.call("RegionScenario","waits",new Class<?>[]{VulkanGpu.class,VulkanGpu.class},gpu,doomed);
+                }
+                check(true,"a fence whose first wait runs out (pretended) waits again until the GPU is done, or reports the lost device");
                 int kept=(int)ours.call("RegionScenario","kept",new Class<?>[0]);
                 check(gpu.open()==kept,"nothing is left open but the "+kept+" buffers Sodium keeps to use again");
                 String found=null;

@@ -473,6 +473,26 @@ public final class TerrainScenario{
             List<Integer> seen=visible.get(regions.indexOf(region));
             if(!seen.contains(section))seen.add(section);
         }
+        /** Water with shared indices, four quads for each of so many sides: up, +z, -z, +x. */
+        void water(RenderRegion region,int section,Random r,int used){
+            int[] order={1,2,5,0,3,4,6}, sides=new int[14];
+            for(int i=0;i<7;i++){
+                sides[2*i]=i<used?16:0;
+                sides[2*i+1]=order[i];
+            }
+            ByteBuffer data=ByteBuffer.allocateDirect(80*4*used).order(ByteOrder.nativeOrder());
+            long to=MemoryUtil.memAddress(data);
+            for(int i=0;i<4*used;i++)to=ChunkMeshFormats.COMPACT.getEncoder().write(to,2,quad(r,order[i/4],true),section);
+            var res=region.getResources();
+            var storage=region.getStorage(DefaultTerrainRenderPasses.TRANSLUCENT);
+            List<GlBufferSegment> at=new ArrayList<>();
+            if(upload(res.getGeometryArena(),data,at))region.refreshTesselation(c);
+            storage.setVertexData(section,at.getFirst(),sides);
+            res.writeMeshTimes(section,Math.toIntExact(clock-region.getCreationTime()));
+            storage.setSharedIndexUsage(section,4*used);
+            if(storage.needsSharedIndexUpdate()&&storage.updateSharedIndexData(c,res.getIndexArena(),2f))region.refreshIndexedTesselation(c);
+            visible.get(regions.indexOf(region)).add(section);
+        }
         /** Eight strips, one for each material, whose alpha goes from 0 on the left to 1 on the right. */
         void wall(){
             RenderRegion region=region(0,0,0);
@@ -930,12 +950,68 @@ public final class TerrainScenario{
             check(Arrays.equals(first,last),"200 more renderers leave something: shader layouts, native memory, open objects "+Arrays.toString(first)+" -> "+Arrays.toString(last));
             out.add("200 renderers made, drawn with and deleted leave nothing: "+last[0]+" shader layouts, "+last[1]+" pieces of native memory, "+last[2]+" open objects before and after");
             world.delete();
+            for(int used:new int[]{3,4})split(side,c,used);
+            out.add("a hidden side in the middle of a section: an index that is only right from the section's first vertex is noticed in the draw behind that side, also with another hidden side at the end");
             side.close(c);
             send.run();
         }finally{
             RenderDevice.exitManagedCode();
         }
         return out;
+    }
+
+    /**
+     * A side in the middle of a section faces away: the sides behind it get a draw of their own, which reads the same shared indices from a
+     * later first vertex. An index that is right for the section as a whole can then lie behind the section's end. The section is left out.
+     * used: 3 = the second draw goes to the section's end, 4 = one more hidden side comes after it.
+     */
+    private static void split(Vulkan side,CommandList c,int used){
+        World world=new World(c,true);
+        Random r=new Random(23);
+        RenderRegion region=world.region(0,0,0);
+        int section=1<<5|1, quads=4*used;
+        TerrainRenderPass water=DefaultTerrainRenderPasses.TRANSLUCENT;
+        world.water(region,section,r,used);
+        world.section(region,2<<5|1,water,r,16,new float[]{8,8,8});   // has an order of its own, and stays
+        built=clock;
+        Shot hidden=new Shot("middle hidden",9.3,20.6,-3.2,2.5f,-0.3f,CLEAR,PLAIN,true,true,5000,List.of(water)),
+                all=new Shot("all sides",9.3,20.6,-3.2,2.5f,-0.3f,CLEAR,PLAIN,true,false,5000,List.of(water));
+        long table=region.getStorage(water).getDataPointer(section);
+        int first=MemoryUtil.memGetInt(table), base=MemoryUtil.memGetInt(table+4), mask=MemoryUtil.memGetInt(table+16), before=side.renderer.leftOut();
+        byte[] whole=seen(side,world,c,hidden);
+        CameraTransform camera=new CameraTransform(hidden.x(),hidden.y(),hidden.z());
+        SodiumClientMod.options().performance.useBlockFaceCulling=true;
+        int[] draws=side.draws(world.lists(camera),water,camera,true);
+        check(has(draws,first,24,base)&&has(draws,first,24,base+32)&&draws.length>6&&!has(draws,first,6*quads,base),"the hidden side does not split the section into two draws: "+Arrays.toString(draws));
+        MemoryUtil.memPutInt(table+16,0);
+        byte[] without=seen(side,world,c,hidden);
+        MemoryUtil.memPutInt(table+16,mask);
+        check(!Arrays.equals(whole,without),"the section with the hidden side is not seen");
+        check(side.renderer.leftOut()==before,"a section was left out with nothing broken");
+
+        // The second quad's six indices: of quad 3, which both draws have, and of the last but two, which is inside the section only from its first vertex.
+        order(region,c,first,quads,3);
+        seen(side,world,c,hidden);
+        check(side.renderer.leftOut()==before,"indices inside of both draws are refused");
+        order(region,c,first,quads,quads-3);
+        seen(side,world,c,all);
+        check(side.renderer.leftOut()==before,"indices inside of the whole section are refused when it is one draw");
+        byte[] now=seen(side,world,c,hidden);
+        check(side.renderer.leftOut()==before+1,"an index behind the section's end, read from a later first vertex, was not noticed");
+        check(Arrays.equals(now,without),"more or less than that section was left out");
+        order(region,c,first,quads,1);
+        check(Arrays.equals(seen(side,world,c,hidden),whole)&&side.renderer.leftOut()==before+1,"right indices written again are not drawn");
+        world.delete();
+    }
+    private static boolean has(int[] draws,int first,int count,int vertex){
+        for(int i=0;i<draws.length;i+=3)if(draws[i]==first&&draws[i+1]==count&&draws[i+2]==vertex)return true;
+        return false;
+    }
+    /** Writes the shared indices of so many quads again, in their order but for the second one. */
+    private static void order(RenderRegion region,CommandList c,int first,int quads,int second){
+        ByteBuffer b=ByteBuffer.allocateDirect(24*quads).order(ByteOrder.nativeOrder());
+        for(int q=0;q<quads;q++)for(int k:new int[]{0,1,2,2,3,0})b.putInt(4*(q==1?second:q)+k);
+        c.uploadDataToOffset((GlMutableBuffer)region.getResources().getIndexBuffer(),4*first,MemoryUtil.memAddress(b.flip()),24*quads);
     }
     private static RenderPipeline state(String name,java.util.function.UnaryOperator<RenderPipeline.Builder> more){
         return more.apply(RenderPipeline.builder().withLocation("vesper_probe/"+name).withVertexShader("core/gui").withFragmentShader("core/gui")

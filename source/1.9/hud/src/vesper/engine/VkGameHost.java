@@ -60,7 +60,7 @@ public final class VkGameHost{
         EngineReport.refresh();
         return o.window();
     }
-    /** From the first call of the device on, so also while it is made. On the watching thread; null = it has come back. */
+    /** From the first Vulkan call on: asking for the GPUs, and all of the device. On any thread; null = it has come back. */
     private static void hanging(String what){
         VkGame.LIVE.waiting(what);
         System.err.println("Vesper engine: vkgame: "+(what==null?"the graphics driver has come back":what));
@@ -96,9 +96,9 @@ public final class VkGameHost{
         return new WindowPlan.Facts(true,VkGame.marker(dir).left(),VkGame.LIVE.missingHooks(),VkSodium.unready(),own,GlScan.find(mods),ShaderScan.find(packs),null);
     }
     private static String gpus(){
-        VkProbe probe=new VkProbe(3000);
-        probe.run(()->VkNative.probe(VkNative.defaultLibraries()));
-        return probe.result==null&&!probe.timedOut?probe.failure:WindowPlan.gpu(probe.result);
+        // The first Vulkan calls of the process, so who hears of a hang is there before them.
+        VkProbe probe=new VkProbe(3000,VkGameHost::hanging);
+        return VkGame.gpus(probe,()->VkNative.probe(VkNative.defaultLibraries(),probe::step));
     }
     /** A device that can draw with every pipeline of the game, or the reason. */
     private static WindowPlan.Attempt<VulkanGpu> open(long window){

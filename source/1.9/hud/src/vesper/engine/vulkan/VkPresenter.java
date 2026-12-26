@@ -325,8 +325,8 @@ public final class VkPresenter implements Runnable{
                 long fp=families+(long)QF_SIZE*q;
                 flags[q]=MemoryUtil.memGetInt(fp+QF_FLAGS);
                 MemoryUtil.memPutInt(pBool,0);
-                canPresent[q]=MemoryUtil.memGetInt(fp+QF_COUNT)>0&&c.pijpi(dev,q,surface,pBool,fnSupport)==SUCCESS
-                        &&MemoryUtil.memGetInt(pBool)!=0;
+                canPresent[q]=MemoryUtil.memGetInt(fp+QF_COUNT)>0
+                        &&VkLost.yes(c.pijpi(dev,q,surface,pBool,fnSupport),MemoryUtil.memGetInt(pBool),"vkGetPhysicalDeviceSurfaceSupportKHR");
             }
             Set<String> ext=deviceExtensions(dev,fnDeviceExtensions);
             subset[i]=ext.contains(PORTABILITY_SUBSET_EXT);

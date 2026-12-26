@@ -224,6 +224,36 @@ class Safety(Folder):
         for part in ("not allowed to start the game", "was not made by this tool", "no test world at"):
             self.assertIn(part, problems)
 
+    @unittest.skipUnless(shutil.which("powershell"), "needs Windows PowerShell")
+    def test_the_owners_line_takes_this_branchs_build_only(self):
+        """The line from the README in a made-up home folder; git and py are replaced."""
+        line = re.search(r"```powershell\n\s*(.+)\n", (start.HERE / "README.md").read_text(encoding="utf-8")).group(1)
+        wanted, other = "0123456789" + "a" * 30, "9876543210" + "b" * 30
+        def build(commit, jar=True):
+            base = self.dir / f"Projects/worktrees/vc-build-{commit[:10]}/source/1.9"
+            (base / "tools/vulkan-start").mkdir(parents=True)
+            (base / "tools/vulkan-start/start.py").write_text("")
+            (base / "build").mkdir()
+            if jar:
+                (base / "build/vesper-hud.jar").write_text("")
+            return base
+        def paste(commit):
+            fakes = f"function git{{if(($args -join ' ') -like '*rev-parse*origin/claude/vesper-2.2-vulkan'){{'{commit}'}}}}; function py{{'PY '+($args -join ' ')}}; "
+            if not commit:
+                fakes = "function git{}; function py{'PY '+($args -join ' ')}; "
+            done = subprocess.run(["powershell", "-NoProfile", "-Command", fakes + line.replace("$HOME", str(self.dir))],
+                                  capture_output=True, text=True, timeout=60)
+            self.assertEqual("", done.stderr)
+            return done.stdout.strip()
+        base = build(wanted, jar=False)
+        build(other)                                             # newer, and complete
+        self.assertIn("not ready", paste(wanted))                # its jar is missing: not the other one instead
+        (base / "build/vesper-hud.jar").write_text("")
+        os.utime(base / "tools/vulkan-start/start.py", (1, 1))
+        self.assertEqual(f"PY {base / 'tools/vulkan-start/start.py'} --run", paste(wanted))
+        self.assertIn("not ready", paste("f" * 40))
+        self.assertIn("not ready", paste(""))                    # git does not know the branch
+
     def test_dry_run_starts_nothing(self):
         with mock.patch.object(start, "preflight", return_value=([], {}, ["fine"])), mock.patch.object(start, "play") as play, \
                 mock.patch.object(start, "clipboard") as clip, contextlib.redirect_stdout(io.StringIO()) as text:

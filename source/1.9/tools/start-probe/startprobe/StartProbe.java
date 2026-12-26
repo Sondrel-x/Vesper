@@ -27,6 +27,7 @@ import org.spongepowered.asm.mixin.Mixins;
  *   pack      a resource pack with a shader in options.txt: the same
  *   marker    the last start did not end properly: the same
  *   hook      another mod has taken the call that makes the window: OpenGL, and that is the reason in vesper-engine.json
+ *   hang      the driver does not come back from the first vkCreateInstance (pretended): OpenGL after three seconds, with that call as the reason
  *   pipeline  Vulkan opens but cannot make one of the pipelines: a new window for OpenGL
  *   lost      the device is lost while frames are shown: the game's own crash path, and what is left for the next start
  * With Sodium, whose own mixins (sodium-common.mixins.json) are applied too:

@@ -151,6 +151,8 @@ final class VkGameCheck{
             check(o.device()==null&&host.log.equals(List.of("opengl"))&&marker.left()==null,"driver "+how+": "+host.log);
         }
 
+        hangs(marker);
+
         // Vulkan refused at the window: a second window for OpenGL, no marker.
         for(var way:Map.of("no window",List.of("vulkan","opengl"),"refuses",List.of("vulkan","destroy 1","opengl"),"throws",List.of("vulkan","destroy 1","opengl")).entrySet()){
             var g=new VkGame();
@@ -182,6 +184,49 @@ final class VkGameCheck{
         var nowhere=VkGame.marker(dir.resolve("missing"));
         host=new Fake("works");
         check(new VkGame().start(()->facts(nowhere,null),()->null,nowhere,host).device()==null&&host.log.equals(List.of("opengl")),"no marker, no Vulkan");
+    }
+
+    /**
+     * The very first Vulkan calls hang (injected where VkNative names each one): told by name before the game goes on, with the marker still
+     * there while the window for OpenGL is made, because that could hang as well.
+     */
+    private static void hangs(WindowPlan.Marker marker){
+        for(String call:List.of("loading the Vulkan library","vkCreateInstance")){
+            var g=new VkGame();
+            var back=new java.util.concurrent.CountDownLatch(1);
+            List<String> told=Collections.synchronizedList(new ArrayList<>());
+            String says=call+" has not come back for 50 ms";
+            var probe=new VkProbe(50,what->{
+                g.waiting(what);
+                if(what!=null)check(g.snapshot(new JsonObject(),ON).reason().equals("the graphics driver hangs: "+says)&&marker.left()!=null,"reported while it hangs: "+what);
+                told.add(String.valueOf(what));
+            });
+            var host=new Fake("works"){
+                @Override public long window(boolean vulkan){
+                    check(!vulkan&&told.equals(List.of(says))&&marker.left()!=null,"told before the window for OpenGL, with the marker: "+told);
+                    return super.window(vulkan);
+                }
+            };
+            VkProbe.pretend=step->{
+                if(step.equals(call))try{back.await(30,java.util.concurrent.TimeUnit.SECONDS);}catch(InterruptedException e){throw new IllegalStateException(e);}
+            };
+            try{
+                var o=g.start(()->facts(marker,null),()->VkGame.gpus(probe,()->{
+                    probe.step("loading the Vulkan library");
+                    probe.step("vkCreateInstance");
+                    return VkProbeCheck.result(vesper.engine.vulkan.ProbeResult.OK,List.of());
+                }),marker,host);
+                check(o.device()==null&&host.log.equals(List.of("opengl"))&&marker.left()==null,"a driver that hangs at once: "+host.log);
+                String reason="OpenGL is used: the graphics driver hangs: "+says;
+                check(g.snapshot(new JsonObject(),ON).reason().equals(reason)&&entry(g).get("lastCallThatHung").getAsString().equals(says),"named while the game runs with OpenGL");
+                back.countDown();
+                for(long end=System.nanoTime()+30_000_000_000L;told.size()<2&&System.nanoTime()<end;)java.util.concurrent.locks.LockSupport.parkNanos(1_000_000L);
+                check(told.equals(List.of(says,"null"))&&g.snapshot(new JsonObject(),ON).reason().equals(reason),"it came back later, which changes nothing: "+told);
+            }finally{
+                back.countDown();
+                VkProbe.pretend=step->{};
+            }
+        }
     }
 
     /** The window hook never runs: the report must not wait for it for ever, but say why. */

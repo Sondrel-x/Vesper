@@ -492,6 +492,16 @@ public final class GpuWindowProbe{
             try{show(gpu,quarters(W,H),W,H,window);}catch(VkLost e){lost=e;}
             check(lost!=null&&!lost.surfaceOnly,"a lost device goes to the caller ("+(lost==null?"":lost.getMessage())+")");
         }
+        // The device is lost while a new surface is asked whether it can show pictures: that is no "cannot", which would be tried again.
+        try(VulkanGpu gpu=VulkanGpu.open(validation,of(window,false)).device()){
+            show(gpu,quarters(W,H),W,H,window);
+            gpu.swapchain.pretendAcquire=VkStructs.ERROR_SURFACE_LOST;
+            gpu.gpu.pretendResult=VkStructs.ERROR_DEVICE_LOST;
+            gpu.gpu.pretendCall="vkGetPhysicalDeviceSurfaceSupportKHR";
+            VkLost lost=null;
+            try{until("the new surface",()->{show(gpu,quarters(W,H),W,H,window);return gpu.gpu.pretendCall==null;});}catch(VkLost e){lost=e;}
+            check(lost!=null&&!lost.surfaceOnly&&!gpu.gpu.alive()&&gpu.swapchain.losses==1,"a device lost at the surface question goes to the caller ("+(lost==null?"":lost.getMessage())+")");
+        }
         try(VulkanGpu gpu=VulkanGpu.open(validation,of(window,true)).device()){
             gpu.swapchain.reading(true);
             exact(gpu,window,W,H,9,"on a new device");

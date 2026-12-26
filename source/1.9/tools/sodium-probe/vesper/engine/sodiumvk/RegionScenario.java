@@ -39,6 +39,10 @@ import net.caffeinemc.mods.sodium.client.util.NativeBuffer;
 import org.lwjgl.opengl.GL15C;
 import org.lwjgl.opengl.GL31C;
 import org.lwjgl.system.MemoryUtil;
+import vesper.engine.vulkan.GpuProgress;
+import vesper.engine.vulkan.TerrainLimits;
+import vesper.engine.vulkan.VkLost;
+import vesper.engine.vulkan.VulkanGpu;
 
 /**
  * Sodium's own buffer code, driven the same way on whatever device its RenderDevice constant holds. SodiumLayerProbe loads
@@ -303,6 +307,45 @@ public final class RegionScenario{
             c.deleteBuffer(other);
         }
         out.put("fences without recorded work","checked on Vulkan");
+    }
+
+    /**
+     * On Vulkan only: a fence whose first wait runs out, whatever the GPU's speed, because that wait is pretended. sync() must not return
+     * before the batch is known to be done: a second wait has to see to that, or the loss it reports has to reach the caller. `doomed` is
+     * another device, which is lost here.
+     */
+    public static void waits(VulkanGpu gpu,VulkanGpu doomed){
+        for(long ns:new long[]{0,1000,1_000_000_000}){
+            SodiumCommands commands=new SodiumCommands(gpu);
+            GlMutableBuffer b=copying(gpu,commands);
+            GlFence f=commands.createFence();
+            TerrainLimits.nextWaitRunsOut(gpu,false);
+            f.sync(ns);
+            check(TerrainLimits.waitsLeft(gpu)==0,"the first wait of "+ns+" ns was not made");
+            // Asking again would be told "not yet": only what the second wait has found out can say yes.
+            TerrainLimits.nextWaitRunsOut(gpu,false);
+            check(f.isCompleted(),"a wait of "+ns+" ns that ran out was not followed by one that lasts until the GPU is done");
+            check(TerrainLimits.waitsLeft(gpu)==1,"a fence that was reached asks the GPU again");
+            f.delete();
+            commands.deleteBuffer(b);
+        }
+        SodiumCommands commands=new SodiumCommands(doomed);
+        GlMutableBuffer b=copying(doomed,commands);
+        GlFence f=commands.createFence();
+        TerrainLimits.nextWaitRunsOut(doomed,true);
+        VkLost lost=null;
+        try{f.sync(0);}catch(VkLost e){lost=e;}
+        check(TerrainLimits.waitsLeft(doomed)==0,"the second wait was not made");
+        check(lost!=null&&!TerrainLimits.alive(doomed),"a device lost in the second wait does not reach who waits for the fence");
+        commands.deleteBuffer(b);
+    }
+    /** A buffer with one copy recorded, and nothing else left at the GPU. */
+    private static GlMutableBuffer copying(VulkanGpu gpu,SodiumCommands commands){
+        GlMutableBuffer b=commands.createMutableBuffer();
+        commands.uploadData(b,noise(new Random(8),4096),GlBufferUsage.STATIC_DRAW);
+        check(GpuProgress.await(gpu,GpuProgress.mark(gpu),Long.MAX_VALUE),"the GPU is idle");
+        commands.copyBufferSubData(b,b,0,2048,2048);
+        return b;
     }
 
     /** The shared index pattern, growing. */

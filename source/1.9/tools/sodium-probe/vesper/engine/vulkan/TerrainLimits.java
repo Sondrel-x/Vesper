@@ -6,9 +6,22 @@ import java.util.Arrays;
 import java.util.Random;
 import org.lwjgl.system.MemoryUtil;
 
-/** Developer tool, in no jar: what SodiumTerrainProbe has to ask of classes only this package sees. */
+/** Developer tool, in no jar: what SodiumTerrainProbe and SodiumLayerProbe have to ask of classes only this package sees. */
 public final class TerrainLimits{
     private TerrainLimits(){}
+
+    /** The device's next wait for a batch is not made and says that the time ran out; with `lost` the one after it says that the device is lost. */
+    public static void nextWaitRunsOut(VulkanGpu gpu,boolean lost){
+        gpu.gpu.pretendWaits.add(VkStructs.TIMEOUT);
+        if(lost)gpu.gpu.pretendWaits.add(VkStructs.ERROR_DEVICE_LOST);
+    }
+    /** How many of those have not been asked for yet; they are forgotten. */
+    public static int waitsLeft(VulkanGpu gpu){
+        int n=gpu.gpu.pretendWaits.size();
+        gpu.gpu.pretendWaits.clear();
+        return n;
+    }
+    public static boolean alive(VulkanGpu gpu){return gpu.gpu.alive();}
 
     private static void check(boolean ok,String what){if(!ok)throw new AssertionError(what);}
 

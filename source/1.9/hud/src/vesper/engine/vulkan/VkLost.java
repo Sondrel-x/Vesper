@@ -26,5 +26,10 @@ public final class VkLost extends RuntimeException{
         String why=what+" returned "+SwapchainPlan.result(result);
         throw lost(result)?new VkLost(why,result):new IllegalStateException(why);
     }
+    /** For a question with yes or no as its answer. An error is a no, but not a loss: that is thrown. */
+    static boolean yes(int result,int answer,String what){
+        if(lost(result))check(result,what);
+        return result==VkStructs.SUCCESS&&answer!=0;
+    }
     static boolean lost(int result){return result==VkStructs.ERROR_DEVICE_LOST||result==VkStructs.ERROR_SURFACE_LOST;}
 }

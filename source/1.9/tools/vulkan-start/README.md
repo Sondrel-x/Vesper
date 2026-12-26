@@ -4,17 +4,27 @@ A picture test with an isolated offline test user. No benchmark. **Never run wit
 
 ## For the owner
 
-1. Close Minecraft. Open PowerShell, paste this line and press Enter:
+This shows whether Minecraft can draw its picture in the new way (Vulkan) instead of the usual one (OpenGL). Your own Minecraft, account and
+worlds are not used or changed.
+
+1. Close Minecraft. Press the Windows key, type `PowerShell` and press Enter. A window with text opens.
+2. Copy this whole line, paste it into that window with Ctrl+V and press Enter:
 
    ```powershell
-   $s=Get-ChildItem "$HOME\Projects\worktrees\vc-build-*\source\1.9\tools\vulkan-start\start.py" | Where-Object {Test-Path (Join-Path $_.DirectoryName '..\..\build\vesper-hud.jar')} | Sort-Object LastWriteTime | Select-Object -Last 1; if($s){py $s.FullName --run}else{'The build is not ready yet. Nothing was started.'}
+   $c=git -C "$HOME\Projects\Vesper" rev-parse --verify --quiet origin/claude/vesper-2.2-vulkan; $b="$HOME\Projects\worktrees\vc-build-"+"$c".PadRight(10).Substring(0,10).Trim()+"\source\1.9"; if((Test-Path "$b\build\vesper-hud.jar") -and (Test-Path "$b\tools\vulkan-start\start.py")){py "$b\tools\vulkan-start\start.py" --run}else{'The test version is not ready on this computer yet. Nothing was started. Please send this message back.'}
    ```
 
-2. Leave mouse and keyboard alone. The game opens twice (first OpenGL, then Vulkan), plays by itself and closes. 10 minutes at
-   most. The Vulkan window may appear twice. If a message box appears, click OK.
-3. When the text with the result is there, paste it into the chat with Ctrl+V. That is all that has to be sent.
+3. Do not touch mouse and keyboard now. Minecraft opens by itself, plays by itself and closes, and then does the same a second time. This
+   takes 10 minutes at most. The second time its window may open, close and open again: that is normal. If a message box appears, click OK.
+4. At the end the window shows a result between two lines of `=====`. It is copied already: click into the chat and press Ctrl+V. That is all
+   that has to be sent, also if it says that something went wrong. There is nothing to repair.
 
-The line takes the newest build of this repository on this computer that has both this tool and its Vesper jar.
+To stop early, first close the PowerShell window, then Minecraft. If the computer does not react for more than 10 minutes, restart it: the next normal start of Minecraft is
+as always.
+
+For developers: the line asks git for the last pushed commit of `claude/vesper-2.2-vulkan` and takes only the build folder with that commit in its
+name. If that build is missing nothing starts; an older or another branch's build is never taken. The build writes the jar before it runs
+`EngineCheck`, so give out the line only after the runner has reported the build as passed.
 
 ## What it does
 
@@ -41,7 +51,8 @@ and closed cleanly. Pictures that differ do not change the exit code: a person h
   looking into the test folder.
 - Inside the test folder a crash also leaves `vesper-vulkan-running` behind (`crashMarkLeft` in `run.json`). The next paste empties the
   folder, so it tries Vulkan again. That is intended: pasting asks for it.
-- If the graphics driver hangs, the game is closed at the limit.
+- If the graphics driver hangs, the game is closed at the limit. If it already hangs at the first question (which GPUs are there), the game goes on
+  with OpenGL after three seconds. Either way the result names the call.
 
 ## Later: with Sodium
 

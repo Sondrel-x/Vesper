@@ -129,10 +129,15 @@ final class SodiumTerrain implements ChunkRenderer{
             if(game.leaveOutHiddenSides())sides&=facing(region.getChunkX()+LocalSectionIndex.unpackX(section),region.getChunkY()+LocalSectionIndex.unpackY(section),
                     region.getChunkZ()+LocalSectionIndex.unpackZ(section),camera);
             if(sides==0)continue;
+            int before=count;
             String broken=broken(data,ownOrder);
-            if(broken==null)most=Math.max(most,section(data,sides,ownOrder));
-            else leaveOut(region,section,broken);
+            if(broken==null)broken=section(data,sides,ownOrder);
+            if(broken!=null){
+                count=before;   // also what was made of it before the mistake was seen
+                leaveOut(region,section,broken);
+            }
         }
+        for(int i=0;i<count;i++)most=Math.max(most,draws[3*i+1]);
         return most;
     }
 
@@ -144,7 +149,8 @@ final class SodiumTerrain implements ChunkRenderer{
 
     /**
      * Null, or why Sodium's table of a section cannot be right. Looked at as a whole before the first draw is made of it, with the numbers
-     * as Sodium stores them, 32 bits without a sign: every vertex and index a draw of it can reach has to be there.
+     * as Sodium stores them, 32 bits without a sign: every vertex and index of it has to be there. Which draws are made of it depends on the
+     * sides that are seen; what each of them reaches from its own first vertex is looked at in section().
      */
     private String broken(long data,boolean ownOrder){
         long first=SectionRenderDataUnsafe.getBaseElement(data), from=SectionRenderDataUnsafe.getBaseVertex(data), order=SectionRenderDataUnsafe.getFacingList(data), sum=0;
@@ -191,38 +197,43 @@ final class SodiumTerrain implements ChunkRenderer{
 
     /**
      * A section's vertices lie side after side; `order` says which side is the n-th. Neighbours that are both visible become one draw.
-     * With indices of its own, each side has its own run of them, which counts from the side's first vertex. broken() has looked at it before.
+     * With indices of its own, each side has its own run of them, which counts from the side's first vertex. broken() has looked at the table
+     * and at those runs before. Shared indices are read from the same place by every draw, also by one that begins at a later vertex because a
+     * side before it is hidden, so each such draw is looked at here. Null, or why one of them reaches past the section's end.
      */
-    private int section(long data,int sides,boolean ownOrder){
-        int most=0, first=(int)SectionRenderDataUnsafe.getBaseElement(data), vertex=(int)SectionRenderDataUnsafe.getBaseVertex(data);
+    private String section(long data,int sides,boolean ownOrder){
+        int first=(int)SectionRenderDataUnsafe.getBaseElement(data), vertex=(int)SectionRenderDataUnsafe.getBaseVertex(data);
         boolean own=ownOrder&&SectionRenderDataUnsafe.isLocalIndex(data);
         if(!ownOrder)first=0;
-        int from=vertex, run=0;
+        int from=vertex, run=0, end=vertex;
+        for(int n:vertices)end+=n;
         for(int i=0;i<SIDES;i++){
             int n=vertices[i], indices=n/4*6;
             boolean shown=(sides>>>sideOf[i]&1)!=0;
             if(n==0)continue;   // nothing between its neighbours
             if(own){
-                if(shown)most=Math.max(most,add(first,indices,vertex));
+                if(shown)add(first,indices,vertex);
                 first+=indices;
             }else if(shown)run+=indices;
             else{
-                if(run>0)most=Math.max(most,add(first,run,from));
+                String no=ownOrder?unreachable(first,run,end-from):null;
+                if(no!=null)return no;
+                if(run>0)add(first,run,from);
                 run=0;
                 from=vertex+n;
             }
             vertex+=n;
         }
-        if(run>0)most=Math.max(most,add(first,run,from));
-        return most;
+        String no=ownOrder&&!own?unreachable(first,run,end-from):null;
+        if(no==null&&run>0)add(first,run,from);
+        return no;
     }
-    private int add(int first,int indices,int vertex){
+    private void add(int first,int indices,int vertex){
         if(3*count==draws.length)draws=Arrays.copyOf(draws,2*draws.length);
         draws[3*count]=first;
         draws[3*count+1]=indices;
         draws[3*count+2]=vertex;
         count++;
-        return indices;
     }
 
     /** The sides of a section that can face the camera. Geometry may stand out of its section a little; hence a block more. Same draws as Sodium's in SodiumTerrainProbe. */

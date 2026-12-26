@@ -341,6 +341,7 @@ Mapping persistent memory for writing waits until the GPU is done with that buff
 
 A fence's `sync(ns)` returns nothing, so its caller cannot learn that the time ran out. In Sodium only `GlFence.sync()` calls it, without a limit, and `MappedStagingBuffer` frees the
 fence right after. On Vulkan it therefore goes on waiting until the GPU is done, or throws. The probe calls it with 0, 1, 1000 and -1 ns behind 256 MiB of copies.
+How long those take depends on the GPU, so it also pretends the first wait's result (`GpuContext.pretendWaits`): the time ran out, and the second wait succeeds or reports a lost device.
 
 Not shown by it: `RenderRegionManager` itself (it needs the game's camera; the probe makes the same calls in its place), Sodium's worker
 threads, a real launch, and speed. With the simple staging buffer every upload is copied once more than with the mapped one.
@@ -403,6 +404,8 @@ or sorted water is left out.
 
 **A broken section** is left out and the rest is drawn, with one line in the log. Before the first draw is made of it, its whole table is checked: whole quads, sides that exist, every
 vertex inside the region's buffer, every index run known and within the section's own vertices. The probe breaks 48 tables and index runs, and each time exactly that section is missing.
+A side that faces away can split a section into several draws. With shared indices each of them reads from the same first index but from a later first vertex, so each is
+checked again against what is left of the section from there. The probe has a section with its middle side hidden and an index that is only right from the section's first vertex.
 
 **A region's age** has 32 bits in the shader, 24.8 days in milliseconds. An older one counts as fully faded in. The probe draws regions of 24.8 to 400 days. Sodium itself still throws
 at that age when it uploads a section of such a region (`RenderRegionManager.uploadResults` has the same `Math.toIntExact`); that is its own limit, also with OpenGL.
@@ -632,15 +635,17 @@ called. What is done depends on whether the call may have to do with the window:
 | --- | --- |
 | waiting for a batch (`vkWaitForFences`), `vkAcquireNextImageKHR` | They have limits of their own: a hang (`VkLost`), and a frame left out after one second. |
 | `vkQueueSubmit`, `vkDeviceWaitIdle` | They run on one helper thread, kept for all of them (`GpuWait.Helper`), while the caller waits. Then: `VkLost`, nothing is destroyed, the thread is left behind. |
-| Loading the Vulkan library, `vkCreateInstance`, `vkCreateDevice`; `vkQueuePresentKHR`; making, asking and destroying the surface and the swapchain; `vkCreateGraphicsPipelines`; `vkAllocateMemory`; `vkDestroyDevice` | They stay on the render thread and are watched (`GpuWatch`). The log and `vesper-engine.json` name the call that hangs. The game stands still until it comes back. |
-| the first questions to the GPU | Not watched. They run at the start with the marker already written. The question for a GPU before them has its three seconds. |
+| Loading the Vulkan library, the questions to the loader, `vkCreateInstance`, the questions to the GPUs, `vkCreateDevice`; `vkQueuePresentKHR`; making, asking and destroying the surface and the swapchain; `vkCreateGraphicsPipelines`; `vkAllocateMemory`; `vkDestroyDevice` | They stay on the render thread and are watched (`GpuWatch`). The log and `vesper-engine.json` name the call that hangs. The game stands still until it comes back. |
+| the very first calls: the question for a GPU before the window (`VkNative.probe`, an instance of its own) | They run on a thread of their own, because there is no window yet, and get three seconds. Then the log and the report name the call, before anything else is done, and the window is made for OpenGL. The marker is still there while that window is made, in case it hangs too; it is removed once the window is open. The thread is left behind. |
 | everything else: recording, small objects, mapping | Not watched. They are not expected to wait for the GPU or the window. |
 
 - **Why the window's calls get no limit:** on Windows a driver may send a message to the thread that owns the window during such a call. That thread
   only gets it while it is in the call itself. If it waited for a helper thread instead, both could wait for each other forever: the limit would cause
   the hang it is meant to end. This was not seen here; it follows from how windows work. The calls in that row that have nothing to do with the
   window can be slow without a fault (compiling, making room), so they are not cut short either.
-- **Who is told is set before the first of these calls** (`VulkanGpu.open` takes the listener), so a hang while the device is made is reported too.
+- **Who is told is set before the first of these calls** (`VkProbe` and `VulkanGpu.open` take the listener), so a hang at the first question or while the
+  device is made is reported too. `VkGameCheck` injects a hang at the first two calls; `StartProbe hang` does it with the real driver.
+- **A question to the surface that fails** (`vkGetPhysicalDeviceSurfaceSupportKHR`) is a no, but a lost device or surface stays a loss (`VkLost.yes`).
 - **What a player can do:** end the process. The marker is still there, so the next start uses OpenGL.
 - **Deliberately not done:** ending the process automatically. The world's server runs on another thread and may still be saving. This would be a decision
   for the owner.
@@ -872,15 +877,15 @@ acceptable has not been reviewed, and it should be before this is ever more than
   - `startprobe.StartProbe <start>` applies the real mixins with the real mixin library to the game's own classes and goes through the
     start in the game's order in a hidden window: window, device, frames through the game's render target and `flipFrame`, closing. The
     client object is empty: no menu, world, resources or sound. In `works` the game's shader loader also hands out the menu blur, and an effect with
-    an unknown shader is left out and named. The starts: `off`, `works`, `mod`, `pack`, `marker`, `hook`, `pipeline`, `lost`. Its class path is
+    an unknown shader is left out and named. The starts: `off`, `works`, `mod`, `pack`, `marker`, `hook`, `hang`, `pipeline`, `lost`. Its class path is
     in its header; besides `GpuDeviceProbe`'s it needs asm, commons-io, icu4j, oshi-core, netty-transport and lwjgl-tinyfd and -stb.
     With Sodium: `sodium-pipeline` (OpenGL; draws terrain and writes it to the file of `-Dvesper.startprobe.terrain`), `sodium` (Vulkan; compares with that file, so it comes
     second), `sodium-empty` (without terrain), `sodium-refused` (a layer with a depth bias), `sodium-other`. Its real mixins (`sodium-common.mixins.json`) are applied together with
     Vesper's, and each hooked place is entered, on Vulkan and on OpenGL. For this the probe changes two things in Sodium: a number an estimate asks the world
     for, and the constructor of `RenderSectionManager` ends once it has its chunk renderer.
-    After the fixes to index checks, fences, ages and devices, both `tools/sodium-probe` probes, `HookCheck`, `GpuWindowProbe` and these thirteen passed again on the Arc on 2026-12-26;
-    none of it was run again on the RTX 5060.
-    All thirteen passed on 2026-12-26 on an Intel Arc iGPU (driver 32.0.101.8991); on the RTX 5060 the twelve from before terrain was connected. On the Arc, in an
+    After the check of every draw's shared indices and with `hang` added, all fourteen, both `tools/sodium-probe` probes, `HookCheck`, `GpuDeviceProbe` and `GpuWindowProbe` passed on the Arc
+    on 2026-12-26; none of it was run again on the RTX 5060, where `hang` has not run yet.
+    The thirteen without `hang` passed before on 2026-12-26 on an Intel Arc iGPU (driver 32.0.101.8991); on the RTX 5060 the twelve from before terrain was connected. On the Arc, in an
     earlier state, seven variants of `VkSodiumHooks` that each only claim one change were all found, two of them by a crash of the process. In `hook` another mixin really takes the window call. In `lost` the loss is pretended, and the open
     world's server is an empty object that cannot save. The message box and the notice about a late pack were not shown, and no real world was open.
 - What a person has to look at in that window, or in step 5 in the game, because no check here can:
