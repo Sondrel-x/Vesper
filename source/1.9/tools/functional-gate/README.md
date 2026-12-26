@@ -110,9 +110,9 @@ every block is past the render distance and only the background is drawn.
 Gate.ps1 compares each view with before.png, using `holes` in configs-gate.json:
 
 - Background colours come only from background.png, never from the view, whose
-  top edge may be terrain. Require opaque, nonblack sky, flat or gently graded.
-  Each channel may vary by skyNeighbour between adjacent pixels and skySpread
-  overall. Two close colours follow the same limits. Black counts as background in the views too.
+  top edge may be terrain. Require opaque, nonblack sky, including faint edges.
+  Each channel may vary by at most skySpread
+  overall, even across a sharp edge. Black counts as background in the views too.
 - before.png must confirm that colour: less than minBackground of it within
   skyTolerance fails, also when terrain fills the whole view.
 - Ground is what differs from all of them by more than groundDistance in a

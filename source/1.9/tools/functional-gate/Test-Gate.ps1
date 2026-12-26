@@ -133,6 +133,15 @@ try {
     Save-View $path @(@(0,0,100,100,'#b5d0ff'),@(0,0,50,100,'#805020'))
     $lines = @(Invoke-GateEvaluation $root)
     Assert-Gate ($lines -match '^FAIL restart background:') 'distinct sky colours'
+    foreach ($edge in '#b8d5ff','#b5e4ff') {
+        Save-View $path @(@(0,0,100,100,'#b5d0ff'),@(50,0,50,100,$edge))
+        $lines = @(Invoke-GateEvaluation $root)
+        if ($edge -eq '#b8d5ff') {
+            Assert-Gate ($lines[-1] -eq 0 -and $lines -contains 'PASS restart background') 'five-level sky edge'
+        } else {
+            Assert-Gate ($lines[-1] -eq 1 -and ($lines -match '^FAIL restart background:')) 'twenty-level sky edge'
+        }
+    }
     foreach ($limit in 5,1,20,-1) {
         $gradient = [Drawing.Bitmap]::new(100,100)
         for ($y=0; $y -lt 100; $y++) {
