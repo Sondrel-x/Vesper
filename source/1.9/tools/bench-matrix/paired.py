@@ -99,6 +99,8 @@ def estimate(rows):
     verdict = "undecided"
     if any(lo > 3 for lo, _, hi in bounds):
         verdict = "slower on " + ", ".join(LABEL[k] for k, v in speed.items() if v[0] > 3)
+        if any(hi < -3 for _, _, hi in bounds):
+            verdict = "mixed"
     elif len(bounds) == 3 and all(hi <= 3 for lo, _, hi in bounds):
         if any(hi < -3 for lo, _, hi in bounds):
             verdict = "faster on " + ", ".join(LABEL[k] for k, v in speed.items() if v[2] < -3)
@@ -111,6 +113,14 @@ def estimate(rows):
                 unavailable=[k for k in PRIMARY if k not in intervals],
                 input_latency="not measured",
                 medians={k: [analyze.med([pair[i].get(k) for pair in rows]) for i in (0, 1)] for k in keys})
+
+
+def review(result, state):
+    if result["verdict"].startswith("faster") and any(
+            r.get("config", "").endswith("-on") and
+            r.get("excluded", r["status"]) not in ("valid", "validated", "disturbed")
+            for r in state.get("runs", [])):
+        result["verdict"] = "needs a look"
 
 
 def report(state, n):
@@ -126,6 +136,7 @@ def report(state, n):
             raise ValueError("Unplanned second look")
         result = dict(estimate(rows), first=result)
         again = False
+    review(result, state)
     return dict(result, second_required=again)
 
 

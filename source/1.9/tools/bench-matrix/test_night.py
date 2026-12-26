@@ -21,7 +21,7 @@ class Night(unittest.TestCase):
 
     def test_plain(self):
         self.assertEqual(c.band("average_fps", [-100+100/.967, 5, -100+100/.928]),
-                         "FPS: between 3.3% and 7.2% lower with the engine.")
+                         "FPS: between 7.2% lower (worse) and 3.3% lower (worse) with the engine.")
         self.assertIn("24 pairs", c.power(12, 4))
         rows = [({k: 100 for k in c.paired.PRIMARY},
                  dict.fromkeys(c.paired.PRIMARY, 100+i%2)) for i in range(12)]
@@ -43,7 +43,7 @@ class Night(unittest.TestCase):
                     c.run(*args)
 
     def test_consent(self):
-        with patch("builtins.input", return_value="no") as ask:
+        with patch.object(c, "ask", return_value="no") as ask:
             for _ in range(2):
                 self.assertIn("skipped", c.server(self.args))
             ask.assert_called_once()
@@ -58,7 +58,8 @@ class Night(unittest.TestCase):
 
         with patch.object(c, "prepare"), patch.object(c, "server", return_value=""), \
                 patch.object(c, "run", fake), patch.object(c, "pilot", return_value=({}, 12, 2, 90)):
-            c.schedule(self.args)
+            retry = c.schedule(self.args)
+        self.assertEqual(retry, {"sodium/fly"})
         self.assertEqual(len(seen), 19)
         self.assertEqual(seen[10:13], ["A-sodium-normal", "A-sodium-combat-hud", "A-vulkanmod-normal"])
         self.assertIn("native crash", (c.ROOT / "night.txt").read_text(encoding="utf8"))
@@ -111,3 +112,162 @@ class Night(unittest.TestCase):
             (normal / "level.dat").write_bytes(b"seed")
             c.prepare(self.args, "fly")
             self.assertEqual((Path(c.world("fly")) / "level.dat").read_bytes(), b"seed")
+
+    def test_power_and_review(self):
+        import math
+        noise = math.log1p(.03)*math.sqrt(12)/(c.paired.critical(12)+.842)
+        rows = [(dict.fromkeys(c.paired.PRIMARY, 1),
+                 dict.fromkeys(c.paired.PRIMARY, math.exp(sign*noise*math.sqrt(.75))))
+                for sign in (-1, 1, -1, 1)]
+        message = c.power(*c.paired.design(rows))
+        self.assertIn("6.09%", message)
+        self.assertIn("4.76%", message)
+        rows = [(dict.fromkeys(c.paired.PRIMARY, 1),
+                 dict.fromkeys(c.paired.PRIMARY, 1.2+i*.0001)) for i in range(12)]
+        self.assertEqual(c.paired.estimate(rows)["verdict"], "mixed")
+        for arm, verdict in (("off", "faster"), ("on", "needs a look")):
+            result = dict(verdict="faster")
+            c.paired.review(result, dict(runs=[dict(config="test-"+arm, status="excluded",
+                                                    excluded="failed (native crash)")]))
+            self.assertEqual(result["verdict"], verdict)
+
+    def test_server_download(self):
+        for value in ("yes", "y"):
+            with patch.object(c, "ask", return_value=value):
+                answer = c.consent(self.args)
+                self.assertEqual(answer.read_text(), "yes")
+                answer.unlink()
+        manifest, meta = c.ROOT / "manifest", c.ROOT / "version"
+        manifest.write_text(json.dumps(dict(versions=[dict(id="1.21.11", url="v", sha1="a")])))
+        meta.write_text(json.dumps(dict(downloads=dict(server=dict(url="s", sha1="b")))))
+        with patch.object(c.run_local, "get", side_effect=[manifest, meta, None]) as get:
+            c.download_server("out")
+            get.assert_called_with("s", "out", "b", "sha1")
+
+    def test_waits(self):
+        with patch.object(c.night_guard.time, "sleep") as sleep, patch.object(
+                c.night_guard, "mains", return_value="mains"), patch.object(
+                c.matrix, "idle_probe", side_effect=[SystemExit("busy"), None]):
+            c.matrix.check_idle(c.ROOT)
+            runner = c.run_local
+            with patch.object(runner, "take_lock", side_effect=[SystemExit("GPU lock busy"), None]), \
+                    patch.object(runner, "release_lock"), patch.object(runner, "ensure_no_test_instance"), \
+                    patch.object(runner, "_run_locked") as launch:
+                runner.run_once(self.args, {}, [])
+                launch.assert_called_once()
+            self.assertEqual([call.args for call in sleep.call_args_list], [(30,), (30,)])
+
+    def test_pause_resume(self):
+        home = c.ROOT / "VesperControl"
+        workers = home / "state/control/state/workers"
+        workers.mkdir(parents=True)
+        (home / "local.json").write_text('{"machine":"laptop"}')
+        (workers.parent / "control.json").write_text('{"paused_machines":[]}')
+        task = workers / "laptop-test.json"
+        with patch.dict(c.os.environ, LOCALAPPDATA=str(c.ROOT)), patch.object(
+                c.shutil, "which", return_value="fake"), patch.object(c.subprocess, "run") as ctl, \
+                patch.object(c.night_guard, "wait", side_effect=lambda _: task.write_text("{}")):
+            for error in (SystemExit, RuntimeError, c.Pause):
+                task.write_text('{"current_task":"x"}')
+                with self.assertRaises(error), c.control():
+                    raise error()
+                self.assertEqual([call.args[0][1:] for call in ctl.call_args_list],
+                                 [[v, "--machine", "laptop"] for v in ("pause", "resume")])
+                ctl.reset_mock()
+
+    def test_stop(self):
+        with patch.object(c.night_guard, "mains", return_value="battery"), self.assertRaises(SystemExit) as exc:
+            c.night_guard.check()
+        with self.assertRaisesRegex(c.Pause, "battery"):
+            c.stop(exc.exception.code)
+        import sys
+        from unittest.mock import Mock
+        keys = Mock()
+        keys.getwch.side_effect = ["x", "Q"]
+        with patch.dict(sys.modules, msvcrt=keys), patch.object(sys.stdin, "isatty", return_value=True), \
+                patch.object(c.os, "name", "nt"):
+            self.assertTrue(c.night_guard.quit_requested())
+            with patch.object(c.time, "monotonic", side_effect=[0, 61]):
+                self.assertEqual(c.ask(), "")
+
+    def test_simulated_night(self):
+        def fake_run(command):
+            batch = Path(command[command.index("--batch")+1])
+            batch.mkdir(exist_ok=True)
+            state = c.matrix.load_state(batch)
+            if batch.name == "short-sodium-normal" and len(state["runs"]) < 3:
+                i = len(state["runs"])
+                reason = "disturbed" if i != 1 else "failed (native crash)"
+                state["runs"].append(dict(round=i+1, config="normal-on", status="excluded", excluded=reason))
+                state["replacements"] = {str(j+1): 1 for j in range(i+1)}
+                c.matrix.save_state(batch, state)
+                return SimpleNamespace(returncode=22)
+            return SimpleNamespace(returncode=21 if batch.name == "A-vulkanmod-far" else 0)
+
+        with patch.object(c, "prepare"), patch.object(c, "server", return_value=""), \
+                patch.object(c, "pilot", return_value=({}, 12, 3, 90)), \
+                patch.object(c.subprocess, "run", side_effect=fake_run):
+            with self.assertRaises(c.Pause) as pause:
+                c.schedule(self.args)
+            self.args.phase = "report"
+            c.schedule(self.args)
+            print(pause.exception)
+            report = (c.ROOT / "report.txt").read_text()
+            for text in ("3 replacement pairs", "normal-on failed (native crash)", "disturbed"):
+                self.assertIn(text, report)
+
+    @unittest.skipUnless(c.os.name == "nt", "Windows start line")
+    def test_start_line(self):
+        import hashlib
+        import sys
+        here = Path(__file__).parent
+        line = next(s.strip() for s in (here / "FROZEN.md").read_text(encoding="utf8").splitlines()
+                    if s.strip().startswith('$d='))
+        home = c.ROOT / "fake home"
+        tool = home / ".cache/vesper-dev/bench-COMMIT/source/1.9/tools/bench-matrix"
+        tool.mkdir(parents=True)
+        jar = home / "VesperControl/state/control/state/builds/hud-7e24bd19c3-82ab/vesper-hud.jar"
+        jar.parent.mkdir(parents=True)
+        data = b"fixture\r\n"
+        jar.write_bytes(data)
+        (tool / "bench.ps1").write_text((here / "bench.ps1").read_text().replace(
+            c.SHA, hashlib.sha256(data).hexdigest()).replace("$Jar git -C", "$Jar git.cmd -C").replace('"-3","-B"', '"-B"'))
+        (tool / "campaign.py").write_text("import sys; print('fake campaign', *sys.argv[1:])")
+        (home / "py.cmd").write_text('@echo off\n"' + sys.executable + '" %*\n')
+        (home / "git.cmd").write_text('@echo off\nif "%3"=="show" echo fixture\n')
+        env = dict(c.os.environ, USERPROFILE=str(home), LOCALAPPDATA=str(home),
+                   PATH=str(home)+";"+c.os.environ["PATH"])
+        env.pop("VESPER_DEV_CACHE", None)
+        def start():
+            return c.subprocess.check_output(["powershell", "-NoProfile", "-Command", line],
+                                             cwd=home, env=env, text=True, timeout=30)
+        output = start()
+        self.assertIn("fake campaign night --jar", output)
+        self.assertIn("08:00", output)
+        jar.write_bytes(b"bad")
+        self.assertIn("frozen HUD is missing", start())
+        jar.unlink()
+        self.assertIn("fake campaign night --jar", start())
+
+    def test_pair_boundary(self):
+        m = c.matrix
+        spec = c.ROOT / "plan.json"
+        spec.write_text(json.dumps(c.frozen.pair("sodium", "normal")))
+        hud = c.ROOT / "fake.jar"
+        hud.write_bytes(b"fake")
+        batch = c.ROOT / "batch"
+        argv = ["matrix", "--configs", str(spec), "--world", "offline", "--batch", str(batch),
+                "--hud", str(hud), "--expect-hud-sha256", m.digest(hud), "--rounds", "2"]
+        def valid(*args):
+            return dict(status="valid", engine=dict(engaged=[]), javaVersion=m.PLAYER_JAVA)
+        with patch("sys.argv", argv), patch.object(m, "check_idle"), patch.object(m, "keep_awake"), patch.object(m, "require_terrain"), \
+                patch.object(m, "CACHE", c.ROOT), patch.object(m, "runner_flags"), \
+                patch.object(m, "identity", return_value=dict(sourceCommit="fake", hudSha256=[m.digest(hud)])), \
+                patch.object(m, "snapshot_configs", side_effect=lambda configs, batch: configs), \
+                patch.object(c.night_guard, "check", side_effect=[None, SystemExit(20)]), \
+                patch.object(c.night_guard, "check_power"), patch.object(c.time, "sleep"), \
+                patch("analyze.validate_terrain", return_value=[]), patch.object(m, "run_one", side_effect=valid):
+            with self.assertRaises(SystemExit) as stop:
+                m.main()
+            self.assertEqual(stop.exception.code, 20)
+            self.assertEqual([r["round"] for r in m.load_state(batch)["runs"]], [1, 1])

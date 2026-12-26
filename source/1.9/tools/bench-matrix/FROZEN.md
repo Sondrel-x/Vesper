@@ -1,5 +1,9 @@
 # Frozen 2.2 protocol
 
+After clearance only, replace COMMIT twice on both machines.
+
+    $d="$HOME\.cache\vesper-dev\bench-COMMIT"; if(!(Test-Path "$d\source")){git -C "$HOME\Projects\Vesper" fetch -q origin; git -C "$HOME\Projects\Vesper" worktree add -q --detach $d COMMIT}; powershell -NoProfile -ExecutionPolicy Bypass -File "$d\source\1.9\tools\bench-matrix\bench.ps1" -Phase night -Until 08:00
+
 This supersedes the exploratory campaign. Integration permits tests and dry-runs only. Keep NO-BENCHMARKS intact.
 
 ## Freeze record
@@ -31,7 +35,7 @@ Run independently on RTX 5060 desktop and Core Ultra 9 185H / Arc laptop. For ea
 Use normal for spin, fly for streaming, far for RD32 terrain traversal, combat-hud for entities, particles and GUI, multiplayer for loopback chunk churn and join (connection start to first playable frame, outside steady state). Use the fixtures in CAMPAIGN.md. Require visual parity screenshots and proof of creative survival, renderer, path and scenario activity. Before live use verify combat actions still work with master off. Never enable latencyprobe to rescue a control. Missing coverage stays undecided.
 ## Start from this directory on each machine
 
-During integration use only the first line. After clearance use -Phase night -Until 08:00 to resume across nights. The end time is the next occurrence in local time. The runner reserves seven minutes before each attempt. Missing normal and RD32 templates use the isolated seed creator. Fly starts from a separate copy of normal. Server consent is stored in frozen-22/server-consent.txt. Pass -EulaAccepted only after accepting to change a previous no. The other lines are for separate approved steps after the hold ends.
+During integration use only the first line. After clearance use -Phase night -Until 08:00 to resume across nights. The end time is the next occurrence in local time. The runner reserves seven minutes before starting each pair. Missing normal and RD32 templates use the isolated seed creator. Fly starts from a separate copy of normal. Server consent is stored in frozen-22/server-consent.txt. Pass -EulaAccepted only after accepting to change a previous no. The other lines are for separate approved steps after the hold ends.
 
 ```powershell
 .\bench.ps1 -Phase check -DryRun
@@ -41,11 +45,11 @@ During integration use only the first line. After clearance use -Phase night -Un
 .\bench.ps1 -Phase report
 ```
 
-Use -EulaAccepted only to confirm existing acceptance of the server EULA. Alternatively set VESPER_BENCH_EULA=accepted in the calling environment. Supply -Server or stage server-1.21.11.jar under the isolated cache local-game directory. The fixture binds loopback only and the runner uses VesperLocalTest. Stage seed-8675309, seed-8675309-fly and seed-8675309-rd32 under local-game/worlds. Far requires the runner's RD32 marker. Supply -Jar or stage the published copy under %LOCALAPPDATA%\VesperControl\state. Compare against retained gate evidence with py -3 -B compare_jars.py PUBLISHED GATE before clearance. The dry run checks templates only. Check performs live input checks without launching. Leave NO-BENCHMARKS intact and wait for clearance.
+Use -EulaAccepted only to confirm existing acceptance of the server EULA. Alternatively set VESPER_BENCH_EULA=accepted in the calling environment. After consent (y or yes within 60 seconds), night mode downloads the official server using Mojang metadata and verifies its SHA-1. Use -Server for an existing copy. The fixture binds loopback only and the runner uses VesperLocalTest. Stage seed-8675309, seed-8675309-fly and seed-8675309-rd32 under local-game/worlds. Far requires the runner's RD32 marker. Supply -Jar or stage the published copy under %LOCALAPPDATA%\VesperControl\state. Compare against retained gate evidence with py -3 -B compare_jars.py PUBLISHED GATE before clearance. The dry run checks templates only. Check performs live input checks without launching. Leave NO-BENCHMARKS intact and wait for clearance.
 
-Press Q in the console to pause at an arm boundary. Repeat the same line to continue. Inspect local-game/frozen-22 for state, archived attempts and summaries. Check screenshots, no_work, active defaults, combat with engine off, server logs, thermal stability and focus before accepting results. After clearance night mode starts A automatically for cells with valid discovery. Short uses four balanced pairs per cell to estimate noise. Keep these independent of A. The first valid on report locks the default roster. Permitted idle counters may change on later arms. The low-tail and average-stall heuristics remain in state as stutter flags. Independent disturbance and integrity checks still apply.
+Press Q in the console to pause at a pair boundary. Repeat the same line to continue. Inspect local-game/frozen-22 for state, archived attempts and summaries. Check screenshots, no_work, active defaults, combat with engine off, server logs, thermal stability and focus before accepting results. After clearance night mode starts A automatically for cells with valid discovery. Short uses four balanced pairs per cell to estimate noise. Keep these independent of A. The first valid on report locks the default roster. Permitted idle counters may change on later arms. The low-tail and average-stall heuristics remain in state as stutter flags. Independent disturbance and integrity checks still apply.
 
-Night mode automatically resumes disturbed pairs. Other failures stop the affected cell for review while later cells continue. Resume excludes both arms of the affected round, keeps the old evidence and original status in excluded, and repeats that round in its original order. Two replacements maximum. A native crash stops only its own batch permanently. Diagnose crashes, disconnects, visual defects and wrong Java before restarting. Archive the whole campaign and restart fresh after any input or tools change. Never edit evidence in place.
+Night mode automatically resumes disturbed pairs. Failed pairs are also replaced. Open cells get another turn after the list. Resume excludes both arms of the affected round, keeps the old evidence and original status in excluded, and repeats that round in its original order. Two replacements maximum. An engine-on failure blocks a faster verdict pending review. See reasons.json, power.log and report.txt. Diagnose crashes, disconnects, visual defects and wrong Java before restarting. Archive the whole campaign and restart fresh after any input or tools change. Never edit evidence in place.
 
 ## Analysis and time budget
 

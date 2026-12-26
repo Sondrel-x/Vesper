@@ -48,6 +48,7 @@ EXTRA = ("options.txt", "benchmark-scene.json", "vesper-startup.json", "vesper-r
 
 sys.path.insert(0, str(RUNNER.parent))
 import fixture
+import night_guard
 
 
 def runner_flags():
@@ -409,8 +410,11 @@ def run_one(cfg, rnd, batch, args, flags):
     env = os.environ.copy()
     if cfg.get("frozen_mode"):
         env.pop("VESPER_TEST_JAVA", None)
+        env["VESPER_PAIR"] = "1"
     proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
     (out / "runner.txt").write_text(proc.stdout + proc.stderr, encoding="utf-8")
+    if cfg.get("frozen_mode") and proc.returncode in (21, 23):
+        sys.exit(proc.returncode)
     m = re.search(r"Saved results to (.+)", proc.stdout)
     saved = Path(m.group(1).strip()) if m else None
     setup = cfg.get("setup", "vanilla")
@@ -683,6 +687,16 @@ def keep_awake():
             pass
 
 def check_idle(batch):
+    while True:
+        try:
+            return idle_probe(batch)
+        except SystemExit as exc:
+            if "VESPER_UNTIL" not in os.environ or (batch / "STOP").exists():
+                raise
+            night_guard.wait("an idle PC (" + str(exc) + ")")
+
+
+def idle_probe(batch):
     if (batch / "STOP").exists():
         sys.exit("Paused. Remove STOP and resume this batch.")
     # Fail closed even for inaccessible command lines and unrelated Java applications.
@@ -792,11 +806,11 @@ def main():
             for cfg in round_order(configs, rnd, state):
                 print(cfg["name"], cfg.get("setup_file") or cfg.get("setup", ""), rnd, "shot", wants_shot(cfg))
         return
-    if any(r["status"] == "failed (native crash)" for r in state["runs"]):
+    if not frozen and any(r["status"] == "failed (native crash)" for r in state["runs"]):
         sys.exit("Native crash recorded. Diagnose before starting a new batch.")
     if any(c.get("frozen_mode") for c in configs) and any(
             r.get("javaVersion") != PLAYER_JAVA for r in state["runs"]
-            if not (r["status"].startswith("failed (exit ") and r.get("javaVersion") == "unknown")):
+            if not (r.get("excluded", r["status"]).startswith("failed") and r.get("javaVersion") == "unknown")):
         sys.exit("Missing or mismatched player Java in batch.")
     saved = {c["name"]: c for c in state.get("configs", [])} if state["runs"] else {}
     for cfg in configs:
@@ -868,6 +882,7 @@ def main():
     slots = {(cfg["name"], rnd): cfg for rnd in range(1, args.rounds + 1) for cfg in round_order(configs, rnd, state)}
     from collections import deque
     pending = deque(slots)
+    active_round = None
     while pending:
         key = pending.popleft()
         cfg, rnd = slots[key], key[1]
@@ -876,15 +891,13 @@ def main():
             if identity(args.hud, args.world, configs) != inputs:
                 sys.exit("Batch inputs changed.")
             if frozen:
-                if os.name == "nt" and sys.stdin.isatty():
-                    import msvcrt
-                    if msvcrt.kbhit() and msvcrt.getwch().lower() == "q":
-                        sys.exit(20)
-                if "VESPER_UNTIL" in os.environ and time.time() + 420 >= float(os.getenv("VESPER_UNTIL", "inf")):
-                    sys.exit(21)
+                if active_round != rnd:
+                    check_idle(batch)
+                    night_guard.check(420)
+                    active_round = rnd
                 if (CACHE / "local-game" / "NO-BENCHMARKS").exists():
                     sys.exit("Benchmarks are on hold. Wait for clearance.")
-                check_idle(batch)
+                night_guard.check_power()
             res = run_one(cfg, rnd, batch, args, flags)
             if cfg.get("frozen_mode") == "discover" and res["status"] == "valid":
                 res["no_work"] = sorted(DEFAULTS[cfg["expect_environment"]["profile"]]
@@ -902,10 +915,10 @@ def main():
             print(f"  round {rnd} {cfg['name']}: {res['status']} ({res.get('seconds', 0)} s)"
                   + (f" engaged={engaged_label(res.get('engine'))}" if "engine" in res else "")
                   + (f" - {'; '.join(res['reasons'])}" if res.get("reasons") else ""), flush=True)
-            if res["status"] in ("failed (native crash)", "failed (Java)"):
+            if not frozen and res["status"] in ("failed (native crash)", "failed (Java)"):
                 sys.exit(f"Stopped batch at {res['out']}: {res['status']}")
             if frozen and (rejected_slots or res["status"] not in ("valid", "validated")):
-                sys.exit(22 if res["status"] == "disturbed" else "Review failed pair before resuming.")
+                sys.exit(22)
             if res["status"] == "disturbed": disturbed[key] = True
             time.sleep(args.gap)  # the GPU lock is not FIFO: give other sessions' waiting runs a chance
             if res["status"] in ("valid", "validated") or res["status"].startswith("skipped"):

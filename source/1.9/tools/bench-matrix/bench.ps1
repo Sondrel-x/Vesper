@@ -24,8 +24,8 @@ $now = Get-Date
 $end = $now.Date.Add([timespan]::Parse($Until))
 if ($end -le $now) { $end = $end.AddDays(1) }
 if ($Phase -eq 'night') {
-    "Discovery then eligible engine comparisons on Sodium and VulkanMod until $end."
-    'Keep the PC on, plugged in and unused. The screen may turn off automatically. Do not let the PC sleep. Press Q between runs to pause.'
+    "Discovery then eligible engine comparisons on Sodium and VulkanMod until $($end.ToString('ddd yyyy-MM-dd HH:mm'))."
+    'Keep the PC on, plugged in and unused. The screen may turn off automatically. Do not let the PC sleep. Press Q between pairs to pause.'
 }
 if ($DryRun) {
     $names = (Get-Content "$PSScriptRoot\configs.json" -Raw | ConvertFrom-Json).configs.name
@@ -68,9 +68,13 @@ try {
         try { $lock = [IO.File]::Open("$game\campaign.lock",'OpenOrCreate','ReadWrite','None') }
         catch [IO.IOException] { 'Another session is active. Close it before continuing.'; return }
         if (!$Jar) {
-            $Jar = Get-ChildItem "$env:LOCALAPPDATA\VesperControl\state" -Filter *.jar -File -Recurse -ErrorAction SilentlyContinue |
-                Where-Object { (Get-FileHash -LiteralPath $_.FullName).Hash -eq $sha } |
-                Select-Object -First 1 -ExpandProperty FullName
+            $artifact = 'control/state/builds/hud-7e24bd19c3-82ab/vesper-hud.jar'
+            $Jar = "$env:LOCALAPPDATA\VesperControl\state\$artifact"
+            if (!(Test-Path -LiteralPath $Jar -PathType Leaf)) {
+                $Jar = "$game\frozen-7e24bd19c3.jar"
+                & $python @flags -c 'import subprocess,sys,pathlib; pathlib.Path(sys.argv[1]).write_bytes(subprocess.check_output(sys.argv[2:]))' $Jar git -C "$HOME\Projects\combined-work" show "origin/claude/wonderful-planck-bxo04j:$artifact"
+                if ($LASTEXITCODE) { $Jar = $null }
+            }
         }
         if (!$Jar -or !(Test-Path -LiteralPath $Jar -PathType Leaf) -or (Get-FileHash -LiteralPath $Jar).Hash -ne $sha) {
             'The frozen HUD is missing. Ask the coordinator to stage the 7e24bd1 jar.'; return

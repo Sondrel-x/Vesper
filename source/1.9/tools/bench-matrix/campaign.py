@@ -1,5 +1,9 @@
 """Owner workflow for the isolated frozen campaign."""
 import argparse
+from contextlib import contextmanager
+import tempfile
+import threading
+import queue
 import math
 import time
 import shutil
@@ -16,6 +20,8 @@ import zipfile
 import frozen
 import matrix
 import paired
+import night_guard
+import run_local
 
 GAME = matrix.CACHE.resolve() / "local-game"
 ROOT = GAME / "frozen-22"
@@ -61,26 +67,72 @@ def preflight(args):
         sys.exit("Restore the pinned Java archive before continuing.")
 
 
-def server(args):
+def ask():
+    if os.name == "nt" and sys.stdin.isatty():
+        import msvcrt
+        print("Accept Mojang's Minecraft EULA for combat and multiplayer? https://www.minecraft.net/eula "
+              "[y/yes then Enter, default no after 60 seconds]", flush=True)
+        end = time.monotonic() + 60
+        reply = ""
+        while time.monotonic() < end:
+            if not msvcrt.kbhit():
+                time.sleep(.1)
+                continue
+            char = msvcrt.getwch()
+            if char in "\r\n":
+                return reply.strip().lower()
+            reply = reply[:-1] if char == "\b" else reply + char
+        print("No answer. Continuing without combat and multiplayer.")
+        return ""
+    answers = queue.Queue()
+
+    def read():
+        try:
+            answers.put(input("Combat and multiplayer need a local server. Accept Mojang's Minecraft EULA "
+                              "https://www.minecraft.net/eula ? [y/yes, default no in 60 seconds] ").strip().lower())
+        except (EOFError, OSError):
+            answers.put("")
+
+    threading.Thread(target=read, daemon=True).start()
+    try:
+        return answers.get(timeout=60)
+    except queue.Empty:
+        print("No answer. Continuing without combat and multiplayer.")
+        return ""
+
+
+def consent(args):
     answer = ROOT / "server-consent.txt"
     if args.accepted or os.getenv("VESPER_BENCH_EULA") == "accepted":
         answer.write_text("yes")
     if not answer.exists() and args.phase != "check":
-        try:
-            reply = input("Combat and multiplayer need a local server. Do you accept Mojang's Minecraft EULA "
-                          "https://www.minecraft.net/eula ? Type yes to accept or no to skip: ").strip().lower()
-        except EOFError:
-            reply = ""
-        if reply in ("yes", "no"):
-            answer.write_text(reply)
+        reply = ask()
+        if reply in ("y", "yes", "no", "n"):
+            answer.write_text("yes" if reply.startswith("y") else "no")
+    return answer
+
+
+def download_server(path):
+    manifest = run_local.get("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json",
+                             GAME / "server-manifest.json")
+    version = next(v for v in json.loads(manifest.read_bytes())["versions"] if v["id"] == "1.21.11")
+    meta = run_local.get(version["url"], GAME / "server-version.json", version["sha1"], "sha1")
+    server = json.loads(meta.read_bytes())["downloads"]["server"]
+    run_local.get(server["url"], path, server["sha1"], "sha1")
+
+
+def server(args):
+    answer = getattr(args, "consent_file", None) or consent(args)
     if not answer.exists() or answer.read_text() != "yes":
         return "Local server skipped without EULA acceptance."
     os.environ["VESPER_BENCH_EULA"] = "accepted"
     try:
+        if not getattr(args, "server", None) and args.phase != "check":
+            download_server(GAME / "server-1.21.11.jar")
         with zipfile.ZipFile(matrix.fixture.server_jar()) as jar:
             if b"\t1.21.11\t" in jar.read("META-INF/versions.list"):
                 return ""
-    except (SystemExit, OSError, zipfile.BadZipFile, KeyError):
+    except (SystemExit, OSError, zipfile.BadZipFile, KeyError, ValueError, StopIteration):
         pass
     return "Local server missing or incompatible. Supply the vanilla 1.21.11 server with -Server."
 
@@ -92,7 +144,10 @@ def prepare(args, scene):
         matrix.check_idle(ROOT)
         if scene == "fly":
             matrix.require_terrain(Path(world("normal")))
-            shutil.copytree(world("normal"), path)
+            with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+                stage = Path(tmp) / "fly"
+                shutil.copytree(world("normal"), stage)
+                stage.rename(path)
         else:
             subprocess.run([sys.executable, "-B", str(matrix.RUNNER), "--make-world", "8675309",
                             "--hud", str(args.jar), "--seconds", "240",
@@ -102,8 +157,50 @@ def prepare(args, scene):
         raise ValueError("Wrong terrain marker")
 
 
+class Exhausted(Exception):
+    pass
+
+
 class Pause(Exception):
     pass
+
+
+STOPS = {
+    20: "Paused. Paste the same line to continue.",
+    21: "Time limit reached. Paste the same line next night to continue.",
+    23: "This computer is on battery. Plug it in and restart the night.",
+}
+
+
+def stop(code):
+    if code in STOPS:
+        raise Pause(STOPS[code])
+
+
+@contextmanager
+def control():
+    home = Path(os.getenv("LOCALAPPDATA", "")) / "VesperControl"
+    ctl = home / "bin/vctl.cmd"
+    command = str(ctl) if ctl.is_file() else shutil.which("vctl")
+    if not command:
+        print("Vesper Control not found. Continuing without pausing it.")
+        yield
+        return
+    machine = json.loads((home / "local.json").read_bytes())["machine"]
+    if machine not in ("desktop", "laptop"):
+        raise ValueError("Unknown Vesper Control machine")
+    state = home / "state/control/state"
+    paused = machine in json.loads((state / "control.json").read_bytes())["paused_machines"]
+    try:
+        if not paused:
+            subprocess.run([command, "pause", "--machine", machine], check=True)
+        while any(json.loads(p.read_bytes()).get("current_task")
+                  for p in (state / "workers").glob(machine + "-*.json")):
+            night_guard.wait("Vesper Control tasks to finish")
+        yield
+    finally:
+        if not paused:
+            subprocess.run([command, "resume", "--machine", machine], check=True)
 
 
 def guard():
@@ -137,12 +234,14 @@ def run(args, batch, plan, scene, n):
         rc = subprocess.run([sys.executable, "-B", str(matrix.HERE / "matrix.py"),
                              "--configs", str(path), "--world", world(scene), "--batch", str(batch),
                              "--hud", str(args.jar), "--expect-hud-sha256", SHA, "--rounds", str(n)]).returncode
-        if rc == 20:
-            raise Pause("Paused. Paste the same line to continue.")
-        if rc == 21:
-            raise Pause("Time limit reached. Paste the same line next night to continue.")
+        stop(rc)
         if rc != 22:  # matrix replaces both arms on resume and enforces two replacements
             if rc:
+                state = matrix.load_state(batch)
+                for row in state["runs"]:
+                    if (not row.get("excluded") and row["status"] != "valid"
+                            and state.get("replacements", {}).get(str(row["round"]), 0) >= 2):
+                        raise Exhausted("Replacement limit reached for " + row["config"])
                 raise ValueError("Review failed run")
             return
 
@@ -151,20 +250,20 @@ def band(key, interval):
     lo, _, hi = interval
     if key in paired.PRIMARY[:2]:  # harm uses off/on, display on/off
         lo, hi = -100*hi/(100+hi), -100*lo/(100+lo)
-    if hi <= 0:
-        words = f"{-hi:.1f}% and {-lo:.1f}% lower"
-    elif lo >= 0:
-        words = f"{lo:.1f}% and {hi:.1f}% higher"
-    else:
-        words = f"{-lo:.1f}% lower and {hi:.1f}% higher"
-    return f"{paired.LABEL[key]}: between {words} with the engine."
+    def value(x):
+        worse = x < 0 if key in paired.PRIMARY[:2] else x > 0
+        if not x:
+            return "0% (unchanged)"
+        return f"{abs(x):.1f}% {'lower' if x < 0 else 'higher'} ({'worse' if worse else 'better'})"
+    return f"{paired.LABEL[key]}: between {value(lo)} and {value(hi)} with the engine."
 
 
 def power(n, effect):
     second = 100*math.expm1(math.log1p(effect/100)*(paired.critical(2*n)+.842)
                             / (paired.critical(n)+.842)/math.sqrt(2))
-    return (f"Estimated smallest detectable harm at 80% power from four pilot pairs: "
-            f"{effect:.2f}% at {n} pairs, {second:.2f}% at {2*n} pairs if needed.")
+    return (f"Estimated loss needed for a slower verdict at 80% power (pilot noise, 3% margin): "
+            f"{3+1.03*effect:.2f}% at {n} pairs, {3+1.03*second:.2f}% at {2*n} pairs. "
+            "Smaller losses are not ruled out.")
 
 
 def comparison(args, batch, scene, spec):
@@ -180,9 +279,13 @@ def comparison(args, batch, scene, spec):
             return "not started"
         if state.get("identity") != plan["identity"]:
             return "inputs changed, review this cell"
+        if any(not r.get("excluded") and r["status"] != "valid" for r in state["runs"]):
+            return "needs a look"
         if sum(not r.get("excluded") for r in state["runs"]) != 2*target:
             return "in progress"
         result = paired.report(state, n)
+        discovery = ROOT / batch.name.replace("A-", "short-", 1)
+        paired.review(result, matrix.load_state(discovery))
         if not live or not result["second_required"]:
             break
         target = 2*n
@@ -202,27 +305,45 @@ def comparison(args, batch, scene, spec):
 def notes(batch):
     state = matrix.load_state(batch)
     counts = sum(state.get("replacements", {}).values())
-    reasons = sorted({r.get("excluded", r["status"]) for r in state["runs"]
+    reasons = sorted({r.get("config", "unknown arm") + " " + r.get("excluded", r["status"])
+                      + " " + ", ".join(r.get("reasons", [])) for r in state["runs"]
                       if r["status"] != "valid"})
-    return f" {counts} replacement pairs. " + ", ".join(reasons) if reasons else ""
+    return f" {counts} replacement pairs. " + ", ".join(r.strip() for r in reasons) if reasons else ""
 
 
-def schedule(args):
+def schedule(args, retry=None):
     lock = ROOT / "design.json"
     design = json.loads(lock.read_text()) if lock.exists() else {}
     lines = [socket.gethostname() + " " + args.phase + ". Input latency not measured."]
+    history = ROOT / "reasons.json"
+    reasons = json.loads(history.read_bytes()) if history.exists() else []
+
+    def record(message):
+        if message not in reasons:
+            reasons.append(message)
+            tmp = history.with_suffix(".tmp")
+            tmp.write_text(json.dumps(reasons))
+            tmp.replace(history)
+
     skip = {}
+    pending = set()
     if args.phase != "report":
         reason = server(args)
         if reason:
+            record("combat-hud and multiplayer skipped. " + reason)
             skip.update(dict.fromkeys(matrix.fixture.DRIVERS, reason))
         for scene in ("normal", "fly", "far"):
             try:
                 prepare(args, scene)
             except Pause:
                 raise
-            except (Exception, SystemExit):
+            except (Exception, SystemExit) as exc:
+                if isinstance(exc, SystemExit):
+                    stop(exc.code)
+                if isinstance(exc, subprocess.CalledProcessError):
+                    stop(exc.returncode)
                 skip[scene] = f"World missing or unusable. Restore {world(scene)} and resume."
+                record(scene + " skipped. " + skip[scene])
     if args.phase == "check":
         print(*skip.values(), sep="\n")
         print("Input checks complete.")
@@ -230,8 +351,12 @@ def schedule(args):
     ready = {}
     for renderer, scene in CELLS:
         key = renderer + "/" + scene
+        if retry is not None and key not in retry:
+            continue
         batch = ROOT / f"short-{renderer}-{scene}"
         if scene in skip:
+            if "EULA" not in skip[scene]:
+                pending.add(key)
             lines.append(key + " skipped. " + skip[scene])
             continue
         try:
@@ -261,10 +386,14 @@ def schedule(args):
         except Pause:
             raise
         except (Exception, SystemExit) as exc:
-            lines.append(f"{key} discovery incomplete. {exc}")
+            record(f"{key} discovery incomplete. {exc}")
+            if not isinstance(exc, Exhausted):
+                pending.add(key)
     if args.phase != "short":
         for renderer, scene in ORDER:
             key = renderer + "/" + scene
+            if retry is not None and key not in retry:
+                continue
             if key not in ready:
                 lines.append(key + " A not started without valid discovery.")
                 continue
@@ -277,7 +406,9 @@ def schedule(args):
             except Pause:
                 raise
             except (Exception, SystemExit) as exc:
-                lines.append(f"{key} A in progress or needs review. {exc}")
+                record(f"{key} A in progress or needs review. {exc}")
+                if not isinstance(exc, Exhausted):
+                    pending.add(key)
     for batch in ROOT.glob("*/state.json"):
         try:
             note = notes(batch.parent)
@@ -285,9 +416,13 @@ def schedule(args):
                 lines.append(batch.parent.name + note)
         except (Exception, SystemExit):
             lines.append(batch.parent.name + " in progress or unreadable")
+    if (ROOT / "power.log").exists():
+        lines.append("Power at last check: " + (ROOT / "power.log").read_text().splitlines()[-1])
+    lines.extend("History: " + reason for reason in reasons)
     summary = "\n".join(lines)
     print(summary)
     (ROOT / (args.phase + ".txt")).write_text(summary, encoding="utf8")
+    return pending
 
 
 def main():
@@ -309,14 +444,38 @@ def main():
         return
     ROOT.mkdir(parents=True, exist_ok=True)
     os.environ["VESPER_BENCH_SERVER"] = str((args.server or GAME / "server-1.21.11.jar").resolve())
-    if args.phase != "report":
-        preflight(args)
     try:
-        schedule(args)
-    except Pause as pause:
+        if args.phase == "report":
+            schedule(args)
+            return
+        args.consent_file = consent(args)
+        if args.phase == "night":
+            os.environ["VESPER_POWER_LOG"] = str(ROOT / "power.log")
+            night_guard.check()
+            with control():
+                preflight(args)
+                retry = None
+                while True:
+                    retry = schedule(args, retry)
+                    if not retry:
+                        break
+                    if "VESPER_UNTIL" not in os.environ:
+                        break
+                    night_guard.wait("another turn for open cells")
+                    guard()
+                args.phase = "report"
+                schedule(args)
+        else:
+            preflight(args)
+            schedule(args)
+    except (SystemExit, Pause) as exc:
+        if isinstance(exc, SystemExit):
+            if exc.code not in (20, 21, 23):
+                raise
+            exc = Pause(STOPS[exc.code])
         args.phase = "report"
         schedule(args)
-        print(pause)
+        print(exc)
     except (OSError, ValueError, KeyError, TypeError):
         sys.exit("Saved progress is unreadable. Check the campaign folder and try again.")
 

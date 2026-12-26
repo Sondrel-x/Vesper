@@ -544,8 +544,16 @@ def run_once(a, spec, exclude):
     """Take the shared lock FIRST: preparing the folder deletes and copies mod jars, which must never happen while
     another run (same setup folder) is still playing."""
     if "VESPER_UNTIL" in os.environ:
-        a.lock_wait = min(a.lock_wait, 15)
-    take_lock(a.lock_wait)
+        a.lock_wait = 0
+    while True:
+        try:
+            take_lock(a.lock_wait)
+            break
+        except SystemExit as exc:
+            if "VESPER_UNTIL" not in os.environ or "GPU lock" not in str(exc):
+                raise
+            import night_guard
+            night_guard.wait("the GPU lock")
     try:
         ensure_no_test_instance()  # an orphaned test game from a dead runner must not have its folder changed
         return _run_locked(a, spec, exclude)
@@ -632,9 +640,14 @@ def _run_locked(a, spec, exclude):
     elif a.world:
         world = "vesper-local-test"
         dest = run / "saves" / world
-        if dest.exists():
-            shutil.rmtree(dest)
-        shutil.copytree(a.world, dest, ignore=shutil.ignore_patterns("session.lock"))
+        import tempfile
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+            stage = Path(tmp) / world
+            shutil.copytree(a.world, stage, ignore=shutil.ignore_patterns("session.lock"))
+            if dest.exists():
+                shutil.rmtree(dest)
+            stage.rename(dest)
     (run / "assets" / "indexes").mkdir(parents=True, exist_ok=True)
     (run / "assets" / "indexes" / "local.json").write_text('{"objects":{}}')
     apply_options(run / "options.txt", 32 if a.cpu_scene else 12, a.overrides)  # same settings every run; no throttling when unfocused/idle
@@ -673,7 +686,7 @@ def _run_locked(a, spec, exclude):
     status = "unknown"
     ensure_no_test_instance()
     import fixture
-    deadline = float(os.getenv("VESPER_UNTIL", "inf"))
+    deadline = float("inf") if os.getenv("VESPER_PAIR") else float(os.getenv("VESPER_UNTIL", "inf"))
     if time.time() + a.seconds + (150 if a.fixture else 30) >= deadline:
         sys.exit(21)
     with fixture.dedicated(a.fixture, run, cmd[0]) as server, sample_game(a, server):
