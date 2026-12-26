@@ -11,7 +11,7 @@ import net.fabricmc.loader.api.FabricLoader;
 
 /**
  * config/vesper-engine.properties: one {@code key=value} per line, keys are module ids plus
- * {@code engine} (master switch), values on|off|auto. Read once, before {@link Modules#STARTUP}
+ * {@code engine} (master switch; off leaves only the settings screen), values on|off|auto. Read once, before {@link Modules#STARTUP}
  * is frozen. A -Dvesper.engine[.id] system property always wins over the file so benchmark
  * launches stay reproducible. Everything is fail-open: any problem means built-in defaults.
  */
@@ -27,7 +27,7 @@ public final class EngineConfig{
     static final Map<String,Set<String>> SETTINGS=Map.of(
             Environment.PROFILE_KEY,Environment.PROFILE_VALUES,
             Environment.FPSBOOST_KEY,Environment.FPSBOOST_VALUES,
-            BackendPlan.KEY,BackendPlan.VALUES);
+            BackendPlan.KEY,BackendPlan.VALUES, "renderer",BackendPlan.VALUES);
     private static volatile EngineConfig current=new EngineConfig(null,"defaults",Map.of(),List.of(),null,List.of());
 
     final Path path;
@@ -135,13 +135,13 @@ public final class EngineConfig{
     static String template(List<Module> modules){
         StringBuilder out=new StringBuilder();
         out.append("# Vesper Engine settings, read once at game start.\n");
-        out.append("# Values: auto (built-in default), on, off. Unknown keys and bad values are ignored and listed in vesper-engine.json.\n");
+        out.append("# Values: auto (built-in default for Sodium or VulkanMod), on, off. Unknown keys and bad values are ignored and listed in vesper-engine.json.\n");
         out.append("# A -Dvesper.engine.<module>=on|off|auto JVM flag overrides the value here. Delete this file to regenerate it.\n");
-        out.append("# Master switch: engine=off turns every module off (same as -Dvesper.engine=off).\n");
+        out.append("# Master switch: engine=off turns the whole engine off (same as -Dvesper.engine=off). Only the settings screen stays.\n");
         out.append(MASTER).append("=auto\n");
         for(Module m:modules){
             out.append("# ").append(m.name().replaceAll("[\\r\\n]"," "))
-               .append(" (auto: ").append(m.defaultOn()?"on":"off").append(" by default)\n");
+               .append(" (auto: ").append(AutoRules.summary(m)).append(")\n");
             out.append(m.id()).append("=auto\n");
         }
         // Commented out: a fresh file changes nothing. They only apply while environment=on, and only add exclusions.
@@ -149,7 +149,7 @@ public final class EngineConfig{
         out.append("# ").append(Environment.PROFILE_KEY).append("=").append(String.join("|",Environment.PROFILE_VALUES)).append("\n");
         out.append("# ").append(Environment.FPSBOOST_KEY).append("=").append(String.join("|",Environment.FPSBOOST_VALUES.stream().sorted().toList())).append("\n");
         out.append("# Test only: opengl disables the Vulkan test window and bridge, vulkan opens the terrain test window where supported.\n");
-        out.append("# The game's own frames keep their renderer either way.\n");
+        out.append("# renderer=opengl|vulkan (Vulkan requires internal validation mode)\n");
         out.append("# ").append(BackendPlan.KEY).append("=").append(String.join("|",BackendPlan.VALUES)).append("\n");
         return out.toString();
     }

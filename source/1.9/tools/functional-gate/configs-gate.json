@@ -1,0 +1,25 @@
+{
+  "rounds": 1, "timeoutSeconds": 135, "reviewFraction": 0.01,
+  "shots": ["opaque","water-glass","leaves","particles","entities","hud","far-terrain"],
+  "modules": [
+    "videosettings","threadplan","regionscan","cullreuse","taskbudget","lightscan","lightbudget","farbudget","entityvis",
+    "renderstack","frameclock","uploadbudget","latencyprobe","entityglow","framepool","particlewrite","vkvisibilityprobe",
+    "terrainbatch","vesperterrain","vesperhiz","terraincontract","vkprobe","vkdevice","vkterrain","vkgpu","vkgame","sodiumbridge",
+    "environment","entityocclusion"
+  ],
+  "providers": [
+    {"name":"vanilla","profile":"standalone","engine":"off","on":[]},
+    {"name":"standalone","profile":"standalone","renderer":"vesperterrain","on":["videosettings","taskbudget","frameclock","vesperterrain"]},
+    {"name":"sodium","profile":"sodium","setup":"sodium-only","engine":"off","on":[]},
+    {"name":"sodium-engine","profile":"sodium","setup":"sodium-only","engine":"on","defaults":true,"on":["videosettings","regionscan","lightscan","entityvis","renderstack","entityglow"]},
+    {"name":"vulkanmod","profile":"vulkanmod","setup":"vulkan-only","engine":"off","on":[]},
+    {"name":"vulkanmod-engine","profile":"vulkanmod","setup":"vulkan-only","engine":"on","defaults":true,"on":["videosettings","lightscan","entityvis"]},
+    {"name":"boost-engine","profile":"sodium","setup":"fps-boost-preset","engine":"on","defaults":true,"on":["videosettings","regionscan","lightscan","entityvis","renderstack","entityglow"]},
+    {"name":"vesper-vulkan","profile":"standalone","engine":"on","validation":true,"on":["videosettings","vkgame"]},
+    {"name":"vesper-vulkan-sodium-lithium","profile":"sodium","engine":"on","validation":true,"lithium":true,"on":["videosettings","vkgame"]},
+    {"name":"conflict","setup":["sodium-only","vulkan-only"],"refusal":"sodium-vulkanmod-incompatible"}
+  ],
+  "restart":{"name":"restart","reuse":"standalone","forceFailure":"gate simulated GL failure","fallback":"vanilla","profile":"standalone","on":["videosettings","taskbudget","frameclock"],
+    "pictures":["background","before","failed","after"]},
+  "holes": {"skyTolerance": 4, "skySpread": 12, "skyNeighbour": 2, "groundDistance": 24, "minGround": 0.2, "minBackground": 0.01, "maxHoles": 0.0005}
+}

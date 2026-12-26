@@ -34,7 +34,7 @@ public final class ParticleCull{
         INSTANCE=i;VISIBLE=v;
         // Counters reach the log once per run even without the debug screen or a benchmark (no file IO, no per-frame work).
         if(ON)try{
-            Runtime.getRuntime().addShutdownHook(new Thread(()->System.out.println(stats()+" (at exit)"),"Vesper particle stats"));
+            vesper.engine.ExitDiagnostics.register("Vesper particle stats",()->System.out.println(stats()+" (at exit)"));
         }catch(RuntimeException ignored){ /* already shutting down */ }
     }
     private static final ParticleWindow WINDOW=new ParticleWindow();

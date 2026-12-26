@@ -37,6 +37,7 @@ class GpuRendererTest {
         Path dir=Files.createTempDirectory("vesper-gpu");
         var p=new Engine.Profile(dir,"Test","Custom",Engine.MC,"Fabric");
         Path mods=p.game().resolve("mods");Files.createDirectories(mods);
+        Files.writeString(dir.resolve("vesper.properties"),"name=Test\nkind=Custom\n");
         Path jar=mods.resolve("nvidium-0.4.3-beta13-1.21.11.jar");Files.write(jar,new byte[]{1});
         Path report=dir.resolve("crash.txt");
         Files.writeString(report,"Description: Rendering overlay\n\tat me.cortex.nvidium.RenderPipeline.render(RenderPipeline.java:1)\n");

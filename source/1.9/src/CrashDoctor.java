@@ -84,6 +84,8 @@ public final class CrashDoctor {
         }
         for(String line:lines){
             String lower=line.toLowerCase(Locale.ROOT);
+            if(lower.contains("[lwjgl] [threadlocalutil] unsupported jni version"))
+                add("LWJGL_JAVA_MISMATCH","The game's graphics library does not recognize this Java version. This can cause a startup crash. Restore the default Java runtime (Java 21 for Minecraft 1.21.11).",line);
             var m=MIN.matcher(line);
             if(m.find())minimum(m.group(2).equalsIgnoreCase("java"),m.group(1),line);
             m=LOADER.matcher(line);

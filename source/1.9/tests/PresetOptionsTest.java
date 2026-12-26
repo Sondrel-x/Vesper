@@ -74,7 +74,7 @@ class PresetOptionsTest {
         for(var hw:Arrays.asList(null,arc,rtx,small)){
             var advice=PresetOptions.recommend(hw);
             assert advice.preset()==PerformanceChoices.Preset.OPTIMAL&&advice.backend()==RenderBackend.OPENGL:advice;
-            assert advice.summary().startsWith("Recommended for this computer: Optimal FPS with OpenGL (Sodium)"):advice.summary();
+            assert advice.summary().startsWith("Recommended for this computer: Optimal FPS with Sodium + Vesper engine"):advice.summary();
         }
         var arcNotes=PresetOptions.recommend(arc).notes();
         assert arcNotes.stream().anyMatch(x->x.contains("not recommended")):arcNotes; // integrated: no distant terrain push
@@ -128,6 +128,19 @@ class PresetOptionsTest {
         toggles.get("voxy-extra").setSelected(false);
         assert toggles.get("terrain").isEnabled()&&toggles.get("terrain").isSelected();
         toggles.get("terrain").setSelected(false);
+        lang.setSelected(false);
+        var automatic=new Properties();
+        RenderBackend.sync(automatic,e.catalog,RenderBackend.VULKAN);
+        var nvMod=mod(e,"nvidium");
+        assert !Content.active(automatic,nvMod.file());
+        automatic.setProperty("mods/"+mod(e,"language-reload").file(),"disabled");
+        PresetOptions.preserveChoices(new Engine.Profile(Files.createTempDirectory("choices"),"Test","Custom",Engine.MC,"Fabric"),automatic,boxes);
+        assert box(boxes,"nvidium").getClientProperty("preserveModChoice")==null;
+        assert PresetOptions.loaded(e.catalog,automatic).contains(mod(e,"sodium"));
+        PerformanceChoices.presetButton(boxes,toggles,PerformanceChoices.Preset.OPTIMAL,true).doClick(0);
+        assert !lang.isSelected():"Preset restored a disabled mod";
+        lang.putClientProperty("preserveModChoice",null);
+        lazyBox.setSelected(true);
         // A preset still reaches boxes the rules disabled, and its own set has no clash.
         PerformanceChoices.presetButton(boxes,toggles,PerformanceChoices.Preset.OPTIMAL,true).doClick(0);
         assert lang.isSelected()&&!lazyBox.isSelected():"Optimal must pick Language Reload even while it was blocked";

@@ -47,7 +47,7 @@ final class BackendPlan{
     static final List<String> MISSING=List.of(
         "a first start of the whole game on Vulkan (vkgame) by a person: until then it has only run outside the game",
         "Vulkan versions of shaders from resource packs and mods; those of the game's 87 pipelines and its post effects exist",
-        "Sodium's terrain on Vulkan buffers: vkgame is refused next to Sodium",
+        "Sodium terrain requires the exact supported Sodium version for Vulkan",
         "mods that draw with OpenGL directly: vkgame is refused next to them");
 
     static String request(EngineConfig config){
@@ -62,7 +62,7 @@ final class BackendPlan{
         switch(profiles.detected()){
             case BOTH->{
                 return new Row(Provider.SODIUM_VULKANMOD,Support.REFUSED,"undefined",Set.of(),
-                        "Sodium and VulkanMod cannot run together: Sodium declares VulkanMod incompatible and both replace the same terrain methods");
+                        "Sodium and VulkanMod replace the same part of the game, so only one of them can load.");
             }
             case BRIDGE->{
                 return new Row(Provider.BRIDGE,Support.REFUSED,"undefined",Set.of(),"no working Sodium bridge for VulkanMod exists");

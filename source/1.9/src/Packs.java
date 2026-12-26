@@ -19,6 +19,7 @@ final class Packs {
         throw new IOException(zip.getFileName()+" needs pack.mcmeta or a shaders folder at the root of the ZIP.");
     }
     static void add(Engine e,Engine.Profile p,Path source)throws Exception{
+        Engine.checkSettings(p);
         var dir=folder(source);Path dest=p.game().resolve(dir);Files.createDirectories(dest);Path file=dest.resolve(source.getFileName());
         if(Files.exists(file)){
             if(Files.mismatch(file,source)!=-1)throw new IOException(file.getFileName()+" already exists with different contents.");

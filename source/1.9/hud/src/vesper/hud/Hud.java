@@ -14,8 +14,13 @@ public final class Hud {
     private static final HudWork work=new HudWork();
     static {
         if(TRIAL)try{
-            Runtime.getRuntime().addShutdownHook(new Thread(()->System.out.println(
-                "Vesper HUD scene="+SCENE+" fast="+FAST+" "+work.summary()),"HUD counters"));
+            // The standalone HUD cannot link engine classes. Bound its diagnostic flush too.
+            Thread writer=Thread.ofPlatform().daemon().name("HUD counters").unstarted(()->System.out.println(
+                "Vesper HUD scene="+SCENE+" fast="+FAST+" "+work.summary()));
+            Runtime.getRuntime().addShutdownHook(new Thread(()->{
+                writer.start();
+                try{writer.join(2000);}catch(InterruptedException e){Thread.currentThread().interrupt();}
+            },"HUD counters shutdown"));
         }catch(SecurityException|IllegalStateException ignored){}
     }
     private static boolean trial(){return TRIAL && Benchmark.running();}

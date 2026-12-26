@@ -22,7 +22,7 @@ import argparse, csv, json, statistics as st, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from matrix import load_state, valid_traversal, profile_errors, engine_summary, engaged_label, unsafe_player  # one definition of "engaged" for the matrix and the report
+from matrix import PLAYER_JAVA, check_modules, load_state, valid_traversal, profile_errors, engine_summary, engaged_label, unsafe_player  # one definition of "engaged" for the matrix and the report
 
 METRICS = [("average_fps", "avg FPS", +1), ("low_1_percent", "1% low", +1), ("low_0_1_percent", "0.1% low", +1),
            ("p99_ms", "p99 ms", -1), ("p999_ms", "p99.9 ms", -1), ("frame_time_spread_ms", "spread ms", -1),
@@ -134,6 +134,15 @@ def validate_terrain(state):
 
 def collect(batch):
     state = load_state(batch)
+    if any(c.get("frozen_mode") for c in state.get("configs", [])):
+        configs = {c["name"]: c for c in state["configs"]}
+        for r in state["runs"]:
+            if r["status"] == "valid":
+                problems = check_modules(configs[r["config"]], Path(r["out"]) / "vesper-engine.json")
+                if r.get("javaVersion") != PLAYER_JAVA:
+                    problems.append("missing or mismatched player Java")
+                if problems:
+                    r.update(status="invalid", reasons=problems)
     validate_terrain(state)
     out = {}
     configs = {c["name"]: c for c in state.get("configs", [])}
@@ -160,7 +169,7 @@ def collect(batch):
         c["engine"].append(run_engine(r))
     return state, out
 
-ROW_COLS = ["config", "round", "attempt", "status", "baseline", "average_fps", "low_1_percent", "low_0_1_percent",
+ROW_COLS = ["config", "javaVersion", "round", "attempt", "status", "baseline", "average_fps", "low_1_percent", "low_0_1_percent",
             "median_fps", "p99_ms", "p999_ms", "frame_time_spread_ms", "startup_s", "ram_ws_mib", "vram_game_mib", "engine_report", "engaged_modules",
             "refused_modules", "gc_count", "gc_ms", "fly_blocks", "terrain_wait_s", "sectionsAdmitted", "fps_outlier", "reasons", "traversal_samples", "traversal_ms_per_frame"]
 
@@ -177,7 +186,7 @@ def attempt_rows(state, baselines):
         scene = read_json(d / "benchmark-scene.json") if d and r.get("status") == "valid" else None
         if not valid_traversal(scene): scene = None
         def cell(v): return "" if v is None else (f"{v:.2f}" if isinstance(v, float) else str(v))
-        rows.append({"config": r.get("config", ""), "round": r.get("round", ""),
+        rows.append({"javaVersion": r.get("javaVersion", "unknown"), "config": r.get("config", ""), "round": r.get("round", ""),
                      "attempt": d.name if d else "", "status": r.get("status", ""),
                      "baseline": baselines.get(r.get("config")) or "",
                      **{k: cell(m.get(k)) for k in ("average_fps", "low_1_percent", "low_0_1_percent", "median_fps",

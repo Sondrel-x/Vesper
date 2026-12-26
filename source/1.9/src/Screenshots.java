@@ -52,6 +52,7 @@ final class Screenshots{
         var copy=Vesper.action("Copy",()->copy(f),app);copy.setToolTipText("Copy the image to the clipboard");tools.add(copy);
         var del=Vesper.action("Delete",()->{
             if(JOptionPane.showConfirmDialog(app,"Delete "+f.getFileName()+"?","Delete screenshot",JOptionPane.OK_CANCEL_OPTION)!=0)return;
+            Engine.checkSettings(p);
             if(!(Desktop.isDesktopSupported()&&Desktop.getDesktop().isSupported(Desktop.Action.MOVE_TO_TRASH)&&Desktop.getDesktop().moveToTrash(f.toFile())))Files.deleteIfExists(f);
             app.refresh();},app);
         tools.add(del);for(var b:tools.getComponents())if(b instanceof JButton jb){jb.setBorder(new EmptyBorder(6,6,6,6));jb.setFont(Look.font(12,false));}foot.add(tools,BorderLayout.CENTER);c.add(foot,BorderLayout.SOUTH);return c;

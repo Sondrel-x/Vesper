@@ -23,7 +23,11 @@ final class VkGameCheck{
         String key="vesper.engine."+VkGame.ID, saved=System.getProperty(key), master=System.getProperty("vesper.engine");
         System.clearProperty("vesper.engine");
         try{
-            decisions(plugin,key);
+            String prior=System.setProperty("vesper.engine.validateVulkan","true");
+            try{decisions(plugin,key);}finally{
+                if(prior==null)System.clearProperty("vesper.engine.validateVulkan");
+                else System.setProperty("vesper.engine.validateVulkan",prior);
+            }
         }finally{
             if(saved==null)System.clearProperty(key);else System.setProperty(key,saved);
             if(master!=null)System.setProperty("vesper.engine",master);
@@ -50,7 +54,7 @@ final class VkGameCheck{
         check(!Modules.state(m,id->false).on(),"auto stays off");
         System.setProperty(key,"on");
         check(Modules.state(m,id->false).on()&&Modules.state(m,Set.of("lithium","fabric-api")::contains).on(),"on by name");
-        for(String mod:VkGame.CONFLICTS)check(Modules.state(m,mod::equals).reason().equals("conflicts with "+mod),"no hook next to "+mod);
+        for(String mod:VkGame.CONFLICTS)check(!Modules.state(m,mod::equals).on(),"no hook next to "+mod);
         for(String id:VkGame.NEED_OPENGL)check(Modules.module(id).isPresent(),"unknown module "+id);
 
         // The switch is all there is: each mixin of the package follows it, and the package has no others.
@@ -75,10 +79,7 @@ final class VkGameCheck{
         check(!VkGame.drawing()&&!VkGame.presents(),"nothing draws here");
     }
 
-    /** The build that is shipped has no part for Sodium, so vkgame stays off next to every Sodium (above). With the part: next to one. */
     private static void sodium(){
-        check(!VkSodium.PACKED,"Vesper's part for Sodium is not to be packed");
-        check(VkSodium.unready()==null&&VkSodium.device()==null&&VkSodium.chunkRenderer()==null,"without the part Sodium gets nothing from here");
         check(VkSodium.conflict(id->false,"",true)==null&&VkSodium.conflict(id->false,"",false)==null,"no Sodium, no conflict");
         java.util.function.Predicate<String> there=VkSodium.MOD::equals;
         check("conflicts with sodium".equals(VkSodium.conflict(there,VkSodium.VERSION,false)),"no part");

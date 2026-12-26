@@ -9,3 +9,4 @@ source/1.9/art/__pycache__/
 # Local builds (tools/build-hud.sh)
 source/1.9/build/
 source/1.9/tools/**/__pycache__/
+mobile/**/__pycache__/

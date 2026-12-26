@@ -48,7 +48,7 @@ final class Battery{
                     // maxFps 260 means unlimited in Minecraft.
                     if(current>cap.getValue())values.put(cap.getKey(),cap.getValue().toString());
                 }
-                Engine.save(backup,saved);for(var v:values.entrySet())FrameSettings.setOption(p,v.getKey(),v.getValue());
+                Engine.checkSettings(p);Engine.save(backup,saved);for(var v:values.entrySet())FrameSettings.setOption(p,v.getKey(),v.getValue());
                 return "On battery: laptop mode caps FPS at 60 and view distance at 8.";
             }
             if(Files.exists(backup)){restore(p);return "Plugged in: your normal video settings are back.";}
@@ -56,7 +56,7 @@ final class Battery{
         return null;
     }
     static void restore(Engine.Profile p)throws Exception{
-        Path backup=backup(p);if(!Files.exists(backup))return;var saved=Engine.read(backup);
+        Path backup=backup(p);if(!Files.exists(backup))return;Engine.checkSettings(p);var saved=Engine.read(backup);
         for(String key:saved.stringPropertyNames()){String v=saved.getProperty(key);if(!v.isEmpty())FrameSettings.setOption(p,key,v);}
         Files.delete(backup);
     }

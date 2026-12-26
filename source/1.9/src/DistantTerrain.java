@@ -58,11 +58,12 @@ final class DistantTerrain {
             if(entry.getValue().isJsonNull()){if(now!=null){json.remove(key);changed=true;}personal.remove("voxy."+key);}
             else{json.add(key,entry.getValue());personal.setProperty("voxy."+key,entry.getValue().toString());changed|=!entry.getValue().equals(now);}
         }
+        Engine.checkSettings(p);
         if(changed){
             Files.createDirectories(file.getParent());
             Files.writeString(file,new GsonBuilder().setPrettyPrinting().create().toJson(json));
         }
-        Engine.save(p.dir().resolve("personal.properties"),personal);
+        Engine.personalSettings(p,personal);
         int max=json.has("service_threads")&&json.get("service_threads").isJsonPrimitive()?json.get("service_threads").getAsInt():t.threads();
         return List.of("-Dvesper.adaptiveTerrain="+Math.max(1,max),"-Dvesper.targetFps="+targetFps(p,hw,personal));
     }

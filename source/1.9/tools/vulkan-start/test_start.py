@@ -437,7 +437,7 @@ class Safety(Folder):
         for sodium in (False, True):
             gl, vk = start.starts(sodium)
             self.assertEqual({}, gl[2])
-            self.assertEqual({"vesper.engine.vkgame": "on"}, vk[2])   # with Sodium too: nothing switches its terrain off
+            self.assertEqual({"vesper.engine.renderer": "vulkan", "vesper.engine.validateVulkan": "true"}, vk[2])   # with Sodium too: nothing switches its terrain off
             self.assertEqual(gl[1]["slugs"], vk[1]["slugs"])
             self.assertTrue(all(s[1]["name"].startswith("vulkan-start") for s in (gl, vk)))   # StartDriver plays nowhere else
         self.assertEqual(["fabric-api"], start.starts(False)[0][1]["slugs"])
@@ -476,7 +476,7 @@ class Safety(Folder):
         self.assertEqual({"exitCode": 1, "ended": "failed (exit 1)", "seconds": 9, "crashReports": ["crash-1.txt"], "crashMarkLeft": True, "switchStored": False}, record)
         self.assertTrue((self.dir / "out/blocks.png").is_file() and (self.dir / "out/latest.log").is_file())
         text = " ".join(seen["argv"])
-        for part in (f"--seconds {start.SECONDS}", "--prop vesper.engine.vkgame=on", "--mod-jar driver.jar", "--collector legacy", "--world world"):
+        for part in (f"--seconds {start.SECONDS}", "--prop vesper.engine.renderer=vulkan", "--mod-jar driver.jar", "--collector legacy", "--world world"):
             self.assertIn(part, text)
 
     def test_preflight_names_every_obstacle(self):
@@ -490,14 +490,14 @@ class Safety(Folder):
         download = start.run_local.get
         def check(world):
             with mock.patch.multiple(start, CACHE=self.dir, LOCAL=local, WORLDS=local / "worlds", SPARE=0, java21=lambda: "java21",
-                                     check_hud=lambda hud: [], build_driver=lambda work: jar, build_sodium_part=lambda work, hud: Path("part.jar"),
+                                     check_hud=lambda hud: [], build_driver=lambda work: jar,
                                      javac=mock.DEFAULT, refuse_if_playing=mock.DEFAULT), mock.patch.dict(os.environ), \
                     mock.patch.object(start.run_local, "classpath", return_value=([jar], "main")), \
                     mock.patch.object(start.run_local, "mods", return_value=[jar]), mock.patch.object(start.shutil, "which", return_value="javac"):
                 return start.preflight(start.starts(True), world, Path("hud.jar"), self.dir / "work")
         problems, extra, _ = check(world)
         self.assertEqual([], problems)
-        self.assertEqual({"opengl": [jar], "vulkan": [jar, Path("part.jar")]}, extra)   # the part for Sodium is not in the OpenGL start
+        self.assertEqual({"opengl": [jar], "vulkan": [jar]}, extra)   # the part for Sodium is not in the OpenGL start
         self.assertIs(download, start.run_local.get)
         (local / "NO-BENCHMARKS").write_text("")
         (local / "vulkan-start-opengl-sodium").mkdir()
@@ -586,31 +586,16 @@ class Jars(Folder):
         source = (start.HERE / "driver/StartDriver.java").read_text(encoding="utf-8")
         self.assertEqual(start.PICTURES, re.findall(r'add\("([a-z-]+)",[\d.]+,true,', source))
 
-    def test_no_build_script_knows_the_sodium_part(self):
-        root = start.BASE.parent.parent
-        files = [*(start.TOOLS.glob("*.sh")), *(start.TOOLS.glob("*.py")), *root.glob(".github/workflows/*.yml")]
-        self.assertGreater(len(files), 5)
-        for f in files:
-            text = f.read_text(encoding="utf-8")
-            self.assertFalse("sodium-vulkan" in text or "sodiumvk" in text or "vulkan-start" in text, f)
-
-    def test_a_vesper_jar_with_the_sodium_part_is_refused(self):
+    def test_hud_requires_the_sodium_classes(self):
         jar = self.dir / "hud.jar"
         with zipfile.ZipFile(jar, "w") as z:
             for p in (start.BASE / "hud/src/vesper/engine").glob("*.java"):
                 z.writestr(f"vesper/engine/{p.stem}.class", "")
-        self.assertEqual([], start.check_hud(jar))
-        self.assertIn("vesper/engine/vulkan/SodiumTerrainGpu", start.sodium_classes())
-        self.assertEqual(len(list(start.SODIUM_PART.rglob("*.java"))), len(start.sodium_classes()))
-        # Each class of the folder alone, whatever its package, one inside another class, and one the folder does not have any more.
-        for name in (*start.sodium_classes(), "vesper/engine/vulkan/SodiumTerrainGpu$1", "vesper/engine/sodiumvk/Old"):
-            bad = self.dir / "bad.jar"
-            shutil.copy2(jar, bad)
-            with zipfile.ZipFile(bad, "a") as z:
+        self.assertIn("missing engine support", start.check_hud(jar)[0])
+        with zipfile.ZipFile(jar, "a") as z:
+            for name in start.sodium_classes():
                 z.writestr(name + ".class", "")
-            problems = start.check_hud(bad)
-            self.assertEqual(1, len(problems), name)
-            self.assertIn(name, problems[0])
+        self.assertEqual([], start.check_hud(jar))
         self.assertEqual(1, len(start.check_hud(self.dir / "none.jar")))
         with mock.patch.object(start, "SODIUM_PART", self.dir / "none"):
             self.assertIn("cannot be checked", start.check_hud(jar)[0])    # no list is no permission
@@ -631,32 +616,13 @@ class Jars(Folder):
     def test_sodium_jar(self):
         classes = self.dir / "hud"
         src = start.BASE / "hud/src"
-        start.javac([src / "vesper/engine/VkSodium.java", *sorted((src / "vesper/engine/vulkan").glob("*.java"))], classes,
-                    start.game_classes(), "-sourcepath", str(src))
-        jar = start.build_sodium_part(self.dir, classes)
-        # vkgame's own two scans, on both test jars: a hit would send the start back to OpenGL.
-        both = self.dir / "both"
-        both.mkdir()
-        shutil.copy2(jar, both)
-        shutil.copy2(start.build_driver(self.dir), both)
-        start.javac([start.TOOLS / "start-probe/ModList.java"], self.dir / "scan", [classes])
-        path = [self.dir / "scan", classes, start.run_local.HUD_CACHE / "libs" / "*"]
-        scan = subprocess.run(["java", "-cp", os.pathsep.join(map(str, path)), "ModList", str(both)],
-                              capture_output=True, text=True, timeout=60)
-        self.assertIn("2 jars", scan.stdout, scan.stderr)
-        self.assertIn("call OpenGL: 0", scan.stdout)
-        self.assertIn("bring shaders: 0", scan.stdout)
-        self.assertIn("TEST-ONLY", jar.name)
-        with zipfile.ZipFile(jar) as z:
-            names = z.namelist()
-            meta = json.loads(z.read("fabric.mod.json"))
-        for part in ("sodiumvk/SodiumDevice", "sodiumvk/SodiumGame", "vulkan/SodiumTerrainGpu", "vulkan/QuadIndices"):
-            self.assertIn(f"vesper/engine/{part}.class", names)
-        self.assertEqual({"minecraft", "sodium", "vesperhud"}, set(meta["depends"]))
-        # Nothing of Sodium, and none of the classes that are in vesper-hud.jar already.
-        own = ("vesper/engine/sodiumvk/", "vesper/engine/vulkan/SodiumTerrainGpu", "vesper/engine/vulkan/QuadIndices")
-        for n in names:
-            self.assertTrue(n == "fabric.mod.json" or n.startswith(own), n)
+        sources = self.dir / "sources.txt"
+        sources.write_text("".join(f'"{p.as_posix()}"\n' for root in (src, start.SODIUM_PART)
+                                   for p in root.rglob("*.java")), encoding="utf-8")
+        start.javac(["@" + str(sources)], classes, [*start.game_classes(), SODIUM])
+        for name in start.sodium_classes():
+            self.assertTrue((classes / (name + ".class")).is_file(), name)
+        self.assertFalse((classes / "net/caffeinemc").exists())
 
     @unittest.skipUnless(shutil.which("javac"), "needs javac")
     def test_compare(self):

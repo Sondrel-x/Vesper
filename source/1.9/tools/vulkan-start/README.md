@@ -12,7 +12,7 @@ another place, and stops if one is. It does not look at your own Minecraft at al
 2. Copy this whole line, paste it into that window with Ctrl+V and press Enter:
 
    ```powershell
-   $c=git -C "$HOME\Projects\Vesper" rev-parse --verify --quiet origin/claude/vesper-2.2-vulkan; $b="$HOME\Projects\worktrees\vc-build-"+"$c".PadRight(10).Substring(0,10).Trim()+"\source\1.9"; if((Test-Path "$b\build\vesper-hud.jar") -and (Test-Path "$b\tools\vulkan-start\start.py")){py "$b\tools\vulkan-start\start.py" --run}else{'The test version is not ready on this computer yet. Nothing was started. Please send this message back.'}
+   $c=git -C "$HOME\Projects\Vesper" rev-parse --verify --quiet origin/codex/vesper-2.2-vulkan-release; $b="$HOME\Projects\worktrees\vc-build-"+"$c".PadRight(10).Substring(0,10).Trim()+"\source\1.9"; if((Test-Path "$b\build\vesper-hud.jar") -and (Test-Path "$b\tools\vulkan-start\start.py")){py "$b\tools\vulkan-start\start.py" --run}else{'The test version is not ready on this computer yet. Nothing was started. Please send this message back.'}
    ```
 
 3. Do not touch mouse and keyboard now. Minecraft opens by itself, plays by itself and closes, and then does the same a second time. Each
@@ -31,7 +31,7 @@ name. If that build is missing nothing starts; an older or another branch's buil
 
 - `start.py` without `--run` is a dry-run: files and their checksums, Java 21, the Vesper jar, the world, links, disk space, running games, and
   whether the driver compiles. It exits 0 when none of these is in the way. The Vesper jar is checked by the names of its classes only: all of this
-  source's engine classes, and none of `hud/sodium-vulkan` (the list comes from that folder).
+  source's engine classes, including the classes in `hud/sodium-vulkan` (the list comes from that folder).
 - **Links are refused:** symbolic links, junctions and files with a second name anywhere in the world template, and links at or above the template,
   the test folders and the evidence folder, up to the user's own folder. Looked at before the first download, and again before each start.
 - **`run_local.py` does the same for every tool that uses it** (`refuse_links`): before the first download the folders and files all downloads go to, with
@@ -79,8 +79,7 @@ with the seconds since the game was asked to close. What a person sees in the pi
 
     py source/1.9/tools/vulkan-start/start.py --run --sodium
 
-Fabric API, Sodium and Lithium only. `hud/sodium-vulkan` is compiled into `vesper-sodium-vulkan-TEST-ONLY.jar`, which exists in a temporary folder
-and in the Vulkan start's test folder only. No build script knows it (`test_start.py` checks that), and a Vesper jar that contains it is refused.
+Fabric API, Sodium and Lithium only. The HUD contains the adapter in both starts. Only the engine renderer selection changes.
 
 Vesper draws Sodium's terrain on Vulkan here, so pictures with terrain have to agree as well. This was only tried offline (see
 `hud/VULKAN-BACKEND.md`). Start without Sodium first: otherwise a mistake cannot be told apart from Sodium's part.

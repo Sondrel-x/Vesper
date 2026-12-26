@@ -49,6 +49,7 @@ public final class StartProbe{
 
     public static void main(String[] args) throws Throwable{
         String how=args[0];
+        System.setProperty("vesper.engine.validateVulkan","true");
         Path dir=Files.createTempDirectory("vesper-start-"+how);
         System.out.println("start \""+how+"\", game folder "+dir);
         Files.createDirectory(dir.resolve("config"));

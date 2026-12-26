@@ -14,6 +14,7 @@ final class Worlds {
         try(var list=Files.list(saves)){return list.filter(d->Files.isRegularFile(d.resolve("level.dat"))).sorted().toList();}
     }
     static Path backup(Engine.Profile p,java.util.function.Consumer<String> status)throws IOException{
+        Engine.checkSettings(p);
         var worlds=worlds(p);
         if(worlds.isEmpty())throw new IOException("This profile has no singleplayer worlds yet.");
         Path dir=Files.createDirectories(folder(p));
@@ -37,6 +38,7 @@ final class Worlds {
     }
     /** Restores into saves; a world that already exists is restored beside it as "name (restored)". */
     static int restore(Engine.Profile p,Path zip)throws IOException{
+        Engine.checkSettings(p);
         Path saves=Files.createDirectories(p.game().resolve("saves")).toAbsolutePath().normalize();
         Map<String,String> renamed=new HashMap<>();Set<String> worlds=new HashSet<>();
         try(var in=new ZipInputStream(new BufferedInputStream(Files.newInputStream(zip)))){

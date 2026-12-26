@@ -33,6 +33,7 @@ Otherwise the run is marked "failed (engine modules)" with the reasons.
 Exit code: 0 only when every config has at least one valid run; otherwise 1, after all runs, naming the configs.
 """
 import gzip, base64, random
+import hashlib
 import argparse, csv, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 import uuid
@@ -295,14 +296,45 @@ def require_terrain(world):
     if b"\x08\x00\x04type\x00\x0eminecraft:flat" in data or b"minecraft:noise" not in data:
         raise SystemExit("Expected a normal terrain template, not a flat or unknown generator.")
 
-def snapshot_configs(configs, batch):
-    import hashlib
+def digest(path):
+    h = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def identity(hud, world, configs):
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=HERE, text=True).strip()
+    h = hashlib.sha256()
+    if any(c.get("requires_driver") for c in configs):
+        # Generated loopback world has no directory template.
+        h.update(json.dumps(sorted({(fixture.signature(c["requires_driver"]), c["server_sha256"])
+                                    for c in configs}), sort_keys=True).encode())
+        h.update(str(world).encode())
+    else:
+        root = Path(world)
+        if not root.is_dir():
+            raise ValueError("Missing world template")
+        for path in sorted(root.rglob("*")):
+            if path.is_file():
+                h.update(path.relative_to(root).as_posix().encode() + b"\0")
+                h.update(bytes.fromhex(digest(path)))
+    jars = {HERE / c["hud"] for c in configs if c.get("hud")}
+    if hud:
+        jars.add(Path(hud))
+    mods = {HERE / jar for c in configs for jar in c.get("mod_jars", [])}
+    return dict(sourceCommit=commit, hudSha256=sorted(map(digest, jars)),
+                worldSha256=h.hexdigest(), modSha256=sorted(map(digest, mods)))
+
+
+def snapshot_configs(configs, batch, verify_only=False):
 
     def snapshot(jar):
         src = (HERE / jar).resolve()
         key = hashlib.sha256(str(src).encode()).hexdigest()
         dest = batch.resolve() / "jars" / key / src.name
-        if not dest.exists():
+        if not verify_only and not dest.exists():
             dest.parent.mkdir(parents=True, exist_ok=True)
             stage = dest.with_suffix(".tmp")
             shutil.copy2(src, stage)
@@ -328,6 +360,20 @@ def balanced_order(configs, rnd):
     # Reverse the entire lineup so every pair swaps precedence, even in large matrices.
     return configs if rnd % 2 else configs[::-1]
 
+PLAYER_JAVA = "21.0.13.1"
+
+
+def native_failure(out, output):
+    fatal = next(out.glob("hs_err_pid*.log"), None)
+    if fatal:
+        return fatal.name
+    match = re.search(r"exit code (-?\d+)", output)
+    if match and (int(match[1]) & 0xffffffff) in range(0xc0000000, 0xc0010000):
+        return "Windows exception " + match[1]
+    marker = re.search(r"EXCEPTION_ACCESS_VIOLATION|SIGSEGV|SIGBUS|A fatal error has been detected by the Java Runtime Environment", output)
+    return marker[0] if marker else None
+
+
 def run_one(cfg, rnd, batch, args, flags):
     label = f"{args.tag}-{cfg['name']}"
     if args.validation_shot or wants_shot(cfg):
@@ -344,7 +390,10 @@ def run_one(cfg, rnd, batch, args, flags):
     if args.validation_shot:
         cmd = ["vesper.bench.shot=true" if x == "vesper.bench.shot=false" else x for x in cmd]
     t0 = time.time()
-    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    env = os.environ.copy()
+    if cfg.get("frozen_mode"):
+        env.pop("VESPER_TEST_JAVA", None)
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
     (out / "runner.txt").write_text(proc.stdout + proc.stderr, encoding="utf-8")
     m = re.search(r"Saved results to (.+)", proc.stdout)
     saved = Path(m.group(1).strip()) if m else None
@@ -362,7 +411,7 @@ def run_one(cfg, rnd, batch, args, flags):
         if src.exists() and src.stat().st_mtime >= t0:  # only reports written during this attempt
             shutil.copy2(src, out / name)
     if saved and saved.exists():
-        if proc.returncode:
+        if proc.returncode or any(saved.glob("hs_err_pid*.log")):
             for pattern in ("diagnosis.json", "latest.log", "crash-*.txt", "hs_err_pid*.log"):
                 for src in saved.glob(pattern):
                     if src.is_file(): shutil.copy2(src, out / src.name)
@@ -377,6 +426,17 @@ def run_one(cfg, rnd, batch, args, flags):
     status = {0: "valid", 3: "invalid"}.get(proc.returncode, f"failed (exit {proc.returncode})")
     res = {"status": status, "exit": proc.returncode, "dir": str(saved) if saved else None, "out": str(out),
            "seconds": round(time.time() - t0), "engine": engine_summary(out / "vesper-engine.json")}
+    version = re.search(r"^Game Java (\S+) ", proc.stdout, re.M)
+    res["javaVersion"] = version[1] if version else "unknown"
+    failure = native_failure(out, proc.stdout + proc.stderr)
+    if failure:
+        res.update(status="failed (native crash)", reasons=[failure])
+        return res
+    if cfg.get("frozen_mode") and not version and proc.returncode:
+        return res  # Launcher failed before identifying a runtime.
+    if cfg.get("frozen_mode") and res["javaVersion"] != PLAYER_JAVA:
+        res.update(status="failed (Java)", reasons=["expected player Java " + PLAYER_JAVA])
+        return res
     if wants_shot(cfg):
         res["screenshot"] = archive_shot(run_dir, out, label, t0)
         if not res["screenshot"]:
@@ -398,6 +458,18 @@ def run_one(cfg, rnd, batch, args, flags):
     return mark_disturbed(res)
 
 # Modules whose report state does not downgrade itself when the hook never fires: "on" also needs one of these > 0.
+# AutoRules.java at 7e24bd1. Fly proves chunk activity, combat proves entity work.
+DEFAULTS = {"vulkanmod": {"lightscan", "entityvis"},
+            "sodium": {"lightscan", "entityvis", "entityglow", "regionscan", "renderstack"}}
+
+
+def idle_default(name, entry, scene):
+    if name == "lightscan":
+        return scene != "fly" and entry.get("state") == "off" and entry.get("reason") == "awaiting light chunks"
+    return (scene != "combat-hud" and name in ("entityvis", "renderstack")
+            and entry.get("state") == "on" and all(entry.get(k) == 0 for k in ENGAGED[name]))
+
+
 ENGAGED = {"entityvis": ("hits", "misses", "uncacheable"), "renderstack": ("fastPushes", "threadSwitches"),
            "uploadbudget": ("sectionsAdmitted",)}
 # Reasons that mean a hook or the engine broke. Never an acceptable refusal, whatever allow_off says.
@@ -453,6 +525,8 @@ def validate_config(cfg):
     if fixture.DRIVERS.get(cfg.get("scenario")) != cfg.get("requires_driver"):
         return ["scenario driver mismatch"]
     errors = renderer_errors(cfg)
+    if cfg.get("frozen_mode") and cfg.get("javaVersion") != PLAYER_JAVA:
+        errors.append("regenerate frozen plan for Java " + PLAYER_JAVA)
     if errors or cfg.get("no_hud"): return errors
     toggled = toggled_modules(cfg)
     expect_on, allow_off = set(cfg.get("expect_on", [])), cfg.get("allow_off", {})
@@ -489,18 +563,49 @@ def check_modules(cfg, report_path, since=None):
     if cfg.get("no_hud"): return []  # vesper.* props are not passed to no-HUD runs
     toggled = toggled_modules(cfg)
     expect_on, allow_off = list(cfg.get("expect_on", [])), cfg.get("allow_off", {})
-    if not toggled and not expect_on: return []
+    frozen = cfg.get("frozen_mode")
+    if not frozen and not toggled and not expect_on and not report_path.exists(): return []
     try:
         # 1 s slack for timestamp rounding in copy2; an earlier attempt's report is older by the gap plus a whole run.
         if since is not None and report_path.stat().st_mtime < since - 1:
             return [f"engine report ({report_path.name}) predates this run"]
-        modules = json.loads(report_path.read_text(encoding="utf-8")).get("modules") or {}
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        if frozen and report.get("finalReport") is not True:
+            return ["missing final engine report"]
+        if not frozen and not toggled and not expect_on:
+            return []
+        modules = report.get("modules") or {}
     except (OSError, ValueError, AttributeError): return [f"no engine report ({report_path.name}) from this run"]
+    if frozen:
+        if not isinstance(modules, dict) or not modules or any(
+                not isinstance(e, dict) or e.get("state") not in ("on", "off")
+                for e in modules.values()):
+            return ["missing or malformed frozen module evidence"]
+        screen = modules.get("videosettings")
+        if screen and screen["state"] == "off" and screen.get("reason") != "no settings screen built":
+            return ["videosettings: unexpected refusal " + str(screen.get("reason"))]
+        expect_on = [] if frozen == "off" else [m for m in expect_on if m != "videosettings"]
+        if screen and screen["state"] == "on":
+            expect_on.append("videosettings")
+        idle = set()
+        if frozen != "off":
+            defaults = DEFAULTS[cfg["expect_environment"]["profile"]] - set(toggled)
+            idle = {m for m in defaults if idle_default(m, modules.get(m, {}), cfg["scenario"])}
+            if frozen == "discover":
+                expect_on.extend(sorted(defaults - idle))
+            elif idle != set(cfg.get("no_work", [])):
+                return ["scene activity changed since discovery"]
+            if idle:
+                print(cfg["name"], "no work:", sorted(idle))
+        if frozen != "off" and not (set(expect_on) - {"videosettings"}) and not toggled:
+            return ["no active engine defaults"]
     problems = validate_config(cfg)
     problems += [f"{m}: not registered in this engine build" for m in sorted(set(toggled) | set(expect_on)) if m not in modules]
     def desc(m): return f"{modules[m].get('state')} ({modules[m].get('reason')})"
     for m, entry in modules.items():
         state, reason = entry.get("state"), str(entry.get("reason") or "")
+        if frozen and m in idle:
+            continue
         want = toggled.get(m)
         if want is None and m not in expect_on:
             if state != "off": problems.append(f"{m}: not toggled by this config but reports {desc(m)}")
@@ -559,10 +664,37 @@ def keep_awake():
         except Exception:
             pass
 
+def check_idle(batch):
+    if (batch / "STOP").exists():
+        sys.exit("Paused. Remove STOP and resume this batch.")
+    # Fail closed even for inaccessible command lines and unrelated Java applications.
+    script = r"""
+    $ErrorActionPreference = 'Stop'
+    $names = @(Get-Process | ForEach-Object {
+        if ($_.Path -match '\\(steamapps\\common|Epic Games|XboxGames|Riot Games)\\') {
+            'Game'
+        } else {
+            $_.ProcessName
+        }
+    })
+    ConvertTo-Json -InputObject $names -Compress
+    """
+    try:
+        names = json.loads(subprocess.check_output(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+            timeout=15, text=True))
+        if not isinstance(names, list) or not names or not all(isinstance(n, str) for n in names):
+            raise ValueError()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        sys.exit("Cannot verify process inventory")
+    if any(re.search(r"^(javaw?|minecraft.*|.*-win64-shipping|.*game|robloxplayerbeta|cs2|gta5|overwatch)$", n, re.I) for n in names):
+        sys.exit("Game or Java process active. Resume later.")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--configs", default=str(HERE / "configs.json"))
-    ap.add_argument("--world", required=True); ap.add_argument("--hud", default=str(BASE / "build" / "vesper-hud.jar"))
+    ap.add_argument("--world", required=True); ap.add_argument("--hud", type=str)
     ap.add_argument("--rounds", type=int, default=None,
                     help="rounds per config (default: the configs file's top-level \"rounds\", else 3)")
     ap.add_argument("--scenario", help="select one campaign scenario per world template")
@@ -576,7 +708,10 @@ def main():
                     help="validation only: enable vesper.bench.shot=true (one-frame stall), exclude from timing results")
     ap.add_argument("--seed", type=int, help="optional shuffle seed (default: balanced)")
     ap.add_argument("--dry-run", action="store_true", help="validate and print the run plan without starting a batch")
+    ap.add_argument("--expect-hud-sha256")
     args = ap.parse_args()
+    if args.hud is not None and not Path(args.hud).is_file():
+        sys.exit("Missing HUD jar: " + args.hud)
     spec = json.loads(Path(args.configs).read_text())
     if spec.get("single_attempt") is True:
         args.retries = args.disturbed_retries = 0
@@ -591,6 +726,16 @@ def main():
         want = args.only.split(","); configs = [c for c in configs if c["name"] in want]
     if not configs or args.rounds <= 0 or args.retries < 0:
         sys.exit("Batch plans 0 runs. Check --configs, --only, --rounds and --retries.")
+    frozen = any(c.get("frozen_mode") for c in configs)
+    if args.hud and any(c.get("hud") or c.get("no_hud") for c in configs):
+        sys.exit("--hud conflicts with per-arm HUD selection")
+    if frozen or args.expect_hud_sha256 is not None:
+        if not args.hud or not args.expect_hud_sha256 or any(c.get("mod_jars") for c in configs):
+            sys.exit("Require combined --hud and --expect-hud-sha256 without separate jars")
+        expected = args.expect_hud_sha256.lower()
+        if digest(Path(args.hud)) != expected or spec.get("identity", {}).get("hudSha256", [expected]) != [expected]:
+            sys.exit("HUD SHA-256 mismatch")
+        print("HUD SHA-256", expected)
     bad = [f"{c['name']}: {p}" for c in configs for p in validate_config(c)]
     if bad: sys.exit("Config errors (no runs started):\n  " + "\n  ".join(bad))
     if args.validation_shot:
@@ -608,24 +753,33 @@ def main():
         if cfg.get("requires_driver"):
             cfg["driver_signature"] = fixture.signature(cfg["requires_driver"])
             cfg["scope"] = fixture.SCOPE
+    if frozen and not args.dry_run:
+        check_idle(batch)
     if drivers and not args.dry_run:
-        import hashlib
         args.world = "dedicated-flat-2201223"
         jar = fixture.server_jar()
-        digest = hashlib.sha256(jar.read_bytes()).hexdigest()
+        server_hash = digest(jar)
         for cfg in configs:
-            cfg["server_sha256"] = digest
+            cfg["server_sha256"] = server_hash
     if not args.dry_run and len({c.get("scenario") for c in configs}) > 1:
         sys.exit("Select one --scenario per world template and batch.")
     if spec.get("real_terrain") and not drivers and not args.dry_run:
         require_terrain(args.world)
     if args.dry_run:
+        if any(c.get("frozen_mode") for c in configs):
+            print("Required player Java", PLAYER_JAVA)
         print(f"{len(configs) * args.rounds} planned runs ({args.rounds} rounds)")
         if drivers: print(fixture.SCOPE, *drivers)
         for rnd in range(1, args.rounds + 1):
             for cfg in round_order(configs, rnd, state):
                 print(cfg["name"], cfg.get("setup_file") or cfg.get("setup", ""), rnd, "shot", wants_shot(cfg))
         return
+    if any(r["status"] == "failed (native crash)" for r in state["runs"]):
+        sys.exit("Native crash recorded. Diagnose before starting a new batch.")
+    if any(c.get("frozen_mode") for c in configs) and any(
+            r.get("javaVersion") != PLAYER_JAVA for r in state["runs"]
+            if not (r["status"].startswith("failed (exit ") and r.get("javaVersion") == "unknown")):
+        sys.exit("Missing or mismatched player Java in batch.")
     saved = {c["name"]: c for c in state.get("configs", [])} if state["runs"] else {}
     for cfg in configs:
         if saved.setdefault(cfg["name"], cfg) != cfg:
@@ -634,6 +788,20 @@ def main():
                           {c.get("scenario") for c in saved.values()} != {configs[0].get("scenario")} or
                           state.get("real_terrain", False) != bool(spec.get("real_terrain"))):
         sys.exit("World or scenario changed. Use a fresh batch.")
+    if all(c.get("no_hud") or c.get("hud") for c in configs):
+        args.hud = None
+    elif args.hud is None:
+        args.hud = BASE / "build" / "vesper-hud.jar"
+    inputs = identity(args.hud, args.world, configs)
+    if (frozen or args.expect_hud_sha256) and inputs["hudSha256"] != [expected]:
+        sys.exit("HUD changed")
+    if ((batch / "state.json").exists() and state.get("identity") != inputs or
+            any(c.get("frozen_mode") == "locked" for c in configs) and spec.get("identity") != inputs):
+        sys.exit("HUD, source commit or world differs from batch or discovery.")
+    if frozen:
+        state["toolsCommit"] = inputs["sourceCommit"]
+        state["expectedHudSha256"] = expected
+    state["identity"] = inputs
     state["configs"] = list(saved.values())
     keep_awake()
     batch.mkdir(parents=True, exist_ok=True)
@@ -641,7 +809,9 @@ def main():
     if args.hud and Path(args.hud).exists() and not (batch / "hud.jar").exists():
         shutil.copy2(args.hud, batch / "hud.jar")
     configs = snapshot_configs(configs, batch)
-    args.hud = batch / "hud.jar" if (batch / "hud.jar").exists() else None
+    args.hud = batch / "hud.jar" if args.hud else None
+    if identity(args.hud, args.world, configs) != inputs:
+        sys.exit("Batch snapshot differs from inputs.")
     if state["runs"] and state.get("validation_shot", False) != args.validation_shot:
         sys.exit("Use a separate batch for screenshot validation")
     state["validation_shot"] = args.validation_shot
@@ -670,7 +840,14 @@ def main():
         cfg, rnd = slots[key], key[1]
         while key not in done and tries.get(key, 0) <= args.retries + (args.disturbed_retries if disturbed.get(key) else 0):
             tries[key] = tries.get(key, 0) + 1
+            if identity(args.hud, args.world, configs) != inputs:
+                sys.exit("Batch inputs changed.")
+            if frozen:
+                check_idle(batch)
             res = run_one(cfg, rnd, batch, args, flags)
+            if cfg.get("frozen_mode") == "discover" and res["status"] == "valid":
+                res["no_work"] = sorted(DEFAULTS[cfg["expect_environment"]["profile"]]
+                                        - set(res["engine"]["engaged"]))
             res.update(config=cfg["name"], round=rnd, time=time.strftime("%Y-%m-%dT%H:%M:%S"))
             state["runs"].append(res)
             for rejected in validate_terrain(state):
@@ -683,6 +860,8 @@ def main():
             print(f"  round {rnd} {cfg['name']}: {res['status']} ({res.get('seconds', 0)} s)"
                   + (f" engaged={engaged_label(res.get('engine'))}" if "engine" in res else "")
                   + (f" - {'; '.join(res['reasons'])}" if res.get("reasons") else ""), flush=True)
+            if res["status"] in ("failed (native crash)", "failed (Java)"):
+                sys.exit(f"Stopped batch at {res['out']}: {res['status']}")
             if res["status"] == "disturbed": disturbed[key] = True
             time.sleep(args.gap)  # the GPU lock is not FIFO: give other sessions' waiting runs a chance
             if res["status"] in ("valid", "validated") or res["status"].startswith("skipped"):

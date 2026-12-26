@@ -61,7 +61,7 @@ final class VkVisibilityCheck {
     private static void decisions() {
         Module m=Modules.module(ID).orElseThrow();
         check(!m.defaultOn()&&m.providedBy().isEmpty()&&m.minimumTier().isEmpty(),"registered off by default");
-        check(AutoRules.TABLE.containsKey(ID)&&!AutoRules.TABLE.get(ID).verified(),"unverified auto row");
+        check(AutoRules.TABLE.containsKey(ID)&&!AutoRules.TABLE.get(ID).anywhere(),"auto row off");
         Predicate<String> none=mods(), sodium=mods("sodium"), vulkan=mods("vulkanmod"), both=mods("sodium","vulkanmod");
         // Default off: no setting, and "auto", in every profile.
         for(Predicate<String> loaded:List.of(none,sodium,vulkan,both)) {
@@ -76,7 +76,7 @@ final class VkVisibilityCheck {
         check(Modules.state(m,sodium,on).equals(new Modules.State(false,"requires VulkanMod")),"Sodium alone refused");
         // Refused under Sodium, even when forced on.
         var withSodium=Modules.state(m,both,on);
-        check(!withSodium.on()&&withSodium.reason().startsWith("refused under Sodium"),"refused under Sodium + VulkanMod");
+        check(!withSodium.on()&&withSodium.reason().equals(AutoRules.BOTH),"refused under Sodium + VulkanMod");
         System.setProperty("vesper.engine."+ID,"on");
         check(!Modules.state(m,both,config()).on(),"-D on refused under Sodium");
         check(Modules.state(m,vulkan,config()).equals(new Modules.State(true,"explicit on")),"-D on under VulkanMod");

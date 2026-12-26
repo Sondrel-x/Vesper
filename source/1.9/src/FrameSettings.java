@@ -22,6 +22,7 @@ final class FrameSettings {
     }
     static Path menuBackup(Engine.Profile profile){return profile.dir().resolve("menu-stutter-backup.properties");}
     static void menuWorkaround(Engine.Profile profile,boolean enable)throws IOException{
+        Engine.checkSettings(profile);
         Path backup=menuBackup(profile);
         var replacements=new LinkedHashMap<String,String>();
         replacements.put("rawMouseInput","false");
@@ -44,6 +45,7 @@ final class FrameSettings {
         }
     }
     private static void writeOptions(Engine.Profile profile,Map<String,String> values)throws IOException{
+        Engine.checkSettings(profile);
         Path file=profile.game().resolve("options.txt");
         var lines=Files.exists(file)?Files.readAllLines(file):new ArrayList<String>();
         lines.removeIf(line->{int i=line.indexOf(':');return i>=0&&values.containsKey(line.substring(0,i));});

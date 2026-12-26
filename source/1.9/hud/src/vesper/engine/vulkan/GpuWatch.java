@@ -36,7 +36,7 @@ final class GpuWatch implements AutoCloseable{
 
     <T> T call(String name,Supplier<T> native_){
         if(thread==null&&!closed){
-            thread=new Thread(this::look,"Vesper Vulkan watch");
+            thread=new Thread(this::look,"Vesper engine Vulkan watch");
             thread.setDaemon(true);
             thread.start();
         }

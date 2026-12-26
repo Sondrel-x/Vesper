@@ -42,7 +42,7 @@ final class GpuWait{
      */
     static final class Helper implements AutoCloseable{
         private final ExecutorService thread=Executors.newSingleThreadExecutor(r->{
-            Thread t=new Thread(r,"Vesper Vulkan wait");
+            Thread t=new Thread(r,"Vesper engine Vulkan wait");
             t.setDaemon(true);
             return t;
         });

@@ -99,7 +99,7 @@ final class GpuRenderer {
         var s=Engine.personalSettings(p);
         if(f3==null||"250".equals(f3)||!Arrays.asList(F3_CHOICES).contains(f3))s.remove(F3_KEY);else s.setProperty(F3_KEY,f3);
         if(particles)s.setProperty(PARTICLES_KEY,"on");else s.remove(PARTICLES_KEY);
-        Engine.save(p.dir().resolve("personal.properties"),s);
+        Engine.personalSettings(p,s);
     }
     /** The extra switches for the chosen per-optimization settings (empty when all are default). */
     static List<String> optionArgs(Engine.Profile p){
@@ -114,7 +114,7 @@ final class GpuRenderer {
     static void setRender(Engine.Profile p,boolean on)throws IOException{
         var s=Engine.personalSettings(p);
         if(on)s.setProperty(RENDER_KEY,"on");else s.remove(RENDER_KEY);
-        Engine.save(p.dir().resolve("personal.properties"),s);
+        Engine.personalSettings(p,s);
         if(!on)Files.deleteIfExists(marker(p));
     }
     /** Written before a launch with Vesper Render on; the game removes it once the GPU check and first frames are done. */

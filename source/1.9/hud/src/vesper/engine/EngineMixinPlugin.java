@@ -16,17 +16,30 @@ public final class EngineMixinPlugin implements IMixinConfigPlugin{
     @Override public void onLoad(String pkg){
         states=Modules.STARTUP;
         profiles=Modules.ENVIRONMENT.profiles;
+        if(!EngineConfig.offlineCheck){
+            // A module whose target class changed is off before Mixin sees its hooks; one that Mixin refuses later goes off too.
+            states=HookTargets.ready(states,VkVisibilityTarget::read);
+            try{
+                org.spongepowered.asm.mixin.Mixins.registerErrorHandlerClass(EngineMixinErrors.class.getName());
+            }catch(RuntimeException|LinkageError e){
+                System.err.println("Vesper engine: mixin error handler unavailable: "+e);
+            }
+        }
         // terraincontract: the single on-screen terrain submitter is claimed from the frozen decisions (pure Java).
         vesper.engine.bridge.TerrainBridge.startup(states);
         vesper.engine.bridge.SodiumBridge.startup(states);
         // videosettings: carry choices to a newly selected backend before any renderer mod reads its own file.
-        if(!EngineConfig.offlineCheck)startVideo(states,vesper.engine.settings.VideoStore::startup);
+        // Not with the engine switched off: then only the settings screen itself is left.
+        if(!EngineConfig.offlineCheck&&!Modules.switchedOff())startVideo(states,vesper.engine.settings.VideoStore::startup);
     }
     static void startVideo(Map<String,Modules.State> decisions,Runnable carry){
         if(decisions.get("videosettings").on())carry.run();
     }
     // Skip injection entirely to avoid CallbackInfo allocation in disabled hot paths.
     @Override public boolean shouldApplyMixin(String target,String name){
+        // One of the module's mixins was already refused: leave the rest out as well.
+        String owner=EngineMixinErrors.module(name);
+        if(owner!=null&&ModuleGuard.failed(owner))return false;
         if(name.equals(PREFIX+"videosettings.OptionsMixin")&&!net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("sodium"))return false;
         if(name.startsWith(PREFIX+"threadplan.")&&!ThreadPlan.supports(name))return false;
         // vkvisibilityprobe: read VulkanMod's SectionGraph class file first; skip the hook if update is not one void instance method.

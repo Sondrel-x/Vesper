@@ -30,8 +30,56 @@ final class Engine {
                 return new Mod(a[0],a[1],a[2],a[3],a[4],a[5],a.length==6||a[6].isBlank()?List.of():List.of(a[6].split(",")));}).toList();
         }
     }
+    /** The contents of a settings file make no sense. */
+    static final class DamagedFile extends IOException{DamagedFile(String message,Throwable cause){super(message,cause);}}
+    /** A settings file could not be opened, usually because another program holds it. That says nothing about its contents. */
+    static final class Unopened extends IOException{
+        Unopened(Path file,IOException cause){super(file.getFileName()+" could not be opened. Another program may be using it. Try again in a moment.",cause);}
+    }
+    /** A file that is locked for a moment (virus scanner, backup, editor) gets a few more tries, well under a second in all. */
     static Properties read(Path p)throws IOException{
-        Properties props=new Properties(); if(Files.exists(p))try(var in=Files.newInputStream(p)){props.load(in);}return props;
+        for(int attempt=1;;attempt++){
+            var props=new Properties();
+            if(!Files.exists(p))return props;
+            byte[] data;
+            // Windows reports a lock on part of a file only when it is read, as a plain IOException.
+            try{data=Files.readAllBytes(p);}
+            catch(IOException ex){
+                if(attempt>=4)throw new Unopened(p,ex);
+                try{Thread.sleep(100L*attempt);}catch(InterruptedException stop){Thread.currentThread().interrupt();throw new Unopened(p,ex);}
+                continue;
+            }
+            try{props.load(new ByteArrayInputStream(data));}
+            catch(IllegalArgumentException ex){throw new DamagedFile(p.getFileName()+" is damaged and cannot be read: "+ex.getMessage(),ex);}
+            return props;
+        }
+    }
+
+    // ---- launcher.properties: the settings of the launcher itself ----
+    static Path launcherFile(Path base){return base.resolve("launcher.properties");}
+    /** What the launcher uses when launcher.properties cannot be read. This is not a first start, so no setup dialog. */
+    static Properties launcherDefaults(){var props=new Properties();props.setProperty("welcomed","1");return props;}
+    /** Reads launcher.properties; a damaged one counts as defaults. Throws {@link Unopened} rather than guess at a file that is only in use. */
+    static Properties launcherSettings(Path base)throws IOException{
+        try{return read(launcherFile(base));}catch(DamagedFile ex){return launcherDefaults();}
+    }
+    /** Saves launcher.properties. A damaged one is copied first; if that fails, nothing is overwritten. */
+    static void saveLauncher(Path base,Properties props)throws IOException{
+        try{read(launcherFile(base));}catch(DamagedFile ex){keepDamaged(launcherFile(base));}
+        save(launcherFile(base),props);
+    }
+    /** Copies a damaged file next to itself, once, and returns the copy. */
+    static Path keepDamaged(Path file)throws IOException{
+        for(int n=1;;n++){
+            Path copy=file.resolveSibling(file.getFileName()+".damaged"+(n==1?"":"-"+n));
+            if(Files.exists(copy)){
+                if(Files.isRegularFile(copy)&&Files.mismatch(file,copy)==-1)return copy;
+                continue;
+            }
+            Path temp=Files.createTempFile(file.getParent(),"damaged",".part");
+            try{Files.copy(file,temp,StandardCopyOption.REPLACE_EXISTING);Files.move(temp,copy);}finally{Files.deleteIfExists(temp);}
+            return copy;
+        }
     }
     static void commit(Path temp,Path target)throws IOException{
         try{Files.move(temp,target,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
@@ -41,14 +89,59 @@ final class Engine {
         Path temp=Files.createTempFile(p.getParent(),"settings",".part");
         try{try(var out=Files.newOutputStream(temp)){props.store(out,null);}commit(temp,p);}finally{Files.deleteIfExists(temp);}
     }
-    List<Profile> profiles()throws Exception{
-        List<Profile> list=new ArrayList<>();
+    /** A profile folder whose settings cannot be read. It is only listed: nothing in it is launched, changed or removed.
+     *  locked: a file could not be opened, which does not mean that anything is damaged. */
+    record Damaged(Path dir,String name,String reason,boolean locked){
+        String problem(){return locked?"could not be opened":"is damaged and cannot be launched";}
+    }
+    record Library(List<Profile> profiles,List<Damaged> damaged){}
+    List<Profile> profiles()throws Exception{return library().profiles();}
+    /** Every settings file the launcher pages and a launch depend on. One unreadable file, or a profile without its name or
+     *  kind, means the profile is damaged. Used to list profiles, before each launch and before everything that writes to a
+     *  profile: a profile object can be older than the damage, and one write would replace what is left of the file. */
+    static void checkSettings(Profile p)throws IOException{checkSettings(p.dir());}
+    static void checkSettings(Path dir)throws IOException{
+        Path file=ProfileUpgrade.settings(dir,"vesper.properties");
+        var props=read(file);
+        for(String key:List.of("kind","name"))if(props.getProperty(key,"").isBlank())
+            throw new DamagedFile(file.getFileName()+" is damaged: the profile's "+key+" is missing.",null);
+        for(String name:RestorePoints.PROFILE_FILES)
+            read(name.equals("vesper.properties")?ProfileUpgrade.settings(dir,name):dir.resolve(name));
+        var personal=read(dir.resolve("personal.properties"));
+        try{
+            if(personal.getProperty("ram") instanceof String ram)Integer.parseInt(ram);
+            if(personal.getProperty("accent") instanceof String accent)java.awt.Color.decode(accent);
+        }catch(NumberFormatException ex){throw new DamagedFile("personal.properties has a value that cannot be read: "+ex.getMessage(),ex);}
+    }
+    /** The same check at a point of a launch where minutes may have passed since the last one. step: what is stopped. */
+    static void checkAgain(Profile p,String step)throws IOException{
+        try{checkSettings(p);}
+        catch(IOException ex){throw new IOException(step+" "+ex.getMessage()+(ex instanceof Unopened?"":"\nRepair or restore that file in the profile folder, then try again: "+p.dir()),ex);}
+    }
+    /** For writes nobody asked for, which are simply left out. */
+    static boolean intact(Profile p){try{checkSettings(p);return true;}catch(IOException ex){return false;}}
+    /** The name line of a settings file that cannot be parsed, or the folder's name. */
+    private static String savedName(Path dir,Path file){
+        try{
+            for(String line:Files.readAllLines(file,StandardCharsets.ISO_8859_1))
+                if(line.startsWith("name=")&&!line.contains("\\")&&!line.substring(5).isBlank())return line.substring(5).strip();
+        }catch(IOException unreadable){/* The folder name still identifies it. */}
+        return dir.getFileName().toString();
+    }
+    Library library()throws Exception{
+        List<Profile> list=new ArrayList<>();List<Damaged> damaged=new ArrayList<>();
         for(Path parent:List.of(root.resolve("instances"),base.resolve("Prism/instances"))){
             if(!Files.isDirectory(parent))continue;
             try(var dirs=Files.list(parent)){for(var dir:dirs.filter(Files::isDirectory).toList()){
-                var file=ProfileUpgrade.settings(dir,"vesper.properties");var props=read(file);
-                if(!props.containsKey("kind"))continue;
-                list.add(new Profile(dir,props.getProperty("name"),props.getProperty("kind"),props.getProperty("version",MC),props.getProperty("loader","Fabric")));
+                var file=ProfileUpgrade.settings(dir,"vesper.properties");
+                if(!Files.exists(file))continue;
+                try{
+                    checkSettings(dir);
+                    var props=read(file);
+                    list.add(new Profile(dir,props.getProperty("name"),props.getProperty("kind"),props.getProperty("version",MC),props.getProperty("loader","Fabric")));
+                }catch(IOException ex){
+                    damaged.add(new Damaged(dir,savedName(dir,file),ex.getMessage(),ex instanceof Unopened));
+                }
             }}
         }
         Set<String> used=new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
@@ -61,10 +154,12 @@ final class Engine {
             String title=next;
             for(int n=2;!used.add(title);n++)title=next+" ("+n+")";
             Path file=ProfileUpgrade.settings(p.dir,"vesper.properties");
-            var props=read(file);props.setProperty("name",title);save(file,props);
+            // One folder that cannot be written keeps its old name for now; the other profiles still load.
+            try{var props=read(file);props.setProperty("name",title);save(file,props);}catch(IOException ex){continue;}
             list.set(i,new Profile(p.dir,title,p.kind,p.version,p.loader));
         }
-        list.sort(Comparator.comparing(Profile::name,String.CASE_INSENSITIVE_ORDER));return list;
+        list.sort(Comparator.comparing(Profile::name,String.CASE_INSENSITIVE_ORDER));
+        damaged.sort(Comparator.comparing(Damaged::name,String.CASE_INSENSITIVE_ORDER));return new Library(list,damaged);
     }
     Path deletedProfiles(){return base.resolve("deleted-profiles");}
 
@@ -76,11 +171,13 @@ final class Engine {
                 ||Files.isSymbolicLink(dir)||!Files.isRegularFile(ProfileUpgrade.settings(dir,"vesper.properties"))){
             throw new IOException("This profile folder could not be verified.");
         }
+        checkSettings(dir);
         Path archive=Files.createDirectories(deletedProfiles());
         Files.move(dir,archive.resolve(UUID.randomUUID().toString()));
     }
     /** Copies a profile, including worlds, mods and settings, under a new name. */
     Profile duplicate(Profile source,String name)throws Exception{
+        checkSettings(source); // before the copy exists: it would be left behind half made
         var copy=create(name,source.kind(),source.version(),source.loader());
         Path from=source.dir().toAbsolutePath().normalize(),to=copy.dir();
         Path settings=ProfileUpgrade.settings(to,"vesper.properties");
@@ -114,14 +211,20 @@ final class Engine {
         var settings=read(file);
         if(legacyPreset(p.kind,settings.getProperty("nickname",""))!=null){
             settings.remove("nickname");
-            save(file,settings);
+            if(intact(p))save(file,settings); // this runs whenever a page is shown
         }
         return settings;
+    }
+    static void personalSettings(Profile p,Properties settings)throws IOException{
+        checkSettings(p);save(p.dir.resolve("personal.properties"),settings);
     }
     Profile create(String name,String kind)throws Exception{
         return create(name,kind,MC,"Fabric");
     }
-    Profile create(String name,String kind,String version,String loader)throws Exception{
+    /** A new preset profile with one of the two setups. Custom profiles bring their own renderer. */
+    Profile create(String name,String kind,RenderBackend setup)throws Exception{return create(name,kind,MC,"Fabric",setup);}
+    Profile create(String name,String kind,String version,String loader)throws Exception{return create(name,kind,version,loader,PresetOptions.DEFAULT_BACKEND);}
+    private Profile create(String name,String kind,String version,String loader,RenderBackend setup)throws Exception{
         if(!List.of(VERSIONS).contains(version)||!List.of("Vanilla","Fabric").contains(loader))throw new IOException("Unsupported game setup.");
         if(!kind.equals("Custom")&&(!version.equals(MC)||!loader.equals("Fabric")))throw new IOException("The preset requires Fabric "+MC);
         name=name.strip();
@@ -133,6 +236,7 @@ final class Engine {
         var props=new Properties();props.setProperty("name",name);props.setProperty("kind",kind);props.setProperty("version",version);props.setProperty("loader",loader);
         if(kind.equals("FPS Boost")||kind.equals("FPS + QoL"))
             props.setProperty("extras","fps-defaults,krypton");
+        if(!kind.equals("Custom"))props.setProperty("renderBackend",setup.name().toLowerCase(Locale.ROOT));
         save(ProfileUpgrade.settings(dir,"vesper.properties"),props);return p;
     }
     Set<String> extras(Profile p)throws IOException{
@@ -143,6 +247,7 @@ final class Engine {
         return groups;
     }
     void extras(Profile p,Set<String> groups)throws IOException{
+        checkSettings(p);
         Path f=ProfileUpgrade.settings(p.dir,"vesper.properties");var props=read(f);props.setProperty("visualDefaults","2");props.setProperty("extras",String.join(",",groups));save(f,props);
     }
     /** Fixes picked for this computer's operating system, like OneClient's bundle does. */
@@ -257,7 +362,21 @@ final class Engine {
         var attrs=Files.readAttributes(path,BasicFileAttributes.class);
         return m.hash+"|"+attrs.size()+"|"+attrs.lastModifiedTime()+"|"+attrs.creationTime();
     }
+    /** Every preset mod that is on needs its dependencies on too: the preset's own file, or the player's copy in its place. */
+    void checkDependencies(Profile p,Properties controls,List<Mod> chosen)throws IOException{
+        var selected=chosen.stream().filter(m->Content.active(controls,m.file)).toList();
+        var activeIds=new HashSet<String>();for(var m:selected)activeIds.add(m.id);
+        activeIds.addAll(ModManager.liveReplacements(p,controls,chosen));
+        for(var m:selected)for(String id:m.deps)if(!activeIds.contains(id)){
+            String name=catalog.stream().filter(v->v.id.equals(id)).map(v->v.file).findFirst().orElse(id);
+            throw new IOException(m.file+" needs "+name+". Enable the dependency or disable the dependent mod.");
+        }
+    }
     void prepare(Profile p,Consumer<String> status)throws Exception{
+        // Every launch comes through here. Settings damaged since the launcher started stop it before anything is changed.
+        checkSettings(p);
+        // Then, before the rest: anything below would build on half-changed mods.
+        if(RepairLog.recover(p))status.accept("An interrupted Auto-Fix was undone. Your mods are as they were before it.");
         SharedPacks.apply(this,p);
         var controls=read(Content.stateFile(p));
         if(p.hud()){
@@ -280,14 +399,13 @@ final class Engine {
                 controls.setProperty(key,"preset-off");changed=true;
             }
         }
+        changed|=ModManager.restoreMissingCopies(p,controls,chosen(p,groups));
         changed|=RenderBackend.sync(controls,catalog,RenderBackend.read(p));
-        if(changed)save(Content.stateFile(p),controls);
+        // A preset mod the player turned off stays off when a preset update renames its file.
+        boolean saved=ModManager.carryPresetOffs(p,controls,chosen(p,groups));
+        if(changed&&!saved)save(Content.stateFile(p),controls);
         var selected=chosen(p,groups).stream().filter(m->Content.active(controls,m.file)).toList();
-        var activeIds=new HashSet<String>();for(var m:selected)activeIds.add(m.id);
-        for(var m:selected)for(String id:m.deps)if(!activeIds.contains(id)){
-            String name=catalog.stream().filter(v->v.id.equals(id)).map(v->v.file).findFirst().orElse(id);
-            throw new IOException(m.file+" needs "+name+". Enable the dependency or disable the dependent mod.");
-        }
+        checkDependencies(p,controls,chosen(p,groups));
         Path mods=p.game().resolve("mods");Files.createDirectories(mods);
         var wanted=new HashSet<String>();Path manifest=p.dir.resolve("verified-mods.properties");
         var previous=verifiedBefore;var verified=new Properties();
@@ -303,19 +421,24 @@ final class Engine {
             }
             var ready=new LinkedHashMap<Path,Path>();
             for(var entry:tasks.entrySet())ready.put(entry.getKey(),entry.getValue().get());
-            for(var entry:ready.entrySet()){Path tmp=Files.createTempFile(mods,"install",".part");
+            // Everything below changes the profile, and the downloads above can take minutes.
+            checkAgain(p,"The mods of "+p.name()+" were not changed.");
+            for(var entry:ready.entrySet()){
+                // A different build under the preset's file name may be the player's own, so it is kept.
+                if(Files.isRegularFile(entry.getKey())&&!retire(p,entry.getKey()))throw new IOException(ModFiles.stillRunning(entry.getKey().getFileName().toString()));
+                Path tmp=Files.createTempFile(mods,"install",".part");
                 try{Files.copy(entry.getValue(),tmp,StandardCopyOption.REPLACE_EXISTING);commit(tmp,entry.getKey());}finally{Files.deleteIfExists(tmp);}}
         }
         for(Mod m:selected)if(!verified.containsKey(m.file))verified.setProperty(m.file,stamp(m,mods.resolve(m.file)));
         var lockedNow=new ArrayList<String>();
-        for(Mod m:catalog)if(Content.active(controls,m.file)&&!wanted.contains(m.file)&&previous.containsKey(m.file)){Path dst=mods.resolve(m.file);if(Files.exists(dst)&&hash(dst).equals(m.hash)&&!ModFiles.delete(dst))lockedNow.add(m.file);}
+        for(Mod m:catalog)if(Content.active(controls,m.file)&&!wanted.contains(m.file)&&previous.containsKey(m.file)){Path dst=mods.resolve(m.file);if(Files.exists(dst)&&hash(dst).equals(m.hash)&&!retire(p,dst))lockedNow.add(m.file);}
         // Files Vesper placed for an older catalog (a mod updated to a new version) are no
         // longer catalog entries: move them out so the old and new versions never load together.
         var catalogFiles=new HashSet<String>();for(Mod m:catalog)catalogFiles.add(m.file);
         for(String name:previous.stringPropertyNames()){
             if(wanted.contains(name)||catalogFiles.contains(name)||!RestorePoints.safe(name))continue;
             Path old=mods.resolve(name);
-            if(Files.isRegularFile(old)&&!ModFiles.move(old,p.dir.resolve("retired-mods").resolve(name)))lockedNow.add(name);
+            if(Files.isRegularFile(old)&&!retire(p,old))lockedNow.add(name);
         }
         if(!lockedNow.isEmpty()){
             // Fabric-HUD profiles launch from an explicit file list, so a locked jar can simply be left out.
@@ -325,6 +448,14 @@ final class Engine {
             for(String name:lockedNow)verified.setProperty(name,"locked");
         }
         if(!verified.equals(previous))save(manifest,verified);
+    }
+    /** Takes a jar out of mods and keeps it in retired-mods, one copy of the same contents. False when it is in use. */
+    static boolean retire(Profile p,Path jar)throws IOException{
+        Path folder=p.dir.resolve("retired-mods");
+        if(Files.isDirectory(folder))try(var kept=Files.list(folder)){
+            for(Path copy:kept.filter(Files::isRegularFile).toList())if(Files.mismatch(jar,copy)==-1)return ModFiles.delete(jar);
+        }
+        return ModFiles.move(jar,ModActions.free(folder.resolve(jar.getFileName())));
     }
     List<Path> importSources(Path source)throws IOException{
         if(!Files.isDirectory(source))return List.of(source);
@@ -338,7 +469,7 @@ final class Engine {
         }
     }
     void importMod(Profile p,Path src)throws Exception{
-
+        checkSettings(p);
         if(!src.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar"))throw new IOException("Choose a .jar file.");
         try(var jar=new JarFile(src.toFile())){if(jar.getEntry("fabric.mod.json")==null)throw new IOException(src.getFileName()+" is missing Fabric mod metadata.");}
         Path mods=p.game().resolve("mods"), dst=mods.resolve(src.getFileName());String name=dst.getFileName().toString();

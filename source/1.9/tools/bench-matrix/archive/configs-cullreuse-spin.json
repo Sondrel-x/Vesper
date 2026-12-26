@@ -11,12 +11,17 @@
     "vesper.render": "off",
     "vesper.render.startup": "on",
     "vesper.bench.path": "spin",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.entityglow": "off",
     "vesper.engine.cullreuse": "off"
    },
    "note": "cullreuse A/B; check modules.cullreuse counters (spin: framesFiltered/captures; fly: fullTraversals)"
   },
   {
-   "name": "cull-on-spin",
+   "name": "cull-on-spin", "expect_on":["cullreuse"],
    "setup": "fps-boost",
    "hud": "../../build/vesper-hud-noengine.jar",
    "mod_jars": [
@@ -26,6 +31,11 @@
     "vesper.render": "off",
     "vesper.render.startup": "on",
     "vesper.bench.path": "spin",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.entityglow": "off",
     "vesper.engine.cullreuse": "on"
    },
    "note": "cullreuse A/B; check modules.cullreuse counters (spin: framesFiltered/captures; fly: fullTraversals)"

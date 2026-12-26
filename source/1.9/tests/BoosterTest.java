@@ -41,14 +41,14 @@ class BoosterTest {
         Files.writeString(mods.resolve("a.jar"),"a");Files.writeString(mods.resolve("b.jar"),"b");
         Files.writeString(p.game().resolve("options.txt"),"maxFps:120\nenableVsync:false\n");
         Files.writeString(config.resolve("sodium-options.json"),"{\"quality\":1}");
-        Files.writeString(p.dir().resolve("vesper.properties"),"extras=fps-defaults\n");
+        Files.writeString(p.dir().resolve("vesper.properties"),"name=Test\nkind=FPS Boost\nextras=fps-defaults\n");
         var point=RestorePoints.create(p,"Before Optimal FPS");
         // A preset turns b off (non-Fabric-HUD profiles park the file) and changes settings.
         Path hold=p.dir().resolve("disabled-mods");Files.createDirectories(hold);
         Files.move(mods.resolve("b.jar"),hold.resolve("b.jar"));
         Files.writeString(p.game().resolve("options.txt"),"maxFps:260\n");
         Files.writeString(config.resolve("sodium-options.json"),"{\"quality\":0}");
-        Files.writeString(p.dir().resolve("vesper.properties"),"extras=terrain\n");
+        Files.writeString(p.dir().resolve("vesper.properties"),"name=Test\nkind=FPS Boost\nextras=terrain\n");
         Files.writeString(mods.resolve("new.jar"),"n");
         check(DistantTerrain.targetFps(p,gaming)==144,"uncapped without VSync aims for the display");
         String result=RestorePoints.restore(p,point);
@@ -77,18 +77,21 @@ class BoosterTest {
         var engine=new Engine(Files.createTempDirectory("dup-engine"));
         var custom=new Engine.Profile(base.resolve("custom"),"Dupes","Custom","1.21.11","Fabric");
         Path cm=custom.game().resolve("mods");Files.createDirectories(cm);
+        Files.writeString(custom.dir().resolve("vesper.properties"),"name=Dupes\nkind=Custom\n");
         jar(cm.resolve("fabric-api-0.141.6.jar"),"fabric-api","0.141.6");
         jar(cm.resolve("fabric-api-0.141.7.jar"),"fabric-api","0.141.7");
         jar(cm.resolve("c2me-0.3.6.jar"),"c2me","0.3.6.0.0");
         jar(cm.resolve("c2me-0.4.0.jar"),"c2me","0.4.0-alpha.0.28");
         jar(cm.resolve("sodium.jar"),"sodium","0.8.12");
-        var cleaned=Compatibility.resolveDuplicates(engine,custom);
-        check(cleaned.size()==2,"two mods cleaned: "+cleaned);
+        var cleaned=ModManager.auto(engine,custom,ModManager.RunPoint.PRE_LAUNCH);
+        // A check that could not run also reports "changed" but records nothing: show its reason, not an empty history.
+        var cleanups=ModActions.history(custom);
+        check(cleaned.changed()&&cleanups.size()==1&&cleanups.getFirst().steps()==2,"two mods cleaned: "+cleaned+" "+cleanups);
         check(Files.exists(cm.resolve("fabric-api-0.141.7.jar"))&&!Files.exists(cm.resolve("fabric-api-0.141.6.jar")),"newest fabric-api kept");
         check(Files.exists(cm.resolve("c2me-0.4.0.jar"))&&!Files.exists(cm.resolve("c2me-0.3.6.jar")),"newest c2me kept");
         check(Files.exists(cm.resolve("sodium.jar")),"single copies untouched");
-        try(var moved=Files.walk(custom.dir().resolve("duplicate-mods"))){check(moved.filter(f->f.toString().endsWith(".jar")).count()==2,"extras kept in duplicate-mods");}
-        check(Compatibility.resolveDuplicates(engine,custom).isEmpty(),"second run finds nothing");
+        try(var moved=Files.walk(custom.dir().resolve("disabled-mods"))){check(moved.filter(f->f.toString().endsWith(".jar")).count()==2,"extras kept in disabled-mods");}
+        check(ModManager.auto(engine,custom,ModManager.RunPoint.PRE_LAUNCH).equals(new ModManager.Notice("",false)),"second run finds nothing");
         // Windows' "in use" error counts as locked; a missing file does not.
         check(ModFiles.locked(new java.nio.file.FileSystemException("a.jar",null,"The process cannot access the file because it is being used by another process")),"in-use is locked");
         check(!ModFiles.locked(new java.nio.file.NoSuchFileException("a.jar")),"missing is not locked");

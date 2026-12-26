@@ -50,6 +50,7 @@ final class ModDownload {
         for (var profile : engine.profiles()) {
             folders.add(profile.game().resolve("mods"));
             folders.add(profile.dir().resolve("disabled-mods"));
+            folders.add(profile.dir().resolve("retired-mods"));
         }
         String roaming=System.getenv("APPDATA");
         if (Mac.active) folders.add(Mac.minecraft.resolve("mods"));

@@ -51,6 +51,7 @@ final class OfficialLauncher {
         var profiles=root.getAsJsonObject("profiles");
         String key="vesper-"+UUID.nameUUIDFromBytes(p.dir().toAbsolutePath().normalize().toString().getBytes(StandardCharsets.UTF_8));
         JsonObject previous=profiles.has(key)?profiles.getAsJsonObject(key):new JsonObject();
+        GameJava.checkOfficial(p.version(),previous);
         var entry=previous.deepCopy();entry.addProperty("type","custom");entry.addProperty("name",p.name());entry.addProperty("gameDir",p.game().toAbsolutePath().toString());entry.addProperty("lastVersionId",version);
         boolean changed=!entry.equals(previous);
         boolean installManifest=modded&&!Files.exists(manifest);
@@ -73,8 +74,21 @@ final class OfficialLauncher {
         // The official launcher does not receive Vesper's per-process Fabric arguments.
         if(p.hud()&&Content.active(Engine.read(Content.stateFile(p)),p.hudName()))e.installHud(p);
         Compatibility.check(e,p,updates);
+        Content.parkForOfficialLauncher(p); // The check may have switched a preset copy off; Fabric would still load it from mods.
         updates.accept("Setting up the official installation…");
         configure(Mac.active?Mac.minecraft:Path.of(System.getenv("APPDATA"),".minecraft"),p,app.store(),running());
-        app.open();return "In Minecraft Launcher, choose Java Edition → "+p.name()+" → Play.";
+        return open(p,app::open);
+    }
+    interface Opening{void open()throws IOException;}
+    /**
+     * The last step under Vesper's control: check the mods folder once more, then open the launcher. The player presses
+     * Play over there, now or days later, and nothing of Vesper runs in between, so the message says so.
+     */
+    static String open(Engine.Profile p,Opening launcher)throws IOException{
+        Content.parkForOfficialLauncher(p);
+        RenderBackend.neverBoth(p,true);
+        launcher.open();
+        return "In Minecraft Launcher, choose Java Edition → "+p.name()+" → Play."
+            +(p.loader().equals("Fabric")?" Vesper checked your mods just now but cannot check changes you make after this. If you change mods, start from Vesper again.":"");
     }
 }

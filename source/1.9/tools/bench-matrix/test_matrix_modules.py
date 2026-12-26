@@ -1,6 +1,6 @@
 """Engine module checks in matrix.py: an "on" arm must not pass with the engine disabled, a broken hook, or a stale report,
 and every shipped engine config must declare what each forced-on module is expected to do."""
-import json, os, tempfile, time, unittest
+import json, os, re, tempfile, time, unittest
 from pathlib import Path
 from unittest.mock import patch
 import matrix
@@ -20,7 +20,7 @@ def report(states, **counters):
     mods = {m: {"state": s[0], "reason": s[1]} for m, s in states.items()}
     for m, c in counters.items(): mods[m].update(c)
     d = Path(tempfile.mkdtemp()); p = d / "vesper-engine.json"
-    p.write_text(json.dumps({"modules": mods})); return p
+    p.write_text(json.dumps({"finalReport": True, "modules": mods})); return p
 
 def all_on():
     s = {m: ("on", "explicit on") for m in IDS}
@@ -112,6 +112,8 @@ class Checks(unittest.TestCase):
         # (TerrainContractCheck.module checks that side), and the run must fail on it.
         evidence = {"vkmeshreplay": {"verifiedFrames": 1}}
         states = {"vesperterrain": ("on", "explicit on"), "terraincontract": ("on", "explicit on")}
+        states.update({m: ("off", "explicit off") for m in
+                       ("entityglow", "entityvis", "lightscan", "regionscan", "renderstack")})
         self.assertEqual(matrix.check_modules(cfg, report(states, terraincontract=evidence)), [])
         states["terraincontract"] = ("off", "replay: stopped: replay frame failed: x")
         problems = matrix.check_modules(cfg, report(states, terraincontract=evidence))
@@ -185,6 +187,8 @@ class Checks(unittest.TestCase):
         self.assertIn("no engine report", matrix.check_modules(on_cfg(), Path(tempfile.mkdtemp()) / "vesper-engine.json")[0])
 
 class Validation(unittest.TestCase):
+    @patch.object(matrix, 'digest', new=lambda path: '0'*64)
+    @patch.object(matrix, 'snapshot_configs', new=lambda configs, batch: configs)
     def test_laptop_campaign_plans(self):
         # Exercise the actual round rotation without launching the runner.
         for campaign, count in (("vulkanram", 7), ("vkvisibilityprobe", 2), ("uploadbudget-heavy", 4),
@@ -206,8 +210,8 @@ class Validation(unittest.TestCase):
                     self.assertTrue(cfg["hud"].endswith("vesper-hud-noengine.jar"))
                 self.assertEqual("--mod-jar" in cmd, cfg["name"] != "vulkan-fly-noengine")
             with tempfile.TemporaryDirectory() as batch, patch("sys.argv", [
-                    "matrix.py", "--configs", str(path), "--world", "world", "--batch", batch,
-                    "--hud", "", "--gap", "0"]), patch.object(matrix, "keep_awake"), \
+                    "matrix.py", "--configs", str(path), "--world", str(matrix.HERE / "lineups"), "--batch", batch,
+                    "--gap", "0"]), patch.object(matrix, "keep_awake"), \
                     patch.object(matrix, "runner_flags", return_value="--setup-file"), \
                     patch.object(matrix, "run_one", side_effect=lambda *args: {"status": "valid"}) as run, \
                     patch("builtins.print"):
@@ -228,6 +232,19 @@ class Validation(unittest.TestCase):
             self.assertGreater(planned, 0, name)
             run.assert_not_called(); awake.assert_not_called()
 
+    def test_no_arm_relies_on_engine_defaults(self):
+        # The engine is on by default since 2.2. Every arm that loads it names each default-on module or sets the master
+        # switch off, so a baseline stays a baseline. videosettings is only the settings screen and was on before.
+        rules = (matrix.BASE / "hud" / "src" / "vesper" / "engine" / "AutoRules.java").read_text(encoding="utf-8")
+        default_on = {m for m, *setups in re.findall(r'Map\.entry\("(\w+)", new Rule\((true|false), (true|false)', rules)
+                      if "true" in setups} - {"videosettings"}
+        self.assertIn("lightscan", default_on)
+        for path in sorted(HERE.rglob("configs*.json")):
+            for cfg in json.loads(path.read_text(encoding="utf-8"))["configs"]:
+                no_engine = Path(cfg.get("hud") or "").name == "vesper-hud-noengine.jar" and not cfg.get("mod_jars")
+                if cfg.get("no_hud") or no_engine or cfg.get("props", {}).get("vesper.engine") == "off": continue
+                self.assertEqual(default_on - matrix.toggled_modules(cfg).keys(), set(), f"{path.name}: {cfg['name']}")
+
     def test_integration_module_switches(self):
         # The integration build registers uploadbudget, latencyprobe and environment; the vulkanram on/off arms differ
         # only in their module switches and keep the new modules off.
@@ -245,11 +262,13 @@ class Validation(unittest.TestCase):
         states["environment"] = ("off", "auto environment (all (startup record)): unverified")
         self.assertEqual(matrix.check_modules(cfg, report(states), time.time() - 60), [])
 
+    @patch.object(matrix, 'digest', new=lambda path: '0'*64)
+    @patch.object(matrix, 'snapshot_configs', new=lambda configs, batch: configs)
     def test_config_without_valid_run_fails_batch(self):
         # bench-1223-184225-17ad: both FPS Boost arms crashed in every attempt and the batch still ended as a success.
         def batch(status):
             with tempfile.TemporaryDirectory() as tmp, patch("sys.argv", [
-                    "matrix", "--configs", str(HERE / "archive" / "configs-smoke.json"), "--world", "world", "--batch", tmp, "--hud", "",
+                    "matrix", "--configs", str(HERE / "archive" / "configs-smoke.json"), "--world", str(matrix.HERE / "lineups"), "--batch", tmp,
                     "--gap", "0"]), patch.object(matrix, "keep_awake"), patch.object(matrix, "runner_flags", return_value=""), \
                     patch.object(matrix, "run_one", side_effect=lambda cfg, *a: {"status": status(cfg["name"])}) as run, \
                     patch("builtins.print"):
@@ -380,7 +399,7 @@ class Archive(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp()); saved = tmp / "results" / "r1"; saved.mkdir(parents=True)
         old_cache, old_run = matrix.CACHE, matrix.subprocess.run
         matrix.CACHE = tmp / "cache"; game = matrix.CACHE / "local-game" / "sodium"; game.mkdir(parents=True)
-        doc = json.dumps({"modules": {m: {"state": "off", "reason": "explicit off"} for m in IDS}})
+        doc = json.dumps({"finalReport": True, "modules": {m: {"state": "off", "reason": "explicit off"} for m in IDS}})
         def fake_run(cmd, **kw):
             self.assertEqual("vesper.bench.shot=true" in cmd, shot)
             if shot:
@@ -475,8 +494,8 @@ class Validity(unittest.TestCase):
             batch = Path(tmp)
             spec = batch / "configs.json"
             spec.write_text(json.dumps({"configs": [{"name": "test", "no_hud": True}]}))
-            argv = ["matrix", "--configs", str(spec), "--world", "test", "--batch", tmp,
-                    "--rounds", "1", "--hud", "", "--retries", "0"]
+            argv = ["matrix", "--configs", str(spec), "--world", str(matrix.HERE / "lineups"), "--batch", tmp,
+                    "--rounds", "1", "--retries", "0"]
             with patch("sys.argv", argv + ["--validation-shot", "--dry-run"]):
                 with self.assertRaisesRegex(SystemExit, "requires the HUD"):
                     matrix.main()
@@ -487,7 +506,7 @@ class Validity(unittest.TestCase):
                 (out / "resources.json").write_text(json.dumps(
                     {"samples": i, "background": {"disturbed": False}}))
                 runs.append(dict(config="test", round=1, status="valid", out=str(prefix/"runs"/str(i))))
-            matrix.save_state(batch, {"runs": runs})
+            matrix.save_state(batch, {"runs": runs, "identity": matrix.identity(None, matrix.HERE / "lineups", [])})
             with patch("sys.argv", argv), patch.object(matrix, "keep_awake"), patch.object(
                     matrix, "runner_flags"), patch("builtins.print") as log, patch.object(matrix, "run_one") as launch:
                 matrix.main()
@@ -655,8 +674,8 @@ class HarnessTests(unittest.TestCase):
                 patch.object(matrix, "run_one", side_effect=lambda *a: {"status": "valid"}) as run:
             spec = Path(tmp) / "spec.json"
             spec.write_text(json.dumps({"configs": [{"name": "a"}, {"name": "b"}]}))
-            argv = ["matrix", "--configs", str(spec), "--world", tmp, "--batch", tmp,
-                    "--gap", "0", "--hud", "", "--rounds", "1", "--only"]
+            argv = ["matrix", "--configs", str(spec), "--world", str(matrix.HERE / "lineups"), "--batch", tmp,
+                    "--gap", "0", "--hud", __file__, "--rounds", "1", "--only"]
             for selection in ("a", "b", "a,b"):
                 with patch("sys.argv", argv + [selection]):
                     matrix.main()
@@ -667,7 +686,7 @@ class HarnessTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             spec = Path(tmp) / "spec.json"
             spec.write_text(json.dumps({"real_terrain": True, "configs": [{"name": "x"}]}))
-            argv = ["matrix", "--configs", str(spec), "--world", tmp, "--batch", tmp, "--gap", "0", "--hud", ""]
+            argv = ["matrix", "--configs", str(spec), "--world", str(matrix.HERE / "lineups"), "--batch", tmp, "--gap", "0", "--hud", __file__]
             results = [dict(status="valid", out=tmp, measurements={"sectionsAdmitted": sections})
                        for sections in (10, 100, 105, 101)]
             with patch("sys.argv", argv), patch.object(matrix, "run_one", side_effect=results), \

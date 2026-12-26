@@ -106,7 +106,7 @@ final class LauncherWardrobe {
         master.setToolTipText("Show cosmetics and share your outfit with other Vesper players in multiplayer");
         master.addActionListener(event->{
             try{if(app.editable(profile)){
-                var live=read(file);live.remove("sharing");
+                var live=Engine.read(file);live.remove("sharing");
                 live.setProperty("cosmeticsEnabled",Boolean.toString(master.isSelected()));
                 save(file,live);return;
             }}catch(Exception ex){JOptionPane.showMessageDialog(body,ex.getMessage(),"Vesper",JOptionPane.ERROR_MESSAGE);}
@@ -114,7 +114,7 @@ final class LauncherWardrobe {
         });
         var reset=Vesper.action("Take everything off",()->{
             if(!app.editable(profile))return;
-            var live=read(file);live.setProperty("look","");live.setProperty("style","badge");save(file,live);refresh[0].run();
+            var live=Engine.read(file);live.setProperty("look","");live.setProperty("style","badge");save(file,live);refresh[0].run();
         },app);
         toolbar.add(master);toolbar.add(Vesper.label("Search",13,false));toolbar.add(search);toolbar.add(reset);toolbar.add(count);
 
@@ -133,7 +133,7 @@ final class LauncherWardrobe {
      */
     static void applyPerformancePreset(Path gameDir,String preset)throws IOException{
         Path file=gameDir.resolve("config/vesper-cosmetics.properties");
-        var p=read(file);
+        var p=Engine.read(file);
         switch(preset){
             case "COMPETITIVE" -> {p.setProperty("quality.preset","PERFORMANCE");p.setProperty("quality.distance","32");
                 p.setProperty("quality.animation","1");p.setProperty("quality.particles","0");}
@@ -147,6 +147,7 @@ final class LauncherWardrobe {
     }
 
     private static String esc(String s){return s.replace("&","&amp;").replace("<","&lt;");}
+    /** For showing the page only. Every save reads with Engine.read: an outfit that cannot be read must not be replaced by an empty one. */
     private static Properties read(Path file){try{return Engine.read(file);}catch(Exception e){return new Properties();}}
     private static void save(Path file,Properties p)throws IOException{Files.createDirectories(file.getParent());Engine.save(file,p);}
 
@@ -171,7 +172,7 @@ final class LauncherWardrobe {
     /** Wear or take off one piece: one piece per slot, other slots keep their tokens untouched. */
     static void toggle(Path file,Item item,List<Item> items)throws IOException{
         var bySlot=new HashMap<String,String>();for(var it:items)bySlot.put(it.id(),it.slot());
-        var live=read(file);
+        var live=Engine.read(file);
         live.remove("customPixels");
         var tokens=equipped(live,items);
         boolean remove=tokens.containsKey(item.id());

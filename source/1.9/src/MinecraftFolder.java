@@ -33,6 +33,7 @@ final class MinecraftFolder{
         for(var pack:packs){var b=new JCheckBox(pack.toString(),true);boxes.put(pack,b);rows.option(b,null);}
         var scroll=Look.scroll(rows);scroll.setPreferredSize(new java.awt.Dimension(520,Math.min(360,60+packs.size()*34)));
         if(JOptionPane.showConfirmDialog(app,scroll,"Import packs and shaders from Minecraft",JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)!=0)return 0;
+        Engine.checkSettings(p);
         int n=0;for(var e:boxes.entrySet())if(e.getValue().isSelected()){var pack=e.getKey();copy(pack.path(),p.game().resolve(pack.folder()).resolve(pack.path().getFileName().toString()));n++;}
         return n;
     }

@@ -34,7 +34,7 @@ public final class VkDevice{
     static final String WINDOW_MIXIN="vesper.engine.mixin.vkdevice.WindowMixin";
     static final String FRAME_MIXIN="vesper.engine.mixin.vkdevice.FrameMixin";
     static final int WIDTH=480, HEIGHT=270;
-    static final String TITLE="Vesper Vulkan test window (vkdevice)";
+    static final String TITLE="Vesper engine Vulkan test window (vkdevice)";
     static final VkDevice LIVE=new VkDevice(Long.getLong("vesper.vkdevice.closeTimeoutMs",3000L));
 
     /** Builds the presenter for a freshly created window (VkPresenter live, a fake in the unit check). */

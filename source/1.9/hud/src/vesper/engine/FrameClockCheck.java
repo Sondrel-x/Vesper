@@ -20,15 +20,15 @@ final class FrameClockCheck {
         List<String> mixins=List.of("FrameMixin","PacketApplyMixin","LightDrainMixin","NodeSyncMixin","UploadMixin");
 
         // Default-off rules: only an explicit "on" engages it, the master switch wins, no mod provides it.
-        // "auto" goes through AutoRules, whose frameclock row is unverified: off, with an "auto frameclock" reason.
+        // "auto" goes through AutoRules, whose frameclock row is off: it only measures.
         check(!module.defaultOn()&&module.providedBy().isEmpty());
         System.clearProperty("vesper.engine");
         System.clearProperty(key);
-        var auto=Modules.state(module,id->true);
+        var auto=Modules.state(module,"sodium"::equals);
         check(!auto.on()&&auto.reason().startsWith("auto frameclock"));
         for(String mode:List.of("off","auto","on")) {
             System.setProperty(key,mode);
-            var state=Modules.state(module,id->true);
+            var state=Modules.state(module,id->!id.equals("vulkanmod")); // every mod except a second renderer
             check(state.on()==mode.equals("on"));
             for(String mixin:mixins)
                 check(plugin.applies("vesper.engine.mixin.frameclock."+mixin,Map.of(module.id(),state))==mode.equals("on"));

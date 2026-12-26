@@ -6,23 +6,23 @@ import vesper.engine.bridge.TerrainBridge;
 
 public final class Modules{
     private Modules(){}
-    // Only the video settings screen is on by default. "auto" goes through AutoRules, whose other rows are unverified;
-    // defaultOn must agree with the row (AutoRulesCheck).
+    // "auto" goes through AutoRules, which decides per setup (Sodium or VulkanMod).
+    // defaultOn: on in at least one of the two; must agree with the row (AutoRulesCheck).
     public static final List<Module> ALL=List.of(
-        new Module("videosettings","Video settings",Set.of(),true,Optional.empty()),
+        new Module(AutoRules.SCREEN,"Video settings",Set.of(),true,Optional.empty()),
         new Module(ThreadPlan.ID,"Shared terrain worker limits",Set.of(),false,Optional.empty()),
-        new Module("regionscan","Sodium region and section cache checks",Set.of(),false,Optional.empty()),
+        new Module("regionscan","Sodium region and section cache checks",Set.of(),true,Optional.empty()),
         new Module("cullreuse","Sodium rotation culling cache",Set.of("iris","nvidium","vulkanmod"),false,Optional.empty()),
         new Module("taskbudget","Terrain packet budget",Set.of(),false,Optional.empty()),
-        new Module("lightscan","Sparse light section scan",Set.of(),false,Optional.empty()),
+        new Module("lightscan","Sparse light section scan",Set.of(),true,Optional.empty()),
         new Module("lightbudget","ScalableLux client light budget",Set.of(),false,Optional.empty()),
         new Module("farbudget","Voxy LOD request budget",Set.of("vulkanmod"),false,Optional.empty()),
-        new Module("entityvis","Entity renderer cache",Set.of(),false,Optional.empty()),
-        new Module("renderstack","Sodium model MemoryStack fast path",Set.of(),false,Optional.empty()),
+        new Module("entityvis","Entity renderer cache",Set.of(),true,Optional.empty()),
+        new Module("renderstack","Sodium model MemoryStack fast path",Set.of(),true,Optional.empty()),
         new Module("frameclock","Shared frame clock (observe only)",Set.of(),false,Optional.empty()),
         new Module("uploadbudget","Sodium completed upload budget",Set.of("vulkanmod","nvidium"),false,Optional.empty()),
         new Module("latencyprobe","Input and packet latency (observe only)",Set.of(),false,Optional.empty()),
-        new Module("entityglow","Per-pass entity outline check",Set.of(),false,Optional.empty()),
+        new Module("entityglow","Per-pass entity outline check",Set.of(),true,Optional.empty()),
         new Module("framepool","Shared terrain work budget",Set.of("vulkanmod","nvidium"),false,Optional.empty()),
         new Module("particlewrite","Vanilla billboard vertex writes",Set.of("immediatelyfast","particle_core","particlecore","iris","sodium","vulkanmod","nvidium","optifabric","canvas"),false,Optional.empty()),
         new Module(VkVisibilityProbe.ID,"VulkanMod section visibility (observe only)",Set.of(),false,Optional.empty()),
@@ -105,6 +105,50 @@ public final class Modules{
         }
         return Environment.adapt(m.id(),result,Environment::installedVersion);
     }
+    /** The engine as a whole: the master switch, then the setup. Root "engine" section of vesper-engine.json. */
+    static State engine(Predicate<String> loaded,EngineConfig config){
+        State off=masterOff(config);
+        if(off!=null)return off;
+        if(Boolean.getBoolean("vesper.engine.validateVulkan")&&STARTUP!=null
+                &&STARTUP.get(VkGame.ID).on()&&!loaded.test("vulkanmod"))
+            return new State(true,VkGame.drawing()?(loaded.test("sodium")&&loaded.test("lithium")
+                    ?"Sodium + Lithium + Vesper engine (Vulkan)":"Vesper engine (Vulkan)")
+                    :"Vesper engine (Vulkan requested, see vkgame for window decision)");
+        return switch(Environment.classify(loaded)){
+            case SODIUM -> new State(true,"Sodium + Vesper engine (OpenGL)");
+            case VULKANMOD -> new State(true,"VulkanMod setup (Vulkan)");
+            case BOTH,BRIDGE -> new State(false,AutoRules.BOTH);
+            default -> new State(false,AutoRules.NO_SETUP+"; only modules set to on by hand run");
+        };
+    }
+    static State engine(){
+        try{return engine(id->FabricLoader.getInstance().isModLoaded(id),EngineConfig.current());}
+        catch(RuntimeException|LinkageError e){return new State(false,"setup unknown: "+e);}
+    }
+    private static State masterOff(EngineConfig config){
+        var master=config.choice(EngineConfig.MASTER);
+        return master.value().equals("off")?new State(false,master.fromFile()?"engine disabled in config":"engine disabled"):null;
+    }
+    /** True when the person switched the whole engine off. */
+    static boolean switchedOff(){return masterOff(EngineConfig.current())!=null;}
+
+    /** Settings screen: the engine as a whole in this session. */
+    public static String session(){return line(engine());}
+    /** Settings screen: what this module does in this session and why, including a failure since the start. */
+    public static String session(Module m){return session(m,STARTUP);}
+    static String session(Module m,Map<String,State> startup){
+        return line(ModuleGuard.apply(m.id(),startup.getOrDefault(m.id(),new State(false,"not registered"))));
+    }
+    private static String line(State s){
+        int facts=s.reason().indexOf(" [profile=");
+        return "This session: "+s.label()+" ("+(facts<0?s.reason():s.reason().substring(0,facts))+")";
+    }
+    /** Settings screen: what "auto" means here, whatever is chosen now. */
+    public static boolean automatic(Module m){
+        try{return state(m,id->FabricLoader.getInstance().isModLoaded(id),EngineConfig.parse(null,List.of(),List.of())).on()&&refusal(m)==null;}
+        catch(RuntimeException|LinkageError e){return false;}
+    }
+
     /** Settings screen: why this module cannot run in this environment even when switched on, or null if it can. */
     public static String refusal(Module m){
         try{
@@ -121,9 +165,24 @@ public final class Modules{
     }
     static State state(Module m,Predicate<String> loaded){return state(m,loaded,EngineConfig.current());}
     static State state(Module m,Predicate<String> loaded,EngineConfig config){
-        var master=config.choice(EngineConfig.MASTER);
-        if(master.value().equals("off"))return new State(false,master.fromFile()?"engine disabled in config":"engine disabled");
+        // The settings screen stays without the engine: it is where the engine is switched on again and says why it is off.
+        boolean screen=m.id().equals(AutoRules.SCREEN);
+        State disabled=screen?null:masterOff(config);
+        if(disabled!=null)return disabled;
         var choice=config.choice(m.id());
+        // Never both renderers together: no module runs then, not even one that is switched on by hand.
+        if(!screen&&loaded.test("sodium")&&loaded.test("vulkanmod"))return new State(false,AutoRules.BOTH);
+        String renderer=config.choice("renderer").value();
+        boolean validation=Boolean.getBoolean("vesper.engine.validateVulkan");
+        boolean game=m.id().equals(VkGame.ID);
+        if(game&&renderer.equals("opengl"))return new State(false,"renderer=opengl");
+        if(game&&(renderer.equals("vulkan")||choice.value().equals("on"))&&!validation)
+            return new State(false,"Vulkan awaits startup and functional checks");
+        if(validation&&(renderer.equals("vulkan")||config.choice(VkGame.ID).value().equals("on"))
+                &&Set.of("lightscan","entityvis","entityglow","regionscan","renderstack").contains(m.id()))
+            return new State(false,"not verified with the engine Vulkan renderer");
+        if(game&&validation&&renderer.equals("vulkan")&&!choice.value().equals("off"))
+            choice=new EngineConfig.Choice("on",true);
         String mode=choice.value(),how=choice.fromFile()?"config":"explicit";
         if(mode.equals("off"))return new State(false,how+" off");
         // renderer.backend: opengl refuses the Vulkan modules; vulkan switches on this stack's Vulkan terrain path.
@@ -145,9 +204,9 @@ public final class Modules{
         boolean sodiumGated=m.id().equals("cullreuse")||m.id().equals("regionscan");
         if(sodiumGated&&!loaded.test("sodium"))return new State(false,"requires Sodium");
         for(String id:m.providedBy())if(loaded.test(id)){
-            // vkgame may be tried next to one exact Sodium, in a build that has Vesper's part for it (no released one has).
+            // vkgame may be tried next to one exact Sodium, in a build that has Vesper's part for it.
             if(m.id().equals(VkGame.ID)&&id.equals(VkSodium.MOD)&&VkSodium.PACKED){
-                String no=VkSodium.conflict(loaded,Environment.installedVersion(id).orElse("another"),true);
+                String no=VkSodium.conflict(loaded,EngineConfig.offlineCheck?"unknown":Environment.installedVersion(id).orElse("another"),true);
                 if(no==null)continue;
                 return new State(false,no);
             }
@@ -182,11 +241,6 @@ public final class Modules{
         if(Environment.MODULE_EXCLUSIONS.containsKey(m.id())){
             State excluded=Environment.exclusion(m.id(),profiles(loaded,config));
             if(excluded!=null)return excluded;
-        }
-        if(sodiumGated){
-            State version=CullReuse.version(FabricLoader.getInstance().getModContainer("sodium")
-                    .map(mod->mod.getMetadata().getVersion().getFriendlyString()).orElse(""));
-            if(!version.on())return version;
         }
         return decision;
     }

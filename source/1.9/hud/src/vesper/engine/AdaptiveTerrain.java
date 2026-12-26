@@ -12,6 +12,7 @@ import java.lang.reflect.*;
  *  - steady headroom for three seconds: one thread more (up to the most);
  *  - moving fast (flying, elytra, boats) with headroom: straight to the most,
  *    because that is when new chunks need converting.
+ * It belongs to the engine: engine=off leaves Voxy's own worker setting alone.
  * If Voxy's classes change and anything here can't be found, it switches off
  * and leaves Voxy's own settings alone.
  */
@@ -19,7 +20,7 @@ public final class AdaptiveTerrain {
     private AdaptiveTerrain(){}
     private static final int MAX=Integer.getInteger("vesper.adaptiveTerrain",0);
     private static final int TARGET=Math.max(30,Integer.getInteger("vesper.targetFps",60));
-    private static boolean off=MAX<=0,ready;
+    private static boolean off=MAX<=0||Modules.switchedOff(),ready;
     private static Object config;private static Field threads;private static Method instance,update;
     private static long windowStart,lastFrame,worst;private static int frames,good,current,calm;
     private static double lastX=Double.NaN,lastZ;

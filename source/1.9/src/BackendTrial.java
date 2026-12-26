@@ -98,6 +98,19 @@ final class BackendTrial {
         return p!=null&&p.hud()&&!p.kind().equals("Custom")&&hudActive(p)&&app.e.catalog.stream().anyMatch(m->m.slug().equals("vulkanmod"));
     }
     static String worldName(String id){return PREFIX+id;}
+    // Resolve ancestors independently so links above the profile are allowed, but junctions inside it are not.
+    static boolean plainDirectory(Path path)throws IOException{
+        Path parent=path.toAbsolutePath().getParent();
+        return parent!=null&&Files.isDirectory(path,LinkOption.NOFOLLOW_LINKS)
+            &&path.toRealPath().equals(parent.toRealPath().resolve(path.getFileName()));
+    }
+    static void checkTrialPath(Engine.Profile p)throws IOException{
+        for(Path path:List.of(p.dir(),p.game(),saves(p))){
+            if(Files.notExists(path,LinkOption.NOFOLLOW_LINKS))continue;
+            if(!plainDirectory(path))
+                throw new IOException("Unsafe trial path: "+path);
+        }
+    }
     static Path saves(Engine.Profile p){return p.game().resolve("saves");}
 
     /** The world, only if it is this trial's: a plain folder (no links) directly in a plain saves folder, with our token. */
@@ -105,8 +118,8 @@ final class BackendTrial {
         try{
             if(id==null||!id.matches("[a-z0-9]{4,16}"))return null;
             Path dir=saves(p),w=dir.resolve(worldName(id));
-            if(!Files.isDirectory(dir,LinkOption.NOFOLLOW_LINKS)||Files.isSymbolicLink(dir)||!dir.toRealPath().equals(dir.toAbsolutePath().normalize()))return null;
-            if(!Files.isDirectory(w,LinkOption.NOFOLLOW_LINKS)||Files.isSymbolicLink(w))return null;
+            checkTrialPath(p);
+            if(!plainDirectory(w))return null;
             Path t=w.resolve(TOKEN);
             if(!Files.isRegularFile(t,LinkOption.NOFOLLOW_LINKS)||!Files.readString(t).strip().equals(id))return null;
             return w;
@@ -115,9 +128,11 @@ final class BackendTrial {
     // Only called on process exit for a warm-up whose destination was absent at launch.
     static void markWarmup(Engine.Profile p,String id)throws IOException{
         if(!id.matches("[a-z0-9]{4,16}"))throw new IOException("Invalid trial id");
+        Engine.checkSettings(p);
         Path w=saves(p).resolve(worldName(id));
         if(Files.notExists(w,LinkOption.NOFOLLOW_LINKS))return;
-        if(!Files.isDirectory(w,LinkOption.NOFOLLOW_LINKS)||!w.toRealPath().equals(w.toAbsolutePath().normalize()))
+        checkTrialPath(p);
+        if(!plainDirectory(w))
             throw new IOException("Unsafe trial world path");
         Files.writeString(w.resolve(TOKEN),id,StandardOpenOption.CREATE_NEW);
     }
@@ -133,8 +148,12 @@ final class BackendTrial {
     static Path settings(Engine.Profile p){return ProfileUpgrade.settings(p.dir(),"vesper.properties");}
     /** Write the recovery record. Never replaces one that is still there: it holds the only copy of the real backend. */
     static void begin(Engine.Profile p,String id,RenderBackend original)throws IOException{
+        Engine.checkSettings(p);
         var props=Engine.read(settings(p));
         if(props.containsKey(REC_ID)||props.containsKey(REC_ORIGINAL))throw new IOException("An earlier backend test has not been fully undone yet. Try again in a moment.");
+        // Setting the profile back afterwards would replace a value Vesper does not know.
+        String now=props.getProperty("renderBackend");
+        if(now!=null)saved("renderBackend",now);
         props.setProperty(REC_ID,id);props.setProperty(REC_ORIGINAL,original.name().toLowerCase(Locale.ROOT));Engine.save(settings(p),props);
     }
     /**
@@ -143,6 +162,7 @@ final class BackendTrial {
      * A world that can't be deleted yet is returned as a message; the id stays recorded so it is retried.
      */
     private static String undo(Engine.Profile p,String id,RenderBackend original)throws IOException{
+        Engine.checkSettings(p);
         if(original!=null){
             var props=Engine.read(settings(p));
             if(p.hud()&&!p.kind().equals("Custom"))props.setProperty("renderBackend",original.name().toLowerCase(Locale.ROOT));
@@ -165,17 +185,29 @@ final class BackendTrial {
         synchronized(ACTIVE){if(ACTIVE.contains(p.dir()))throw new IOException("A backend test is running for "+p.name()+". Wait until it finishes.");}
         return recover0(p);
     }
+    /** A backend name from the profile's settings. An unknown one is reported, never replaced by a guess. */
+    private static RenderBackend saved(String key,String value)throws UnknownBackend{
+        for(var b:RenderBackend.values())if(b.name().toLowerCase(Locale.ROOT).equals(value))return b;
+        throw new UnknownBackend(key,value);
+    }
+    private static final class UnknownBackend extends IOException{
+        UnknownBackend(String key,String value){
+            super("This profile's saved rendering backend is not one Vesper knows (\""+value+"\"), so nothing was changed.\n"
+                +"Open the profile folder and set "+key+" in vesper.properties to opengl or vulkan, then try again.");
+        }
+    }
     // start() holds the ACTIVE reservation, so it calls this unguarded body.
     private static String recover0(Engine.Profile p)throws IOException{
         try{
             var props=Engine.read(settings(p));
             String id=props.getProperty(REC_ID),was=props.getProperty(REC_ORIGINAL);
             if(id==null&&was==null)return null;
-            var original=was==null?null:"vulkan".equals(was)?RenderBackend.VULKAN:RenderBackend.OPENGL;
+            var original=was==null?null:saved(REC_ORIGINAL,was);
             String leftover=undo(p,id,original);
             if(leftover!=null)return leftover;
             return original==null?"The leftover backend test world was cleaned up.":"An unfinished backend test was undone; "+p.name()+" is back on "+name(original)+".";
-        }catch(IOException e){
+        }catch(UnknownBackend e){throw e;}
+        catch(IOException e){
             throw new IOException("Could not undo an unfinished backend test, so nothing else was changed: "+Vesper.message(e)+"\nClose programs that use this profile's folder and try again.",e);
         }
     }
@@ -189,6 +221,7 @@ final class BackendTrial {
         synchronized(ACTIVE){if(!ACTIVE.add(p.dir())){JOptionPane.showMessageDialog(app,"A test is already running for this profile.",title,JOptionPane.INFORMATION_MESSAGE);return;}}
         boolean started=false;
         try{
+            checkTrialPath(p);
             String undone=recover0(p);if(undone!=null)app.status.setText(undone);
             if(Engine.read(settings(p)).containsKey(REC_ID))throw new IOException(undone); // its world is still there; keep its record
             String id=Long.toString(System.currentTimeMillis(),36);
@@ -251,7 +284,7 @@ final class BackendTrial {
             if(index>=steps.size()){finish(null);return;}
             Step s=steps.get(index);final int at=index;
             int before=rows(label(id,s),s.backend()).size();long started=System.currentTimeMillis();
-            try{RenderBackend.write(p,s.backend());}catch(IOException e){finish("Could not switch backend: "+Vesper.message(e));return;}
+            try{checkTrialPath(p);RenderBackend.write(p,s.backend());}catch(IOException e){finish("Could not switch backend: "+Vesper.message(e));return;}
             app.status.setText("Finding the fastest setup: run "+(index+1)+" of "+steps.size()+" ("+(s.backend()==RenderBackend.VULKAN?"VulkanMod":"OpenGL")+(s.warmup()?", warm-up":"")+")…");
             var limit=new RunLimit((int)RUN_LIMIT_MS,()->timedOut=true);
             try{

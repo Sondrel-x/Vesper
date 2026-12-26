@@ -9,7 +9,7 @@ import vesper.engine.vulkan.VulkanGpu;
 /**
  * vkgame next to Sodium: whether it may be tried, and what the changed places in Sodium (VkSodiumHooks) ask for.
  *
- * What stands on Sodium's own interfaces is in hud/sodium-vulkan, which no build packs. Without it `PACKED` is false, Sodium
+ * What stands on Sodium's own interfaces is in hud/sodium-vulkan, packed in the HUD. Without it `PACKED` is false, Sodium
  * stays one of the mods next to which vkgame is off, and nothing here does anything. This class knows it by name only.
  */
 public final class VkSodium{
@@ -23,7 +23,7 @@ public final class VkSodium{
     private static volatile boolean early;
 
     /** Sodium is there and so is Vesper's part for it. Whether it is the right Sodium was asked when vkgame was switched on. */
-    static boolean here(){return PACKED&&FabricLoader.getInstance().isModLoaded(MOD);}
+    static boolean here(){return PACKED&&!EngineConfig.offlineCheck&&VERSION.equals(Environment.installedVersion(MOD).orElse(""));}
     /** Null: Sodium is no reason against vkgame. Otherwise why it is one. */
     static String conflict(Predicate<String> loaded,String version,boolean packed){
         if(!loaded.test(MOD))return null;

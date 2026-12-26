@@ -230,6 +230,15 @@ final class PresetOptions {
         var out=new HashSet<String>();toggles.forEach((g,b)->{if(b.isSelected())out.add(g);});
         return out;
     }
+    static void preserveChoices(Engine.Profile p,Properties state,Map<Engine.Mod,JCheckBox> additions){
+        state.values().removeIf("backend-off"::equals); // Evaluate choices before applying the live backend rules.
+        // A preset may suggest new mods, but only a manual toggle can restore a saved choice.
+        additions.forEach((mod,box)->{
+            String file=state.getProperty("file/mr/"+mod.id(),mod.file());
+            if(!Content.active(state,file)||!Content.active(state,mod.file())||java.nio.file.Files.exists(Content.parked(p,file)))
+                box.putClientProperty("preserveModChoice",true);
+        });
+    }
     /** The catalog without always-included mods the user turned off in Content: those can't clash with a pick. */
     static List<Engine.Mod> loaded(List<Engine.Mod> catalog,Properties state){
         return catalog.stream().filter(m->!m.group().equals("core")||Content.active(state,m.file())).toList();
@@ -249,16 +258,16 @@ final class PresetOptions {
     // ---- Recommendation ----------------------------------------------------------
     record Recommendation(PerformanceChoices.Preset preset,RenderBackend backend,List<String> notes){
         String summary(){
-            return "Recommended for this computer: "+preset.label+" with "+(backend==RenderBackend.VULKAN?"VulkanMod":"OpenGL (Sodium)")+". "+String.join(" ",notes);
+            return "Recommended for this computer: "+preset.label+" with "+backend.setup+". "+String.join(" ",notes);
         }
     }
-    /** OWNER DECISION OPEN (Vesper 2.2), current defaults: every computer is recommended Optimal FPS on OpenGL. */
+    /** OWNER DECISION 2026-12-24: Sodium + Vesper engine is the default setup, VulkanMod + Vesper engine the other choice. */
     static final PerformanceChoices.Preset DEFAULT_PRESET=PerformanceChoices.Preset.OPTIMAL;
     static final RenderBackend DEFAULT_BACKEND=RenderBackend.OPENGL;
     /**
      * The pick for this computer from what Hardware detected. Optimal FPS is Vesper's tested set
-     * and the presets already adjust it per computer (C2ME, Nvidium); OpenGL stays the
-     * recommendation while VulkanMod is a beta. Distant terrain is offered, never pushed: it
+     * and the presets already adjust it per computer (C2ME, Nvidium); Sodium is
+     * the default setup. Distant terrain is offered, never pushed: it
      * trades frame rate for view distance.
      */
     static Recommendation recommend(Hardware.Info hw){

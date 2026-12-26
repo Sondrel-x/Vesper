@@ -1,4 +1,16 @@
-# Vesper's Vulkan path: what it does, what it cannot do
+# Vesper engine renderer in 2.2
+
+The launcher reads and writes `renderer=opengl` or `renderer=vulkan` in `config/vesper-engine.properties`.
+The equivalent JVM override is `-Dvesper.engine.renderer=vulkan`. The master `engine=off` wins.
+OpenGL is the fallback. Player access stays closed. Only internal validation runs set
+`-Dvesper.engine.validateVulkan=true`. Read `modules.vkgame` in `vesper-engine.json` for refusals and window results.
+The two labels are **Sodium + Vesper engine (OpenGL)** and **Sodium + Lithium + Vesper engine (Vulkan)**.
+The HUD contains the adapter, compiled against Sodium 0.8.12+mc1.21.11. Sodium itself stays external.
+The old mesh bridge is excluded. Test windows, overlays and terrain replay stay off by default.
+Lightscan, entityvis, entityglow, regionscan and renderstack await live Vulkan checks and stay off there.
+The older experiment notes below describe earlier designs. Use the current switch and packaging above.
+
+## Development history
 
 Everything here is off by default and test only. Unless `vkgame` is switched on, OpenGL draws every game frame. There are two parts:
 
@@ -7,7 +19,7 @@ Everything here is off by default and test only. Unless `vkgame` is switched on,
   (see "Replacing the game's terrain draw"). This was a step on the way.
 - The goal: the whole game on Vulkan, without OpenGL, together with Sodium and Lithium (see "The whole game on Vulkan").
   `vkgame` does this without Sodium. It has only run outside the game so far (see "The game on Vulkan: `vkgame`"). The part for
-  Sodium is connected too, but in no build and only tried offline (see "What is missing for a first real start with Sodium and
+  Sodium is connected too, included in the HUD and only tried offline (see "What is missing for a first real start with Sodium and
   Lithium"). `vkgpu` is a self-test of the same graphics device.
 
 ## The switch
@@ -282,8 +294,7 @@ not been reviewed. It has to be before step 7 ships.
 ### The layer under Sodium
 
 In `hud/sodium-vulkan` (package `vesper.engine.sodiumvk`): Sodium's `RenderDevice` and `CommandList` on `VulkanGpu`. It needs Sodium's jar
-to compile, so **no build script compiles or packs it**. In every build that is shipped `vkgame` therefore stays off next to Sodium, as before.
-Only `tools/vulkan-start --sodium` makes a separate jar of it, for its own test folder.
+to compile. The HUD build verifies its catalog digest and packs only the adapter.
 `SodiumDevice.open` refuses every version but 0.8.12+mc1.21.11. Buffers, copies, mapping and fences work. Drawing through Sodium's `CommandList`
 throws: Vesper's own chunk renderer draws past it (see "Drawing Sodium's terrain").
 
@@ -350,7 +361,7 @@ threads, a real launch, and speed. With the simple staging buffer every upload i
 
 `SodiumTerrain` (`hud/sodium-vulkan`) implements Sodium's `ChunkRenderer`: it walks Sodium's visible lists, reads its table of each section and makes the draws.
 `SodiumTerrainGpu` draws them from Sodium's region buffers, with a shader of Vesper's own for the vertices of 20 bytes. It is in the package `vesper.engine.vulkan`
-for what `VulkanGpu` is made of, but in the folder of the Sodium part, which no build script compiles.
+for what `VulkanGpu` is made of, but in the folder of the Sodium part, compiled in the HUD build.
 
 `SodiumGame` gives it the game's own things, asked anew for each layer: Sodium's pipeline and target of the layer (with Fabulous graphics water has its own), the block
 atlas, the light texture, the game's terrain sampler, the chunk fade and texture filtering options, Sodium's setting for hidden sides, and the clock. Fog comes from Sodium.
@@ -434,8 +445,7 @@ Not shown by either:
 In this order. The switch stays off, and other versions of Sodium stay refused.
 
 1. **The owner's decision about Sodium's licence** (Polyform Shield), before anything with this part is given to anyone else. A test on one's own machine comes first either way.
-2. **A test jar:** there is one. `tools/vulkan-start --sodium` compiles `hud/sodium-vulkan` against the built `vesper-hud.jar`, the mapped game and the pinned Sodium jar into a
-   second jar, for its own test folder only. No build script does, on purpose, and the released jar stays as it is.
+2. **One HUD jar.** Use the same jar in both starts.
 3. **A setup with only Fabric API, Sodium and Lithium:** the same tool uses one. The runner's own `sodium` setup does not do: it takes the whole `core` group, and Entity Culling
    in it calls OpenGL, so `vkgame` would use OpenGL.
 4. **The first real start without Sodium** (see "The first real start"). It has not happened. If something is wrong there, it cannot be told apart from Sodium's part.

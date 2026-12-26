@@ -37,7 +37,7 @@ SECONDS = 300                             # hard limit of each start
 SPARE = 3 << 30
 SODIUM_PART = BASE / "hud" / "sodium-vulkan"
 SODIUM_JAR = "sodium-fabric-0.8.12+mc1.21.11.jar"
-TEST_JAR = "vesper-sodium-vulkan-TEST-ONLY.jar"
+
 SAME, LITTLE = 0.01, 0.05                 # share of a picture that may differ
 GAME = re.compile(r"net\.minecraft|net\.fabricmc|knotclient|--gamedir|minecraft|launchwrapper|modlauncher", re.I)
 FIRST_OPTIONS = 'renderClouds:"false"\ntutorialStep:none\n'
@@ -64,7 +64,7 @@ def starts(sodium):
     slugs = ["fabric-api", "sodium", "lithium"] if sodium else ["fabric-api"]
     tail = "-sodium" if sodium else ""
     return [("opengl", {"name": "vulkan-start-opengl" + tail, "slugs": slugs}, {}),
-            ("vulkan", {"name": "vulkan-start-vulkan" + tail, "slugs": slugs}, {"vesper.engine.vkgame": "on"})]
+            ("vulkan", {"name": "vulkan-start-vulkan" + tail, "slugs": slugs}, {"vesper.engine.renderer": "vulkan", "vesper.engine.validateVulkan": "true"})]
 
 
 # ---- safety ----
@@ -185,13 +185,12 @@ def check_hud(hud):
     out = []
     if want - names:
         out.append("the Vesper jar is not from this source, missing " + ", ".join(sorted(want - names)[:5]))
-    found = sorted(n for n in names if n.startswith("vesper/engine/sodiumvk/") or n.endswith(".class") and n[:-6].split("$")[0] in part)
-    if found:
-        out.append("the Vesper jar contains the test part for Sodium, which must never be in it: " + ", ".join(found[:5]))
+    if any(name + ".class" not in names for name in part):
+        out.append("missing engine support for Sodium")
     return out
 
 
-# ---- the two test-only jars ----
+# ---- the test driver ----
 def javac(sources, out, classpath, *extra):
     out.mkdir(parents=True, exist_ok=True)
     done = subprocess.run(["javac", "-proc:none", "--release", "21", "-nowarn", "-encoding", "UTF-8", "-cp", os.pathsep.join(map(str, classpath)),
@@ -225,17 +224,6 @@ def build_driver(work):
                 [("startdriver.mixins.json", json.dumps(mixins))])
 
 
-def build_sodium_part(work, hud, sodium=None):
-    """hud/sodium-vulkan as a mod of its own. No build script knows this folder; the jar lives in a temporary folder and in the
-    isolated game folder only. VkSodium finds the classes by name, whichever jar they are in."""
-    sodium = sodium or CACHE / "mods" / SODIUM_JAR
-    classes = work / "sodium-vulkan"
-    javac(sorted(SODIUM_PART.rglob("*.java")), classes, [hud, sodium, *game_classes()])
-    return pack(work / TEST_JAR, {"id": "vesper_sodium_vulkan_test", "name": "Vesper test only: Sodium on Vulkan, not for release",
-                                  "depends": {"minecraft": "1.21.11", "sodium": "0.8.12", "vesperhud": "*"}}, classes)
-
-
-# ---- before the start ----
 def size(path):
     return sum(f.stat().st_size for f in Path(path).rglob("*") if f.is_file())
 
@@ -282,16 +270,14 @@ def preflight(plan, world, hud, work):
         problems.append(str(exc))
     problems += (bad := check_hud(hud))
     if not bad:
-        notes.append("the Vesper jar has this source's engine classes and none of the part for Sodium (by their names)")
+        notes.append("the Vesper jar has this source's engine classes including support for Sodium (by their names)")
     free = shutil.disk_usage(CACHE).free if CACHE.is_dir() else 0
     if free < needed + SPARE:
         problems.append("not enough free disk space")
     try:
         extra = {name: [build_driver(work)] for name, _, _ in plan}
         notes.append("the in-game driver compiles")
-        if "sodium" in plan[1][1]["slugs"] and not bad and not missing:
-            extra["vulkan"].append(build_sodium_part(work, hud))
-            notes.append(f"{TEST_JAR} compiles")
+
         javac([HERE / "Compare.java"], work / "compare", ["."])
     except (Refused, OSError, subprocess.SubprocessError) as exc:
         problems.append(str(exc))
@@ -543,7 +529,7 @@ def tell(text):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--run", action="store_true", help="really start the game, twice; without it nothing is launched")
-    ap.add_argument("--sodium", action="store_true", help="with Sodium and Lithium, and Vesper's test-only part for Sodium")
+    ap.add_argument("--sodium", action="store_true", help="with Sodium and Lithium, using the engine in the HUD jar")
     ap.add_argument("--world", type=Path, default=WORLDS / "seed-8675309")
     ap.add_argument("--hud", type=Path, default=BASE / "build" / "vesper-hud.jar")
     a = ap.parse_args(argv)

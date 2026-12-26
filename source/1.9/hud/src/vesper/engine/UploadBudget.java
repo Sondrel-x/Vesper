@@ -167,6 +167,7 @@ public final class UploadBudget {
     }
 
     static Modules.State report(JsonObject entry,Modules.State state) {
+        entry.addProperty("joinpressure",state.on()&&LIVE.adaptiveFps>0);
         entry.addProperty("joinPressureStops",LIVE.pressureStops);
         entry.addProperty("uploadsDeferred",LIVE.uploadsDeferred);
         entry.addProperty("maxFrameUploadNs",LIVE.maxFrameUploadNs);

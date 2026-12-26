@@ -116,7 +116,7 @@ final class PerformancePage {
         var row=new JPanel(new GridLayout(1,2,12,0));row.setOpaque(false);row.setAlignmentX(0);
         var hw=Hardware.now();
         row.add(preset(app,p,PerformanceChoices.Preset.OPTIMAL,active,
-            "The highest frame rate this profile can reach. Distant terrain stays off.",null));
+            "Vesper's standard performance mods, adjusted to this computer. Distant terrain stays off.",null));
         var distant=preset(app,p,PerformanceChoices.Preset.DISTANT,active,
             "Optimal FPS plus Voxy distant terrain, sized for this computer.",PerformanceChoices.skipReason("terrain",hw));
         distant.body.add(protection(app,p),BorderLayout.SOUTH);
@@ -195,13 +195,13 @@ final class PerformancePage {
             var b=new Segment(m[1],m[0].equals(mode));b.getAccessibleContext().setAccessibleName("FPS protection: "+m[1]);
             b.addActionListener(e->app.safe(()->{
                 if(!app.editable(p)){b.setSelected(false);return;}
-                var now=Engine.personalSettings(p);now.setProperty("terrainProtection",m[0]);Engine.save(p.dir().resolve("personal.properties"),now);
+                var now=Engine.personalSettings(p);now.setProperty("terrainProtection",m[0]);Engine.personalSettings(p,now);
                 custom.setVisible(m[0].equals("custom"));describe.run();box.revalidate();
             }));
             group.add(b);segments.add(b);
         }
         custom.addChangeListener(e->app.safe(()->{
-            var now=Engine.personalSettings(p);now.setProperty("terrainTargetFps",custom.getValue().toString());Engine.save(p.dir().resolve("personal.properties"),now);describe.run();
+            var now=Engine.personalSettings(p);now.setProperty("terrainTargetFps",custom.getValue().toString());Engine.personalSettings(p,now);describe.run();
         }));
         describe.run();
         segments.setMaximumSize(new Dimension(Integer.MAX_VALUE,segments.getPreferredSize().height));
@@ -261,7 +261,7 @@ final class PerformancePage {
                 rows.add(row(name,tip,CORE.get(m.slug()),"Enable",()->{if(!app.editable(p))return;var extras=app.e.extras(p);extras.add("krypton");app.e.extras(p,extras);Content.imported(p,"mods",m.file());app.refresh();},app,false));
                 continue;
             }
-            rows.add(toggle(name,tip,CORE.get(m.slug()),item.on(),()->{if(app.editable(p)){Content.change(p,item,!item.on(),false);app.refresh();}},app));
+            rows.add(toggle(name,tip,CORE.get(m.slug()),item.on(),()->{if(app.editable(p)){Content.change(p,item,!item.on(),false);app.refresh();app.checkMods(p,ModManager.RunPoint.PROFILE_CHANGE,"");}},app));
         }
         if(p.hud())for(boolean experimental:new boolean[]{false,true})for(var m:app.e.catalog){
             if(!PerformanceChoices.tips.containsKey(m.slug())||PerformanceChoices.experimental(m)!=experimental||!seen.add(m.slug()))continue;
@@ -272,7 +272,7 @@ final class PerformancePage {
             if(item==null)rows.add(row(name,tip,tag,"Install",()->{if(app.editable(p))PerformanceChoices.install(app,p,List.of(m));},app,experimental));
             else rows.add(toggle(name,tip,tag,item.on(),()->{
                 if(!app.editable(p))return;
-                if(item.on()||PerformanceWarnings.confirmAdd(app.e,p,List.of(m))){Content.change(p,item,!item.on(),false);app.refresh();}
+                if(item.on()||PerformanceWarnings.confirmAdd(app.e,p,List.of(m))){Content.change(p,item,!item.on(),false);app.refresh();app.checkMods(p,ModManager.RunPoint.PROFILE_CHANGE,"");}
             },app));
         }
         if(rows.isEmpty())return null;

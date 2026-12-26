@@ -14,6 +14,7 @@ final class Bisect {
     static void put(Properties s,String key,List<String> v){s.setProperty(key,String.join("\n",v));}
 
     static String start(Engine e,Engine.Profile p)throws Exception{
+        Engine.checkSettings(p);
         var suspects=new ArrayList<String>();var originallyOn=new ArrayList<String>();
         for(var item:Content.list(e,p,false)){
             if(item.preset()||ProfileUpgrade.isHud(item.name())||!item.group().equals("mods"))continue;
@@ -39,6 +40,7 @@ final class Bisect {
     }
     /** stillBroken: the problem happened with the first half switched off. */
     static String answer(Engine e,Engine.Profile p,boolean stillBroken)throws Exception{
+        Engine.checkSettings(p);
         var s=Engine.read(file(p));var suspects=list(s,"suspects");int half=suspects.size()/2;
         var next=stillBroken?suspects.subList(half,suspects.size()):suspects.subList(0,half);
         next=new ArrayList<>(next);
@@ -52,6 +54,7 @@ final class Bisect {
         return apply(e,p,s);
     }
     static void stop(Engine e,Engine.Profile p)throws Exception{
+        Engine.checkSettings(p);
         var s=Engine.read(file(p));var original=new HashSet<>(list(s,"original"));
         for(var item:Content.list(e,p,false))if(original.contains(item.name())&&!item.on())Content.change(p,item,true,false);
         Files.deleteIfExists(file(p));

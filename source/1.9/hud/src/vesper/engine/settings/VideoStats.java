@@ -6,6 +6,14 @@ public final class VideoStats {
     public static volatile int opens, builds, failures, sodiumPageOpens, replacements;
     private boolean opened;
 
+    /** The screen or one of its hooks failed: the hooks stand down for this session and the game shows its own screens. */
+    public static volatile boolean broken;
+    public static void broke(Throwable error){
+        failures++;
+        broken=true;
+        vesper.engine.ModuleGuard.fail("videosettings","settings screen failed",error);
+    }
+
     // One instance per screen. Resize, paging and tab changes rebuild the same screen.
     public void built(boolean sodiumPage){
         builds++;

@@ -6,6 +6,7 @@
    "props": {
     "vesper.render": "off",
     "vesper.render.startup": "on",
+    "vesper.engine": "off",
     "vesper.bench.length": "600"
    },
    "note": "shipped FPS Boost on Sodium (OpenGL)"
@@ -21,6 +22,7 @@
    "props": {
     "vesper.render": "off",
     "vesper.render.startup": "on",
+    "vesper.engine": "off",
     "vesper.bench.length": "600"
    },
    "note": "FPS Boost without Sodium, Sodium Extra, SSPB, plus VulkanMod"

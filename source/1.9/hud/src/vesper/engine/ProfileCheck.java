@@ -96,12 +96,13 @@ final class ProfileCheck {
         // The environment module itself: off by default and under auto, on only when asked; never excluded.
         for(Predicate<String> loaded:List.of(mods(),mods("sodium"),mods("vulkanmod"),mods("sodium","vulkanmod"))) {
             check(!Modules.state(env,loaded,config()).on(),"environment off by default");
-            check(Modules.state(env,loaded,config("environment=on")).equals(new Modules.State(true,"config on")),"environment on");
-            // Only the video settings screen is on by default, in every profile, the environment overrides included.
+            var asked=Modules.state(env,loaded,config("environment=on"));
+            check(loaded.test("sodium")&&loaded.test("vulkanmod")?asked.reason().equals(AutoRules.BOTH)
+                    :asked.equals(new Modules.State(true,"config on")),"environment on");
+            // A profile override never switches a module on that the detected setup leaves off.
             for(Module m:Modules.ALL) {
-                boolean video=m.id().equals("videosettings");
-                check(Modules.state(m,loaded,config()).on()==video,m.id()+" default");
-                check(!Modules.state(m,loaded,config("environment=on","environment.profile=sodium")).on()||video||m.id().equals(Environment.ID),
+                boolean on=Modules.state(m,loaded,config()).on();
+                check(!Modules.state(m,loaded,config("environment=on","environment.profile=sodium")).on()||on||m.id().equals(Environment.ID),
                         m.id()+" not switched on by a profile override");
             }
         }
@@ -110,7 +111,9 @@ final class ProfileCheck {
         check(Modules.state(render,mods("sodium"),forced).equals(new Modules.State(true,"config on")),"renderstack on Sodium");
         check(Modules.state(render,mods("vulkanmod"),forced).equals(new Modules.State(false,"requires Sodium")),"renderstack VulkanMod");
         var both=Modules.state(render,mods("sodium","vulkanmod"),forced);
-        check(!both.on()&&both.reason().equals("renderstack excluded in both profile (Sodium render path not drawing)"),"renderstack Both");
+        check(both.equals(new Modules.State(false,AutoRules.BOTH)),"renderstack Both");
+        check(Environment.exclusion("renderstack",Environment.profiles(mods("sodium","vulkanmod"),config(),false)).reason()
+                .equals("renderstack excluded in both profile (Sodium render path not drawing)"),"exclusion Both");
         // Overrides: honoured only with environment=on, and only ever switch hooks off.
         check(Modules.state(render,mods("sodium"),config("renderstack=on","environment.profile=vulkanmod")).on(),"ignored override");
         var overridden=Modules.state(render,mods("sodium"),config("renderstack=on","environment=on","environment.profile=vulkanmod"));
@@ -136,13 +139,13 @@ final class ProfileCheck {
         EngineConfig regionOn=config("regionscan=on");
         check(Modules.state(region,mods("vulkanmod"),regionOn).equals(new Modules.State(false,"requires Sodium")),"regionscan VulkanMod");
         var regionBoth=Modules.state(region,mods("sodium","vulkanmod"),regionOn);
-        check(!regionBoth.on()&&regionBoth.reason().startsWith("regionscan excluded in both profile"),"regionscan Both");
-        check(Modules.state(module("cullreuse"),mods("sodium","vulkanmod"),config("cullreuse=on"))
-                .equals(new Modules.State(false,"conflicts with vulkanmod")),"cullreuse unchanged");
+        check(regionBoth.equals(new Modules.State(false,AutoRules.BOTH)),"regionscan Both");
+        check(Modules.state(module("cullreuse"),mods("sodium","iris"),config("cullreuse=on"))
+                .equals(new Modules.State(false,"conflicts with iris")),"cullreuse unchanged");
         check(Environment.exclusion("frameclock",Environment.profiles(mods("vulkanmod"),config(),false))==null,"frameclock module stays");
 
         // Auto reasons name the profile (diagnostic only).
-        check(Modules.state(render,mods("sodium","vulkanmod"),config()).reason().contains("profile=both"),"auto reason profile");
+        check(Modules.state(render,mods("vulkanmod"),config()).reason().contains("profile=vulkanmod"),"auto reason profile");
     }
 
     private static void mixins(EngineMixinPlugin plugin) {

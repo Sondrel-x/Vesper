@@ -18,7 +18,10 @@ final class Game {
         var log=launchLog(p);
         Files.createDirectories(log.getParent());
         var pb=new ProcessBuilder(command).directory(p.game().toFile()).redirectErrorStream(true).redirectOutput(log.toFile());
-        try{LaunchOptions.apply(pb,Engine.personalSettings(p));}catch(IOException unreadable){/* Launch without extras. */}
+        // The last moment before the game runs: never start it without the player's own settings.
+        Engine.checkAgain(p,"Minecraft was not started.");
+        RenderBackend.neverBoth(p);
+        LaunchOptions.apply(pb,Engine.read(p.dir().resolve("personal.properties")));
         return pb.start();
     }
     final Path root;
@@ -146,6 +149,7 @@ final class Game {
     }
     Path runtime(Consumer<String> status)throws Exception{
         int required=vanilla.getAsJsonObject("javaVersion").get("majorVersion").getAsInt();
+        GameJava.checkLwjgl(vanilla,required);
         if(required==Runtime.version().feature())return Path.of(System.getProperty("java.home"),"bin",os.equals("windows")?"javaw.exe":"java");
         if(Mac.active && required==25)return Mac.app().resolve("runtime25/bin/java");
         if(required!=25||System.getenv("VESPER_EXECUTABLE")==null)throw new IOException("This game version needs Java "+required+". Use Play via Minecraft Launcher on this device.");
@@ -205,6 +209,7 @@ final class Game {
         Map<String,String> vars=new HashMap<>(Map.of("auth_player_name",user.name(),"auth_uuid",user.uuid(),"auth_access_token",user.token(),"clientid",user.app(),"auth_xuid",user.xuid(),"version_name",profile.version(),"version_type","release","game_directory",profile.game().toString(),"assets_root",assets.toString(),"assets_index_name",id));
         vars.put("user_type","msa");vars.put("classpath",String.join(File.pathSeparator,cp));vars.put("natives_directory",natives.toString());vars.put("launcher_name","Vesper");vars.put("launcher_version",ReleaseUpdates.VERSION);
         Gpu.prefer(executable);
+        Engine.checkSettings(profile); // sign-in, downloads and dialogs since prepare() can take minutes; the steps below write to the profile
         String battery=Battery.prepare(profile);if(battery!=null)status.accept(battery);
         var cmd=new ArrayList<String>();cmd.add(executable.toString());
         int javaFeature=vanilla.getAsJsonObject("javaVersion").get("majorVersion").getAsInt();

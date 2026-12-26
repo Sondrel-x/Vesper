@@ -14,7 +14,7 @@
   },
   {
    "setup": "fps-boost",
-   "name": "soak-fpsboost-engine",
+   "name": "soak-fpsboost-engine", "expect_on":["taskbudget", "lightbudget"],
    "hud": "../../build/vesper-hud-noengine.jar",
    "mod_jars": [
     "../../build/vesper-engine.jar"
@@ -24,6 +24,11 @@
     "vesper.render.startup": "on",
     "vesper.bench.path": "spin",
     "vesper.engine.taskbudget": "on",
+    "vesper.engine.regionscan": "off",
+    "vesper.engine.lightscan": "off",
+    "vesper.engine.entityvis": "off",
+    "vesper.engine.renderstack": "off",
+    "vesper.engine.entityglow": "off",
     "vesper.engine.lightbudget": "on",
     "vesper.bench.length": "600"
    },

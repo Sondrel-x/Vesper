@@ -81,7 +81,7 @@ public final class VkTerrain{
     static final String DRAW_MIXIN="vesper.engine.mixin.vkterrain.DrawMixin";
     static final String ANIMATION_MIXIN="vesper.engine.mixin.vkterrain.AnimationMixin";
     static final int WIDTH=854, HEIGHT=480;
-    static final String TITLE="Vesper Vulkan terrain test window (vkterrain)";
+    static final String TITLE="Vesper engine Vulkan terrain test window (vkterrain)";
 
     static final VkDevice DEVICE=new VkDevice(Long.getLong("vesper.vkdevice.closeTimeoutMs",3000L));
     static final TerrainFeed FEED=new TerrainFeed(mb("vesper.vkterrain.queueMb",64,8,1024));

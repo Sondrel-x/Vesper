@@ -42,7 +42,8 @@ final class VkVisibilityTarget {
         }
     }
 
-    private static byte[] read(String target) throws IOException {
+    /** The untransformed class file, or null when it is not installed. */
+    static byte[] read(String target) throws IOException {
         String path=target.replace('.','/')+".class";
         List<ClassLoader> loaders=new ArrayList<>();
         loaders.add(Thread.currentThread().getContextClassLoader());
@@ -68,9 +69,16 @@ final class VkVisibilityTarget {
         return null;
     }
 
-    /** Minimal class-file reader (JVMS 4.1): constant pool, then field and method names and descriptors. */
-    static Shape parse(byte[] bytes) throws IOException {
-        DataInputStream in=new DataInputStream(new ByteArrayInputStream(bytes));
+    /** Every text constant (JVMS 4.4), which includes the owners, names and descriptors of all calls in the class. */
+    static java.util.Set<String> constants(byte[] bytes) throws IOException {
+        java.util.Set<String> out=new java.util.HashSet<>();
+        for(String s:pool(new DataInputStream(new ByteArrayInputStream(bytes))).utf())if(s!=null)out.add(s);
+        return out;
+    }
+
+    private record Pool(String[] utf,int[] classNames) {}
+    /** Header and constant pool. Leaves the stream at the class access flags. */
+    private static Pool pool(DataInputStream in) throws IOException {
         if(in.readInt()!=0xCAFEBABE)throw new IOException("not a class file");
         in.readUnsignedShort();
         in.readUnsignedShort();
@@ -90,6 +98,16 @@ final class VkVisibilityTarget {
                 default -> throw new IOException("constant pool tag "+tag+" at "+i);
             }
         }
+        return new Pool(utf,classNames);
+    }
+
+    /** Minimal class-file reader (JVMS 4.1): constant pool, then field and method names and descriptors. */
+    static Shape parse(byte[] bytes) throws IOException {
+        DataInputStream in=new DataInputStream(new ByteArrayInputStream(bytes));
+        Pool pool=pool(in);
+        String[] utf=pool.utf();
+        int[] classNames=pool.classNames();
+        int count=utf.length;
         in.readUnsignedShort();
         int self=in.readUnsignedShort();
         in.readUnsignedShort();
