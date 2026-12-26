@@ -61,6 +61,7 @@ import net.minecraft.class_4076;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL33C;
 import org.lwjgl.system.MemoryUtil;
+import vesper.engine.vulkan.QuadIndices;
 import vesper.engine.vulkan.SodiumTerrainGpu;
 import vesper.engine.vulkan.VulkanGpu;
 
@@ -654,8 +655,9 @@ public final class TerrainScenario{
     /**
      * What SodiumTerrainGpu must not draw, on Vulkan only: each has to be refused, with this in the message, before anything is recorded, so
      * that the picture stays empty. The same draw without a mistake is refused by nothing and changes the picture. Returns how many were refused.
+     * other: a second device, whose objects must not be used on the first.
      */
-    public static int refusals(VulkanGpu gpu,Runnable send) throws Exception{
+    public static int refusals(VulkanGpu gpu,Runnable send,VulkanGpu other) throws Exception{
         List<AutoCloseable> own=new ArrayList<>();
         SodiumTerrainGpu terrain=new SodiumTerrainGpu(gpu);
         int refused=0;
@@ -694,12 +696,21 @@ public final class TerrainScenario{
                     few=open(own,gpu.createBuffer(()->"few",GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER|GpuBuffer.USAGE_COPY_DST,direct(new byte[1020]))),
                     closed=gpu.createBuffer(()->"closed",GpuBuffer.USAGE_VERTEX|GpuBuffer.USAGE_COPY_DST,80L);
             closed.close();
+            QuadIndices known=new QuadIndices(indices), unknown=new QuadIndices(indices), far=indices(own,gpu,20,21,22,22,23,20), mixed=indices(own,gpu,0,1,2,2,3,4), huge=indices(own,gpu,0,1,2,2,-1,0);
+            known.written(0,MemoryUtil.memAddress(order),48);
+            // As good as the ones above, but of the other device.
+            GpuBuffer strange=open(own,other.createBuffer(()->"other",GpuBuffer.USAGE_VERTEX|GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER|GpuBuffer.USAGE_COPY_DST,4096L));
+            QuadIndices strangeIndices=indices(own,other,0,1,2,2,3,0);
+            GpuTexture strangeColor=open(own,other.createTexture("other",to,TextureFormat.RGBA8,W,H,1,1)), strangeWhite=open(own,other.createTexture("other",from,TextureFormat.RGBA8,16,16,1,1));
+            GpuTextureView strangeColorView=open(own,other.createTextureView(strangeColor)), strangeWhiteView=open(own,other.createTextureView(strangeWhite));
+            class_12137 strangeSampler=open(own,other.createSampler(AddressMode.CLAMP_TO_EDGE,AddressMode.CLAMP_TO_EDGE,FilterMode.LINEAR,FilterMode.LINEAR,1,OptionalDouble.empty()));
 
             RenderPipeline solid=DefaultTerrainRenderPasses.SOLID.getPipeline();
             SodiumTerrainGpu.Target target=new SodiumTerrainGpu.Target(colorView,depthView);
             SodiumTerrainGpu.Textures textures=new SodiumTerrainGpu.Textures(whiteView,sampler,whiteView,sampler);
             SodiumTerrainGpu.Look look=new SodiumTerrainGpu.Look(new Matrix4f().perspective(1.2f,(float)W/H,0.05f,600f),new Matrix4f(),0,0,0,1,9e5f,1e6f,9e5f,1e6f,0,false);
-            java.util.function.BiFunction<GpuBuffer,int[],SodiumTerrainGpu.Region> region=(v,d)->new SodiumTerrainGpu.Region(v,indices,fades,-4,-4,-10,0,d,1);
+            java.util.function.BiFunction<GpuBuffer,int[],SodiumTerrainGpu.Region> region=(v,d)->new SodiumTerrainGpu.Region(v,known,fades,-4,-4,-10,0,d,1);
+            java.util.function.Function<QuadIndices,SodiumTerrainGpu.Region> with=i->new SodiumTerrainGpu.Region(vertices,i,fades,-4,-4,-10,0,new int[]{0,6,0},1);
             SodiumTerrainGpu.Region right=region.apply(vertices,new int[]{0,6,0});
             encoder.clearColorAndDepthTextures(color,SKY,depth,1);
 
@@ -711,8 +722,17 @@ public final class TerrainScenario{
             regions.put("from vertex 1 ",region.apply(vertices,new int[]{0,6,1}));   // begins inside, ends outside
             regions.put("of 12 indices",region.apply(vertices,new int[]{0,12,0}));
             regions.put("from vertex -4 ",region.apply(vertices,new int[]{0,6,-4}));
-            regions.put("2 draws in a list of 3",new SodiumTerrainGpu.Region(vertices,indices,fades,0,0,0,0,new int[]{0,6,0},2));
-            regions.put("too few for the times",new SodiumTerrainGpu.Region(vertices,indices,few,0,0,0,0,new int[]{0,6,0},1));
+            regions.put("2 draws in a list of 3",new SodiumTerrainGpu.Region(vertices,known,fades,0,0,0,0,new int[]{0,6,0},2));
+            // The draw is right in every number, only what the indices say is not.
+            regions.put("6 indices from vertex 0 are outside the vertex buffer of 4",with.apply(far));
+            regions.put("6 indices from 0 are not known as whole quads",with.apply(mixed));
+            regions.put(" from 0 are not known as whole quads",with.apply(huge));
+            regions.put("are not known as whole quads",with.apply(unknown));
+            regions.put("not a Vulkan buffer",with.apply(null));
+            regions.put("buffer of another Vulkan device",region.apply(strange,new int[]{0,6,0}));
+            regions.put("buffer of another Vulkan",with.apply(strangeIndices));
+            regions.put("buffer of another",new SodiumTerrainGpu.Region(vertices,known,strange,0,0,0,0,new int[]{0,6,0},1));
+            regions.put("too few for the times",new SodiumTerrainGpu.Region(vertices,known,few,0,0,0,0,new int[]{0,6,0},1));
             regions.put("not made for vertices",region.apply(indices,new int[]{0,6,0}));
             regions.put("buffer is closed",region.apply(closed,new int[]{0,6,0}));
             // After a right one, which must not be drawn either.
@@ -721,10 +741,21 @@ public final class TerrainScenario{
             wrong.put("not made for drawing into",()->terrain.draw(solid,false,new SodiumTerrainGpu.Target(whiteView,depthView),textures,look,List.of(right)));
             wrong.put("was not made for this",()->terrain.draw(solid,false,target,new SodiumTerrainGpu.Textures(colorView,sampler,whiteView,sampler),look,List.of(right)));
             wrong.put("not an open Vulkan sampler",()->terrain.draw(solid,false,target,new SodiumTerrainGpu.Textures(whiteView,null,whiteView,sampler),look,List.of(right)));
+            wrong.put("texture of another Vulkan device: other",()->terrain.draw(solid,false,new SodiumTerrainGpu.Target(strangeColorView,depthView),textures,look,List.of(right)));
+            wrong.put("texture of another Vulkan device",()->terrain.draw(solid,false,target,new SodiumTerrainGpu.Textures(strangeWhiteView,sampler,whiteView,sampler),look,List.of(right)));
+            wrong.put("sampler of another Vulkan device",()->terrain.draw(solid,false,target,new SodiumTerrainGpu.Textures(whiteView,sampler,whiteView,strangeSampler),look,List.of(right)));
+            // The same for what the game and Sodium's uploads go through.
+            GpuBuffer source=open(own,gpu.createBuffer(()->"source",GpuBuffer.USAGE_COPY_SRC|GpuBuffer.USAGE_COPY_DST,4096L));
+            Map<String,Runnable> outside=new LinkedHashMap<>();   // by itself: some of these messages are among the ones above
+            outside.put("buffer of another Vulkan device",()->encoder.writeToBuffer(strange.slice(),direct(new byte[16])));
+            outside.put("buffer of another Vulkan",()->encoder.copyToBuffer(source.slice(),strange.slice()));
+            outside.put("texture of another Vulkan",()->encoder.clearColorTexture(strangeColor,0));
+            outside.put("texture of another",()->gpu.createTextureView(strangeColor));
+            outside.put("buffer of another",()->vesper.engine.vulkan.GpuProgress.awaitUnused(gpu,strange));
             wrong.put("colour logic",()->terrain.draw(state("logic",b->b.withColorLogic(com.mojang.blaze3d.platform.LogicOp.OR_REVERSE)),false,target,textures,look,List.of(right)));
             wrong.put("polygon mode",()->terrain.draw(state("lines",b->b.withPolygonMode(com.mojang.blaze3d.platform.PolygonMode.WIREFRAME)),false,target,textures,look,List.of(right)));
             wrong.put("depth bias",()->terrain.draw(state("bias",b->b.withDepthBias(-1f,-10f)),false,target,textures,look,List.of(right)));
-            for(var w:wrong.entrySet()){
+            for(var all:List.of(wrong,outside))for(var w:all.entrySet()){
                 refuses(w.getKey(),w.getValue());
                 refused++;
             }
@@ -743,6 +774,169 @@ public final class TerrainScenario{
         return refused;
     }
     private static <T extends AutoCloseable> T open(List<AutoCloseable> own,T t){own.add(t);return t;}
+    /** A buffer with these indices, and what is known of it. */
+    private static QuadIndices indices(List<AutoCloseable> own,VulkanGpu gpu,int... i){
+        ByteBuffer data=ByteBuffer.allocateDirect(4*i.length).order(ByteOrder.nativeOrder());
+        data.asIntBuffer().put(i);
+        QuadIndices q=new QuadIndices(open(own,gpu.createBuffer(()->"indices",GpuBuffer.USAGE_INDEX|GpuBuffer.USAGE_COPY_DST,data)));
+        q.written(0,MemoryUtil.memAddress(data),4L*i.length);
+        return q;
+    }
+
+    // ---------------------------------------------------------------- what goes wrong around the drawing
+
+    private static byte[] seen(Side side,World world,CommandList c,Shot s){
+        draw(side,world,c,s,new LinkedHashMap<>(),false);
+        return side.color();
+    }
+    private interface Damage{void to(long table);}
+
+    /**
+     * On Vulkan only: a section whose table or indices are broken is left out and nothing else, a region older than 32 bits of milliseconds is
+     * drawn as any old one, and making the renderer again and again leaves nothing behind. Returns lines for the log.
+     */
+    public static List<String> limits(VulkanGpu gpu,Runnable send) throws Exception{
+        List<String> out=new ArrayList<>();
+        clock=1_000_000;
+        RenderDevice.enterManagedCode();
+        try{
+            CommandList c=RenderDevice.INSTANCE.createCommandList();
+            Vulkan side=new Vulkan(gpu,send,c,"");
+            World world=new World(c,true);
+            Random r=new Random(21);
+            RenderRegion region=world.region(0,0,0);
+            for(int x=0;x<4;x++)for(int z=0;z<3;z++)for(int y=0;y<2;y++)
+                for(TerrainRenderPass p:DefaultTerrainRenderPasses.ALL)world.section(region,x<<5|z<<2|y,p,r,p.isTranslucent()?16:30,new float[]{8,8,8});
+            built=clock;
+            Shot shot=new Shot("limits",9.3,20.6,-3.2,2.5f,-0.3f,CLEAR,PLAIN,true,true,5000,List.of(DefaultTerrainRenderPasses.ALL));
+            byte[] whole=seen(side,world,c,shot);
+            check(side.renderer.leftOut()==0,"sections were left out with nothing broken");
+
+            int broken=0;
+            for(TerrainRenderPass p:DefaultTerrainRenderPasses.ALL)for(int kind=0;kind<(p.isTranslucent()?3:1);kind++){
+                // A section that is seen, with at least one side in use.
+                int section=-1;
+                byte[] without=null;
+                for(int s:world.visible.getFirst())if(section<0&&(!p.isTranslucent()||s%3==kind)){
+                    long table=region.getStorage(p).getDataPointer(s);
+                    int mask=MemoryUtil.memGetInt(table+16);
+                    MemoryUtil.memPutInt(table+16,0);
+                    byte[] now=seen(side,world,c,shot);
+                    MemoryUtil.memPutInt(table+16,mask);
+                    if(Arrays.equals(now,whole))continue;
+                    section=s;
+                    without=now;
+                }
+                check(section>=0,"no section of kind "+kind+" is seen");
+                long table=region.getStorage(p).getDataPointer(section);
+                int used=0;
+                while(MemoryUtil.memGetInt(table+20+4L*used)==0)used++;
+                int side1=used, room=Math.toIntExact(((GlMutableBuffer)region.getResources().getGeometryBuffer()).getSize()/SodiumTerrainGpu.STRIDE);
+                Map<String,Damage> all=new LinkedHashMap<>();
+                all.put("half a quad",t->MemoryUtil.memPutInt(t+20+4L*side1,MemoryUtil.memGetInt(t+20+4L*side1)+2));
+                all.put("as many vertices as 32 bits hold",t->MemoryUtil.memPutInt(t+20+4L*side1,-4));
+                all.put("more vertices than the buffer has",t->MemoryUtil.memPutInt(t+20+4L*side1,room/4*4+4));
+                all.put("four sides whose sum does not fit 32 bits",t->{for(int i=0;i<4;i++)MemoryUtil.memPutInt(t+20+4L*i,1<<30);});
+                all.put("a first vertex near the end of the buffer",t->MemoryUtil.memPutInt(t+4,room-2));
+                all.put("a first vertex below 0",t->MemoryUtil.memPutInt(t+4,-4));
+                boolean own=p.isTranslucent()&&kind>0;
+                if(!own)all.put("a side there is not",t->MemoryUtil.memPutByte(t+8+side1,(byte)9));
+                if(p.isTranslucent()){
+                    all.put("a first index below 0",t->MemoryUtil.memPutInt(t,-6));
+                    all.put("a first index inside a quad",t->MemoryUtil.memPutInt(t,MemoryUtil.memGetInt(t)+1));
+                    all.put("a first index behind the buffer",t->MemoryUtil.memPutInt(t,1<<30));
+                }
+                byte[] saved=new byte[48];
+                MemoryUtil.memByteBuffer(table,48).get(0,saved);
+                for(var d:all.entrySet()){
+                    int before=side.renderer.leftOut();
+                    d.getValue().to(table);
+                    byte[] now;
+                    try{
+                        now=seen(side,world,c,shot);
+                    }finally{
+                        MemoryUtil.memByteBuffer(table,48).put(0,saved);
+                    }
+                    check(side.renderer.leftOut()==before+1,d.getKey()+" was not noticed, layer "+p.getPipeline().getLocation()+", kind "+kind);
+                    check(Arrays.equals(now,without),d.getKey()+": more or less than that section was left out");
+                    broken++;
+                }
+                if(own){
+                    GlMutableBuffer indices=(GlMutableBuffer)region.getResources().getIndexBuffer();
+                    int first=MemoryUtil.memGetInt(table), count=0;
+                    for(int i=0;i<7;i++)count+=MemoryUtil.memGetInt(table+20+4L*i)/4*6;
+                    ByteBuffer right=ByteBuffer.allocateDirect(4*count).order(ByteOrder.nativeOrder()), wrong=ByteBuffer.allocateDirect(4*count).order(ByteOrder.nativeOrder());
+                    ((SodiumCommands)c).read(indices,4L*first,right);
+                    int middle=count/12*6;
+                    // One index by itself, then a whole quad behind the vertex buffer, then one just behind the section's vertices.
+                    for(int quad:new int[]{-1,1_000_000,count/6}){
+                        wrong.put(0,right,0,4*count);
+                        if(quad<0){
+                            wrong.putInt(0,4_000_000);
+                            c.uploadDataToOffset(indices,4*(first+middle),MemoryUtil.memAddress(wrong),4);
+                        }else{
+                            for(int k=0;k<6;k++)wrong.putInt(4*(middle+k),4*quad+new int[]{0,1,2,2,3,0}[k]);
+                            c.uploadDataToOffset(indices,4*first,MemoryUtil.memAddress(wrong),4*count);
+                        }
+                        int before=side.renderer.leftOut();
+                        byte[] now=seen(side,world,c,shot);
+                        check(side.renderer.leftOut()==before+1&&Arrays.equals(now,without),"wrong indices, quad "+quad+", kind "+kind+": the section was not left out, or more than that");
+                        c.uploadDataToOffset(indices,4*first,MemoryUtil.memAddress(right),4*count);
+                        check(Arrays.equals(seen(side,world,c,shot),whole),"right indices written again are not drawn");
+                        broken++;
+                    }
+                }
+                check(Arrays.equals(seen(side,world,c,shot),whole),"after the damage the picture is not the old one");
+            }
+            out.add(broken+" broken tables and indices of Sodium's sections: each time that section is left out, and only that");
+
+            // Every way Sodium writes sorted indices ends in this method of its own (tools/interop-scan, uses).
+            ByteBuffer its=ByteBuffer.allocateDirect(24*50).order(ByteOrder.nativeOrder());
+            var ints=its.asIntBuffer();
+            for(int q=0;q<50;q++)net.caffeinemc.mods.sodium.client.render.chunk.translucent_sorting.data.TranslucentData.writeQuadVertexIndexes(ints,(q*37+11)%50);
+            QuadIndices sorted=new QuadIndices(null);
+            sorted.written(0,MemoryUtil.memAddress(its),its.capacity());
+            check(sorted.reach(0,300)==200&&sorted.reach(0,6)==48,"the indices Sodium itself writes are not known");
+            out.add("the indices Sodium's own sorting writes are known as whole quads");
+
+            for(long[] a:new long[][]{{0,0},{Integer.MAX_VALUE,Integer.MAX_VALUE},{1L<<31,-1},{1L<<32,-1},{(1L<<32)+5,-1},{-1,0},{Long.MIN_VALUE,0}})
+                check(SodiumTerrain.age(a[0])==a[1],"the age of a region after "+a[0]+" ms is "+SodiumTerrain.age(a[0]));
+            View fading=new View(1000,false,INSET,INSET);
+            Shot young=new Shot("young",9.3,20.6,-3.2,2.5f,-0.3f,NEAR,fading,true,true,5000,shot.passes()), appearing=new Shot("appearing",9.3,20.6,-3.2,2.5f,-0.3f,NEAR,fading,true,true,300,shot.passes());
+            byte[] shown=seen(side,world,c,young);
+            check(!Arrays.equals(shown,seen(side,world,c,appearing)),"sections that appear look like old ones");
+            long[] ages={Integer.MAX_VALUE-10_000L,(1L<<31)-1,1L<<31,(1L<<31)+300,(1L<<32)-1,1L<<32,(1L<<32)+300,400L*86_400_000};
+            for(long later:ages)
+                check(Arrays.equals(shown,seen(side,world,c,new Shot("old",9.3,20.6,-3.2,2.5f,-0.3f,NEAR,fading,true,true,later,shot.passes()))),"a region of "+later+" ms is not drawn as an old one");
+            out.add("regions of "+ages.length+" ages from 24.8 to 400 days are drawn, all as old ones");
+
+            // A change of world and F3+A make a new renderer.
+            clock=built+5000;
+            int[] first=null, last=null;
+            for(int i=0;i<205;i++){
+                SodiumTerrain again=new SodiumTerrain(gpu,side,c);
+                CameraTransform camera=new CameraTransform(shot.x(),shot.y(),shot.z());
+                List<ChunkRenderList> lists=world.lists(camera);
+                side.view(PLAIN);
+                side.clear();
+                for(TerrainRenderPass p:shot.passes())again.render(new ChunkRenderMatrices(new Matrix4f().perspective(1.2f,(float)W/H,0.05f,600f),new Matrix4f().rotateX(shot.pitch()).rotateY(shot.yaw())),
+                        c,backwards->lists.iterator(),p,camera,CLEAR,true,side.sampler());
+                if(i%50==4)check(Arrays.equals(side.color(),whole),"renderer "+i+" draws something else");
+                again.delete(c);
+                send.run();
+                if(i==4)first=vesper.engine.vulkan.TerrainLimits.kept(gpu);
+                last=vesper.engine.vulkan.TerrainLimits.kept(gpu);
+            }
+            check(Arrays.equals(first,last),"200 more renderers leave something: shader layouts, native memory, open objects "+Arrays.toString(first)+" -> "+Arrays.toString(last));
+            out.add("200 renderers made, drawn with and deleted leave nothing: "+last[0]+" shader layouts, "+last[1]+" pieces of native memory, "+last[2]+" open objects before and after");
+            world.delete();
+            side.close(c);
+            send.run();
+        }finally{
+            RenderDevice.exitManagedCode();
+        }
+        return out;
+    }
     private static RenderPipeline state(String name,java.util.function.UnaryOperator<RenderPipeline.Builder> more){
         return more.apply(RenderPipeline.builder().withLocation("vesper_probe/"+name).withVertexShader("core/gui").withFragmentShader("core/gui")
                 .withVertexFormat(net.minecraft.class_290.field_1576,com.mojang.blaze3d.vertex.VertexFormat.class_5596.field_27382)).build();

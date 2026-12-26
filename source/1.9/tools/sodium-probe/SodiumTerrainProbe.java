@@ -205,8 +205,14 @@ public final class SodiumTerrainProbe{
                 check(colours(vulkan.get(same),vulkan.get(next)).far()>PIXELS/50,"on Vulkan, new times change what is drawn after them");
                 check(Arrays.equals(vulkan.get(same),vulkan.get(late)),"on Vulkan, new times written after drawing do not change the picture");
                 check(gpu.open()==kept,"nothing is left open but the "+kept+" buffers Sodium keeps to use again");
-                Object refused=ours.call("TerrainScenario","refusals",new Class<?>[]{VulkanGpu.class,Runnable.class},gpu,(Runnable)()->GpuProgress.send(gpu));
-                check(gpu.open()==kept,refused+" draws that must not be made are refused before anything is drawn, and leave nothing open");
+                check(true,vesper.engine.vulkan.TerrainLimits.quads()+" answers about indices are what the indices themselves say");
+                try(VulkanGpu other=VulkanGpu.open(false).device()){
+                    Object refused=ours.call("TerrainScenario","refusals",new Class<?>[]{VulkanGpu.class,Runnable.class,VulkanGpu.class},gpu,(Runnable)()->GpuProgress.send(gpu),other);
+                    check(gpu.open()==kept&&other.open()==0,refused+" uses that must not be made, of wrong draws and of another device's objects, are refused before anything is drawn, and leave nothing open");
+                }
+                for(Object line:(List<?>)ours.call("TerrainScenario","limits",new Class<?>[]{VulkanGpu.class,Runnable.class},gpu,(Runnable)()->GpuProgress.send(gpu)))check(true,(String)line);
+                kept=(int)ours.call("RegionScenario","kept",new Class<?>[0]);
+                check(gpu.open()==kept,"after that nothing is left open but the "+kept+" buffers Sodium keeps");
                 for(String fault:new String[]{"vertex","order","fade","blending"}){
                     Map<String,byte[]> bad=run(ours,gpu,fault);
                     Map<String,byte[]> fair=new java.util.LinkedHashMap<>(gl);

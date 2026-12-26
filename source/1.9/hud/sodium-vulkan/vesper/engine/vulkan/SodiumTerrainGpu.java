@@ -53,11 +53,12 @@ public final class SodiumTerrainGpu implements AutoCloseable{
     public record Look(Matrix4fc projection,Matrix4fc modelView,float fogRed,float fogGreen,float fogBlue,float fogAlpha,
                        float environmentStart,float environmentEnd,float distanceStart,float distanceEnd,float fadeMillis,boolean supersample){}
     /**
-     * x, y, z: its corner as seen from the camera. fades: when each section was built, `now` on the same clock, in milliseconds.
+     * x, y, z: its corner as seen from the camera. fades: when each section was built, `now` on the same clock, in milliseconds; a `now`
+     * below 0 = so long after all of them that none is still appearing.
      * draws: `count` times first index, number of indices, first vertex; they are made in this order. Indices are 32 bits, six for
-     * each quad of four vertices.
+     * each quad of four vertices, and drawn only as far as `indices` knows them.
      */
-    public record Region(GpuBuffer vertices,GpuBuffer indices,GpuBuffer fades,float x,float y,float z,int now,int[] draws,int count){}
+    public record Region(GpuBuffer vertices,QuadIndices indices,GpuBuffer fades,float x,float y,float z,int now,int[] draws,int count){}
 
     // ---------------------------------------------------------------- the shader
 
@@ -89,8 +90,9 @@ public final class SodiumTerrainGpu implements AutoCloseable{
         V[] cutoffs=new V[CUTOFFS.length];
         for(int i=0;i<cutoffs.length;i++)cutoffs[i]=c.f(CUTOFFS[i]);
         c.out("cutoff",c.pick(bits(c,c.get(data,2),1,3),cutoffs),true);
-        V age=c.real(c.sub(c.uniform(REGION,"Now"),c.number("Fades",section))), period=c.uniform(LAYER,"FadeMillis");
-        c.out("shown",c.choose(c.less(c.f(0),period),c.clamp(c.div(age,c.max(period,c.f(1))),0,1),c.f(1)),true);
+        V now=c.uniform(REGION,"Now"), age=c.real(c.sub(now,c.number("Fades",section))), period=c.uniform(LAYER,"FadeMillis");
+        V appearing=c.choose(c.less(c.f(0),period),c.clamp(c.div(age,c.max(period,c.f(1))),0,1),c.f(1));
+        c.out("shown",c.choose(c.less(c.real(now),c.f(0)),c.f(1),appearing),true);
     }
 
     /** 0 up to start (decided first), 1 from end on, linear between. */
@@ -139,7 +141,11 @@ public final class SodiumTerrainGpu implements AutoCloseable{
 
     private final VulkanGpu device;
     private final GpuContext gpu;
-    private final GpuShaders.Program whole=program(false), cut=program(true);
+    /**
+     * One pair for all renderers there will ever be. A device keeps what it made for a shader pair until it closes, and knows a pair only
+     * by the object: pairs of its own for each renderer would gather with every change of world and every F3+A.
+     */
+    private static final GpuShaders.Program WHOLE=program(false), CUT=program(true);
     private final Map<Key,Long> pipelines=new HashMap<>();
     private final int subTexels;
     private final long name, fnPipelines, fnDestroyPipeline, fnFramebuffer, fnDestroyFramebuffer, fnBeginPass, fnEndPass, fnBindPipeline, fnBindSets, fnBindVertex,
@@ -149,7 +155,6 @@ public final class SodiumTerrainGpu implements AutoCloseable{
     public SodiumTerrainGpu(VulkanGpu device){
         this.device=device;
         gpu=device.gpu;
-        name=gpu.c.cstr("main");
         fnPipelines=gpu.fn("vkCreateGraphicsPipelines"); fnDestroyPipeline=gpu.fn("vkDestroyPipeline");
         fnFramebuffer=gpu.fn("vkCreateFramebuffer"); fnDestroyFramebuffer=gpu.fn("vkDestroyFramebuffer");
         fnBeginPass=gpu.fn("vkCmdBeginRenderPass"); fnEndPass=gpu.fn("vkCmdEndRenderPass");
@@ -164,6 +169,7 @@ public final class SodiumTerrainGpu implements AutoCloseable{
         }finally{
             gpu.c.release(props);
         }
+        name=gpu.c.cstr("main");   // last, because close() frees it
         gpu.live.add(this);
     }
 
@@ -181,7 +187,7 @@ public final class SodiumTerrainGpu implements AutoCloseable{
         if(known!=null)return known;
         String problem=problem(p);
         if(problem!=null)throw new GpuContext.Refused(p.getLocation()+" has "+problem);
-        long made=create(p,device.pipelines.layout(cutting?cut:whole),color);
+        long made=create(p,device.pipelines.layout(cutting?CUT:WHOLE),color);
         pipelines.put(key,made);
         return made;
     }
@@ -273,22 +279,23 @@ public final class SodiumTerrainGpu implements AutoCloseable{
 
     // ---------------------------------------------------------------- drawing
 
-    private static VulkanObjects.View attachment(GpuTextureView view,boolean depth){
-        VulkanObjects.View v=VulkanEncoder.view(view);
+    private VulkanObjects.View attachment(GpuTextureView view,boolean depth){
+        VulkanObjects.View v=VulkanEncoder.view(gpu,view);
         require((v.texture.usage()&GpuTexture.USAGE_RENDER_ATTACHMENT)!=0,"texture was not made for drawing into: "+v.texture.getLabel());
         require(depth?v.texture.getFormat().hasDepthAspect():v.texture.getFormat()==TextureFormat.RGBA8,"cannot draw terrain into "+v.texture.getFormat());
         return v;
     }
-    private static VulkanObjects.View texture(GpuTextureView view,class_12137 sampler){
-        VulkanObjects.View v=VulkanEncoder.view(view);
+    private VulkanObjects.View texture(GpuTextureView view,class_12137 sampler){
+        VulkanObjects.View v=VulkanEncoder.view(gpu,view);
         require((v.texture.usage()&GpuTexture.USAGE_TEXTURE_BINDING)!=0&&!v.texture.cube,"texture was not made for this: "+v.texture.getLabel());
-        require(sampler instanceof VulkanObjects.Sampler s&&!s.isClosed(),"not an open Vulkan sampler: "+sampler);
+        VulkanEncoder.sampler(gpu,sampler);
         return v;
     }
 
     /**
      * Draws one layer: the regions in this order, each region's draws in theirs. `state` = depth test, blending and culling;
-     * discard = whether pixels below their vertex's cutoff are left out. Everything is checked before anything is recorded.
+     * discard = whether pixels below their vertex's cutoff are left out. Everything is checked before anything is recorded; a mistake in one
+     * region throws, and none is drawn.
      */
     public void draw(RenderPipeline state,boolean discard,Target target,Textures textures,Look look,List<Region> regions){
         if(closed)throw new IllegalStateException("the terrain renderer is closed");
@@ -298,9 +305,8 @@ public final class SodiumTerrainGpu implements AutoCloseable{
         require(depth.getWidth(0)>=w&&depth.getHeight(0)>=h,"the depth texture is smaller than the colour texture");
         for(Region r:regions)check(r);
         if(regions.isEmpty())return;
-        GpuShaders.Program program=discard?cut:whole;
         long pipeline=pipeline(state,discard,color.texture.format);
-        GpuPipelines.Layout layout=device.pipelines.layout(program);
+        GpuPipelines.Layout layout=device.pipelines.layout(discard?CUT:WHOLE);
 
         int layerBytes=aligned(LAYER.bytes()), regionBytes=aligned(REGION.bytes());
         ByteBuffer data=MemoryUtil.memCalloc(Math.addExact(layerBytes,Math.multiplyExact(regionBytes,regions.size())));
@@ -327,17 +333,20 @@ public final class SodiumTerrainGpu implements AutoCloseable{
         }
     }
 
-    private static void check(Region r){
-        VulkanObjects.Buffer v=VulkanEncoder.buffer(r.vertices(),GpuBuffer.USAGE_VERTEX,"vertices"), i=VulkanEncoder.buffer(r.indices(),GpuBuffer.USAGE_INDEX,"indices"),
-                f=VulkanEncoder.buffer(r.fades(),GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER,"texels");
+    private void check(Region r){
+        VulkanObjects.Buffer v=VulkanEncoder.buffer(gpu,r.vertices(),GpuBuffer.USAGE_VERTEX,"vertices"),
+                i=VulkanEncoder.buffer(gpu,r.indices()==null?null:r.indices().of,GpuBuffer.USAGE_INDEX,"indices"),
+                f=VulkanEncoder.buffer(gpu,r.fades(),GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER,"texels");
         require(f.size()>=4L*SECTIONS,f.size()+" bytes are too few for the times of "+SECTIONS+" sections");
         require(r.count()>=0&&3L*r.count()<=r.draws().length,r.count()+" draws in a list of "+r.draws().length);
         long indices=i.size()/4, vertices=v.size()/STRIDE;
         for(int d=0;d<r.count();d++){
             int first=r.draws()[3*d], count=r.draws()[3*d+1], base=r.draws()[3*d+2];
             require(first>=0&&count>=0&&(long)first+count<=indices,count+" indices from "+first+" are outside the index buffer of "+indices);
-            // Not what the indices say, which only the GPU could look up: Sodium has 4 vertices for 6 indices, counted from `base`.
-            require(base>=0&&base+(count+5L)/6*4<=vertices,"the vertices of "+count+" indices from vertex "+base+" are outside the vertex buffer of "+vertices);
+            // What the indices say was looked at when they were written. An index outside the vertices would have the GPU read anything.
+            long reach=r.indices().reach(first,count);
+            require(reach>=0,count+" indices from "+first+" are not known as whole quads");
+            require(base>=0&&base+reach<=vertices,"the vertices of "+count+" indices from vertex "+base+" are outside the vertex buffer of "+vertices);
         }
     }
     /**
@@ -407,7 +416,7 @@ public final class SodiumTerrainGpu implements AutoCloseable{
             uniforms.used=number;
             for(int i=0;i<sets.length;i++){
                 Region r=regions.get(i);
-                VulkanObjects.Buffer vertices=(VulkanObjects.Buffer)r.vertices(), indices=(VulkanObjects.Buffer)r.indices();
+                VulkanObjects.Buffer vertices=(VulkanObjects.Buffer)r.vertices(), indices=(VulkanObjects.Buffer)r.indices().of;
                 vertices.used=indices.used=((VulkanObjects.Buffer)r.fades()).used=number;
                 MemoryUtil.memPutLong(slot,sets[i]);
                 gpu.t.pijiipipv(cb,BIND_POINT_GRAPHICS,layout.pipeline(),0,1,slot,0,0,fnBindSets);
@@ -481,11 +490,12 @@ public final class SodiumTerrainGpu implements AutoCloseable{
         }
     }
 
-    /** Shaders and layouts belong to the device's own list and go with it. */
+    /** The shaders and layouts of WHOLE and CUT stay with the device, for the next renderer. */
     @Override public void close(){
         if(closed)return;
         closed=true;
         gpu.live.remove(this);
+        gpu.c.release(name);   // only read while a pipeline is made
         List<Long> old=List.copyOf(pipelines.values());
         pipelines.clear();
         gpu.later(()->old.forEach(p->gpu.c.pjpv(gpu.device,p,0,fnDestroyPipeline)));

@@ -101,10 +101,9 @@ final class VulkanPass implements RenderPass{
         open();
         if(sampler==null||view==null)textures.remove(name);
         else{
-            VulkanObjects.View v=VulkanEncoder.view(view);
+            VulkanObjects.View v=VulkanEncoder.view(gpu,view);
             if((v.texture.usage()&GpuTexture.USAGE_TEXTURE_BINDING)==0)throw state("texture was not made for shaders: "+v.texture.getLabel());
-            if(!(sampler instanceof VulkanObjects.Sampler s)||s.isClosed())throw new IllegalArgumentException("not an open Vulkan sampler: "+sampler);
-            textures.put(name,new Bound(v,s));
+            textures.put(name,new Bound(v,VulkanEncoder.sampler(gpu,sampler)));
         }
         stale=true;
     }
@@ -136,7 +135,7 @@ final class VulkanPass implements RenderPass{
     @Override public void setVertexBuffer(int slot,GpuBuffer buffer){
         open();
         require(slot==0,"vertex buffer slot "+slot);
-        vertices=VulkanEncoder.buffer(buffer,GpuBuffer.USAGE_VERTEX,"vertices");
+        vertices=VulkanEncoder.buffer(gpu,buffer,GpuBuffer.USAGE_VERTEX,"vertices");
         vertices.used=gpu.number();
         long handle=gpu.c.alloc(8), offset=gpu.c.alloc(8);
         try{
@@ -149,7 +148,7 @@ final class VulkanPass implements RenderPass{
     }
     @Override public void setIndexBuffer(GpuBuffer buffer,VertexFormat.class_5595 type){
         open();
-        indices=VulkanEncoder.buffer(buffer,GpuBuffer.USAGE_INDEX,"indices");
+        indices=VulkanEncoder.buffer(gpu,buffer,GpuBuffer.USAGE_INDEX,"indices");
         indices.used=gpu.number();
         indexType=type;
         gpu.t.pjjiv(cb,indices.vk.handle(),0,type==VertexFormat.class_5595.field_27373?INDEX_UINT32:INDEX_UINT16,fnBindIndex);
@@ -199,7 +198,7 @@ final class VulkanPass implements RenderPass{
             for(GpuShaders.Block b:p.blocks()){
                 GpuBufferSlice s=uniforms.get(b.name());
                 if(s==null)throw state("The shader needs the uniform "+b.name());
-                VulkanObjects.Buffer own=VulkanEncoder.buffer(s.buffer(),GpuBuffer.USAGE_UNIFORM,"uniforms");
+                VulkanObjects.Buffer own=VulkanEncoder.buffer(gpu,s.buffer(),GpuBuffer.USAGE_UNIFORM,"uniforms");
                 require(s.length()>=b.bytes()&&VulkanEncoder.fits(s.offset(),s.length(),own.size()),s.length()+" bytes at "+s.offset()+" are too few for "+b.name());
                 own.used=gpu.number();
                 long info=infos+(long)DBI_SIZE*i;
@@ -217,7 +216,7 @@ final class VulkanPass implements RenderPass{
                 }
                 Bound b=textures.get(t.name());
                 if(b==null)throw state("The shader needs the texture "+t.name());
-                VulkanEncoder.view(b.view());
+                VulkanEncoder.view(gpu,b.view());
                 if(b.view().texture.cube!=(t.shape()==GpuShaders.Shape.CUBE))throw state("The shader needs "+(t.shape()==GpuShaders.Shape.CUBE?"a cube map":"an ordinary texture")+" as "+t.name());
                 if(b.sampler().isClosed())throw state("The sampler of "+t.name()+" is closed");
                 long info=infos+(long)DII_SIZE*i;
@@ -239,7 +238,7 @@ final class VulkanPass implements RenderPass{
     private long list(String name){
         GpuBufferSlice s=uniforms.get(name);
         if(s==null)throw state("The shader needs the texel buffer "+name);
-        VulkanObjects.Buffer own=VulkanEncoder.buffer(s.buffer(),GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER,"texels");
+        VulkanObjects.Buffer own=VulkanEncoder.buffer(gpu,s.buffer(),GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER,"texels");
         require(s.length()>0&&VulkanEncoder.fits(s.offset(),s.length(),own.size()),s.length()+" bytes at "+s.offset()+" are outside "+name);
         require(s.offset()%gpu.texelAlignment==0,"texel buffer offset "+s.offset()+" is not a multiple of "+gpu.texelAlignment);
         if(s.length()>gpu.maxTexels)throw new GpuContext.Refused(name+" has "+s.length()+" elements, this GPU reads up to "+gpu.maxTexels);

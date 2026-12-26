@@ -338,6 +338,9 @@ purpose is found. The class path is in its header; it leaves a `logs` folder whe
 Mapping persistent memory for writing waits until the GPU is done with that buffer (`GpuProgress.awaitUnused`), as OpenGL does, unless Sodium asks for
 `UNSYNCHRONIZED`. A buffer the GPU never used is not waited for. While it stays mapped, Sodium's own fences are what protects it.
 
+A fence's `sync(ns)` returns nothing, so its caller cannot learn that the time ran out. In Sodium only `GlFence.sync()` calls it, without a limit, and `MappedStagingBuffer` frees the
+fence right after. On Vulkan it therefore goes on waiting until the GPU is done, or throws. The probe calls it with 0, 1, 1000 and -1 ns behind 256 MiB of copies.
+
 Not shown by it: `RenderRegionManager` itself (it needs the game's camera; the probe makes the same calls in its place), Sodium's worker
 threads, a real launch, and speed. With the simple staging buffer every upload is copied once more than with the mapped one.
 
@@ -350,7 +353,7 @@ for what `VulkanGpu` is made of, but in the folder of the Sodium part, which no 
 `SodiumGame` gives it the game's own things, asked anew for each layer: Sodium's pipeline and target of the layer (with Fabulous graphics water has its own), the block
 atlas, the light texture, the game's terrain sampler, the chunk fade and texture filtering options, Sodium's setting for hidden sides, and the clock. Fog comes from Sodium.
 
-Sodium's shader files were not opened. The shader was written from the vertex format, and its arithmetic found by drawing the same buffers with Sodium's
+Sodium's shader files were not read (a program measured what they share with Vesper's afterwards, see below). The shader was written from the vertex format, and its arithmetic found by drawing the same buffers with Sodium's
 own renderer and comparing pictures:
 
 - **Fog and fading:** the strength is the largest of three: the two fogs, and the share by which a new section has not appeared yet. The colour goes towards the
@@ -388,9 +391,28 @@ shader was told into a file, the Vulkan start compares with it. Drawn are: four 
 **Anisotropic filtering** with a detailed atlas, at 2, 4, 8 and 16: at most 2 pixels more than 1 of 255 away, and a mean difference of at most 0.00014 of 255. Leaving it out would
 cost 0.7 to 2.6. Both APIs use the same driver's filter here, so another GPU can differ more.
 
-**Refused before anything is recorded:** 18 wrong draws, among them indices or vertices outside their buffer, a closed buffer, a texture not made for it, colour logic,
-wireframe and depth bias. The picture stays empty. What the indices themselves say is not looked at: the check relies on Sodium's four vertices for six indices, so a
-damaged index buffer is not found.
+**Refused before anything is recorded:** 34 wrong uses, among them indices or vertices outside their buffer, indices that point outside the vertices or were never looked at,
+a closed buffer, a texture not made for it, colour logic, wireframe, depth bias, and buffers, textures and samplers of another Vulkan device. The picture stays empty.
+
+**What the indices say** is known without reading a buffer back. Everything Sodium uploads passes through `SodiumCommands`, which shows it to `QuadIndices` while it is still in ordinary
+memory. Known are runs in which every six indices belong to one quad of four vertices; Sodium's shared indices and its sorted ones are such runs. Copies between buffers carry
+the knowledge along, writing over a run ends it, and what is not known is not drawn. Vertices fail at their first six numbers and cost no more. Memory that stays mapped for writing
+is never known: Sodium does not use it here because `SodiumDevice` answers "no persistent buffers". Whoever changes that answer has to look at the indices some other way first,
+or sorted water is left out.
+
+**A broken section** is left out and the rest is drawn, with one line in the log. Before the first draw is made of it, its whole table is checked: whole quads, sides that exist, every
+vertex inside the region's buffer, every index run known and within the section's own vertices. The probe breaks 48 tables and index runs, and each time exactly that section is missing.
+
+**A region's age** has 32 bits in the shader, 24.8 days in milliseconds. An older one counts as fully faded in. The probe draws regions of 24.8 to 400 days. Sodium itself still throws
+at that age when it uploads a section of such a region (`RenderRegionManager.uploadResults` has the same `Math.toIntExact`); that is its own limit, also with OpenGL.
+
+**A new renderer** comes with every change of world and every F3+A. All share one pair of shaders and its layouts, which stay until the device closes. After 200 more renderers the
+probe finds as many layouts, pieces of native memory and open objects as before.
+
+**Compared with Sodium's jar** on 2026-12-26 by a program that prints only measures and what is in both; nobody read Sodium's shader files. Against all 809 classes: no class name
+in common. The longest run of equal instructions is 17, the loop over Sodium's own list of regions, whose types its `ChunkRenderer` interface prescribes. Its 6 shader files have 151 different lines
+of 12 characters or more, none of them in Vesper's part. The numbers in common are mostly the vertex format's, small whole numbers, the measured 0.01 and the four sample places, which come from
+the game's own terrain shader. This finds copied code, not a copied idea, and is no legal opinion.
 
 One difference is OpenGL's: fade times written after a draw still change that picture there (seen on both drivers, cause not looked into), on Vulkan they do not. The probe checks
 Vulkan against itself for this, with sections that are fading, and that the same times do change the next picture.
@@ -847,6 +869,8 @@ acceptable has not been reviewed, and it should be before this is ever more than
     second), `sodium-empty` (without terrain), `sodium-refused` (a layer with a depth bias), `sodium-other`. Its real mixins (`sodium-common.mixins.json`) are applied together with
     Vesper's, and each hooked place is entered, on Vulkan and on OpenGL. For this the probe changes two things in Sodium: a number an estimate asks the world
     for, and the constructor of `RenderSectionManager` ends once it has its chunk renderer.
+    After the fixes to index checks, fences, ages and devices, both `tools/sodium-probe` probes, `HookCheck`, `GpuWindowProbe` and these thirteen passed again on the Arc on 2026-12-26;
+    none of it was run again on the RTX 5060. `GpuDeviceProbe` fails on the Arc, before and after them alike: `wireframe` differs from OpenGL at 66 pixels, so its post effects do not run there.
     All thirteen passed on 2026-12-26 on an Intel Arc iGPU (driver 32.0.101.8991); on the RTX 5060 the twelve from before terrain was connected. On the Arc, in an
     earlier state, seven variants of `VkSodiumHooks` that each only claim one change were all found, two of them by a crash of the process. In `hook` another mixin really takes the window call. In `lost` the loss is pretended, and the open
     world's server is an empty object that cannot save. The message box and the notice about a late pack were not shown, and no real world was open.

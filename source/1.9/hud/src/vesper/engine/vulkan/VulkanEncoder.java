@@ -21,6 +21,7 @@ import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.function.Supplier;
 import net.minecraft.class_1011;
+import net.minecraft.class_12137;
 import org.lwjgl.system.MemoryUtil;
 
 /**
@@ -46,23 +47,34 @@ final class VulkanEncoder implements CommandEncoder{
     // ---------------------------------------------------------------- arguments
 
     private void outside(){if(pass!=null)throw state("Close the open render pass first");}
-    static VulkanObjects.Texture texture(GpuTexture t){
-        if(t instanceof VulkanObjects.Texture v)return v;
-        throw new IllegalArgumentException("not a Vulkan texture: "+t);
+    /** `gpu`: the device that is to use it. A handle means nothing to any other: there it could be another object, or none. */
+    static VulkanObjects.Texture texture(GpuContext gpu,GpuTexture t){
+        if(!(t instanceof VulkanObjects.Texture own))throw new IllegalArgumentException("not a Vulkan texture: "+t);
+        require(own.gpu==gpu,"texture of another Vulkan device: "+own.getLabel());
+        return own;
     }
-    static VulkanObjects.View view(GpuTextureView v){
+    static VulkanObjects.View view(GpuContext gpu,GpuTextureView v){
         if(!(v instanceof VulkanObjects.View own))throw new IllegalArgumentException("not a Vulkan texture view: "+v);
+        texture(gpu,own.texture);
         if(own.isClosed()||own.texture.isClosed())throw state("texture view is closed: "+own.texture.getLabel());
         return own;
     }
-    static VulkanObjects.Buffer buffer(GpuBuffer b,int usage,String what){
+    static VulkanObjects.Sampler sampler(GpuContext gpu,class_12137 s){
+        if(!(s instanceof VulkanObjects.Sampler own)||own.isClosed())throw new IllegalArgumentException("not an open Vulkan sampler: "+s);
+        require(own.gpu==gpu,"sampler of another Vulkan device");
+        return own;
+    }
+    static VulkanObjects.Buffer buffer(GpuContext gpu,GpuBuffer b,int usage,String what){
         if(!(b instanceof VulkanObjects.Buffer own))throw new IllegalArgumentException("not a Vulkan buffer: "+b);
+        require(own.gpu==gpu,"buffer of another Vulkan device");
         if(own.isClosed())throw state("buffer is closed");
         if((own.usage()&usage)!=usage)throw state("buffer was not made for "+what);
         return own;
     }
-    private static VulkanObjects.Texture open(GpuTexture t,int usage,String what){
-        VulkanObjects.Texture own=texture(t);
+    private VulkanObjects.View view(GpuTextureView v){return view(gpu,v);}
+    private VulkanObjects.Buffer buffer(GpuBuffer b,int usage,String what){return buffer(gpu,b,usage,what);}
+    private VulkanObjects.Texture open(GpuTexture t,int usage,String what){
+        VulkanObjects.Texture own=texture(gpu,t);
         if(own.isClosed())throw state("texture is closed: "+own.getLabel());
         if((own.usage()&usage)!=usage)throw state("texture was not made for "+what+": "+own.getLabel());
         return own;
@@ -156,12 +168,12 @@ final class VulkanEncoder implements CommandEncoder{
         MemoryUtil.memPutFloat(at+8,(argb&255)/255f);
         MemoryUtil.memPutFloat(at+12,(argb>>>24)/255f);
     }
-    private static VulkanObjects.Texture colour(GpuTexture t){
+    private VulkanObjects.Texture colour(GpuTexture t){
         VulkanObjects.Texture own=open(t,GpuTexture.USAGE_RENDER_ATTACHMENT,"clearing");
         require(own.getFormat()==TextureFormat.RGBA8||own.getFormat()==TextureFormat.RED8,"cannot clear "+own.getFormat()+" to a colour");
         return own;
     }
-    private static VulkanObjects.Texture depth(GpuTexture t){
+    private VulkanObjects.Texture depth(GpuTexture t){
         VulkanObjects.Texture own=open(t,GpuTexture.USAGE_RENDER_ATTACHMENT,"clearing");
         require(own.getFormat().hasDepthAspect(),own.getFormat()+" holds no depth");
         return own;

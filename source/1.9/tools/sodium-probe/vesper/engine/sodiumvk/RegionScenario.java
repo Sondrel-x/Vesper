@@ -287,6 +287,20 @@ public final class RegionScenario{
             waited.sync();
             check(waited.isCompleted(),"a fence is reached after waiting for it");
             c.deleteBuffer(b);
+            // A wait that is too short for so much copying. It tells nobody, so it must not end before the GPU is done.
+            GlMutableBuffer big=c.createMutableBuffer(), other=c.createMutableBuffer();
+            int n=32<<20;
+            c.allocateStorage(big,n,GlBufferUsage.STATIC_DRAW);
+            c.allocateStorage(other,n,GlBufferUsage.STATIC_DRAW);
+            for(long ns:new long[]{0,1,1000,-1}){
+                for(int i=0;i<8;i++)c.copyBufferSubData(i%2==0?big:other,i%2==0?other:big,0,0,n);
+                GlFence soon=c.createFence();
+                soon.sync(ns);
+                check(soon.isCompleted(),"a wait of "+ns+" ns ended before the GPU was done");
+                soon.delete();
+            }
+            c.deleteBuffer(big);
+            c.deleteBuffer(other);
         }
         out.put("fences without recorded work","checked on Vulkan");
     }

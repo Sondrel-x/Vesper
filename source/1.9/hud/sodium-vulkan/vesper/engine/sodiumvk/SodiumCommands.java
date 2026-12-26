@@ -26,6 +26,8 @@ import vesper.engine.vulkan.VulkanGpu;
 /**
  * Sodium's CommandList on VulkanGpu: buffers, copies, mapping and fences, each with the effect the OpenGL call behind Sodium's
  * own has, in the order they are made. Not inside a render pass (VulkanGpu refuses). Drawing is not here and throws.
+ *
+ * Everything written to a buffer passes through here, so this is where the indices in it are looked at (QuadIndices).
  */
 final class SodiumCommands implements CommandList{
     /** Sodium does not say what a buffer is for before it uses it: vertices, indices, or the fade times (a uniform block for Sodium, a list for Vesper's shader). */
@@ -93,17 +95,21 @@ final class SodiumCommands implements CommandList{
         boolean passing=switch(usage){case STREAM_DRAW,STREAM_READ,STREAM_COPY->true;default->false;};
         int bytes=data.remaining();
         replace(b,bytes==0?null:gpu.createBuffer(()->"Sodium",passing?ANY|GpuBuffer.USAGE_HINT_CLIENT_STORAGE:ANY,data),bytes);
+        if(bytes>0)SodiumObjects.stored(b).quads().written(0,MemoryUtil.memAddress(data),bytes);
     }
 
     @Override public void uploadDataToOffset(GlMutableBuffer b,int offset,long from,int bytes){
         GpuBuffer to=memory(b,offset,bytes);
-        if(bytes>0)encoder.writeToBuffer(to.slice(offset,bytes),MemoryUtil.memByteBuffer(from,bytes));
+        if(bytes==0)return;
+        encoder.writeToBuffer(to.slice(offset,bytes),MemoryUtil.memByteBuffer(from,bytes));
+        SodiumObjects.stored(b).quads().written(offset,from,bytes);
     }
 
     @Override public void copyBufferSubData(GlBuffer from,GlBuffer to,long fromAt,long toAt,long bytes){
         GpuBuffer a=memory(from,fromAt,bytes), b=memory(to,toAt,bytes);
         if(bytes==0)return;
         encoder.copyToBuffer(a.slice(fromAt,bytes),b.slice(toAt,bytes));
+        SodiumObjects.stored(to).quads().copied(SodiumObjects.stored(from).quads(),fromAt,toAt,bytes);
         // Here, because a copy has just shown that no render pass is open.
         if(replaced>=REPLACED_LIMIT){
             replaced=0;
@@ -140,6 +146,7 @@ final class SodiumCommands implements CommandList{
         ByteBuffer view;
         if(persistent){
             view=encoder.mapBuffer(m.slice(offset,bytes),reads,writes).data();   // first, because it refuses inside a render pass
+            if(writes)SodiumObjects.stored(b).quads().untracked();
             // As OpenGL does unless told not to: commands made before the mapping must not see what is written through it. Also
             // when the contents are given up, because this is the same memory and not a fresh piece.
             if(writes&&!flags.contains(GlBufferMapFlags.UNSYNCHRONIZED))GpuProgress.awaitUnused(gpu,m);
@@ -164,7 +171,10 @@ final class SodiumCommands implements CommandList{
     }
     private void store(SodiumObjects.Mapping m,int from,int bytes){
         GpuBuffer to=memory(m.getBufferObject(),m.offset+from,bytes);
-        if(bytes>0)encoder.writeToBuffer(to.slice(m.offset+from,bytes),m.getMemoryBuffer().duplicate().limit(from+bytes).position(from));
+        if(bytes==0)return;
+        ByteBuffer data=m.getMemoryBuffer().duplicate().limit(from+bytes).position(from);
+        encoder.writeToBuffer(to.slice(m.offset+from,bytes),data);
+        SodiumObjects.stored(m.getBufferObject()).quads().written(m.offset+from,MemoryUtil.memAddress(data),bytes);
     }
 
     /** offset counts from the start of the mapping, as in OpenGL. */
