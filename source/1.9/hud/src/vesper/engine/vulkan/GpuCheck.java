@@ -365,6 +365,8 @@ public final class GpuCheck{
         }
         /** Where uploads read from: only native memory, and only inside what was given. */
         private static void sources(){
+            check(VulkanGpu.textureLevels(16,16,6)==5&&VulkanGpu.textureLevels(1,1,2)==1,"animated sprite reload stops at 1x1");
+            check(VulkanGpu.textureLevels(16,32,6)==6&&VulkanGpu.textureLevels(16,16,3)==3,"valid mip chains stay unchanged");
             check(VulkanEncoder.fits(0,8,8)&&VulkanEncoder.fits(8,0,8)&&VulkanEncoder.fits(3,5,8)&&!VulkanEncoder.fits(4,5,8)&&!VulkanEncoder.fits(9,0,8)
                     &&!VulkanEncoder.fits(-1,2,8)&&!VulkanEncoder.fits(1,-1,8),"a part inside, and outside");
             check(!VulkanEncoder.fits(Integer.MAX_VALUE,8,8)&&!VulkanEncoder.fits(8,Integer.MAX_VALUE,8)&&!VulkanEncoder.fits(Long.MAX_VALUE,8,8)&&!VulkanEncoder.fits(8,Long.MAX_VALUE,8),"sums that overflow");

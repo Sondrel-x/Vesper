@@ -135,11 +135,19 @@ public final class VulkanGpu implements GpuDevice,AutoCloseable{
     }
     @Override public GpuTexture createTexture(String label,int usage,TextureFormat format,int w,int h,int layers,int mips){
         require(w>=1&&h>=1&&w<=gpu.maxImage&&h<=gpu.maxImage,"texture size "+w+"x"+h+", this GPU has up to "+gpu.maxImage);
-        require(mips>=1&&mips<=32-Integer.numberOfLeadingZeros(Math.max(w,h)),mips+" mip levels for "+w+"x"+h);
+        mips=textureLevels(w,h,mips);
         boolean cube=(usage&GpuTexture.USAGE_CUBEMAP_COMPATIBLE)!=0;
         require(!cube||w==h&&layers==6,"a cube map needs 6 square layers, not "+layers+" of "+w+"x"+h);
         if(!cube&&layers!=1)throw new UnsupportedOperationException("textures with "+layers+" layers");
         return new VulkanObjects.Texture(gpu,usage,label==null?"texture":label,format,w,h,layers,mips);
+    }
+
+    static int textureLevels(int w,int h,int requested){
+        int full=32-Integer.numberOfLeadingZeros(Math.max(w,h));
+        // 1.21.11 animated sprites (method_76305) request one more level than they upload.
+        // Vulkan stops at 1x1. Keep the image, texture metadata and default view in sync.
+        require(requested>=1&&requested<=full+1,requested+" mip levels for "+w+"x"+h);
+        return Math.min(requested,full);
     }
 
     @Override public GpuTextureView createTextureView(GpuTexture texture){return createTextureView(texture,0,texture.getMipLevels());}
