@@ -302,6 +302,45 @@ final class Engine {
                 }
             }
             return !seen.isEmpty()&&seen.size()==zip.size();
+        }catch(java.util.zip.ZipException unreadable){return false;}
+    }
+    /**
+     * Whether a jar is a HUD made by Vesper, by its metadata and its classes. Every HUD up to now has one of these two ids,
+     * this name and no authors or contributors; a jar that names somebody is that person's. A HUD that gets authors
+     * has to be added here.
+     */
+    static boolean vesperHud(Path jar)throws IOException{
+        try(var zip=new java.util.zip.ZipFile(jar.toFile())){
+            // Up to 2.1 the HUD's classes were in sonder/hud.
+            if(zip.getEntry("vesper/cosmetics/WardrobeScreen.class")==null||zip.getEntry("vesper-wardrobe.mixins.json")==null
+                ||zip.getEntry("vesper/hud/Menu.class")==null&&zip.getEntry("sonder/hud/Menu.class")==null)return false;
+            var meta=zip.getEntry("fabric.mod.json");if(meta==null||meta.getSize()>1<<16)return false;
+            try(var in=zip.getInputStream(meta)){
+                var mod=Modpack.json(in,1<<16);
+                for(String people:List.of("authors","contributors"))if(mod.has(people)&&!mod.getAsJsonArray(people).isEmpty())return false;
+                return Set.of("vesperhud","sonderhud").contains(Net.str(mod,"id"))&&"Vesper HUD".equals(Net.str(mod,"name"));
+            }
+        }catch(java.util.zip.ZipException|RuntimeException malformed){return false;}
+    }
+    /** Keeps a HUD file under its hash. Returns only when a complete copy is there; one that was cut off is made again. */
+    static void backupHud(Profile p,Path hud,String hash)throws Exception{
+        Path folder=Files.createDirectories(p.dir().resolve("wardrobe-preview-backup")),backup=folder.resolve(hash+".jar");
+        if(Files.isRegularFile(backup)&&hash(backup).equals(hash))return;
+        Path tmp=Files.createTempFile(folder,"hud",".part");
+        try{
+            Files.copy(hud,tmp,StandardCopyOption.REPLACE_EXISTING);
+            try(var out=java.nio.channels.FileChannel.open(tmp,StandardOpenOption.WRITE)){out.force(true);}
+            if(!hash(tmp).equals(hash))throw new IOException("Vesper could not make a complete backup of "+hud.getFileName()+", so it was not replaced. Try again.");
+            commit(tmp,backup);
+        }finally{Files.deleteIfExists(tmp);}
+    }
+    /** Fabric would load a HUD of Vesper's under the other file name too when the official launcher starts the game. */
+    private static void retireSecondHud(Profile p,Path mods)throws Exception{
+        for(String name:List.of("Vesper-HUD.jar","Sonder-HUD.jar")){
+            Path other=mods.resolve(name);
+            if(name.equals(p.hudName())||!Files.isRegularFile(other)||!vesperHud(other))continue;
+            backupHud(p,other,hash(other));
+            if(!ModFiles.delete(other))throw new IOException(ModFiles.stillRunning(name));
         }
     }
     static void replaceHud(Path tmp,Path dst)throws Exception{
@@ -319,19 +358,14 @@ final class Engine {
         try(var in=Objects.requireNonNull(getClass().getResourceAsStream("/vesper-hud.jar"))){
             byte[] bytes=in.readAllBytes();String wanted=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-512").digest(bytes));
             String installed=Files.exists(dst)?hash(dst):null;
-            if(wanted.equals(installed)||(installed!=null&&sameHud(dst,bytes))){retireWardrobePreview(p,mods,read(Content.stateFile(p)));return;}
+            if(wanted.equals(installed)||(installed!=null&&sameHud(dst,bytes))){retireSecondHud(p,mods);retireWardrobePreview(p,mods,read(Content.stateFile(p)));return;}
             if(installed!=null&&!"4ba922dcdbdb02d9b7b75b4606b17c5aa39e115948f916784b24ec541521042fc9d9ff9b6c21030e848ede2061328974c7d0919a262b7042824bd5f45873fd3b".equals(installed)&&!"d964efd49d926589b7a73282c9aac90f5f0af6759300bcb867c1b8ea880c500a57f35950575aa6766b038d6cbbc1b1f34e2754bff5f9170a58635fced4691d75".equals(installed)&&!"f2796a04d37d6d97a545460c135c4f6c5b115b39aafc20c94c61f91d3c7cc512db995fe7950e6b11bddc5187c45c2860a30a01721ef307a0995f49ceb5f12161".equals(installed)&&!"128418eda6d80ea66b62ed801aaac37fe895fccfc7b1aa57c2d1d998037dd65b9b7704d2ae62cac77ab58810695c370c25d619688c110d699f6966c560b0ada2".equals(installed)&&!"f4cd3919240f47357535ed3a059c8ad7b28da797870692b2c36e80506a28f6e48c7a5351dab7e93c1f15d7dbf16dd2ef11c3b4c21fc9d0e07b8709b7e81c0be9".equals(installed)){
-                try(var archive=new java.util.zip.ZipFile(dst.toFile())){
-                    // Up to 2.1 the HUD's classes were in sonder/hud.
-                    if(archive.getEntry("vesper/cosmetics/WardrobeScreen.class")==null || (archive.getEntry("vesper/hud/Menu.class")==null && archive.getEntry("sonder/hud/Menu.class")==null) || archive.getEntry("vesper-wardrobe.mixins.json")==null)
-                        throw new IOException("Move the conflicting "+dst.getFileName()+" out of this profile's mods folder to install the bundled HUD.");
-                }
-                Path backups=p.dir().resolve("wardrobe-preview-backup");Files.createDirectories(backups);
-                Path backup=backups.resolve(installed+".jar");
-                if(!Files.exists(backup))Files.copy(dst,backup);
+                if(!vesperHud(dst))throw new IOException("Move the conflicting "+dst.getFileName()+" out of this profile's mods folder to install the bundled HUD.");
+                backupHud(p,dst,installed);
             }
             Path tmp=Files.createTempFile(mods,"hud",".part");
             try{Files.write(tmp,bytes);replaceHud(tmp,dst);}finally{Files.deleteIfExists(tmp);}
+            retireSecondHud(p,mods);
             retireWardrobePreview(p,mods,read(Content.stateFile(p)));
         }
     }
@@ -439,14 +473,20 @@ final class Engine {
         for(String name:previous.stringPropertyNames()){
             if(wanted.contains(name)||catalogFiles.contains(name)||!RestorePoints.safe(name))continue;
             Path old=mods.resolve(name);
-            if(Files.isRegularFile(old)&&!retire(p,old))lockedNow.add(name);
+            if(!Files.isRegularFile(old))continue;
+            // The record starts with the hash of what Vesper installed. Anything else under that name is the player's: it
+            // stays, and leaves the record. If it is a second copy of a preset mod, the mod check before the launch says so.
+            String record=previous.getProperty(name);int end=record.indexOf('|');
+            if(end>0&&!hash(old).equals(record.substring(0,end))){status.accept(name+" is not the file Vesper installed, so it stays in mods.");continue;}
+            if(!retire(p,old))lockedNow.add(name);
+            else if(end<=0)status.accept(name+" belongs to an earlier preset. It was moved to retired-mods.");
         }
         if(!lockedNow.isEmpty()){
             // Fabric-HUD profiles launch from an explicit file list, so a locked jar can simply be left out.
             if(!p.hud())throw new IOException(ModFiles.stillRunning(lockedNow.getFirst()));
             for(String name:lockedNow)controls.setProperty("mods/"+name,ModFiles.LOCKED);
             save(Content.stateFile(p),controls);
-            for(String name:lockedNow)verified.setProperty(name,"locked");
+            for(String name:lockedNow)verified.setProperty(name,previous.getProperty(name)); // with its hash, for the next try
         }
         if(!verified.equals(previous))save(manifest,verified);
     }

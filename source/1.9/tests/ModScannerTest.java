@@ -336,13 +336,13 @@ class ModScannerTest {
         var chosen=List.of(new Engine.Mod("core","sodium","AANobbMI","sodium-new.jar","h","u",List.of()),
             new Engine.Mod("terrain","voxy","fxxUqruK","voxy-new.jar","h","u",List.of("AANobbMI")),
             new Engine.Mod("core","lithium","gvQqBUqZ","lithium-new.jar","h","u",List.of()));
-        check(ModManager.carryPresetOffs(controls,choices,chosen),"a renamed preset file inherits the player's off switch");
+        check(ModManager.carryPresetOffs(controls,choices,chosen,f->false),"a renamed preset file inherits the player's off switch");
         check("disabled".equals(controls.getProperty("mods/sodium-new.jar")),"Sodium stays off after the preset update");
         check(!controls.containsKey("mods/voxy-new.jar"),"Vesper's own preset-off is not carried (the preset decides again)");
         check(!controls.containsKey("mods/lithium-new.jar")&&"lithium-new.jar".equals(choices.getProperty("presetFile.gvQqBUqZ")),"first sighting is only recorded");
-        check(!ModManager.carryPresetOffs(controls,choices,chosen),"running again changes nothing");
+        check(!ModManager.carryPresetOffs(controls,choices,chosen,f->false),"running again changes nothing");
         controls.remove("mods/sodium-new.jar");
-        check(!ModManager.carryPresetOffs(controls,choices,chosen)&&!controls.containsKey("mods/sodium-new.jar"),"turning it back on sticks");
+        check(!ModManager.carryPresetOffs(controls,choices,chosen,f->false)&&!controls.containsKey("mods/sodium-new.jar"),"turning it back on sticks");
         var p=profile(root,"choices");Files.createDirectories(p.dir());
         var fresh=new Properties();fresh.setProperty("mods/sodium-old.jar","removed");
         var saved=new Properties();saved.setProperty("presetFile.AANobbMI","sodium-old.jar");Engine.save(ModManager.choicesFile(p),saved);

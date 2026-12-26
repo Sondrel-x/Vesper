@@ -143,6 +143,10 @@ class UpgradeTest {
             from21(base);
             backTo21(base);
             fromPreview();
+            newerChoice();
+            hudFiles();
+            replacedFiles();
+            interrupted();
             offline();
         }catch(Throwable ex){ex.printStackTrace();Modpack.removeTree(work);System.exit(1);} // the window's threads would keep a failed run alive
         Modpack.removeTree(work);
@@ -295,10 +299,170 @@ class UpgradeTest {
         var assets=new JsonArray();assets.add(asset);var o=new JsonObject();
         o.addProperty("draft",draft);o.addProperty("prerelease",pre);o.addProperty("tag_name",tag);o.add("assets",assets);return o;
     }
-    static byte[] previewHud()throws IOException{
+    static byte[] previewHud()throws IOException{return hud("\"id\":\"vesperhud\",\"version\":\"0.5.0\",\"name\":\"Vesper HUD\"");}
+    /** A jar with the classes of Vesper's HUD and this metadata; null: without fabric.mod.json. */
+    static byte[] hud(String meta)throws IOException{
         var out=new ByteArrayOutputStream();
-        try(var zip=new ZipOutputStream(out)){for(String n:List.of("vesper/cosmetics/WardrobeScreen.class","vesper/hud/Menu.class","vesper-wardrobe.mixins.json")){zip.putNextEntry(new ZipEntry(n));zip.write(1);}}
+        try(var zip=new ZipOutputStream(out)){
+            for(String n:List.of("vesper/cosmetics/WardrobeScreen.class","vesper/hud/Menu.class","vesper-wardrobe.mixins.json")){zip.putNextEntry(new ZipEntry(n));zip.write(1);}
+            if(meta!=null){zip.putNextEntry(new ZipEntry("fabric.mod.json"));zip.write(("{\"schemaVersion\":1,"+meta+"}").getBytes(StandardCharsets.UTF_8));}
+        }
         return out.toByteArray();
+    }
+    static Engine.Mod mod(Engine e,String slug){return e.catalog.stream().filter(m->m.slug().equals(slug)).findFirst().orElseThrow();}
+    static Content.Item item(String file){return new Content.Item("mods",file,true,true,true);}
+
+    // ---- The player's newer choice wins --------------------------------------------------------------------
+    static void newerChoice()throws Exception{
+        var e=local(Files.createDirectories(work.resolve("choices/.vesper-client")),true);
+        String voice=file(e,"simple-voice-chat"),earlier=ModManager.EARLIER_FILES.get(mod(e,"simple-voice-chat").id());
+        check(earlier!=null&&!earlier.equals(voice),"voice chat has a new file name");
+        for(String step:List.of("first migration","launched","switched on after the last launch","added by hand","off in the preview","removed in the preview")){
+            var p=e.create(step,"FPS + QoL");
+            // An early preview installed the new file and kept no presetFile record.
+            if(!step.equals("first migration")&&!step.equals("added by hand"))e.prepare(p,s->{});
+            switch(step){
+                case "switched on after the last launch"->{
+                    Content.change(p,item(voice),false,false);e.prepare(p,s->{});
+                    check(!Engine.read(p.dir().resolve("verified-mods.properties")).containsKey(voice),"the last launch was without it");
+                    Content.change(p,item(voice),true,false);
+                }
+                case "added by hand"->Files.write(mods(p).resolve(voice),jar("simple-voice-chat",voice));
+                case "off in the preview"->Content.change(p,item(voice),false,false);
+                case "removed in the preview"->Content.change(p,item(voice),false,true);
+                default->{}
+            }
+            Files.deleteIfExists(ModManager.choicesFile(p));
+            var state=Engine.read(Content.stateFile(p));state.setProperty("mods/"+earlier,"disabled");Engine.save(Content.stateFile(p),state);
+            boolean on=List.of("launched","switched on after the last launch","added by hand").contains(step);
+            for(int launch=1;launch<=2;launch++){
+                e.prepare(p,s->{});
+                check(loading(p).contains(voice)==on,step+", launch "+launch+": voice chat is "+(on?"on":"off"));
+            }
+            String mode=Engine.read(Content.stateFile(p)).getProperty("mods/"+voice);
+            check(Objects.equals(mode,on?null:step.startsWith("removed")?"removed":"disabled"),step+": "+mode);
+        }
+        System.out.println("Choices: a newer on, off or removed in a preview wins over the 2.1 switch; a first migration keeps the 2.1 switch.");
+    }
+
+    // ---- The installed HUD file ----------------------------------------------------------------------------
+    static Path backups(Engine.Profile p){return p.dir().resolve("wardrobe-preview-backup");}
+    static void hudFiles()throws Exception{
+        var e=local(Files.createDirectories(work.resolve("hud/.vesper-client")),true);byte[] bundled=resource("/vesper-hud.jar"),old=previewHud();
+        var p=e.create("Hud","FPS Boost");Path hud=mods(p).resolve("Vesper-HUD.jar");Files.write(hud,old);
+        // A copy that was cut off before: under the final name (previews wrote there directly) and as a temporary file.
+        Path backup=backups(p).resolve(Engine.hash(hud)+".jar");Files.createDirectories(backups(p));
+        Files.write(backup,Arrays.copyOf(old,old.length/2));Files.write(backups(p).resolve("hud1.part"),Arrays.copyOf(old,9));
+        e.installHud(p);
+        check(Arrays.equals(Files.readAllBytes(backup),old),"a cut-off backup is made again before the HUD is replaced");
+        check(Arrays.equals(Files.readAllBytes(hud),bundled),"then the HUD is replaced");
+        // Twice in a row, and once more from the old file: the good backup is not written again.
+        var time=java.nio.file.attribute.FileTime.fromMillis(1_000_000_000_000L);Files.setLastModifiedTime(backup,time);
+        var kept=bytes(backups(p));
+        e.installHud(p);Files.write(hud,old);e.installHud(p);
+        check(bytes(backups(p)).equals(kept)&&Files.getLastModifiedTime(backup).equals(time),"updating again leaves the backup as it is");
+        // No backup, no replacement: a folder is in the way of it.
+        Files.delete(backup);Files.createDirectories(backup.resolve("in-the-way"));Files.write(hud,old);
+        check(!stopped(()->e.installHud(p)).isEmpty()&&Arrays.equals(Files.readAllBytes(hud),old),"without a backup the old HUD stays");
+        try(var files=Files.list(mods(p))){check(files.noneMatch(f->f.toString().endsWith(".part")),"nothing half written in mods");}
+
+        // Jars of somebody else that have the class names.
+        var foreign=new LinkedHashMap<String,byte[]>();
+        foreign.put("another id",hud("\"id\":\"otherhud\",\"name\":\"Vesper HUD\""));
+        foreign.put("another name",hud("\"id\":\"vesperhud\",\"name\":\"My HUD\""));
+        foreign.put("an author",hud("\"id\":\"vesperhud\",\"name\":\"Vesper HUD\",\"authors\":[\"Somebody\"]"));
+        foreign.put("a contributor",hud("\"id\":\"sonderhud\",\"name\":\"Vesper HUD\",\"contributors\":[{\"name\":\"Somebody\"}]"));
+        foreign.put("no metadata",hud(null));
+        foreign.put("odd metadata",hud("\"id\":[1,2],\"authors\":5"));
+        foreign.put("a cut-off jar",Arrays.copyOf(old,old.length/2));
+        int n=0;
+        for(var f:foreign.entrySet()){
+            var q=e.create("Foreign "+n++,"FPS Boost");Path file=mods(q).resolve("Vesper-HUD.jar");Files.write(file,f.getValue());
+            check(stopped(()->e.installHud(q)).contains("Move the conflicting Vesper-HUD.jar"),f.getKey()+" is refused");
+            check(Arrays.equals(Files.readAllBytes(file),f.getValue())&&Files.notExists(backups(q)),f.getKey()+" stays byte for byte");
+            // Under the other HUD name it is not touched either.
+            Path other=mods(q).resolve("Sonder-HUD.jar");Files.move(file,other);e.installHud(q);
+            check(Arrays.equals(Files.readAllBytes(other),f.getValue())&&Arrays.equals(Files.readAllBytes(file),bundled),f.getKey()+" stays under the other name");
+        }
+
+        // Both HUD names, in a profile of 2.1 (sonder.properties) and in a new one.
+        for(boolean sonder:new boolean[]{true,false}){
+            var made=e.create("Both "+sonder,"FPS Boost");
+            if(sonder)Files.move(made.dir().resolve("vesper.properties"),made.dir().resolve("sonder.properties"));
+            String own=sonder?"Sonder-HUD.jar":"Vesper-HUD.jar",second=sonder?"Vesper-HUD.jar":"Sonder-HUD.jar";
+            check(made.hudName().equals(own),"HUD name "+made.hudName());
+            byte[] second2=hud("\"id\":\"sonderhud\",\"version\":\"0.4.0\",\"name\":\"Vesper HUD\"");
+            Files.write(mods(made).resolve(own),old);Files.write(mods(made).resolve(second),second2);
+            String hash=Engine.hash(mods(made).resolve(second));
+            for(int again=0;again<2;again++){
+                e.installHud(made);
+                check(Arrays.equals(Files.readAllBytes(mods(made).resolve(own)),bundled)&&Files.notExists(mods(made).resolve(second)),"only "+own+" is left for the official launcher");
+                check(bytes(backups(made)).size()==2&&Arrays.equals(Files.readAllBytes(backups(made).resolve(hash+".jar")),second2),"both old files are kept");
+            }
+            // It is already up to date and the second name comes back.
+            Files.write(mods(made).resolve(second),second2);e.installHud(made);
+            check(Files.notExists(mods(made).resolve(second))&&bytes(backups(made)).size()==2,"also when the HUD itself is current");
+        }
+        System.out.println("HUD file: cut-off backup, repeated update, foreign jars and both file names checked.");
+    }
+
+    // ---- Outdated preset files -----------------------------------------------------------------------------
+    /** An earlier preset version as Vesper installed it, with its record. */
+    static byte[] earlier(Engine.Profile p,Engine.Mod m,String name)throws Exception{
+        byte[] data=jar(m.slug(),name);Path file=Files.write(mods(p).resolve(name),data);
+        var before=new Engine.Mod(m.group(),m.slug(),m.id(),name,Engine.hash(file),m.url(),m.deps());
+        Path record=p.dir().resolve("verified-mods.properties");var verified=Engine.read(record);verified.setProperty(name,Engine.stamp(before,file));Engine.save(record,verified);
+        return data;
+    }
+    static void replacedFiles()throws Exception{
+        var e=local(Files.createDirectories(work.resolve("replaced/.vesper-client")),true);var p=e.create("Replaced","FPS Boost");
+        var api=mod(e,"fabric-api");var sodium=mod(e,"sodium");
+        String oldApi=ModManager.EARLIER_FILES.get(api.id()),oldSodium=ModManager.EARLIER_FILES.get(sodium.id()),gone="dropped-from-the-preset-1.0.jar";
+        byte[] untouched=earlier(p,api,oldApi);earlier(p,sodium,oldSodium);
+        byte[] mine=jar("sodium","my own build");Files.write(mods(p).resolve(oldSodium),mine);
+        earlier(p,new Engine.Mod("core","dropped","dropped","","","",List.of()),gone);byte[] mine2=jar("my-tool","my tool");Files.write(mods(p).resolve(gone),mine2);
+        var said=Collections.synchronizedList(new ArrayList<String>());
+        for(int launch=1;launch<=2;launch++){
+            e.prepare(p,said::add);var load=loading(p);
+            check(!load.contains(oldApi)&&load.contains(api.file()),"Vesper's own old file is taken out");
+            check(Arrays.equals(Files.readAllBytes(p.dir().resolve("retired-mods").resolve(oldApi)),untouched),"and kept");
+            check(load.contains(oldSodium)&&load.contains(gone),"files the player replaced stay on, launch "+launch+": "+load);
+            check(Arrays.equals(Files.readAllBytes(mods(p).resolve(oldSodium)),mine)&&Arrays.equals(Files.readAllBytes(mods(p).resolve(gone)),mine2),"byte for byte");
+        }
+        for(String name:List.of(oldSodium,gone))check(said.stream().filter(s->s.startsWith(name+" is not the file Vesper installed")).count()==1,"the player is told once about "+name+": "+said);
+        // The second copy of Sodium is settled by the mod check, which says so and keeps the file.
+        var report=ModManager.run(e,p,ModManager.RunPoint.PRE_LAUNCH);
+        check(report.applied()!=null&&report.applied().done().stream().anyMatch(s->s.contains(oldSodium)),"the mod check names the second copy: "+report);
+        check(Arrays.equals(Files.readAllBytes(Content.parked(p,oldSodium)),mine)&&loading(p).contains(sodium.file())&&loading(p).contains(gone),"and keeps it in disabled-mods");
+        System.out.println("Outdated preset files: Vesper's own are retired, replaced ones stay and are reported.");
+    }
+
+    // ---- An update that stops in the middle -----------------------------------------------------------------
+    static void interrupted()throws Exception{
+        var e=local(Files.createDirectories(work.resolve("interrupted/.vesper-client")),true);var p=e.create("Interrupted","FPS + QoL");
+        var api=mod(e,"fabric-api");var voice=mod(e,"simple-voice-chat");
+        String oldApi=ModManager.EARLIER_FILES.get(api.id()),oldVoice=ModManager.EARLIER_FILES.get(voice.id());
+        earlier(p,api,oldApi);earlier(p,voice,oldVoice);Content.change(p,item(oldVoice),false,false);
+        Path record=p.dir().resolve("verified-mods.properties");byte[] recorded=Files.readAllBytes(record);
+        // The last file replaces another build that cannot be put aside (a file is in the way of retired-mods), so the
+        // ones before it are installed and nothing after that happens.
+        var chosen=e.chosen(p,e.extras(p)).stream().filter(m->!m.id().equals(voice.id())).toList();
+        String last=chosen.getLast().file();byte[] other=jar("other-build",last);Files.write(mods(p).resolve(last),other);
+        Path blocked=Files.writeString(p.dir().resolve("retired-mods"),"in the way");
+        String said=stopped(()->e.prepare(p,s->{}));
+        check(said.contains(blocked.getFileName().toString()),"the update stops at the blocked file: "+said);
+        check(loading(p).contains(chosen.getFirst().file())&&Files.isRegularFile(mods(p).resolve(oldApi)),"in the middle: some new files, the old ones still there: "+said+" "+loading(p));
+        check(Arrays.equals(Files.readAllBytes(mods(p).resolve(last)),other),"the other build was not lost");
+        check(Arrays.equals(Files.readAllBytes(record),recorded),"the record still describes the old files");
+        try(var files=Files.list(mods(p))){check(files.noneMatch(f->f.toString().endsWith(".part")),"no half written file");}
+        Files.delete(blocked);
+        for(int launch=1;launch<=2;launch++){
+            e.prepare(p,s->{});
+            var wanted=new TreeSet<String>();for(var m:chosen)wanted.add(m.file());
+            check(loading(p).equals(wanted),"launch "+launch+" after it: exactly the new preset, voice chat still off: "+loading(p));
+        }
+        check(Files.isRegularFile(blocked.resolve(oldApi))&&Arrays.equals(Files.readAllBytes(blocked.resolve(last)),other),"the replaced files are kept");
+        System.out.println("Interrupted update: the next launch finishes it, switched-off mods stay off.");
     }
 
     // ---- First start without internet ----------------------------------------------------------------------

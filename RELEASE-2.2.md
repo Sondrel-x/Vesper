@@ -40,8 +40,8 @@ VulkanMod is a separate mod and not Vesper's own Vulkan renderer. See [output mo
 Vesper opens the profiles in place. Worlds, packs, game options, profile settings, accounts and outfits stay. The HUD updates itself: a start from Vesper always uses the HUD that comes with the launcher. "Play via Minecraft Launcher" replaces the installed HUD file and keeps the old one as a backup.
 
 * A 2.1 profile gets Sodium + Vesper engine. A preview profile keeps its setup and its engine switch.
-* Preset mods are replaced by the 2.2 versions. A preset mod you switched off or removed stays that way, also when its file has a new name. Until the first launch, Content can still show such a mod as on.
-* Mods you added yourself keep their files and switches.
+* Preset mods are replaced by the 2.2 versions. A preset mod you switched off or removed stays that way, also when its file has a new name. Until the first launch, Content can still show such a mod as on. If a preview already installed the new file and it is on, it stays on.
+* Mods you added yourself keep their files and switches. This includes a preset file you replaced with your own under the same old name. If that makes two copies of one mod, the mod check before the launch keeps one and moves the other to disabled-mods.
 * A few outfit pieces have a new design. Every 2.1 piece leads to a 2.2 piece.
 * The first start works without internet. A preset then says which download is missing, leaves nothing half installed, and works on the next try.
 * If a profile's settings are unreadable, the launcher leaves its files alone and keeps the other profiles available.
