@@ -33,6 +33,8 @@ public final class SodiumLayerProbe{
 
     private static final String SODIUM="net.caffeinemc.mods.sodium.", LAYER="vesper.engine.sodiumvk.",
             DEVICE="net/caffeinemc/mods/sodium/client/gl/device/RenderDevice", ARENA="net/caffeinemc/mods/sodium/client/gl/arena/GlBufferArena";
+    private static final java.util.Set<String> CLOCKED=java.util.Set.of("net/caffeinemc/mods/sodium/client/render/chunk/region/RenderRegion",
+            "net/caffeinemc/mods/sodium/client/render/chunk/DefaultChunkRenderer");
 
     private static void check(boolean ok,String what){
         if(!ok)throw new AssertionError(what);
@@ -40,12 +42,15 @@ public final class SodiumLayerProbe{
     }
 
     /** Its own copy of Sodium and of the classes that build on it; everything else is shared. */
-    private static final class Copy extends ClassLoader{
-        private final boolean vulkan;
+    static final class Copy extends ClassLoader{
+        private final boolean vulkan, clock;
         int changes;
-        Copy(boolean vulkan){
+        Copy(boolean vulkan){this(vulkan,false);}
+        /** clock: regions and Sodium's renderer take the time from TerrainScenario, so that it is the same on both sides. */
+        Copy(boolean vulkan,boolean clock){
             super(SodiumLayerProbe.class.getClassLoader());
             this.vulkan=vulkan;
+            this.clock=clock;
         }
         @Override protected Class<?> loadClass(String name,boolean resolve) throws ClassNotFoundException{
             if(!name.startsWith(SODIUM)&&!name.startsWith(LAYER))return super.loadClass(name,resolve);
@@ -56,7 +61,7 @@ public final class SodiumLayerProbe{
                 try(InputStream in=getParent().getResourceAsStream(path+".class")){
                     if(in==null)throw new ClassNotFoundException(name);
                     byte[] b=in.readAllBytes();
-                    if(path.equals(ARENA)||vulkan&&path.equals(DEVICE))b=changed(b);
+                    if(path.equals(ARENA)||vulkan&&path.equals(DEVICE)||clock&&CLOCKED.contains(path))b=changed(b);
                     return defineClass(name,b,0,b.length);
                 }catch(java.io.IOException e){
                     throw new ClassNotFoundException(name,e);
@@ -70,6 +75,15 @@ public final class SodiumLayerProbe{
                 if(!(i instanceof MethodInsnNode c))continue;
                 if(n.name.equals(ARENA)&&c.owner.equals("java/lang/Math")&&c.name.equals("random")){
                     c.owner=LAYER.replace('.','/')+"RegionScenario";
+                    changes++;
+                }else if(CLOCKED.contains(n.name)&&c.owner.equals("java/lang/System")&&c.name.equals("currentTimeMillis")){
+                    c.owner=LAYER.replace('.','/')+"TerrainScenario";
+                    c.name="now";
+                    changes++;
+                }else if(clock&&n.name.endsWith("/DefaultChunkRenderer")&&c.getOpcode()==Opcodes.INVOKESPECIAL&&c.name.equals("begin")){
+                    // super.begin asks the running game for its textures; TerrainScenario's own begin can only be reached by an ordinary call.
+                    c.setOpcode(Opcodes.INVOKEVIRTUAL);
+                    c.owner=n.name;
                     changes++;
                 }else if(n.name.equals(DEVICE)&&m.name.equals("<clinit>")&&c.name.equals("<init>")){
                     AbstractInsnNode dup=c.getPrevious(), made=dup.getPrevious();
@@ -98,7 +112,7 @@ public final class SodiumLayerProbe{
         }
     }
 
-    private static String sodiumVersion() throws Exception{
+    static String sodiumVersion() throws Exception{
         for(var urls=SodiumLayerProbe.class.getClassLoader().getResources("fabric.mod.json");urls.hasMoreElements();)try(InputStream in=urls.nextElement().openStream()){
             var json=com.google.gson.JsonParser.parseString(new String(in.readAllBytes(),StandardCharsets.UTF_8)).getAsJsonObject();
             if(json.get("id").getAsString().equals("sodium"))return json.get("version").getAsString();
@@ -116,8 +130,8 @@ public final class SodiumLayerProbe{
         check(wrong==0&&gl.keySet().equals(vulkan.keySet()),what+": "+gl.size()+" results compared, "+wrong+" differ");
     }
 
-    public static void main(String[] args) throws Exception{
-        boolean validation=List.of(args).contains("validation");
+    /** Hidden, with an OpenGL 3.3 context as the game's. */
+    static long window(){
         if(!GLFW.glfwInit())throw new IllegalStateException("glfwInit failed");
         GLFW.glfwWindowHint(GLFW.GLFW_VISIBLE,GLFW.GLFW_FALSE);
         GLFW.glfwWindowHint(GLFW.GLFW_CONTEXT_VERSION_MAJOR,3);
@@ -126,6 +140,12 @@ public final class SodiumLayerProbe{
         GLFW.glfwWindowHint(GLFW.GLFW_OPENGL_FORWARD_COMPAT,GLFW.GLFW_TRUE);
         long window=GLFW.glfwCreateWindow(64,64,"Vesper Sodium layer probe",0,0);
         if(window==0)throw new IllegalStateException("no OpenGL window");
+        return window;
+    }
+
+    public static void main(String[] args) throws Exception{
+        boolean validation=List.of(args).contains("validation");
+        long window=window();
         int exit=0;
         try{
             String version=sodiumVersion();

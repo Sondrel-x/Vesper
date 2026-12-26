@@ -1,0 +1,179 @@
+package vesper.engine.sodiumvk;
+
+import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Iterator;
+import java.util.List;
+import net.caffeinemc.mods.sodium.client.gl.buffer.GlBuffer;
+import net.caffeinemc.mods.sodium.client.gl.device.CommandList;
+import net.caffeinemc.mods.sodium.client.model.quad.properties.ModelQuadFacing;
+import net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderMatrices;
+import net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderer;
+import net.caffeinemc.mods.sodium.client.render.chunk.LocalSectionIndex;
+import net.caffeinemc.mods.sodium.client.render.chunk.SharedQuadIndexBuffer;
+import net.caffeinemc.mods.sodium.client.render.chunk.data.SectionRenderDataStorage;
+import net.caffeinemc.mods.sodium.client.render.chunk.data.SectionRenderDataUnsafe;
+import net.caffeinemc.mods.sodium.client.render.chunk.lists.ChunkRenderList;
+import net.caffeinemc.mods.sodium.client.render.chunk.lists.ChunkRenderListIterable;
+import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
+import net.caffeinemc.mods.sodium.client.render.chunk.terrain.TerrainRenderPass;
+import net.caffeinemc.mods.sodium.client.render.viewport.CameraTransform;
+import net.caffeinemc.mods.sodium.client.util.FogParameters;
+import net.caffeinemc.mods.sodium.client.util.iterator.ByteIterator;
+import net.minecraft.class_12137;
+import vesper.engine.vulkan.SodiumTerrainGpu;
+import vesper.engine.vulkan.VulkanGpu;
+
+/**
+ * Sodium's ChunkRenderer on Vulkan: walks Sodium's visible lists, reads its table of each section, and has SodiumTerrainGpu draw
+ * straight from the region buffers SodiumCommands filled. The draws are Vesper's own list, in Sodium's order.
+ *
+ * NOT IN USE: SodiumDevice still hands out SodiumNoTerrain. SodiumTerrainProbe is all that has run this. What it needs from the
+ * game (Surroundings) is only an interface so far.
+ */
+final class SodiumTerrain implements ChunkRenderer{
+    /** What Sodium's interface does not hand over. */
+    interface Surroundings{
+        RenderPipeline state(TerrainRenderPass pass);
+        SodiumTerrainGpu.Target target(TerrainRenderPass pass);
+        /** The atlas with the sampler Sodium was given, and the light texture. */
+        SodiumTerrainGpu.Textures textures(TerrainRenderPass pass,class_12137 sampler);
+        /** How long a new section takes to appear; 0 = at once. */
+        float fadeMillis();
+        boolean supersample();
+        /** Sodium's setting to leave out sides that face away. */
+        boolean leaveOutHiddenSides();
+        /** The clock of RenderRegion.getCreationTime. */
+        long now();
+    }
+
+    private static final int SIDES=ModelQuadFacing.COUNT, ALL_SIDES=(1<<SIDES)-1;
+
+    private final Surroundings game;
+    private final SodiumTerrainGpu gpu;
+    private final SharedQuadIndexBuffer quads;
+    private int[] draws=new int[3*1024];
+    private int count;
+
+    SodiumTerrain(VulkanGpu device,Surroundings game,CommandList commands){
+        this.game=game;
+        gpu=new SodiumTerrainGpu(device);
+        quads=new SharedQuadIndexBuffer(commands,SharedQuadIndexBuffer.IndexType.INTEGER);
+    }
+
+    @Override public void render(ChunkRenderMatrices matrices,CommandList commands,ChunkRenderListIterable lists,TerrainRenderPass pass,CameraTransform camera,
+                                 FogParameters fog,boolean sorted,class_12137 sampler){
+        // Water from far to near, everything else from near to far.
+        boolean backwards=pass.isTranslucent(), ownOrder=backwards&&sorted;
+        List<SodiumTerrainGpu.Region> regions=new ArrayList<>();
+        List<GlBuffer> fades=new ArrayList<>();
+        int most=0;
+        for(Iterator<ChunkRenderList> all=lists.iterator(backwards);all.hasNext();){
+            ChunkRenderList list=all.next();
+            RenderRegion region=list.getRegion();
+            SectionRenderDataStorage storage=region.getStorage(pass);
+            RenderRegion.DeviceResources buffers=region.getResources();
+            if(storage==null||buffers==null)continue;
+            most=Math.max(most,collect(list,region,storage,camera,backwards,ownOrder));
+            if(count==0)continue;
+            // Uploads new times, so it has to be done before the render pass; the same goes for the shared indices below.
+            GpuBuffer times=memory(buffers.prepareChunkData(commands));
+            regions.add(new SodiumTerrainGpu.Region(memory(buffers.getGeometryBuffer()),ownOrder?memory(buffers.getIndexBuffer()):null,times,
+                    offset(region.getOriginX(),camera.intX,camera.fracX),offset(region.getOriginY(),camera.intY,camera.fracY),offset(region.getOriginZ(),camera.intZ,camera.fracZ),
+                    Math.toIntExact(game.now()-region.getCreationTime()),Arrays.copyOf(draws,3*count),count));
+        }
+        if(regions.isEmpty())return;
+        if(!ownOrder){
+            quads.ensureCapacity(commands,most);
+            GpuBuffer shared=memory(quads.getBufferObject());
+            regions.replaceAll(r->new SodiumTerrainGpu.Region(r.vertices(),shared,r.fades(),r.x(),r.y(),r.z(),r.now(),r.draws(),r.count()));
+        }
+        gpu.draw(game.state(pass),pass.supportsFragmentDiscard(),game.target(pass),game.textures(pass,sampler),
+                new SodiumTerrainGpu.Look(matrices.projection(),matrices.modelView(),fog.red(),fog.green(),fog.blue(),fog.alpha(),
+                        fog.environmentalStart(),fog.environmentalEnd(),fog.renderStart(),fog.renderEnd(),game.fadeMillis(),game.supersample()),regions);
+    }
+
+    private static GpuBuffer memory(GlBuffer b){
+        b.handle();   // throws if it was deleted
+        return SodiumObjects.stored(b).memory();
+    }
+    /** Whole blocks first: far out a float holds no fractions of them any more. */
+    private static float offset(int corner,int block,float fraction){return (corner-block)-fraction;}
+
+    /** Fills `draws` and `count` for one region; returns the most indices one draw reads. */
+    int collect(ChunkRenderList list,RenderRegion region,SectionRenderDataStorage storage,CameraTransform camera,boolean backwards,boolean ownOrder){
+        count=0;
+        int most=0;
+        ByteIterator sections=list.sectionsWithGeometryIterator(backwards);
+        if(sections==null)return 0;
+        while(sections.hasNext()){
+            int section=sections.nextByteAsInt();
+            long data=storage.getDataPointer(section);
+            int sides=SectionRenderDataUnsafe.getSliceMask(data);
+            if(game.leaveOutHiddenSides())sides&=facing(region.getChunkX()+LocalSectionIndex.unpackX(section),region.getChunkY()+LocalSectionIndex.unpackY(section),
+                    region.getChunkZ()+LocalSectionIndex.unpackZ(section),camera);
+            if(sides!=0)most=Math.max(most,section(data,sides,ownOrder));
+        }
+        return most;
+    }
+
+    /**
+     * A section's vertices lie side after side; `order` says which side is the n-th. Neighbours that are both visible become one draw.
+     * With indices of its own, each side has its own run of them, which counts from the side's first vertex.
+     */
+    private int section(long data,int sides,boolean ownOrder){
+        int most=0, first=(int)SectionRenderDataUnsafe.getBaseElement(data), vertex=(int)SectionRenderDataUnsafe.getBaseVertex(data);
+        long order=SectionRenderDataUnsafe.getFacingList(data);
+        boolean own=ownOrder&&SectionRenderDataUnsafe.isLocalIndex(data);
+        if(!ownOrder)first=0;
+        int from=vertex, run=0;
+        for(int i=0;i<SIDES;i++){
+            int vertices=(int)SectionRenderDataUnsafe.getVertexCount(data,i), side=own?i:(int)(order>>>8*i&255), indices=vertices/4*6;
+            boolean shown=(sides>>>side&1)!=0;
+            if(vertices==0)continue;   // nothing between its neighbours
+            if(own){
+                if(shown)most=Math.max(most,add(first,indices,vertex));
+                first+=indices;
+            }else if(shown)run+=indices;
+            else{
+                if(run>0)most=Math.max(most,add(first,run,from));
+                run=0;
+                from=vertex+vertices;
+            }
+            vertex+=vertices;
+        }
+        if(run>0)most=Math.max(most,add(first,run,from));
+        return most;
+    }
+    private int add(int first,int indices,int vertex){
+        if(3*count==draws.length)draws=Arrays.copyOf(draws,2*draws.length);
+        draws[3*count]=first;
+        draws[3*count+1]=indices;
+        draws[3*count+2]=vertex;
+        count++;
+        return indices;
+    }
+
+    /** The sides of a section that can face the camera. Geometry may stand out of its section a little; hence a block more. Same draws as Sodium's in SodiumTerrainProbe. */
+    private static int facing(int x,int y,int z,CameraTransform camera){
+        int sides=1<<ModelQuadFacing.UNASSIGNED.ordinal();
+        int[] corner={x<<4,y<<4,z<<4}, eye={camera.intX,camera.intY,camera.intZ};
+        for(int k=0;k<3;k++){
+            if(eye[k]>corner[k]-1)sides|=1<<POSITIVE[k];
+            if(eye[k]<corner[k]+17)sides|=1<<NEGATIVE[k];
+        }
+        return sides&ALL_SIDES;
+    }
+    private static final int[] POSITIVE={ModelQuadFacing.POS_X.ordinal(),ModelQuadFacing.POS_Y.ordinal(),ModelQuadFacing.POS_Z.ordinal()},
+            NEGATIVE={ModelQuadFacing.NEG_X.ordinal(),ModelQuadFacing.NEG_Y.ordinal(),ModelQuadFacing.NEG_Z.ordinal()};
+
+    /** For checks: the draws of the last region collected. */
+    int[] lastDraws(){return Arrays.copyOf(draws,3*count);}
+
+    @Override public void delete(CommandList commands){
+        quads.delete(commands);
+        gpu.close();
+    }
+}

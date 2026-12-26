@@ -28,8 +28,9 @@ import vesper.engine.vulkan.VulkanGpu;
  * own has, in the order they are made. Not inside a render pass (VulkanGpu refuses). Drawing is not here and throws.
  */
 final class SodiumCommands implements CommandList{
-    /** Sodium does not say what a buffer is for before it uses it: vertices, indices, or the uniform block with the fade times. */
-    private static final int ANY=GpuBuffer.USAGE_COPY_SRC|GpuBuffer.USAGE_COPY_DST|GpuBuffer.USAGE_VERTEX|GpuBuffer.USAGE_INDEX|GpuBuffer.USAGE_UNIFORM;
+    /** Sodium does not say what a buffer is for before it uses it: vertices, indices, or the fade times (a uniform block for Sodium, a list for Vesper's shader). */
+    private static final int ANY=GpuBuffer.USAGE_COPY_SRC|GpuBuffer.USAGE_COPY_DST|GpuBuffer.USAGE_VERTEX|GpuBuffer.USAGE_INDEX|GpuBuffer.USAGE_UNIFORM
+            |GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER;
     /** Memory of replaced buffers comes back only when the GPU has finished their batch; a batch is sent off after this much. */
     static final long REPLACED_LIMIT=64L<<20;
 
@@ -43,7 +44,7 @@ final class SodiumCommands implements CommandList{
     }
 
     static UnsupportedOperationException noDrawing(){
-        return new UnsupportedOperationException("the Vulkan device has no drawing for Sodium yet: it needs a chunk renderer of Vesper's own");
+        return new UnsupportedOperationException("the Vulkan device does not draw for Sodium's own chunk renderer: SodiumTerrain is Vesper's");
     }
     private static GpuBuffer memory(GlBuffer b,long offset,long bytes){
         b.handle();   // throws if it was deleted

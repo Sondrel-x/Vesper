@@ -51,7 +51,7 @@ public final class StartRun{
         switch(how){
             case "off"->off(window,"explicit off",()->{});
             case "sodium-other"->off(window,"requires Sodium "+VkSodium.VERSION+", found 0.8.13+mc1.21.11",()->SodiumRun.places(game,window,false));
-            case "sodium-refused"->openGl(window,"Sodium (Vesper's chunk renderer for it is not written yet) draws the game",false,()->SodiumRun.places(game,window,false));
+            case "sodium-refused"->openGl(window,"Sodium (Vesper's chunk renderer for it is not connected to the game yet) draws the game",false,()->SodiumRun.places(game,window,false));
             case "sodium-pipeline"->openGl(window,"vesper_probe:unknown",false,()->SodiumRun.places(game,window,false));
             case "sodium"->{if(vulkan(window)){SodiumRun.places(game,window,true);works(window);}else code=2;}
             case "works"->{if(vulkan(window))works(window);else code=2;}

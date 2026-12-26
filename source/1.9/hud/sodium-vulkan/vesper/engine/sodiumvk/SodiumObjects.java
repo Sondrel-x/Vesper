@@ -131,7 +131,7 @@ final class SodiumObjects{
         @Override public BufferStorageFunctions getBufferStorageFunctions(){return storage;}
     }
 
-    /** Which buffers a region is drawn from. Sodium keeps and deletes it; only a chunk renderer of Vesper's will read it. */
+    /** Which buffers a region is drawn from. Sodium keeps and deletes it. SodiumTerrain asks the region for its buffers instead. */
     static final class Tessellation implements GlTessellation{
         final GlPrimitiveType primitive;
         final TessellationBinding[] bindings;
