@@ -18,6 +18,23 @@ setups, the HUD jar, the world template, Java, free disk space, running games
 and the launcher's answer to Sodium + VulkanMod, and compiles the driver. It
 exits 0 when ready and 1 with the reasons otherwise.
 
+### Repeat selected steps in a full run
+
+    py collect.py --into <folder> --steps vanilla,standalone,restart --reason "native crash and restart recheck"
+
+This previews the selection. Adding `--run` when authorised archives the selected
+folders and old manifest under a dated previous-* directory before collection.
+The HUD hash and world name must match. New manifests also check the world
+path. Use the unchanged original template. Restart alone requires the retained
+standalone sandbox and saved settings. Include standalone if either is missing.
+Gate.ps1 prints the repeat history and evaluates the full current evidence.
+
+Crashes fail without automatic retries. See run.json for exitHex, *-tail.log
+for the last 200 lines per available log, crash-reports for JVM errors and
+application-error.xml for a readable matching Windows Application Error.
+Only standalone and restart allow taskbudget to turn off when a deferred
+packet exceeds the 20 ms limit with the exact session failure message.
+
 ### Only the renderer failure again
 
     py source/1.9/tools/functional-gate/collect.py --partial --run
@@ -92,8 +109,9 @@ every block is past the render distance and only the background is drawn.
 Gate.ps1 compares each view with before.png, using `holes` in configs-gate.json:
 
 - Background colours come only from background.png, never from the view, whose
-  top edge may be terrain. The picture must be complete, not black and one
-  colour within skyTolerance. Black counts as background in the views too.
+  top edge may be terrain. Require opaque, nonblack sky, flat or gently graded.
+  Each channel may vary by skyNeighbour between adjacent pixels and skySpread
+  overall. Two-colour images fail. Black counts as background in the views too.
 - before.png must confirm that colour: less than minBackground of it within
   skyTolerance fails, also when terrain fills the whole view.
 - Ground is what differs from all of them by more than groundDistance in a

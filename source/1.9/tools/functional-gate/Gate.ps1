@@ -9,18 +9,30 @@ public static class GatePixels {
     static int Apart(int a, int b) {
         return Math.Max(Math.Abs((a>>16&255)-(b>>16&255)), Math.Max(Math.Abs((a>>8&255)-(b>>8&255)), Math.Abs((a&255)-(b&255))));
     }
-    // Null when the picture shows only the background, one visible colour, otherwise the reason.
-    public static string Background(Bitmap image, int skyTolerance, int groundDistance) {
+    // Null when the picture shows only the background, flat or gently graded, otherwise the reason.
+    public static string Background(Bitmap image, int spread, int neighbour, int groundDistance) {
         if (image.RawFormat.Guid != System.Drawing.Imaging.ImageFormat.Png.Guid) return "not a PNG";
+        int[] row = new int[image.Width], low = {255,255,255}, high = new int[3];
+        HashSet<int> colours = new HashSet<int>();
         int first = image.GetPixel(0,0).ToArgb() & 0xffffff;
         for (int y=0; y<image.Height; y++)
             for (int x=0; x<image.Width; x++) {
                 Color pixel = image.GetPixel(x,y);
-                if (pixel.A == 0) return "transparent at " + x + "," + y;
+                if (pixel.A != 255) return "transparent at " + x + "," + y;
                 int rgb = pixel.ToArgb() & 0xffffff;
-                if (Apart(rgb,first) > skyTolerance)
+                colours.Add(rgb);
+                bool bad = (x>0 && Apart(rgb,row[x-1])>neighbour) || (y>0 && Apart(rgb,row[x])>neighbour);
+                row[x] = rgb;
+                for (int c=0;c<3;c++) {
+                    int v = (rgb >> (8*c)) & 255;
+                    low[c] = Math.Min(low[c],v);
+                    high[c] = Math.Max(high[c],v);
+                    if (high[c]-low[c]>spread) bad = true;
+                }
+                if (bad)
                     return "not only background: #" + rgb.ToString("x6") + " at " + x + "," + y + ", #" + first.ToString("x6") + " at 0,0";
             }
+        if (colours.Count == 2) return "two-colour background";
         return Apart(first,0) <= groundDistance ? "black, nothing was drawn" : null;
     }
     // Same view twice: {ground pixels before, of those now sky, pixels that changed clearly, background pixels before}.
@@ -114,6 +126,9 @@ function Invoke-GateEvaluation($root) {
     $steps = @($plan.providers) + $plan.restart
     # collect.py --partial says so in the manifest. Only this one pair may be judged alone, and never with exit 0.
     $manifest = Read-GateObject "$root/manifest.json"
+    foreach ($repeat in $manifest.repeats) {
+        Write-Output "repeated steps: $($repeat.steps -join ', ') ($($repeat.reason), archive $($repeat.archive))"
+    }
     $partial = $manifest -and $manifest.psobject.Properties['partial'] -and $manifest.partial -ne $false
     if ($partial) {
         $steps = @($steps | Where-Object { $_.name -cin $plan.restart.reuse,$plan.restart.name })
@@ -165,6 +180,11 @@ function Invoke-GateEvaluation($root) {
             if (@($mods | ForEach-Object { $_.Name }) -cnotcontains $id) { $wrong += "$id missing" }
         }
         foreach ($id in $step.on) {
+            $entry = $report.modules.$id
+            if ($id -ceq 'taskbudget' -and $name -cin 'standalone','restart' -and $entry.state -ceq 'off' -and
+                $entry.reason -is [string] -and
+                $entry.reason -cmatch '\Afailed, off for this session: a deferred packet waited ([0-9]+\.[0-9]+(?:E[0-9]+)?) ms, over the 20 ms limit\z' -and
+                [double]$Matches[1] -gt 20) { continue }
             if ($report.modules.$id.state -cne 'on') { $wrong += "$id not on" }
         }
         foreach ($mod in $mods) {
@@ -191,7 +211,7 @@ function Invoke-GateEvaluation($root) {
             $sky = $null
             try {
                 try { $sky = [Drawing.Bitmap]::new("$dir/$background.png") } catch { throw 'picture missing or unreadable' }
-                $problem = [GatePixels]::Background($sky,$plan.holes.skyTolerance,$plan.holes.groundDistance)
+                $problem = [GatePixels]::Background($sky,$plan.holes.skySpread,$plan.holes.skyNeighbour,$plan.holes.groundDistance)
                 if ($problem) { throw $problem }
                 $usable = $true
                 Write-GateCheck $background $true

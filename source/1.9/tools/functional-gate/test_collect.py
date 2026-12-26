@@ -35,6 +35,54 @@ class CollectTest(unittest.TestCase):
         self.assertEqual([n for n, f in flags.items() if "vesper.gate.change" in f], ["standalone"])
         self.assertEqual([n for n, f in flags.items() if "vesper.preset" in f], ["boost-engine"])
 
+    def test_repeat_preserves_crash_and_checks_identity(self):
+        with self.sandbox() as tmp:
+            hud, world = tmp / "hud.jar", collect.WORLDS / "seed"
+            manifest = dict(hud=collect.sha256(hud), world="seed", partial=False, steps=list(self.step))
+            (tmp / "manifest.json").write_text(json.dumps(manifest))
+            (tmp / "vanilla").mkdir()
+            (tmp / "vanilla/run.json").write_text('{"exitCode":3221225477}')
+            (tmp / "sodium").mkdir()
+            plan = dict(self.plan, selected=["vanilla"])
+            for jar, source in [(hud, tmp / "other"), (hud, tmp / "seed"), (tmp / "manifest.json", world)]:
+                with self.assertRaises(collect.Refused):
+                    collect.repeat_manifest(tmp, plan, jar, source)
+            with self.assertRaises(collect.Refused):
+                collect.repeat_manifest(tmp, dict(plan, selected=["../"]), hud, world)
+            old = collect.repeat_manifest(tmp, plan, hud, world)
+            names = [s["name"] for s in collect.steps(plan)]
+            collect.archive_steps(tmp, old, names, "native crash", "head")
+            repeat = collect.read_json(tmp / "manifest.json", 0)["repeats"][0]
+            self.assertEqual((repeat["steps"], repeat["reason"]), (["vanilla"], "native crash"))
+            self.assertTrue((tmp / "sodium").is_dir())
+            self.assertEqual(collect.read_json(tmp / repeat["archive"] / "vanilla/run.json", 0)["exitCode"], 3221225477)
+
+    def test_native_crash(self):
+        with self.sandbox() as tmp:
+            out = tmp / "out"
+            out.mkdir()
+            run = tmp / "gate-vanilla"
+
+            def runner():
+                (run / "logs").mkdir()
+                (run / "logs/latest.log").write_text("old\n" + "line\n" * 200)
+                (run / "hs_err_pid42.log").write_text("fatal")
+                print("Status exited, exit code 3221225477 after 5 s")
+
+            with mock.patch.object(collect.run_local, "main", runner):
+                record = collect.play(self.step["vanilla"], self.plan, out, tmp, tmp, tmp)
+            self.assertEqual((record["exitHex"], record["crashReports"]), ("0xC0000005", 1))
+            self.assertFalse(record["booted"])
+            self.assertEqual((out / "latest-tail.log").read_text(), "line\n" * 200)
+            self.assertEqual((out / "crash-reports/hs_err_pid42.log").read_text(), "fatal")
+            with mock.patch.object(subprocess, "run", return_value=mock.Mock(stdout="<Module>fault.dll</Module>")) as event:
+                collect.crash_details(record, run, out, 0, 42)
+                self.assertIn("-eq 42", event.call_args.args[0][-1])
+                self.assertIn("fault.dll", (out / "application-error.xml").read_text())
+            with mock.patch.object(subprocess, "run", side_effect=PermissionError("denied")):
+                collect.crash_details(record, run, out, 0, 42)
+            self.assertEqual(record["exitCode"], 3221225477)
+
     def test_no_benchmark(self):
         for step in self.step.values():
             if not step.get("refusal"):

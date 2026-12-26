@@ -19,5 +19,5 @@
   ],
   "restart":{"name":"restart","reuse":"standalone","forceFailure":"gate simulated GL failure","fallback":"vanilla","profile":"standalone","on":["videosettings","taskbudget","frameclock"],
     "pictures":["background","before","failed","after"]},
-  "holes": {"skyTolerance": 4, "groundDistance": 24, "minGround": 0.2, "minBackground": 0.01, "maxHoles": 0.0005}
+  "holes": {"skyTolerance": 4, "skySpread": 12, "skyNeighbour": 2, "groundDistance": 24, "minGround": 0.2, "minBackground": 0.01, "maxHoles": 0.0005}
 }

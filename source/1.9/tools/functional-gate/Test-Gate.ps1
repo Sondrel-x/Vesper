@@ -91,6 +91,38 @@ try {
     $lines = @(Invoke-GateEvaluation $root)
     Assert-Gate ($lines[-1] -eq 0 -and $lines -contains 'PASS standalone hud 1/100 differing pixels' -and !($lines -match 'fps')) "threshold $($lines -match '^FAIL')"
     Assert-ExitCode 0
+    '{"partial":false,"repeats":[{"steps":["vanilla"],"reason":"native crash","archive":"previous-1"}]}' | Set-Content "$root/manifest.json"
+    $lines = @(Invoke-GateEvaluation $root)
+    Assert-Gate ($lines[-1] -eq 0 -and $lines -contains 'repeated steps: vanilla (native crash, archive previous-1)') 'repeat history'
+    Remove-Item -LiteralPath "$root/manifest.json"
+    foreach ($stepName in 'standalone','restart') {
+        $path = "$root/$stepName/vesper-engine.json"
+        $original = Get-Content -Raw $path
+        $report = Read-GateObject $path
+        $reason = 'failed, off for this session: a deferred packet waited 21.123 ms, over the 20 ms limit'
+        foreach ($why in $reason,"$reason extra",$reason.Replace('21.123','19.0'),'other failure') {
+            $report.modules.taskbudget = @{state='off';reason=$why}
+            $report | ConvertTo-Json -Depth 8 | Set-Content $path
+            $lines = @(Invoke-GateEvaluation $root)
+            Assert-Gate (($lines[-1] -eq 0) -eq ($why -eq $reason)) "$stepName $why"
+        }
+        $original | Set-Content $path
+    }
+    $path = "$root/restart/background.png"
+    foreach ($limit in 5,1,20,-1) {
+        $gradient = [Drawing.Bitmap]::new(100,100)
+        for ($y=0; $y -lt 100; $y++) {
+            $v = [Math]::Min($limit,[Math]::Floor($y/4))
+            $colour = [Drawing.Color]::FromArgb(181,208+$v,255)
+            for ($x=0; $x -lt 100; $x++) { $gradient.SetPixel($x,$y,$colour) }
+        }
+        if ($limit -lt 0) { $gradient.SetPixel(1,1,[Drawing.Color]::Transparent) }
+        $gradient.Save($path,[Drawing.Imaging.ImageFormat]::Png)
+        $gradient.Dispose()
+        $lines = @(Invoke-GateEvaluation $root)
+        Assert-Gate (($lines[-1] -eq 0) -eq ($limit -eq 5)) "gradient $limit"
+    }
+    Save-Background $path
     # Other providers keep their legacy reports without the marker.
     $path = "$root/vanilla/vesper-engine.json"
     $report = Read-GateObject $path

@@ -11,6 +11,7 @@ Every game step goes through tools/local-game/run_local.py: offline test user, c
 Functional evidence only: no benchmark is run and no frame rate is recorded.
 """
 import argparse
+from collections import deque
 import contextlib
 import hashlib
 import json
@@ -62,7 +63,8 @@ def only_restart(plan):
 
 
 def steps(plan):
-    return [*plan["providers"], plan["restart"]]
+    return [s for s in [*plan["providers"], plan["restart"]]
+            if "selected" not in plan or s["name"] in plan["selected"]]
 
 
 def lineup(name):
@@ -289,7 +291,7 @@ def preflight(plan, world, hud, work):
         notes.append("in-game driver compiles")
     except (Refused, OSError, subprocess.SubprocessError) as exc:
         problems.append(f"in-game driver: {exc}")
-    step = next((s for s in plan["providers"] if s.get("refusal")), None)   # not in a partial run
+    step = next((s for s in steps(plan) if s.get("refusal")), None)
     if step and not missing:
         try:
             record, _ = probe_conflict(step, work)
@@ -351,6 +353,37 @@ def keep(source, target, since):
     return False
 
 
+def crash_details(record, run, out, started, pid):
+    code = record["exitCode"]
+    if code is not None:
+        record["exitHex"] = f"0x{code & 0xffffffff:08X}"
+    for source in (out / "latest.log", run / "local-run.log", out / "runner.log"):
+        if source.is_file() and source.stat().st_mtime >= started:
+            with source.open(encoding="utf-8", errors="replace") as log:
+                (out / (source.stem + "-tail.log")).write_text("".join(deque(log, 200)), encoding="utf-8")
+    if not pid:
+        return
+    record["pid"] = pid
+    # Application Error's ProcessId field identifies the victim, unlike the event writer PID.
+    query = f"""
+    $start = [DateTimeOffset]::FromUnixTimeSeconds({int(started)}).LocalDateTime
+    Get-WinEvent -FilterHashtable @{{LogName='Application'; ProviderName='Application Error'; Id=1000; StartTime=$start}} |
+      Where-Object {{
+        $field = ([xml]$_.ToXml()).Event.EventData.Data | Where-Object Name -eq ProcessId
+        $field -and [long]$field.InnerText -eq {pid}
+      }} | Select-Object -First 1 | ForEach-Object {{ $_.ToXml() }}
+    """
+    try:
+        result = subprocess.run(["powershell", "-NoProfile", "-Command", query],
+                                capture_output=True, text=True, errors="replace", timeout=10)
+        if result.stdout.strip():
+            (out / "application-error.xml").write_text(result.stdout, encoding="utf-8")
+        else:
+            record["event"] = "no readable matching Application Error"
+    except (OSError, subprocess.SubprocessError) as exc:
+        record["event"] = str(exc)
+
+
 def play(step, plan, out, world, hud, driver):
     run = LOCAL / folder(step)
     if not step.get("reuse"):
@@ -372,13 +405,30 @@ def play(step, plan, out, world, hud, driver):
     started = time.time() - 1            # file times can be slightly coarser than the clock
     clock = time.monotonic()
     before = sys.argv
+    # Observe only the launcher's child in this step's working directory.
+    pid = None
+    launcher = run_local.subprocess
+
+    class TrackedLauncher:
+        def __getattr__(self, name):
+            return getattr(launcher, name)
+
+        def Popen(self, args, **kwargs):
+            nonlocal pid
+            child = launcher.Popen(args, **kwargs)
+            if kwargs.get("cwd") == run and Path(args[0]).stem.lower() in ("java", "javaw"):
+                pid = child.pid
+            return child
+
     with (out / "runner.log").open("w", encoding="utf-8") as log, contextlib.redirect_stdout(Tee(sys.stdout, log)):
         sys.argv = argv
+        run_local.subprocess = TrackedLauncher()
         try:
             run_local.main()
         except SystemExit as exc:
             print("Runner stopped:", exc)
         finally:
+            run_local.subprocess = launcher
             sys.argv = before
     elapsed = time.monotonic() - clock
     ended = re.search(r"^Status (.*), exit code (-?\d+) after",(out / "runner.log").read_text(encoding="utf-8"), re.M)
@@ -397,6 +447,8 @@ def play(step, plan, out, world, hud, driver):
               "loadedSettings": state.get("loadedSettings"), "loadedProfile": profile,
               "origin": state.get("origin"), "problem": state.get("problem"),
               "withinTime": elapsed <= plan["timeoutSeconds"]}
+    if record["exitCode"] != 0 or crashes or record["runner"] != "exited":
+        crash_details(record, run, out, started, pid)
     return record
 
 
@@ -416,7 +468,9 @@ def collect(plan, out, world, hud, driver, work):
             record, log = probe_conflict(step, probe)
             (target / "latest.log").write_text(log, encoding="utf-8")
         else:
-            if step.get("reuse") and not done.get(step["reuse"], {}).get("savedSettings"):
+            if step.get("reuse") and step["reuse"] not in done:
+                done[step["reuse"]] = read_json(out / step["reuse"] / "run.json", 0)
+            if step.get("reuse") and not done[step["reuse"]].get("savedSettings"):
                 trouble.append(f"{name}: skipped, {step['reuse']} saved no settings")
                 continue
             refuse_if_playing()
@@ -435,6 +489,33 @@ def collect(plan, out, world, hud, driver, work):
     return trouble
 
 
+def repeat_manifest(out, plan, hud, world):
+    manifest = read_json(out / "manifest.json", 0)
+    if not manifest or manifest.get("partial") is not False:
+        raise Refused("need a full evidence manifest")
+    if manifest.get("hud") != sha256(hud) or manifest.get("world") != world.name:
+        raise Refused("HUD hash or world differs")
+    if Path(manifest.get("worldPath", WORLDS / world.name)).resolve() != world.resolve():
+        raise Refused("world path differs")
+    names = [s["name"] for s in steps(plan)]
+    if len(names) != len(plan["selected"]) or not set(names).issubset(manifest.get("steps", [])):
+        raise Refused("unknown or duplicate repeat step")
+    return manifest
+
+
+def archive_steps(out, manifest, names, reason, head):
+    archive = out / (time.strftime("previous-%Y%m%d-%H%M%S-") + str(time.time_ns()))
+    archive.mkdir()
+    shutil.copy2(out / "manifest.json", archive / "manifest.json")
+    manifest.setdefault("repeats", []).append(dict(steps=names, reason=reason, archive=archive.name, commit=head))
+    pending = archive / "pending.json"
+    pending.write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+    for name in names:
+        if (out / name).exists():
+            (out / name).rename(archive / name)
+    pending.replace(out / "manifest.json")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--run", action="store_true", help="start the game for real; without it nothing is launched")
@@ -444,13 +525,22 @@ def main():
     ap.add_argument("--world", type=Path, default=WORLDS / "seed-8675309")
     ap.add_argument("--hud", type=Path, default=BASE / "build" / "vesper-hud.jar")
     ap.add_argument("--out", type=Path, help="new evidence folder (default: dev cache, functional-gate/<time>)")
+    ap.add_argument("--into", type=Path, help="repeat selected steps in existing full evidence")
+    ap.add_argument("--steps", help="comma-separated names in the original plan")
+    ap.add_argument("--reason", default="manual repeat to recheck existing evidence")
     a = ap.parse_args()
     out = a.out or CACHE / "functional-gate" / (time.strftime("%Y%m%d-%H%M%S") + ("-partial" if a.partial else ""))
     try:
         plan = load_plan()
         if a.partial:
             plan = only_restart(plan)
-        if out.exists():
+        if a.into or a.steps is not None:
+            if not a.into or not a.steps or a.partial or a.out or not a.reason.strip():
+                raise Refused("use --into and --steps together, without --partial or --out")
+            out = a.into
+            plan["selected"] = [name.strip() for name in a.steps.split(",")]
+            repeat_manifest(out, plan, a.hud, a.world)
+        elif out.exists():
             raise Refused(f"evidence folder already exists: {out}")
         if a.fetch:
             run_local.classpath()
@@ -476,15 +566,19 @@ def main():
                 print("Ready. Dry-run only, no game was started.")
                 return 0
             with exclusive():
-                if out.exists():
-                    raise Refused(f"evidence folder already exists: {out}")
-                out.mkdir(parents=True)
                 head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=HERE, capture_output=True, text=True).stdout.strip()
-                (out / "manifest.json").write_text(json.dumps(
-                    {"commit": head, "partial": a.partial, "steps": [s["name"] for s in steps(plan)], "hud": sha256(a.hud),
-                     "world": a.world.name, "checks": notes}, indent=1), encoding="utf-8")
+                names = [s["name"] for s in steps(plan)]
+                if a.into:
+                    manifest = repeat_manifest(out, plan, a.hud, a.world)
+                    archive_steps(out, manifest, names, a.reason, head)
+                else:
+                    out.mkdir(parents=True)
+                    (out / "manifest.json").write_text(json.dumps(
+                        {"commit": head, "partial": a.partial, "steps": names, "hud": sha256(a.hud),
+                         "world": a.world.name, "worldPath": str(a.world.resolve()), "checks": notes},
+                        indent=1), encoding="utf-8")
                 trouble = collect(plan, out, a.world, a.hud, driver, work)
-    except (Refused, SystemExit) as exc:
+    except (Refused, SystemExit, OSError) as exc:
         print("Refused:", exc)
         return 1
     for line in trouble:
