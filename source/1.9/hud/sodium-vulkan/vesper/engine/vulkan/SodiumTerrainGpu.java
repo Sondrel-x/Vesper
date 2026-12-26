@@ -264,7 +264,7 @@ public final class SodiumTerrainGpu implements AutoCloseable{
             MemoryUtil.memPutLong(info+GPCI_LAYOUT,l.pipeline());
             MemoryUtil.memPutLong(info+GPCI_RENDER_PASS,device.pipelines.pass(color,false,true,false));
             MemoryUtil.memPutInt(info+GPCI_BASE_INDEX,-1);
-            GpuContext.check(gpu.t.pjipppi(gpu.device,0,1,info,0,out,fnPipelines),"vkCreateGraphicsPipelines (Sodium terrain, "+p.getLocation()+")");
+            gpu.check(gpu.result("vkCreateGraphicsPipelines",()->gpu.t.pjipppi(gpu.device,0,1,info,0,out,fnPipelines)),"vkCreateGraphicsPipelines (Sodium terrain, "+p.getLocation()+")");
             return MemoryUtil.memGetLong(out);
         }finally{
             for(long m:new long[]{out,info,dynamic,states,cb,blend,ds,ms,rs,vp,ia,vi,attrs,binding,stages})gpu.c.release(m);
@@ -340,6 +340,11 @@ public final class SodiumTerrainGpu implements AutoCloseable{
             require(base>=0&&base+(count+5L)/6*4<=vertices,"the vertices of "+count+" indices from vertex "+base+" are outside the vertex buffer of "+vertices);
         }
     }
+    /**
+     * How far coordinates are moved inwards in an atlas side of so many texels: one step of the vertices' 15 bits, less the smallest step the
+     * GPU's filter knows. Measured for sides from 64 to 8192 as what Sodium tells its shader (GameTerrain); below 128 it is negative there too.
+     */
+    public float inset(int texels){return 1f/(1<<15)-1/((float)texels*subTexels);}
     private int aligned(int bytes){return (bytes+gpu.uniformAlignment-1)/gpu.uniformAlignment*gpu.uniformAlignment;}
     private static long at(long block,String member){return block+LAYER.members().get(LAYER.index(member)).offset();}
     private static void pair(long at,float a,float b){
@@ -354,9 +359,9 @@ public final class SodiumTerrainGpu implements AutoCloseable{
         pair(fog+8,look.fogBlue(),look.fogAlpha());
         pair(at(to,"Environment"),look.environmentStart(),look.environmentEnd());
         pair(at(to,"Distance"),look.distanceStart(),look.distanceEnd());
-        float w=atlas.getWidth(0), h=atlas.getHeight(0);
-        pair(at(to,"TexelSize"),1/w,1/h);
-        pair(at(to,"Inset"),1/(w*subTexels),1/(h*subTexels));
+        int w=atlas.getWidth(0), h=atlas.getHeight(0);
+        pair(at(to,"TexelSize"),1f/w,1f/h);
+        pair(at(to,"Inset"),inset(w),inset(h));
         MemoryUtil.memPutFloat(at(to,"FadeMillis"),look.fadeMillis());
         MemoryUtil.memPutInt(at(to,"Supersample"),look.supersample()?1:0);
     }
@@ -424,7 +429,7 @@ public final class SodiumTerrainGpu implements AutoCloseable{
         int n=p.blocks().size()+p.textures().size(), i=0;
         long writes=gpu.c.alloc((long)WDS_SIZE*n), infos=gpu.c.alloc((long)DBI_SIZE*n);
         try{
-            long set=gpu.descriptorSet(layout.set());
+            long set=gpu.descriptorSet(layout.set(),(int)p.textures().stream().filter(t->t.shape()!=GpuShaders.Shape.LIST).count());
             for(GpuShaders.Block b:p.blocks()){
                 long at=infos+(long)DBI_SIZE*i;
                 MemoryUtil.memPutLong(at+DBI_BUFFER,uniforms.vk.handle());

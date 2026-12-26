@@ -77,11 +77,19 @@ public final class GpuDeviceProbe{
                 lineFormat();
                 pipelines(gl,vulkan);
                 driversOwnLines(gl,vulkan);
+                effects(gl,vulkan);
+                largeBlurs(gl,vulkan);
+                leftOut(gl,vulkan);
+                manyTextures(gl,vulkan);
                 check(vulkan.open()==0,"every object made on the Vulkan device was closed");
                 System.out.println("Vulkan: "+vulkan.describe());
             }
             if(exit==0){
                 forgotten(validation);
+                refusedByTheDriver(validation);
+                lostWhileRecording(validation);
+                hangsWhileOpening(validation);
+                hangs(validation);
                 withoutVulkan(gl);
                 check(GL11C.glGetError()==GL11C.GL_NO_ERROR,"no OpenGL error left behind");
                 System.out.println("Vesper GpuDevice probe passed.");
@@ -214,6 +222,24 @@ public final class GpuDeviceProbe{
             refused("a texture larger than the GPU allows",()->vulkan.createTexture("x",1,TextureFormat.RGBA8,vulkan.getMaxTextureSize()+1,8,1,1));
             refused("a cube map with one layer",()->vulkan.createTexture("x",1|GpuTexture.USAGE_CUBEMAP_COMPATIBLE,TextureFormat.RGBA8,8,8,1,1));
             refused("showing a picture without a window",()->e.presentTexture(v));
+            // Each of these would read memory that is not the caller's, or end the process.
+            var rgba=net.minecraft.class_1011.class_1012.field_4997;
+            var heap=java.nio.ByteBuffer.allocate(256);
+            refused("a new buffer from the Java heap",()->vulkan.createBuffer(()->"x",GpuBuffer.USAGE_COPY_SRC,heap));
+            try(GpuBuffer to=vulkan.createBuffer(()->"to",GpuBuffer.USAGE_COPY_DST,256);GpuTexture into=vulkan.createTexture("into",GpuTexture.USAGE_COPY_DST,TextureFormat.RGBA8,8,8,1,1);
+                var image=new net.minecraft.class_1011(8,8,true)){
+                refused("writing to a buffer from the Java heap",()->e.writeToBuffer(to.slice(),heap));
+                refused("writing to a texture from the Java heap",()->e.writeToTexture(into,heap,rgba,0,0,0,0,8,8));
+                refused("too few bytes for a texture",()->e.writeToTexture(into,GpuScene.noise(255,1),rgba,0,0,0,0,8,8));
+                refused("a size whose bytes overflow",()->e.writeToTexture(into,GpuScene.noise(256,1),rgba,0,0,0,0,Integer.MAX_VALUE,Integer.MAX_VALUE));
+                refused("an image's columns whose end overflows",()->e.writeToTexture(into,image,0,0,0,0,8,8,Integer.MAX_VALUE,0));
+                refused("an image's rows whose end overflows",()->e.writeToTexture(into,image,0,0,0,0,8,8,0,Integer.MAX_VALUE));
+                refused("a place in a texture whose end overflows",()->e.writeToTexture(into,image,0,0,Integer.MAX_VALUE,0,8,8,0,0));
+                e.writeToTexture(into,image);   // the whole of it is fine
+                image.close();
+                refused("a closed image",()->e.writeToTexture(into,image));
+            }
+            refused("mip levels whose end overflows",()->vulkan.createTextureView(t,1,Integer.MAX_VALUE));
             try(GpuTexture own=vulkan.createTexture("own",GpuTexture.USAGE_COPY_SRC|GpuTexture.USAGE_COPY_DST,TextureFormat.RGBA8,8,8,1,1)){
                 refused("a copy onto itself within a texture",()->e.copyTextureToTexture(own,own,0,2,0,0,0,4,4));
                 e.copyTextureToTexture(own,own,0,4,0,0,0,4,4);   // beside each other is fine
@@ -376,6 +402,104 @@ public final class GpuDeviceProbe{
                 +lines+" with thin lines on other pixels, "+single+" with up to "+PipelineScene.SINGLE+" single pixels beyond that, "+differ+" differ, "+missing+" missing");
     }
 
+    /** Every post effect in the game's jar, run by the game's own code: with its shaders on OpenGL, with Vesper's on Vulkan. */
+    private static void effects(GpuDevice gl,VulkanGpu vulkan) throws Exception{
+        Set<String> names=EffectScene.names();
+        int identical=0, near=0, differ=0;
+        for(String name:names){
+            Map<String,GpuScene.Shot> untouched, expected, actual;
+            try(var host=new EffectScene.Host();var effect=EffectScene.load(name,EffectScene.file(name),host)){
+                untouched=EffectScene.run(gl,name,effect,host,true);
+                expected=EffectScene.run(gl,name,effect,host,false);
+            }
+            if(GL11C.glGetError()!=GL11C.GL_NO_ERROR)throw new AssertionError(name+": OpenGL error in the reference");
+            use(vulkan);
+            try(var host=new EffectScene.Host();var effect=EffectScene.load(name,EffectScene.file(name),host)){
+                String why=new PostEffects().problem(vulkan,effect);
+                if(why!=null)throw new AssertionError("the post effect "+name+" is left out: "+why);
+                actual=EffectScene.run(vulkan,name,effect,host,false);
+            }finally{
+                use(gl);
+            }
+            // An effect that changes nothing on OpenGL would prove nothing.
+            int least=Integer.MAX_VALUE;
+            for(int v=0;v<EffectScene.VARIANTS;v++){
+                String at=name+" "+v+": "+(name.equals("entity_outline")?"outline":"main");
+                least=Math.min(least,GpuScene.pixels(untouched.get(at).bytes(),expected.get(at).bytes(),GpuScene.TOLERANCE));
+            }
+            if(least<1000)throw new AssertionError(name+": OpenGL changed only "+least+" pixels");
+            List<GpuScene.Difference> d=GpuScene.compare(expected,actual);
+            int largest=d.stream().mapToInt(GpuScene.Difference::largest).max().orElseThrow();
+            boolean same=d.stream().allMatch(GpuScene.Difference::same);
+            if(largest==0)identical++;else if(same)near++;else differ++;
+            System.out.println((largest==0?"identical  ":same?"within "+GpuScene.TOLERANCE+"   ":"DIFFERS    ")+"post effect "+name+", "+least+" pixels or more changed");
+            for(GpuScene.Difference x:d)if(!x.same())System.out.println("             "+x+", "+GpuScene.pixels(expected.get(x.name()).bytes(),actual.get(x.name()).bytes(),GpuScene.TOLERANCE)+" pixels");
+        }
+        check(differ==0&&names.size()>=6,names.size()+" post effects of the game: "+identical+" identical, "+near+" within "+GpuScene.TOLERANCE+" of 255, "+differ+" differ");
+    }
+
+    /**
+     * Blurs of any radius end, as if they had the largest one allowed; that one is still OpenGL's. Only Vulkan draws the others: the
+     * game's own loop might not end either.
+     */
+    private static void largeBlurs(GpuDevice gl,VulkanGpu vulkan) throws Exception{
+        int most=GpuShaders.MOST_BLUR;
+        Map<String,GpuScene.Shot> expected=blurred(gl,most+".0",0), largest;
+        use(vulkan);
+        try{
+            largest=blurred(vulkan,most+".0",0);
+            check(GpuScene.compare(expected,largest).stream().allMatch(GpuScene.Difference::same),"a blur over "+most+" texels is OpenGL's");
+            for(String radius:List.of("65.0","67108864.0","1.0e30"))
+                check(GpuScene.compare(largest,blurred(vulkan,radius,0)).stream().allMatch(d->d.largest()==0),"a blur over "+radius+" texels ends and is one over "+most);
+            for(int option:new int[]{67108864,Integer.MAX_VALUE})
+                check(GpuScene.compare(largest,blurred(vulkan,"0.0",option)).stream().allMatch(d->d.largest()==0),"so does one by a menu option of "+option);
+            check(GpuScene.compare(blurred(vulkan,"0.0",0),blurred(vulkan,"0.0",-5)).stream().allMatch(d->d.largest()==0),"a menu option below 0 is 0");
+        }finally{
+            use(gl);
+        }
+    }
+    /** The game's menu blur with a radius in its file (0 = the option's). */
+    private static Map<String,GpuScene.Shot> blurred(GpuDevice d,String radius,int option) throws Exception{
+        String file=EffectScene.file("blur"), changed=file.replaceAll("(\"type\": \"float\",\\s*\"value\": )0\\.0","$1"+radius);
+        if(!radius.equals("0.0")&&changed.equals(file))throw new AssertionError("the game's file is written otherwise: blur");
+        try(var host=new EffectScene.Host();var effect=EffectScene.load("blur",changed,host)){
+            return EffectScene.run(d,"blur",effect,host,false,new int[]{option,option,option});
+        }
+    }
+
+    /** Effects Vulkan cannot draw, as a pack might bring them: a reason for each, and nothing thrown. */
+    private static void leftOut(GpuDevice gl,VulkanGpu vulkan) throws Exception{
+        String invert=EffectScene.file("invert");
+        Map<String,String> changed=new java.util.LinkedHashMap<>();
+        changed.put("no Vulkan version of the shaders",invert.replace("minecraft:post/invert","vesper_probe:post/unknown"));
+        changed.put("needs the input InSampler",invert.replace("\"In\"","\"Out\""));
+        changed.put("needs the uniform InvertConfig",invert.replace("\"InvertConfig\"","\"OtherConfig\""));
+        changed.put("bytes of BlitConfig",invert.replace("\"vec4\"","\"vec2\"").replace("[ 1.0, 1.0, 1.0, 1.0 ]","[ 1.0, 1.0 ]"));
+        use(vulkan);
+        try(var host=new EffectScene.Host()){
+            for(var e:changed.entrySet()){
+                if(e.getValue().equals(invert))throw new AssertionError("the game's file is written otherwise: "+e.getKey());
+                try(var effect=EffectScene.load("changed",e.getValue(),host)){
+                    PostEffects known=new PostEffects();
+                    String why=known.problem(vulkan,effect);
+                    check(why!=null&&why.contains(e.getKey())&&why.equals(known.problem(vulkan,effect)),"a post effect that cannot be drawn is left out: "+why);
+                }
+            }
+        }finally{
+            use(gl);
+        }
+    }
+
+    /** More textures in one batch than a descriptor pool has, by the effect that has 12 in one pass. */
+    private static void manyTextures(GpuDevice gl,VulkanGpu vulkan) throws Exception{
+        int pools=vulkan.gpu.pools(), sets=GpuContext.SETS*GpuContext.TEXTURES_PER_SET/12+10;
+        long layout=vulkan.pipelines.layout(GpuShaders.find("minecraft:core/screenquad","minecraft:post/transparency",GpuShaders.Defines.NONE)).set();
+        Set<Long> made=new HashSet<>();
+        for(int i=0;i<sets;i++)made.add(vulkan.gpu.descriptorSet(layout,12));
+        check(made.size()==sets&&!made.contains(0L)&&vulkan.gpu.pools()>pools,sets+" sets of 12 textures in one batch take a second pool instead of too much of the first");
+        vulkan.gpu.submit();
+    }
+
     /** Without Vulkan there is a reason instead of a device or an exception, and OpenGL works on. */
     private static void withoutVulkan(GpuDevice gl){
         VulkanGpu.Opened none=VulkanGpu.open(false,()->0,null), broken=VulkanGpu.open(false,()->{throw new UnsatisfiedLinkError("simulated");},null);
@@ -394,5 +518,125 @@ public final class GpuDeviceProbe{
         d.close();
         d.close();
         check(d.open()==0&&t.isClosed(),"closing the device closes them");
+    }
+
+    private static VkLost loss(Runnable r){
+        try{r.run();}catch(VkLost e){return e;}
+        return null;
+    }
+    /** A batch that cannot be ended or sent off (pretended): the device says so from then on, never tries again, and still closes. */
+    private static void refusedByTheDriver(boolean validation){
+        for(String what:List.of("vkEndCommandBuffer","vkQueueSubmit")){
+            VulkanGpu d=VulkanGpu.open(validation).device();
+            GpuContext gpu=d.gpu;
+            CommandEncoder e=d.createCommandEncoder();
+            GpuTexture t=d.createTexture("t",GpuTexture.USAGE_RENDER_ATTACHMENT,TextureFormat.RGBA8,512,512,1,1);
+            for(int i=0;i<200;i++)e.clearColorTexture(t,i);
+            gpu.submit();   // a good one, probably still at the GPU when the next one fails
+            e.clearColorTexture(t,-1);
+            if(what.equals("vkQueueSubmit"))gpu.pretendSubmit=VkStructs.ERROR_DEVICE_LOST;else gpu.pretendEnd=-1;
+            VkLost first=loss(gpu::submit);
+            check(first!=null&&first.getMessage().startsWith(what+" returned "),"a batch that fails goes to the caller ("+(first==null?"":first.getMessage())+")");
+            // From here on the driver would take anything: whoever tries again is found out.
+            gpu.pretendSubmit=gpu.pretendEnd=0;
+            long given=gpu.attempts;
+            List<VkLost> later=java.util.Arrays.asList(loss(gpu::submit),loss(gpu::idle),loss(()->e.clearColorTexture(t,0)),loss(e::createFence),loss(()->d.createTexture("u",1,TextureFormat.RGBA8,8,8,1,1)));
+            check(later.stream().allMatch(l->l!=null&&l.getMessage().contains(first.getMessage())),"after that nothing is recorded, sent off or made, always with the first reason");
+            d.close();
+            check(gpu.attempts==given&&d.open()==0&&t.isClosed()&&gpu.device==0,"closing sends nothing off again and destroys everything");
+        }
+    }
+    /**
+     * The device is lost in a call that only makes an object, while a batch is being recorded (pretended): that batch must not be sent
+     * off any more, whether something else is tried first or the device is closed at once, and with a render pass open as well.
+     */
+    private static void lostWhileRecording(boolean validation){
+        RenderPipeline any=class_10799.method_67886().iterator().next();
+        for(String what:List.of("vkAllocateMemory","vkMapMemory","vkCreateGraphicsPipelines","vkCreateImageView"))for(boolean atOnce:new boolean[]{true,false}){
+            VulkanGpu d=VulkanGpu.open(validation).device();
+            GpuContext gpu=d.gpu;
+            CommandEncoder e=d.createCommandEncoder();
+            GpuTexture t=d.createTexture("t",GpuTexture.USAGE_RENDER_ATTACHMENT,TextureFormat.RGBA8,512,512,1,1);
+            GpuTextureView v=d.createTextureView(t);
+            for(int i=0;i<200;i++)e.clearColorTexture(t,i);
+            gpu.submit();   // a good one, probably still at the GPU
+            e.clearColorTexture(t,-1);
+            RenderPass pass=what.equals("vkCreateGraphicsPipelines")?e.createRenderPass(()->"open",v,OptionalInt.empty()):null;
+            long given=gpu.attempts, recording=gpu.number();
+            check(gpu.last()==recording,"a batch is being recorded when "+what+" fails"+(pass==null?"":", with a render pass open"));
+            gpu.pretendResult=VkStructs.ERROR_DEVICE_LOST;
+            gpu.pretendCall=what;
+            VkLost first=loss(()->{
+                switch(what){
+                    // Too large for a shared block, so that the driver is really asked for memory; the CPU sees it, so it is mapped too.
+                    case "vkAllocateMemory","vkMapMemory"->d.createBuffer(()->"large",GpuBuffer.USAGE_MAP_WRITE|GpuBuffer.USAGE_COPY_SRC,GpuMemory.OWN+1);
+                    case "vkCreateGraphicsPipelines"->pass.setPipeline(any);
+                    default->d.createTextureView(t);
+                }
+            });
+            check(gpu.pretendCall==null&&first!=null&&first.getMessage().startsWith(what+" ")&&!gpu.alive()&&gpu.last()==recording-1,
+                    "a device lost in "+what+" is remembered and the batch given up ("+(first==null?"no loss":first.getMessage())+")");
+            if(!atOnce){
+                if(pass!=null){
+                    check(loss(()->pass.setPipeline(any))!=null,"nothing more goes into the open render pass");
+                    pass.close();
+                }
+                List<VkLost> later=java.util.Arrays.asList(loss(gpu::submit),loss(gpu::idle),loss(()->e.clearColorTexture(t,0)),loss(e::createFence));
+                check(later.stream().allMatch(l->l!=null&&l.getMessage().contains(first.getMessage())),"after that nothing is recorded or sent off, always with the first reason");
+            }
+            d.close();
+            check(gpu.attempts==given&&d.open()==0&&t.isClosed()&&gpu.device==0,"closing "+(atOnce?"at once":"later")+" sends nothing off again and destroys everything");
+        }
+    }
+    /** The driver hangs while the device is made: heard while it does, and also that it came back. */
+    private static void hangsWhileOpening(boolean validation){
+        List<String> told=java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        var heard=new java.util.concurrent.CountDownLatch(1);
+        long usual=GpuContext.startPatience;
+        GpuContext.startPatience=50_000_000L;
+        VulkanGpu.Opened o;
+        try{
+            o=VulkanGpu.open(validation,()->{
+                // Comes back only once the listener has heard of it, or the test has failed.
+                try{heard.await(10,java.util.concurrent.TimeUnit.SECONDS);}catch(InterruptedException e){throw new IllegalStateException(e);}
+                return VkPresenter.loader();
+            },null,what->{
+                told.add(String.valueOf(what));
+                heard.countDown();
+            });
+        }finally{
+            GpuContext.startPatience=usual;
+        }
+        try(VulkanGpu d=o.device()){
+            check(d!=null&&told.size()>=2&&told.get(0).startsWith("loading the Vulkan library has not come back")&&told.get(1).equals("null"),
+                    "a call that hangs while the device is made is told while it does, and that it came back: "+told);
+        }
+    }
+    /** The device never gets idle, or never takes a batch (pretended): noticed after the time limit, and nothing is destroyed. These devices stay until the process ends. */
+    private static void hangs(boolean validation){
+        VulkanGpu s=VulkanGpu.open(validation).device();
+        GpuTexture on=s.createTexture("t",GpuTexture.USAGE_RENDER_ATTACHMENT,TextureFormat.RGBA8,8,8,1,1);
+        s.createCommandEncoder().clearColorTexture(on,-1);
+        s.gpu.patience=300_000_000L;
+        s.gpu.pretendSubmitHang=true;
+        long start=System.nanoTime();
+        VkLost e1=loss(s.gpu::submit), e2=loss(s.gpu::submit), e3=loss(()->s.createCommandEncoder().clearColorTexture(on,0));
+        s.close();
+        check(e1!=null&&e2!=null&&e3!=null&&e1.getMessage().startsWith("vkQueueSubmit did not come back")&&e1.getMessage().equals(e3.getMessage())&&System.nanoTime()-start<5_000_000_000L
+                &&s.gpu.attempts==1&&s.gpu.stuck()&&s.gpu.device!=0&&!on.isClosed(),"a batch the driver never takes: told once in time, not tried again, nothing destroyed ("+(e1==null?"":e1.getMessage())+")");
+        for(boolean before:new boolean[]{true,false}){
+            VulkanGpu d=VulkanGpu.open(validation).device();
+            GpuTexture t=d.createTexture("t",GpuTexture.USAGE_RENDER_ATTACHMENT,TextureFormat.RGBA8,8,8,1,1);
+            d.createCommandEncoder().clearColorTexture(t,-1);
+            d.gpu.patience=300_000_000L;
+            d.gpu.pretendHang=true;
+            long from=System.nanoTime();
+            if(before){
+                VkLost e=loss(d.gpu::idle);
+                check(e!=null&&d.gpu.stuck()&&loss(d.gpu::submit)!=null,"a device that never gets idle counts as hung ("+(e==null?"":e.getMessage())+")");
+            }
+            d.close();
+            check(System.nanoTime()-from<5_000_000_000L&&d.gpu.stuck()&&d.gpu.device!=0&&!t.isClosed(),"closing it "+(before?"after that":"without having noticed before")+" comes back in time and destroys nothing");
+        }
     }
 }

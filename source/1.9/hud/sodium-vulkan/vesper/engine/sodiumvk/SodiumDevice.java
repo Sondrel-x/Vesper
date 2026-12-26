@@ -10,8 +10,8 @@ import vesper.engine.vulkan.VulkanGpu;
 
 /**
  * Sodium's RenderDevice on Vesper's Vulkan device: the layer under Sodium's region buffers (VULKAN-BACKEND.md, "The layer
- * under Sodium"). No build packs it. Its chunk renderer (SodiumTerrain) has only run in SodiumTerrainProbe and is not handed to
- * the game, so vkgame refuses Vulkan next to Sodium (unready).
+ * under Sodium"). No build packs it, so in a shipped game vkgame stays off next to Sodium. Its chunk renderer (SodiumTerrain) has only run in
+ * SodiumTerrainProbe and in the start probe, never in a real game.
  *
  * Sodium keeps its device in a constant that it fills when RenderDevice is initialized. So open() has to come first. The public
  * static methods are what vkgame calls, by name (VkSodium).
@@ -21,11 +21,13 @@ public final class SodiumDevice implements RenderDevice{
     public static final String VERSION="0.8.12+mc1.21.11";
     private static SodiumDevice instance;
 
+    private final VulkanGpu gpu;
     private final SodiumCommands commands;
     private final DeviceFunctions functions;
     private boolean active;
 
     private SodiumDevice(VulkanGpu gpu){
+        this.gpu=gpu;
         commands=new SodiumCommands(gpu);
         // "No persistent buffers" makes Sodium take its simple staging buffer. Its other one works here as well, but the same
         // answer would send GlBufferStreamer to OpenGL's capabilities, which needs a hook of its own first.
@@ -36,15 +38,24 @@ public final class SodiumDevice implements RenderDevice{
     public static String refusal(String sodiumVersion){
         return VERSION.equals(sodiumVersion)?null:"needs Sodium "+VERSION+", found "+(sodiumVersion==null?"none":sodiumVersion);
     }
+    /** For tests of everything else: menus are drawn and Sodium builds and uploads its meshes, but the world has no terrain. */
+    private static boolean withoutTerrain(){return Boolean.getBoolean("vesper.vkgame.sodiumWithoutTerrain");}
+    /** Null, or why the game's terrain cannot be drawn here. Asked before the window is made: then it is OpenGL. */
+    public static String unready(){return withoutTerrain()?null:SodiumGame.problem();}
     /**
-     * Null, or what is still missing here before a game can be drawn. The property is for tests of everything else: menus are
-     * drawn and Sodium builds and uploads its meshes, but the world has no terrain.
+     * For RenderSectionManager, in place of Sodium's own. If something has changed since unready() so that the terrain cannot be drawn
+     * rightly any more, it is left out: there is no way back to OpenGL, and a wrong draw would end the game.
      */
-    public static String unready(){
-        return Boolean.getBoolean("vesper.vkgame.sodiumWithoutTerrain")?null:"Vesper's chunk renderer for it is not connected to the game yet";
+    public static ChunkRenderer chunkRenderer(){
+        if(withoutTerrain())return new SodiumNoTerrain();
+        String no=SodiumGame.problem();
+        if(no!=null){
+            System.err.println("Vesper engine: vkgame leaves out Sodium's terrain: "+no);
+            return new SodiumNoTerrain();
+        }
+        SodiumDevice d=(SodiumDevice)instance();
+        return new SodiumTerrain(d.gpu,new SodiumGame(),d.commands);
     }
-    /** For RenderSectionManager, in place of Sodium's own. SodiumTerrain takes this place once the game can give it its Surroundings. */
-    public static ChunkRenderer chunkRenderer(){return new SodiumNoTerrain();}
     /** Before Sodium's RenderDevice is initialized. */
     public static void open(VulkanGpu gpu,String sodiumVersion){
         String no=refusal(sodiumVersion);

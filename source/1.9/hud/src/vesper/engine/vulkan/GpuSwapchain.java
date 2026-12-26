@@ -6,6 +6,7 @@ import static vesper.engine.vulkan.VkStructs.*;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.locks.LockSupport;
 import org.lwjgl.system.MemoryUtil;
 
 /**
@@ -46,6 +47,8 @@ final class GpuSwapchain implements AutoCloseable{
      * pretended acquire is not made, so it has to be one that brings no image.
      */
     int pretendAcquire, pretendPresent;
+    /** Only for the probe: how much longer showing takes than it does, in ns. */
+    long pretendSlowPresent;
     private boolean reading;
     /** What the window's image held when it was handed over: RGBA, topmost row first. */
     byte[] read;
@@ -153,25 +156,26 @@ final class GpuSwapchain implements AutoCloseable{
     /** False (and nothing changed) while the window has no area. */
     private boolean rebuild(int windowW,int windowH){
         gpu.idle();
-        GpuContext.check(c.pjpi(gpu.physical(),gpu.surface(),caps,fnCaps),"vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
+        gpu.check(gpu.result("vkGetPhysicalDeviceSurfaceCapabilitiesKHR",()->c.pjpi(gpu.physical(),gpu.surface(),caps,fnCaps)),"vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
         int[] extent=SurfaceQuery.extent(caps,windowW,windowH);
         if(extent[0]<=0||extent[1]<=0)return false;
-        int[] f=SurfaceQuery.format(c,gpu.physical(),gpu.surface(),fnFormats);
+        int[] f=gpu.watched("vkGetPhysicalDeviceSurfaceFormatsKHR",()->SurfaceQuery.format(c,gpu.physical(),gpu.surface(),fnFormats));
         int offered=MemoryUtil.memGetInt(caps+CAPS_USAGE);
         String problem=SwapchainPlan.gameProblem(f,MemoryUtil.memGetInt(caps+CAPS_COMPOSITE),offered);
         // Later on (a window moved to another screen, say) it is tried again like a lost surface.
         if(problem!=null)throw builtW<0?new GpuContext.Refused(problem):surfaceLost(problem);
         if(reading&&(offered&IMAGE_USAGE_TRANSFER_SRC)==0)throw new GpuContext.Refused("the window's images cannot be read back");
-        modes=SurfaceQuery.modes(c,gpu.physical(),gpu.surface(),fnModes);
+        modes=gpu.watched("vkGetPhysicalDeviceSurfacePresentModesKHR",()->SurfaceQuery.modes(c,gpu.physical(),gpu.surface(),fnModes));
         mode=SwapchainPlan.gameMode(modes,vsync);
         long old=swapchain;
-        int r=SurfaceQuery.create(c,gpu.device,gpu.surface(),caps,f,extent,USAGE|(reading?IMAGE_USAGE_TRANSFER_SRC:0),mode,old,pHandle,fnCreate);
+        int r=gpu.watch.call("vkCreateSwapchainKHR",()->SurfaceQuery.create(c,gpu.device,gpu.surface(),caps,f,extent,USAGE|(reading?IMAGE_USAGE_TRANSFER_SRC:0),mode,old,pHandle,fnCreate));
         long made=r==SUCCESS?MemoryUtil.memGetLong(pHandle):0;
         release();
         swapchain=made;
         // Anything but a lost device (a window just changing to fullscreen, say) may work again with a new surface.
-        if(r!=SUCCESS)throw new VkLost("vkCreateSwapchainKHR returned "+SwapchainPlan.result(r),r==ERROR_DEVICE_LOST?r:ERROR_SURFACE_LOST);
-        images=SurfaceQuery.images(c,gpu.device,swapchain,fnImages);
+        if(r==ERROR_DEVICE_LOST)throw failed(r,"vkCreateSwapchainKHR");
+        if(r!=SUCCESS)throw new VkLost("vkCreateSwapchainKHR returned "+SwapchainPlan.result(r),ERROR_SURFACE_LOST);
+        images=gpu.watched("vkGetSwapchainImagesKHR",()->SurfaceQuery.images(c,gpu.device,swapchain,fnImages));
         finished=new long[images.length];
         for(int i=0;i<finished.length;i++)finished[i]=semaphore();
         for(int i=0;i<acquired.length;i++)acquired[i]=semaphore();
@@ -195,7 +199,7 @@ final class GpuSwapchain implements AutoCloseable{
             for(long s:all)if(s!=0)c.pjpv(gpu.device,s,0,fnDestroySemaphore);
             Arrays.fill(all,0);
         }
-        if(swapchain!=0)c.pjpv(gpu.device,swapchain,0,fnDestroy);
+        if(swapchain!=0)gpu.watch.call("vkDestroySwapchainKHR",()->{c.pjpv(gpu.device,swapchain,0,fnDestroy);return 0;});
         swapchain=0;
         images=new long[0];
         finished=new long[0];
@@ -226,7 +230,10 @@ final class GpuSwapchain implements AutoCloseable{
             if(copy!=null)take(copy,used[slot]);
             MemoryUtil.memPutLong(waitSlot,finished[index]);
             MemoryUtil.memPutLong(swapchainSlot,swapchain);
-            r=c.ppi(gpu.queue(),present,fnPresent);
+            r=gpu.watch.call("vkQueuePresentKHR",()->{
+                for(long end=System.nanoTime()+pretendSlowPresent;pretendSlowPresent>0&&System.nanoTime()<end;)LockSupport.parkNanos(end-System.nanoTime());
+                return c.ppi(gpu.queue(),present,fnPresent);
+            });
             if(pretendPresent!=0)r=pretendPresent;
             pretendPresent=0;
             switch(SwapchainPlan.presented(r)){
@@ -238,8 +245,9 @@ final class GpuSwapchain implements AutoCloseable{
         }
         return false;
     }
-    private static RuntimeException failed(int result,String what){
+    private RuntimeException failed(int result,String what){
         String why=what+" returned "+SwapchainPlan.result(result);
+        if(result==ERROR_DEVICE_LOST)gpu.fail(why);
         return VkLost.lost(result)?new VkLost(why,result):new IllegalStateException(why);
     }
 
@@ -303,8 +311,7 @@ final class GpuSwapchain implements AutoCloseable{
     @Override public void close(){
         if(closed)return;
         closed=true;
-        try{gpu.idle();}catch(RuntimeException ignored){}   // a lost device may be torn down
-        if(gpu.stuck())return;                               // a hung one may not
+        if(!gpu.settle(e->{}))return;   // a lost device may be torn down, a hung one may not
         release();
         for(long m:List.of(caps,pHandle,waitSlot,swapchainSlot,indexSlot,present,blit,range,black))c.release(m);
     }

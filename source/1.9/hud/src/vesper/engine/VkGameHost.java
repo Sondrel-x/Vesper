@@ -13,12 +13,15 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.class_10799;
 import net.minecraft.class_128;
 import net.minecraft.class_2561;
+import net.minecraft.class_279;
+import net.minecraft.class_2960;
 import net.minecraft.class_310;
 import net.minecraft.class_3300;
 import net.minecraft.class_370;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.system.MemoryStack;
 import vesper.engine.vulkan.GlScan;
+import vesper.engine.vulkan.PostEffects;
 import vesper.engine.vulkan.ShaderScan;
 import vesper.engine.vulkan.VkNative;
 import vesper.engine.vulkan.VulkanGpu;
@@ -31,6 +34,7 @@ import vesper.engine.vulkan.WindowPlan;
 public final class VkGameHost{
     private VkGameHost(){}
     private static VulkanGpu gpu;
+    private static final PostEffects effects=new PostEffects();
     private static boolean opened, hadWorld;
 
     // ---------------------------------------------------------------- the window
@@ -55,6 +59,12 @@ public final class VkGameHost{
         if(gpu!=null)describe();
         EngineReport.refresh();
         return o.window();
+    }
+    /** From the first call of the device on, so also while it is made. On the watching thread; null = it has come back. */
+    private static void hanging(String what){
+        VkGame.LIVE.waiting(what);
+        System.err.println("Vesper engine: vkgame: "+(what==null?"the graphics driver has come back":what));
+        EngineReport.refresh();
     }
 
     /** Everything known before the window but the GPU. Throws when something cannot be found out, which means OpenGL. */
@@ -94,7 +104,7 @@ public final class VkGameHost{
     private static WindowPlan.Attempt<VulkanGpu> open(long window){
         int[] size=framebuffer(window);
         // The game says what its vsync option is a moment after it has made the device.
-        var o=VulkanGpu.open(Boolean.getBoolean("vesper.vkgame.validation"),new VulkanGpu.Window(window,size[0],size[1],true));
+        var o=VulkanGpu.open(Boolean.getBoolean("vesper.vkgame.validation"),new VulkanGpu.Window(window,size[0],size[1],true),VkGameHost::hanging);
         if(o.device()==null)return new WindowPlan.Attempt<>(null,o.refusal());
         String why;
         try{
@@ -121,7 +131,11 @@ public final class VkGameHost{
 
     /** In RenderSystem.initRenderer: the game's device, null = the game makes its own for OpenGL. */
     public static GpuDevice device(long window){
-        if(gpu==null)return null;
+        if(gpu==null){
+            // The window is there already.
+            if(VkGame.LIVE.past("when the game had made its window"))EngineReport.refresh();
+            return null;
+        }
         // As the OpenGL device does: no window larger than a texture can be.
         int max=gpu.getMaxTextureSize();
         GLFW.glfwSetWindowSizeLimits(window,GLFW.GLFW_DONT_CARE,GLFW.GLFW_DONT_CARE,max,max);
@@ -165,10 +179,15 @@ public final class VkGameHost{
             System.err.println("Vesper engine: vkgame cannot look for packs with shaders: "+e);
         }
     }
-    /** Post effects have no Vulkan version yet. True = leave this one out, which the game does itself when one cannot be loaded. */
-    public static boolean leaveOut(Object effect){
-        if(gpu==null)return false;
-        if(VkGame.LIVE.skipped(String.valueOf(effect)))System.err.println("Vesper engine: vkgame leaves out the post effect "+effect);
+    /**
+     * Each time the game asks for a post effect; null = it could not load it. True = leave it out, as the game does with one it cannot
+     * load, because Vulkan cannot draw all of it.
+     */
+    public static boolean leaveOut(class_2960 id,class_279 effect){
+        if(gpu==null||effect==null)return false;
+        String why=effects.problem(gpu,effect);
+        if(why==null)return false;
+        if(VkGame.LIVE.skipped(id.toString(),why))System.err.println("Vesper engine: vkgame leaves out the post effect "+id+": "+why);
         return true;
     }
 
@@ -177,14 +196,17 @@ public final class VkGameHost{
     /** End of the game's close(), when the device and the window are gone. */
     public static void closed(){VkGame.LIVE.ended(VkGame.marker(FabricLoader.getInstance().getGameDir()));}
 
-    /** The game has crashed and is about to stop its own server, which saves the world. */
+    /** The game has crashed and is about to stop its own server, which tries to save the world. */
     public static void crash(class_310 game){hadWorld=gpu!=null&&game.method_1576()!=null;}
-    /** That is done; the crash report is written next, and then the process ends. The marker stays. */
+    /**
+     * That was tried; the crash report is written next, and then the process ends. The marker stays. Whether the world was saved
+     * cannot be asked: the game marks its server as stopped before it saves, and only logs what goes wrong then (runServer,
+     * shutdown, savePlayerData, cleanUpAfterCrash).
+     */
     public static void crashed(class_310 game,class_128 report){
         if(gpu==null)return;
         try{
-            var server=game==null?null:game.method_1576();
-            String text=VkGame.LIVE.crashed(report.method_564(),!hadWorld?null:(Boolean)(server==null||server.method_3750()));
+            String text=VkGame.LIVE.crashed(report.method_564(),hadWorld||game!=null&&game.method_1576()!=null);
             EngineReport.refresh();
             if(text!=null)VkGame.tell.accept(text);
         }catch(RuntimeException|LinkageError e){

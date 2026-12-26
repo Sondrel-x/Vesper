@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.*;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import vesper.engine.VkGameHost;
 
-/** vkgame: how the game ended. Properly, or with a crash; the game itself saves the world in both cases. */
+/** vkgame: how the game ended. Properly, or with a crash; the game itself tries to save the world in both cases. */
 @Mixin(targets="net.minecraft.class_310",priority=500)
 abstract class ClientMixin {
     @Inject(method="close()V",at=@At("RETURN"),require=0)

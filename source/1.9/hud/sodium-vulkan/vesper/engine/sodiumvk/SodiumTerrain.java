@@ -30,11 +30,11 @@ import vesper.engine.vulkan.VulkanGpu;
  * Sodium's ChunkRenderer on Vulkan: walks Sodium's visible lists, reads its table of each section, and has SodiumTerrainGpu draw
  * straight from the region buffers SodiumCommands filled. The draws are Vesper's own list, in Sodium's order.
  *
- * NOT IN USE: SodiumDevice still hands out SodiumNoTerrain. SodiumTerrainProbe is all that has run this. What it needs from the
- * game (Surroundings) is only an interface so far.
+ * SodiumDevice hands it to Sodium when vkgame draws. It has only run in SodiumTerrainProbe and, through the game's and Sodium's own calls, in the
+ * start probe (GameTerrain); never in a real game.
  */
 final class SodiumTerrain implements ChunkRenderer{
-    /** What Sodium's interface does not hand over. */
+    /** What Sodium's interface does not hand over. SodiumGame has the answers of the running game. */
     interface Surroundings{
         RenderPipeline state(TerrainRenderPass pass);
         SodiumTerrainGpu.Target target(TerrainRenderPass pass);

@@ -57,6 +57,53 @@ public final class SodiumTerrainProbe{
         return far;
     }
 
+    private static boolean near(byte[] a,byte[] b,int p){
+        for(int k=4*p;k<4*p+4;k++)if(Math.abs((a[k]&255)-(b[k]&255))>NEAR)return false;
+        return true;
+    }
+
+    /**
+     * Where stray pixels come from. One on an edge (of a surface, of a texel, of where alpha is cut) takes the other API's colour when the
+     * picture is moved by a small part of a pixel; a mistake in what is drawn would not. The control: how many of the other pixels change
+     * at all when moved that little. Only told, not judged: another GPU may round in larger steps.
+     */
+    private static void strays(Map<String,byte[]> gl,Map<String,byte[]> vulkan,boolean print){
+        int[] parts={1024,512,256}, by=new int[parts.length];
+        int all=0, open=0, pictures=0, edges=0;
+        for(String k:gl.keySet())if(!k.startsWith("own: ")&&k.endsWith("/colour")){
+            String name=k.substring(0,k.length()-7), moved="own: "+name+"/moved 1/";
+            if(!gl.containsKey(moved+"256 0"))continue;
+            byte[] a=gl.get(k), b=vulkan.get(k);
+            byte[][] x=new byte[9*parts.length][], y=new byte[x.length][];
+            for(int i=0;i<x.length;i++)if(i%9!=4){
+                x[i]=gl.get(moved+parts[i/9]+" "+i%9);
+                y[i]=vulkan.get(moved+parts[i/9]+" "+i%9);
+            }
+            ByteBuffer d=ByteBuffer.wrap(gl.get(name+"/depth")).order(ByteOrder.nativeOrder()), e=ByteBuffer.wrap(vulkan.get(name+"/depth")).order(ByteOrder.nativeOrder());
+            pictures++;
+            for(int p=0;p<PIXELS;p++){
+                if(near(a,b,p)){
+                    for(byte[] m:y)if(m!=null&&!near(b,m,p)){edges++;break;}
+                    continue;
+                }
+                all++;
+                int found=-1;
+                for(int i=0;i<x.length&&found<0;i++)if(x[i]!=null&&(near(b,x[i],p)||near(a,y[i],p)))found=i/9;
+                if(found<0)open++;else by[found]++;
+                if(!print&&found>=0)continue;
+                StringBuilder s=new StringBuilder("     stray in "+name+" at "+p%320+","+p/320+":");
+                for(int c=4*p;c<4*p+4;c++)s.append(' ').append(a[c]&255);
+                s.append(" |");
+                for(int c=4*p;c<4*p+4;c++)s.append(' ').append(b[c]&255);
+                float o=d.getFloat(4*p), v=e.getFloat(4*p);
+                System.out.println(s+", depth "+(Math.abs(o-v)<=DEPTH?"the same":o+" | "+v)+(found<0?", NOT explained":", explained by a move of 1/"+parts[found]+" pixel"));
+            }
+        }
+        StringBuilder s=new StringBuilder("     "+all+" stray pixels in "+pictures+" pictures:");
+        for(int n=0;n<parts.length;n++)s.append(' ').append(by[n]).append(" explained by a move of 1/").append(parts[n]).append(" pixel,");
+        System.out.println(s+" "+open+" not explained; of the other "+((long)pictures*PIXELS-all)+" pixels "+edges+" change on Vulkan with any such move");
+    }
+
     /** For finding out: the lowest alpha drawn of each material, and one opaque pixel while a section fades. */
     private static void walls(String side,Map<String,byte[]> of){
         for(String k:of.keySet())if(k.startsWith("wall")&&k.endsWith(" 500 ms/colour")){
@@ -152,6 +199,7 @@ public final class SodiumTerrainProbe{
                 }
                 int wrong=compare(gl,vulkan,print);
                 check(wrong==0,gl.keySet().stream().filter(k->!k.startsWith("own: ")).count()+" results compared, "+wrong+" differ");
+                strays(gl,vulkan,print);
                 String late="own: drawn, then new times/colour", same="own: fading/colour", next="own: new times, then drawn/colour";
                 System.out.println("     new times written after drawing, on OpenGL: "+colours(gl.get(same),gl.get(late)));
                 check(colours(vulkan.get(same),vulkan.get(next)).far()>PIXELS/50,"on Vulkan, new times change what is drawn after them");

@@ -15,6 +15,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.class_12137;
 import net.minecraft.class_12289;
@@ -23,7 +24,7 @@ import org.lwjgl.system.MemoryUtil;
 /**
  * The game's GpuDevice on Vulkan: first step of running the whole game without OpenGL (VULKAN-BACKEND.md). Buffers, textures,
  * views, samplers, fences and render passes work for every use the contract has; of the shaders those in GpuShaders
- * do (every pipeline of the game's own list). Everything else throws with the reason, so nothing can be drawn wrongly without
+ * do (every pipeline of the game's own list and its post effects). Everything else throws with the reason, so nothing can be drawn wrongly without
  * notice. With a window it also shows pictures (flip). The game gets this device only with vkgame, which is off by default; vkgpu's
  * self-test, GpuDeviceProbe and GpuWindowProbe open it outside the game's own drawing. Still missing: missing().
  *
@@ -55,8 +56,14 @@ public final class VulkanGpu implements GpuDevice,AutoCloseable{
     /** Never throws: without Vulkan, a GPU or something it needs, the caller stays with the OpenGL device it has. */
     public static Opened open(boolean validation){return open(validation,VkPresenter::loader,null);}
     /** With a window to show pictures in. Everything the window needs is made here; destroy it only after close(). */
-    public static Opened open(boolean validation,Window window){return open(validation,VkPresenter::loader,window);}
-    static Opened open(boolean validation,java.util.function.LongSupplier loader,Window window){
+    public static Opened open(boolean validation,Window window){return open(validation,window,null);}
+    /**
+     * hanging: hears which driver call does not come back (on a thread of its own, while the render thread is in it), and null should it
+     * come back after all. From the first call on: making the device can hang too.
+     */
+    public static Opened open(boolean validation,Window window,Consumer<String> hanging){return open(validation,VkPresenter::loader,window,hanging);}
+    static Opened open(boolean validation,java.util.function.LongSupplier loader,Window window){return open(validation,loader,window,null);}
+    static Opened open(boolean validation,java.util.function.LongSupplier loader,Window window,Consumer<String> hanging){
         GpuContext gpu=null;
         try{
             GpuContext.Window on=null;
@@ -64,7 +71,7 @@ public final class VulkanGpu implements GpuDevice,AutoCloseable{
                 GlfwHost glfw=new GlfwHost();
                 on=new GpuContext.Window(window.handle(),glfw.function("glfwGetRequiredInstanceExtensions"),glfw.function("glfwCreateWindowSurface"));
             }
-            gpu=new GpuContext(validation,loader,on);
+            gpu=new GpuContext(validation,loader,on,hanging);
             return new Opened(new VulkanGpu(gpu,window),null);
         }catch(RuntimeException|LinkageError e){
             if(gpu!=null)try{gpu.close();}catch(RuntimeException ignored){}
@@ -74,7 +81,7 @@ public final class VulkanGpu implements GpuDevice,AutoCloseable{
 
     /** What keeps this from being every player's device, in the order of VULKAN-BACKEND.md. */
     public static List<String> missing(){
-        return List.of("shaders of post effects, resource packs and mods","Sodium's terrain on Vulkan buffers");
+        return List.of("shaders of resource packs and mods","Sodium's terrain on Vulkan buffers");
     }
 
     // ---------------------------------------------------------------- the window
@@ -96,6 +103,8 @@ public final class VulkanGpu implements GpuDevice,AutoCloseable{
         }
         return swapchain.show(v.texture.vk.handle(),v.baseMipLevel(),v.getWidth(0),v.getHeight(0),width,height);
     }
+    /** Another listener than the one of open(), for the probes. */
+    void whenCallsHang(Consumer<String> listener){gpu.watch.listener(listener);}
     /** The place of glfwSwapInterval. */
     public void vsync(boolean on){if(swapchain!=null)swapchain.vsync(on);}
 
@@ -136,7 +145,7 @@ public final class VulkanGpu implements GpuDevice,AutoCloseable{
     @Override public GpuTextureView createTextureView(GpuTexture texture){return createTextureView(texture,0,texture.getMipLevels());}
     @Override public GpuTextureView createTextureView(GpuTexture texture,int baseMip,int mips){
         require(!texture.isClosed(),"the texture is closed");
-        require(baseMip>=0&&mips>=1&&baseMip+mips<=texture.getMipLevels(),mips+" mip levels from "+baseMip+" of "+texture.getMipLevels());
+        require(baseMip>=0&&mips>=1&&VulkanEncoder.fits(baseMip,mips,texture.getMipLevels()),mips+" mip levels from "+baseMip+" of "+texture.getMipLevels());
         return new VulkanObjects.View(VulkanEncoder.texture(texture),baseMip,mips);
     }
 
@@ -146,8 +155,8 @@ public final class VulkanGpu implements GpuDevice,AutoCloseable{
     }
     @Override public GpuBuffer createBuffer(Supplier<String> label,int usage,ByteBuffer data){
         require(data.hasRemaining(),"a buffer without contents");
+        long from=VulkanEncoder.address(data);
         VulkanObjects.Buffer b=new VulkanObjects.Buffer(gpu,usage,data.remaining());
-        long from=MemoryUtil.memAddress(data);
         // New, so nothing recorded can be reading it.
         if(b.vk.span().mapped()!=0)MemoryUtil.memCopy(from,b.vk.span().mapped(),data.remaining());
         else gpu.fill(b.vk,from,data.remaining());

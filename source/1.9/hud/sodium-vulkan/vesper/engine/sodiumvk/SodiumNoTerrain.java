@@ -9,7 +9,7 @@ import net.caffeinemc.mods.sodium.client.render.viewport.CameraTransform;
 import net.caffeinemc.mods.sodium.client.util.FogParameters;
 import net.minecraft.class_12137;
 
-/** Holds the place of Vesper's own chunk renderer: draws nothing. Only reached with the test property in SodiumDevice.unready. */
+/** Takes the place of SodiumTerrain where that cannot draw rightly, or with a test property (SodiumDevice.chunkRenderer): draws nothing. */
 final class SodiumNoTerrain implements ChunkRenderer{
     @Override public void render(ChunkRenderMatrices matrices,CommandList commands,ChunkRenderListIterable lists,TerrainRenderPass pass,CameraTransform camera,
                                  FogParameters fog,boolean sorted,class_12137 sampler){}

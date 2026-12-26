@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import vesper.engine.vulkan.ShaderCode.Link;
 import vesper.engine.vulkan.ShaderCode.Uniforms;
@@ -78,6 +79,15 @@ final class GpuShaders{
             CLOUDS=Uniforms.of("CloudInfo","CloudColor",VEC4,"CloudOffset",VEC3,"CellSize",VEC3),
             LIGHTMAP=Uniforms.of("LightmapInfo","AmbientLightFactor",FLOAT,"SkyFactor",FLOAT,"BlockFactor",FLOAT,"NightVisionFactor",FLOAT,"DarknessScale",FLOAT,
                     "DarkenWorldFactor",FLOAT,"BrightnessFactor",FLOAT,"SkyLightColor",VEC3,"AmbientColor",VEC3);
+    /** Those of the post effects. The game adds one size for each further input to the first; no shader reads them. */
+    static final Uniforms SIZES=Uniforms.of("SamplerInfo","OutSize",VEC2,"InSize",VEC2),
+            BLUR=Uniforms.of("BlurConfig","BlurDir",VEC2,"Radius",FLOAT),
+            CONVOLVE=Uniforms.of("ColorConfig","RedMatrix",VEC3,"GreenMatrix",VEC3,"BlueMatrix",VEC3),
+            BITS=Uniforms.of("BitsConfig","Resolution",FLOAT,"MosaicSize",FLOAT),
+            BLIT=Uniforms.of("BlitConfig","ColorModulate",VEC4),
+            INVERT=Uniforms.of("InvertConfig","InverseAmount",FLOAT),
+            ROTSCALE=Uniforms.of("RotScaleConfig","InScale",VEC2,"InOffset",VEC2,"InRotation",FLOAT),
+            SPIDER=Uniforms.of("SpiderConfig","Scissor",VEC4,"Vignette",VEC4);
 
     // ---------------------------------------------------------------- the list
 
@@ -92,8 +102,12 @@ final class GpuShaders{
     private static final float GAMES=Float.NEGATIVE_INFINITY;
 
     private static void add(String vertex,String fragment,Set<String> defines,Stage v,Stage f){
-        RECIPES.put("minecraft:core/"+vertex+" minecraft:core/"+fragment,new Recipe(defines,v,f));
+        RECIPES.put("minecraft:"+path(vertex)+" minecraft:"+path(fragment),new Recipe(defines,v,f));
     }
+    /** The game keeps those of the post effects in a folder of their own. */
+    private static String path(String name){return name.startsWith("post/")?name:"core/"+name;}
+    /** A pass of a post effect: one triangle over the target, its colours made from the input textures. */
+    private static void post(String fragment,Consumer<ShaderCode> f){add("screenquad","post/"+fragment,Set.of(),(c,d)->wholeTarget(c),(c,d)->f.accept(c));}
     private static void add(String name,Set<String> defines,Function<Defines,Surface> s){add(name,name,defines,(c,d)->s.apply(d).vertex(c),(c,d)->s.apply(d).fragment(c));}
     private static void add(String name,Surface s){add(name,Set.of(),d->s);}
     private static void add(String name,Stage v,Stage f){add(name,name,Set.of(),v,f);}
@@ -149,6 +163,19 @@ final class GpuShaders{
         add("animate_sprite","animate_sprite_interpolate",Set.of(),(c,d)->sprite(c),(c,d)->c.color(c.mix(frame(c,"CurrentSprite"),frame(c,"NextSprite"),c.from("progress"))));
         add("screenquad","blit_screen",Set.of(),(c,d)->wholeTarget(c),(c,d)->c.color(c.sample("InSampler",c.from("place"))));
         add("screenquad","lightmap",Set.of(),(c,d)->wholeTarget(c),(c,d)->lightTexture(c));
+        // Post effects: menu blur, glowing outlines, Fabulous graphics, and seeing as a creeper, spider or enderman.
+        post("blit",c->c.color(c.mul(input(c),c.uniform(BLIT,"ColorModulate"))));
+        post("invert",c->{
+            V color=c.rgb(input(c));
+            c.color(c.join(c.mix(color,c.sub(c.f(1),color),c.uniform(INVERT,"InverseAmount")),c.f(1)));
+        });
+        post("box_blur",GpuShaders::blur);
+        post("entity_outline_box_blur",GpuShaders::outlineBlur);
+        post("entity_sobel",GpuShaders::edges);
+        post("color_convolve",GpuShaders::convolve);
+        post("bits",GpuShaders::bits);
+        post("transparency",GpuShaders::layers);
+        add("post/rotscale","post/spiderclip",Set.of(),(c,d)->turned(c),(c,d)->spider(c));
     }
 
     /** The names of every pair of shaders there is, "vertex fragment". */
@@ -568,4 +595,114 @@ final class GpuShaders{
         return c.mix(color,c.constant(g[0],g[0],g[0]),c.f(g[1]));
     }
     private static V largest(ShaderCode c,V color){return c.max(c.get(color,0),c.max(c.get(color,1),c.get(color,2)));}
+
+    // ---------------------------------------------------------------- post effects
+
+    private static V input(ShaderCode c,V at){return c.sample("InSampler",at);}
+    private static V input(ShaderCode c){return input(c,c.from("place"));}
+    /** From one texel of the input to the next. */
+    private static V texel(ShaderCode c){return c.div(c.f(1),c.uniform(SIZES,"InSize"));}
+
+    /** The largest blur in texels; the game's own go up to 10. A pack's effect file can ask for any number, and the GPU would hang. */
+    static final int MOST_BLUR=64;
+
+    /**
+     * The mean of the texels up to `radius` away along one axis. Two at a time, read between them with a linear sampler; the
+     * last one alone, with half its weight because the sampler gives it whole.
+     */
+    private static void blur(ShaderCode c){
+        V wanted=c.uniform(BLUR,"Radius"), step=c.mul(texel(c),c.uniform(BLUR,"BlurDir")), place=c.from("place");
+        // Without a radius of its own it is the player's menu blur option. Either is known only when the shader runs: limited here.
+        V radius=c.clamp(c.choose(c.atLeast(wanted,c.f(0.5)),c.round(wanted),c.real(c.uniform(GLOBALS,"MenuBlurRadius"))),0,MOST_BLUR);
+        V pairs=c.sum(c.add(c.minus(radius),c.f(0.5)),radius,c.f(2),at->input(c,c.add(place,c.mul(step,at))));
+        V all=c.add(pairs,c.mul(input(c,c.add(place,c.mul(step,radius))),c.f(0.5)));
+        c.color(c.div(all,c.add(radius,c.f(0.5))));
+    }
+    /** The same with a radius the shader has itself. Alpha is the sum, not the mean: outlines stay solid. */
+    private static void outlineBlur(ShaderCode c){
+        double radius=c.link.game.assigned(c.link.fragment,"radius",1,1)[0];
+        if(!(radius>=1&&radius<=MOST_BLUR))throw new GpuContext.Refused("an outline blur over "+radius+" texels");
+        V step=c.mul(texel(c),c.uniform(BLUR,"BlurDir")), place=c.from("place"), all=c.mul(input(c,c.add(place,c.mul(step,c.f(radius)))),c.f(0.5));
+        for(double at=-radius+0.5;at<=radius;at+=2)all=c.add(all,input(c,c.add(place,c.mul(step,c.f(at)))));
+        c.color(c.join(c.div(c.rgb(all),c.f(radius+0.5)),c.alpha(all)));
+    }
+    /** Where alpha differs from the four texels beside, in the colour of what is there. */
+    private static void edges(ShaderCode c){
+        double weight=c.link.game.assigned(c.link.fragment,"fragColor",1,1)[0];
+        V place=c.from("place"), size=texel(c), middle=input(c,place), change=c.f(0), color=c.mul(c.rgb(middle),c.alpha(middle));
+        V x=c.join(c.get(size,0),c.f(0)), y=c.join(c.f(0),c.get(size,1));
+        for(V at:new V[]{c.sub(place,x),c.add(place,x),c.sub(place,y),c.add(place,y)}){
+            V beside=input(c,at);
+            change=c.add(change,c.abs(c.sub(c.alpha(middle),c.alpha(beside))));
+            color=c.add(color,c.mul(c.rgb(beside),c.alpha(beside)));
+        }
+        c.color(c.join(c.mul(color,c.f(weight)),c.clamp(change,0,1)));
+    }
+    /** Colours further from grey (above 1) or closer to it. */
+    private static V saturated(ShaderCode c,V color,double[] grey,double by){
+        V luma=c.repeat(c.dot(color,c.constant(grey)),3);
+        return c.add(luma,c.mul(c.sub(color,luma),c.f(by)));
+    }
+    /** Each colour a mixture of all three. */
+    private static void convolve(ShaderCode c){
+        GameNumbers game=c.link.game;
+        V in=c.rgb(input(c)), out=c.join(c.dot(in,c.uniform(CONVOLVE,"RedMatrix")),c.dot(in,c.uniform(CONVOLVE,"GreenMatrix")),c.dot(in,c.uniform(CONVOLVE,"BlueMatrix")));
+        c.color(c.join(saturated(c,out,game.named(c.link.fragment,"Gray",3),game.named(c.link.fragment,"Saturation",1)[0]),c.f(1)));
+    }
+    /** Large pixels of few colours. */
+    private static void bits(ShaderCode c){
+        GameNumbers game=c.link.game;
+        V place=c.from("place"), blocks=c.div(c.uniform(SIZES,"InSize"),c.uniform(BITS,"MosaicSize")), levels=c.uniform(BITS,"Resolution");
+        V color=c.rgb(input(c,c.sub(place,c.div(c.fract(c.mul(place,blocks)),blocks))));
+        color=c.sub(color,c.div(c.fract(c.mul(color,levels)),levels));
+        c.color(c.join(saturated(c,color,game.named(c.link.fragment,"luma",3),game.named(c.link.fragment,"Saturation",1)[0]),c.f(1)));
+    }
+    /** wholeTarget, and the place turned by an angle, scaled and moved. */
+    private static void turned(ShaderCode c){
+        wholeTarget(c);
+        V id=c.vertexIndex(), x=c.real(c.and(c.left(id,c.i(1)),c.i(2))), y=c.real(c.and(id,c.i(2)));
+        V angle=c.mul(c.uniform(ROTSCALE,"InRotation"),c.f(Math.PI/180)), cos=c.cos(angle), sin=c.sin(angle);
+        V turned=c.join(c.sub(c.mul(x,cos),c.mul(y,sin)),c.add(c.mul(y,cos),c.mul(x,sin)));
+        c.out("turned",c.add(c.mul(turned,c.uniform(ROTSCALE,"InScale")),c.uniform(ROTSCALE,"InOffset")));
+    }
+    /** One of a spider's eyes: a turned picture inside a rectangle, fading at its edges into the picture so far. */
+    private static void spider(ShaderCode c){
+        V at=c.from("turned"), behind=c.sample("BlurSampler",c.from("place")), color=input(c,at), frame=c.uniform(SPIDER,"Scissor"), fade=c.uniform(SPIDER,"Vignette");
+        // Left, bottom, right, top: beyond an edge is below the first two and above the others.
+        for(int e=0;e<4;e++)color=c.choose(beyond(c,at,frame,e),behind,color);
+        for(int e=0;e<4;e++){
+            V edge=c.get(frame,e), share=c.div(c.sub(edge,c.get(at,e%2)),c.sub(edge,c.get(fade,e)));
+            color=c.choose(beyond(c,at,fade,e),c.mix(behind,color,share),color);
+        }
+        c.color(c.join(c.rgb(color),c.f(1)));
+    }
+    private static V beyond(ShaderCode c,V at,V edges,int e){
+        V place=c.get(at,e%2), edge=c.get(edges,e);
+        return e<2?c.less(place,edge):c.less(edge,place);
+    }
+    /**
+     * Fabulous graphics: what is drawn apart (water, items, particles, weather, clouds) put over the world by depth, the farthest first.
+     * The game leaves out a layer that is empty at a pixel; here it is sorted too, as a layer that changes nothing. Of layers at the
+     * same depth the one named first is behind. What is behind the world disappears, because the world is solid.
+     */
+    private static void layers(ShaderCode c){
+        V place=c.from("place");
+        List<String> names=List.of("Main","Translucent","ItemEntity","Particles","Weather","Clouds");
+        V[] colors=new V[names.size()], depths=new V[names.size()];
+        for(int n=0;n<colors.length;n++){
+            V color=c.sample(names.get(n)+"Sampler",place), depth=c.get(c.sample(names.get(n)+"DepthSampler",place),0);
+            colors[n]=n==0?c.join(c.rgb(color),c.f(1)):c.choose(c.equal(c.alpha(color),c.f(0)),c.constant(0,0,0,0),color);
+            depths[n]=depth;
+            for(int k=n;k>0;k--){
+                V farther=c.less(depths[k-1],depths[k]), nearColor=colors[k-1], nearDepth=depths[k-1];
+                colors[k-1]=c.choose(farther,colors[k],nearColor);
+                depths[k-1]=c.choose(farther,depths[k],nearDepth);
+                colors[k]=c.choose(farther,nearColor,colors[k]);
+                depths[k]=c.choose(farther,nearDepth,depths[k]);
+            }
+        }
+        V all=c.rgb(colors[0]);
+        for(int n=1;n<colors.length;n++)all=c.add(c.mul(all,c.sub(c.f(1),c.alpha(colors[n]))),c.rgb(colors[n]));
+        c.color(c.join(all,c.f(1)));
+    }
 }

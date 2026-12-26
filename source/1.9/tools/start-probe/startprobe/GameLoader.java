@@ -25,8 +25,10 @@ final class GameLoader extends ClassLoader{
                 byte[] b=Service.bytes(name);
                 if(b==null)throw new ClassNotFoundException(name);
                 if(name.equals("net.minecraft.class_1041"))b=hidden(b);
+                if(name.equals("net.minecraft.server.MinecraftServer"))b=lifeless(b);
                 if(name.endsWith(".MeshTaskSizeEstimator"))b=worldless(b);
                 if(name.endsWith(".RenderSectionManager"))b=cut(b);
+                if(CLOCKED.contains(name))b=clocked(b);
                 if(mixins!=null)b=mixins.transformClassBytes(name,name,b);
                 c=defineClass(name,b,0,b.length);
             }catch(IOException e){
@@ -35,6 +37,21 @@ final class GameLoader extends ClassLoader{
             if(resolve)resolveClass(c);
             return c;
         }
+    }
+
+    /** For the start "lost", which needs a world's server that cannot save: without its static fields, which need the game's registries. */
+    private static byte[] lifeless(byte[] b){
+        ClassNode c=new ClassNode();
+        new ClassReader(b).accept(c,0);
+        for(MethodNode m:c.methods)if(m.name.equals("<clinit>")){
+            m.instructions.clear();
+            m.tryCatchBlocks.clear();
+            if(m.localVariables!=null)m.localVariables.clear();
+            m.instructions.add(new InsnNode(Opcodes.RETURN));
+        }
+        ClassWriter w=new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        c.accept(w);
+        return w.toByteArray();
     }
 
     /**
@@ -76,6 +93,25 @@ final class GameLoader extends ClassLoader{
             }
         if(n!=1)throw new IllegalStateException(n+" places that make the chunk renderer");
         ClassWriter w=new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        c.accept(w);
+        return w.toByteArray();
+    }
+
+    private static final java.util.Set<String> CLOCKED=java.util.Set.of("net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion",
+            "net.caffeinemc.mods.sodium.client.render.chunk.DefaultChunkRenderer","vesper.engine.sodiumvk.SodiumGame");
+    /** For GameTerrain, whose pictures of a fading section have to be of the same moment on OpenGL and on Vulkan: the time of all three is the probe's. */
+    private static byte[] clocked(byte[] b){
+        ClassNode c=new ClassNode();
+        new ClassReader(b).accept(c,0);
+        int n=0;
+        for(MethodNode m:c.methods)for(AbstractInsnNode i:m.instructions)
+            if(i instanceof MethodInsnNode call&&call.owner.equals("java/lang/System")&&call.name.equals("currentTimeMillis")){
+                call.owner="vesper/engine/sodiumvk/TerrainScenario";
+                call.name="now";
+                n++;
+            }
+        if(n!=1)throw new IllegalStateException(n+" places in "+c.name+" that ask for the time");
+        ClassWriter w=new ClassWriter(0);
         c.accept(w);
         return w.toByteArray();
     }

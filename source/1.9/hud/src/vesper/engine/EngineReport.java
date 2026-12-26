@@ -167,7 +167,10 @@ public final class EngineReport implements ClientModInitializer{
             again=()->write(path,states,counters,lightCounters);
             // The local harness archives this file after process exit. No per-frame file I/O.
             try{
-                Runtime.getRuntime().addShutdownHook(new Thread(()->write(path,states,counters,lightCounters),"Vesper engine report"));
+                Runtime.getRuntime().addShutdownHook(new Thread(()->{
+                    VkGame.LIVE.past("when the game ended");
+                    write(path,states,counters,lightCounters);
+                },"Vesper engine report"));
             }catch(IllegalStateException|SecurityException e){
                 System.err.println("Vesper engine: cannot register final report: "+e);
             }

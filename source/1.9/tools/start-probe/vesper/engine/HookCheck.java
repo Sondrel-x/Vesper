@@ -97,7 +97,20 @@ public final class HookCheck{
             check(g.missingHooks()==null||!List.of(g.missingHooks().split(", ")).contains(name),"landed "+h);
         }
         check(g.missingHooks()==null,"all landed");
+
+        // Without the hook that decides, the report gives that as the reason instead of waiting for the window.
+        String mixin=VkGame.PACKAGE+VkGame.WINDOW.mixin();
+        var taken=new VkGame();
+        taken.applied(VkGame.PACKAGE+"DeviceMixin",target("initRenderer","vesperDevice"));
+        check(reason(taken).startsWith("awaiting"),"another class says nothing about the window: "+reason(taken));
+        taken.applied(mixin,target("<init>","redirect$zab000$other$window"));
+        check(reason(taken).startsWith("OpenGL is used: vkgame's window hook is not in the game's window"),"a taken window hook: "+reason(taken));
+        var there=new VkGame();
+        there.applied(mixin,target("<init>",VkGame.WINDOW.handler()));
+        check(reason(there).startsWith("awaiting"),"a window hook that is there is waited for: "+reason(there));
+        check(there.past("when the game ended")&&reason(there).endsWith("is there but had not been called when the game ended"),"until the game is past it: "+reason(there));
     }
+    private static String reason(VkGame g){return g.snapshot(new com.google.gson.JsonObject(),new Modules.State(true,"config on")).reason();}
 
     // ---------------------------------------------------------------- the mixins
 

@@ -26,15 +26,19 @@ import org.spongepowered.asm.mixin.Mixins;
  *   mod       a mod that calls OpenGL: OpenGL, with the reason in vesper-engine.json
  *   pack      a resource pack with a shader in options.txt: the same
  *   marker    the last start did not end properly: the same
+ *   hook      another mod has taken the call that makes the window: OpenGL, and that is the reason in vesper-engine.json
  *   pipeline  Vulkan opens but cannot make one of the pipelines: a new window for OpenGL
  *   lost      the device is lost while frames are shown: the game's own crash path, and what is left for the next start
  * With Sodium, whose own mixins (sodium-common.mixins.json) are applied too:
- *   sodium          the terrain left out by the test property: Vulkan, and every place where Sodium wants OpenGL is quiet
- *   sodium-refused  without that property: OpenGL, with the reason, and Sodium as it always was
- *   sodium-pipeline Vulkan opens next to Sodium, then cannot make a pipeline: a new window for OpenGL, and Sodium as it always was
+ *   sodium-pipeline Vulkan opens next to Sodium, then cannot make a pipeline: a new window for OpenGL, and Sodium as it always was. It
+ *                   draws terrain through the game's call (GameTerrain) and leaves the pictures in the file of -Dvesper.startprobe.terrain
+ *   sodium          Vulkan, every place where Sodium wants OpenGL is quiet, and the same terrain is drawn by Vesper. Started after sodium-pipeline
+ *                   with the same file, it compares the pictures; without the file it only draws them
+ *   sodium-empty    the same with the terrain left out by the test property
+ *   sodium-refused  the game's solid layer was changed so that Vesper cannot draw it: OpenGL, with the reason, and Sodium as it always was
  *   sodium-other    another version of Sodium: vkgame is off, no hook in any class
- * These need, in addition: the classes of hud/sodium-vulkan and the pinned Sodium jar, but not the mods inside that jar. Sodium
- * writes config/sodium-mixins.properties where the probe is started.
+ * These need, in addition: the classes of hud/sodium-vulkan, TerrainScenario of tools/sodium-probe and the pinned Sodium jar, but not the
+ * mods inside that jar. Sodium writes config/sodium-mixins.properties where the probe is started.
  * Class path: this folder; its classes and the engine's; source/1.9/hud/resources; asm (all five); then as for GpuDeviceProbe,
  * plus these libraries of the game: commons-io, icu4j, oshi-core, netty-transport, lwjgl-tinyfd, lwjgl-stb.
  * Exit code 0 = as expected, 2 = no usable Vulkan here, 1 = not as expected.
@@ -56,7 +60,7 @@ public final class StartProbe{
         }
         boolean sodium=how.startsWith("sodium");
         fabric(dir,how.equals("mod"),!sodium?null:how.equals("sodium-other")?"0.8.13+mc1.21.11":"0.8.12+mc1.21.11");
-        if(how.equals("sodium")||how.equals("sodium-pipeline"))System.setProperty("vesper.vkgame.sodiumWithoutTerrain","true");
+        if(how.equals("sodium-empty"))System.setProperty("vesper.vkgame.sodiumWithoutTerrain","true");
 
         GameLoader loader=new GameLoader();
         Service.game=loader;
@@ -69,6 +73,7 @@ public final class StartProbe{
             Mixins.addConfiguration("sodium-common.mixins.json");
         }
         Mixins.addConfiguration("vesper-engine.mixins.json");
+        if(how.equals("hook"))Mixins.addConfiguration("taken.mixins.json");
         var phase=MixinEnvironment.class.getDeclaredMethod("gotoPhase",MixinEnvironment.Phase.class);
         phase.setAccessible(true);
         phase.invoke(null,MixinEnvironment.Phase.INIT);

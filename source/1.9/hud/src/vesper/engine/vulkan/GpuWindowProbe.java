@@ -83,6 +83,7 @@ public final class GpuWindowProbe{
                     fullscreen(gpu,o.window());
                     timers(gpu);
                     outOfDate(gpu,o.window());
+                    slowShowing(gpu,o.window());
                     surfaceLost(gpu,o.window());
                     check(gpu.open()==0,"every object made on the device was closed");
                     System.out.println("Vulkan: "+gpu.describe());
@@ -92,6 +93,7 @@ public final class GpuWindowProbe{
                 check(glfwErrors.isEmpty(),"GLFW reported nothing "+glfwErrors);
                 wayBack();
                 presenter();
+                hangsWhileShowing();
                 check(glfwErrors.isEmpty(),"GLFW reported nothing else "+glfwErrors);
                 System.out.println("Vesper window probe passed.");
             }
@@ -444,6 +446,25 @@ public final class GpuWindowProbe{
         check(s.rebuilds==before+3,"and the next one is shown");
     }
 
+    /** Showing takes longer than the patience (pretended): told while it lasts, and the picture still comes. */
+    private static void slowShowing(VulkanGpu gpu,long window){
+        List<String> told=java.util.Collections.synchronizedList(new ArrayList<>());
+        long patience=gpu.gpu.patience;
+        gpu.whenCallsHang(told::add);
+        exact(gpu,window,W,H,60,"in time");
+        check(told.isEmpty(),"calls that come back are not told");
+        gpu.gpu.patience=200_000_000L;
+        gpu.swapchain.pretendSlowPresent=1_000_000_000L;
+        try{
+            exact(gpu,window,W,H,61,"late");
+        }finally{
+            gpu.swapchain.pretendSlowPresent=0;
+            gpu.gpu.patience=patience;
+        }
+        check(told.size()==2&&told.get(0).startsWith("vkQueuePresentKHR has not come back")&&told.get(1)==null&&!gpu.gpu.stuck(),"showing that takes too long is told while it does, then the picture is exact: "+told);
+        exact(gpu,window,W,H,62,"after that");
+    }
+
     private static void surfaceLost(VulkanGpu gpu,long window){
         GpuSwapchain s=gpu.swapchain;
         long lost=s.losses;
@@ -475,6 +496,28 @@ public final class GpuWindowProbe{
             gpu.swapchain.reading(true);
             exact(gpu,window,W,H,9,"on a new device");
             check(true,"and a new device shows pictures in the same window");
+        }
+    }
+
+    /**
+     * Showing never ends (pretended), while a new swapchain or a new surface is to be made: that must reach the caller, and closing
+     * must come back. Last, because these devices and windows are left to the end of the process, as in the game.
+     */
+    private static void hangsWhileShowing(){
+        for(String when:List.of("a new swapchain","a new surface")){
+            long window=new Host(null).window(true);
+            VulkanGpu gpu=VulkanGpu.open(validation,of(window,true)).device();
+            check(show(gpu,quarters(W,H),W,H,window),"shown before "+when);
+            gpu.gpu.patience=300_000_000L;
+            gpu.gpu.pretendHang=true;
+            if(when.equals("a new swapchain"))gpu.swapchain.pretendAcquire=VkStructs.ERROR_OUT_OF_DATE;
+            else gpu.swapchain.pretendAcquire=VkStructs.ERROR_SURFACE_LOST;
+            long from=System.nanoTime();
+            VkLost hung=null;
+            try{show(gpu,quarters(W,H),W,H,window);}catch(VkLost e){hung=e;}
+            gpu.close();
+            check(hung!=null&&!hung.surfaceOnly&&System.nanoTime()-from<5_000_000_000L&&gpu.gpu.surface()!=0&&gpu.gpu.device!=0,
+                    "a hang in showing before "+when+" goes to the caller and does not block closing ("+(hung==null?"":hung.getMessage())+")");
         }
     }
 

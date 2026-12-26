@@ -39,6 +39,8 @@ public final class StartRun{
         if(how.startsWith("sodium"))SodiumRun.before(VkSodium.VERSION);
         if(!how.equals("off")&&!other)check(entry().get("reason").getAsString().equals("awaiting the game's window"),"and vkgame waits for it");
         if(how.endsWith("pipeline"))unknownPipeline();
+        // As if another mod had changed how the game draws solid blocks.
+        if(how.equals("sodium-refused"))put(RenderPipeline.class.getDeclaredField("depthBiasConstant"),class_11515.field_60923.method_72020(),-1f);
         class_310 game=client();
         RenderSystem.initBackendSystem();
         class_1041 window=window();
@@ -50,15 +52,16 @@ public final class StartRun{
         int code=0;
         switch(how){
             case "off"->off(window,"explicit off",()->{});
-            case "sodium-other"->off(window,"requires Sodium "+VkSodium.VERSION+", found 0.8.13+mc1.21.11",()->SodiumRun.places(game,window,false));
-            case "sodium-refused"->openGl(window,"Sodium (Vesper's chunk renderer for it is not connected to the game yet) draws the game",false,()->SodiumRun.places(game,window,false));
-            case "sodium-pipeline"->openGl(window,"vesper_probe:unknown",false,()->SodiumRun.places(game,window,false));
-            case "sodium"->{if(vulkan(window)){SodiumRun.places(game,window,true);works(window);}else code=2;}
+            case "sodium-other"->off(window,"requires Sodium "+VkSodium.VERSION+", found 0.8.13+mc1.21.11",()->SodiumRun.places(game,window,false,false));
+            case "sodium-refused"->openGl(window,"Sodium (its layer minecraft:pipeline/solid_terrain has a depth bias) draws the game",false,()->SodiumRun.places(game,window,false,false));
+            case "sodium-pipeline"->openGl(window,"vesper_probe:unknown",false,()->SodiumRun.places(game,window,false,true));
+            case "sodium","sodium-empty"->{if(vulkan(window)){SodiumRun.places(game,window,true,how.equals("sodium"));works(window);}else code=2;}
             case "works"->{if(vulkan(window))works(window);else code=2;}
             case "lost"->{if(vulkan(window))lost(game,window);else code=2;}
             case "mod"->openGl(window,"calls OpenGL itself: The mod draws [draws] (CallsOpenGl: GL11C.glEnable)",false);
             case "pack"->openGl(window,"brings shaders of its own, which need OpenGL: resource pack bright (assets/minecraft/shaders/core/terrain.fsh)",false);
             case "marker"->openGl(window,"the last start with Vulkan did not end properly",true);
+            case "hook"->openGl(window,"vkgame's window hook is not in the game's window: another mod has taken its place",false);
             case "pipeline"->openGl(window,"vesper_probe:unknown",false);
             default->throw new IllegalArgumentException(how);
         }
@@ -216,11 +219,27 @@ public final class StartRun{
                 throw new AssertionError("pixel "+i/4+" is "+(p[i]&255)+","+(p[i+1]&255)+","+(p[i+2]&255)+" instead of "+Integer.toHexString(argb));
     }
 
-    /** The shader loader's two hooks, on a loader without textures and a resource manager with one foreign shader. */
+    /**
+     * The shader loader's two hooks, on a loader without textures. It holds two effects: the game's menu blur from its jar, and the same with
+     * a shader nobody knows. The resource manager has one foreign shader.
+     */
     private static void shaders() throws Throwable{
         class_10151 loader=(class_10151)blank(class_10151.class);
-        class_2960 blur=class_2960.method_60656("blur");
-        check(loader.method_62941(blur,Set.of())==null&&loader.method_62941(blur,Set.of())==null,"a post effect is left out, as the game does with one it cannot load");
+        String file;
+        try(var in=StartRun.class.getClassLoader().getResourceAsStream("assets/minecraft/post_effect/blur.json")){file=new String(in.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);}
+        String foreign=file.replace("minecraft:post/box_blur","vesper_probe:post/unknown");
+        check(!foreign.equals(file),"the game's blur uses the shader this check replaces");
+        class_2960 blur=class_2960.method_60656("blur"), unknown=class_2960.method_60655("vesper_probe","unknown");
+        put(class_10151.class.getDeclaredField("field_60129"),loader,new class_11278("post",0.1f,1000f,false));
+        var definitions=Class.forName("net.minecraft.class_10151$class_10153").getDeclaredConstructor(Map.class,Map.class);
+        definitions.setAccessible(true);
+        var cache=Class.forName("net.minecraft.class_10151$class_10170").getDeclaredConstructors()[0];
+        cache.setAccessible(true);
+        put(class_10151.class.getDeclaredField("field_54020"),loader,cache.newInstance(loader,definitions.newInstance(Map.of(),Map.of(blur,effect(file),unknown,effect(foreign)))));
+        Set<class_2960> targets=Set.of(class_9960.field_53083);
+        class_279 drawn=loader.method_62941(blur,targets);
+        check(drawn!=null&&loader.method_62941(blur,targets)==drawn,"the game's menu blur is loaded and stays");
+        check(loader.method_62941(unknown,targets)==null&&loader.method_62941(unknown,targets)==null,"a post effect with an unknown shader is left out, as the game does with one it cannot load");
         class_3262 pack=(class_3262)Proxy.newProxyInstance(StartRun.class.getClassLoader(),new Class<?>[]{class_3262.class},(self,m,a)->
                 m.getReturnType()==String.class?"file/later.zip":null);
         class_3298 shader=new class_3298(pack,()->java.io.InputStream.nullInputStream());
@@ -231,8 +250,13 @@ public final class StartRun{
         prepare.invoke(loader,resources,null);
         JsonObject e=new JsonObject();
         VkGame.LIVE.snapshot(e,new Modules.State(true,"config on"));
-        check(e.getAsJsonArray("packsWithShadersSwitchedOnLater").toString().equals("[\"file/later.zip\"]")&&e.getAsJsonArray("postEffectsLeftOut").toString().equals("[\"minecraft:blur\"]"),
-                "a pack with shaders that comes later is noticed: "+e.get("packsWithShadersSwitchedOnLater"));
+        check(e.getAsJsonArray("packsWithShadersSwitchedOnLater").toString().equals("[\"file/later.zip\"]"),"a pack with shaders that comes later is noticed: "+e.get("packsWithShadersSwitchedOnLater"));
+        var out=e.getAsJsonArray("postEffectsLeftOut");
+        check(out.size()==1&&out.get(0).getAsString().startsWith("vesper_probe:unknown: ")&&out.get(0).getAsString().contains("vesper_probe:post/unknown"),"the report names the effect and the reason: "+out);
+        loader.close();
+    }
+    private static class_9962 effect(String json){
+        return class_9962.field_53111.parse(com.mojang.serialization.JsonOps.INSTANCE,JsonParser.parseString(json)).getOrThrow();
     }
 
     /** A pipeline like a later version of the game might bring: its shaders have no Vulkan version. */
@@ -254,11 +278,17 @@ public final class StartRun{
         VkLost lost=null;
         try{frame(window,target,0xFF3060C0);}catch(VkLost e){lost=e;}
         check(lost!=null,"the loss comes out of RenderSystem.flipFrame: "+lost);
+        // A world's server that says it has stopped but cannot save anything: it was never constructed. The game swallows that.
+        class_1132 server=(class_1132)blank(class_1132.class);
+        put(net.minecraft.server.MinecraftServer.class.getDeclaredField("field_4561"),server,true);
+        for(Field f:class_310.class.getDeclaredFields())if(f.getType()==class_1132.class)put(f,game,server);
+        check(game.method_1576()==server&&server.method_3750(),"a world is open whose server cannot save");
         // From here on the game's own crash path, which ends the process; the rest is looked at when it does.
         Runtime.getRuntime().addShutdownHook(new Thread(()->{
             int code=0;
             try{
                 check(told.size()==1&&told.getFirst().contains("The next start uses OpenGL"),"the player is told once: "+told.toString().replace('\n',' '));
+                check(told.getFirst().contains("It is not known whether")&&!told.getFirst().contains("was saved"),"and not that the world was saved");
                 check(entry().get("reason").getAsString().startsWith("the Vulkan device was lost: "),"vesper-engine.json: "+entry().get("reason").getAsString());
                 check(marker(),"the marker stays, so the next start uses OpenGL");
                 try(var all=Files.list(dir.resolve("crash-reports"))){check(all.count()==1,"the game has written its crash report");}

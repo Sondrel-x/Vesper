@@ -20,5 +20,11 @@ public final class VkLost extends RuntimeException{
         return null;
     }
 
+    /** Throws unless it is SUCCESS. Remembers nothing: code with a GpuContext calls its check or watched, which stop the device too. */
+    static void check(int result,String what){
+        if(result==VkStructs.SUCCESS)return;
+        String why=what+" returned "+SwapchainPlan.result(result);
+        throw lost(result)?new VkLost(why,result):new IllegalStateException(why);
+    }
     static boolean lost(int result){return result==VkStructs.ERROR_DEVICE_LOST||result==VkStructs.ERROR_SURFACE_LOST;}
 }

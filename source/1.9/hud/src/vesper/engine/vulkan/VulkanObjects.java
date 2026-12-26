@@ -246,7 +246,7 @@ final class VulkanObjects{
             try{
                 int r=gpu.g.queryResults(gpu.device,pool,0,2,16,out,8,QUERY_RESULT_64,gpu.fn("vkGetQueryPoolResults"));
                 if(r==NOT_READY)return value;
-                GpuContext.check(r,"vkGetQueryPoolResults");
+                gpu.check(r,"vkGetQueryPoolResults");
                 value=OptionalLong.of(nanos(MemoryUtil.memGetLong(out),MemoryUtil.memGetLong(out+8),gpu.timestampBits,gpu.timestampPeriod));
             }finally{
                 gpu.c.release(out);

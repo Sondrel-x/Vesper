@@ -17,7 +17,7 @@ final class GpuMemory{
     interface Driver{
         /** 0 = no more of this type. Throws only if the device is lost. */
         long allocate(long bytes,int type);
-        /** The address of all of it, 0 if that is not possible. */
+        /** The address of all of it, 0 if that is not possible. Throws only if the device is lost. */
         long map(long memory);
         void free(long memory);
     }
@@ -86,7 +86,12 @@ final class GpuMemory{
         b.image=image;
         b.space=new FreeSpace(bytes);
         // Not where the CPU would have to flush what it writes.
-        if(!image&&(types[type]&SEEN)==SEEN)b.mapped=driver.map(memory);
+        if(!image&&(types[type]&SEEN)==SEEN)try{
+            b.mapped=driver.map(memory);
+        }catch(RuntimeException e){
+            driver.free(memory);
+            throw e;
+        }
         if(cpu&&b.mapped==0){
             driver.free(memory);
             return null;

@@ -77,7 +77,7 @@ public final class TerrainScenario{
 
     static final int W=320, H=240, ATLAS=256, MIPS=5, SKY=0xFF8FB3E0;
     /** In place of System.currentTimeMillis in RenderRegion and DefaultChunkRenderer. */
-    private static long clock;
+    static long clock;
     public static long now(){return clock;}
 
     private static void check(boolean ok,String what){if(!ok)throw new AssertionError(what);}
@@ -98,7 +98,7 @@ public final class TerrainScenario{
         void close(CommandList c);
     }
 
-    private static ByteBuffer direct(byte[] b){return ByteBuffer.allocateDirect(b.length).order(ByteOrder.nativeOrder()).put(b).flip();}
+    static ByteBuffer direct(byte[] b){return ByteBuffer.allocateDirect(b.length).order(ByteOrder.nativeOrder()).put(b).flip();}
     /** Every texel of every level its own colour. Alpha: a third empty, a third full, a third anything. */
     private static byte[] atlas(int mip){
         Random r=new Random(100+mip);
@@ -110,7 +110,7 @@ public final class TerrainScenario{
         for(int y=0;y<tile;y++)Arrays.fill(b,y*row,y*row+4*tile,(byte)255);
         return b;
     }
-    private static byte[] light(){
+    static byte[] light(){
         byte[] b=new byte[16*16*4];
         new Random(99).nextBytes(b);
         for(int i=0;i<b.length;i++)b[i]=i%4==3?(byte)255:(byte)(96+(b[i]&127));
@@ -361,7 +361,7 @@ public final class TerrainScenario{
         return d;
     }
 
-    private static final class World{
+    static final class World{
         final CommandList c;
         final StagingBuffer staging;
         final List<RenderRegion> regions=new ArrayList<>();
@@ -373,6 +373,36 @@ public final class TerrainScenario{
             this.c=c;
             this.sorting=sorting;
             staging=new FallbackStagingBuffer(c);
+        }
+        /** A floor of 128 x 128 blocks at y=0, each block with a tile of its own out of tilesX x tilesY. */
+        void floor(Random r,int tilesX,int tilesY){
+            RenderRegion region=region(0,-1,0);
+            for(int section=0;section<256;section++){
+                if((section&3)!=3)continue;   // the highest row of sections
+                ByteBuffer data=ByteBuffer.allocateDirect(80*256).order(ByteOrder.nativeOrder());
+                long to=MemoryUtil.memAddress(data);
+                for(int i=0;i<256;i++){
+                    ChunkVertexEncoder.Vertex[] q=ChunkVertexEncoder.Vertex.uninitializedQuad();
+                    int tx=r.nextInt(tilesX), ty=r.nextInt(tilesY);
+                    for(int k=0;k<4;k++){
+                        int a=k==1||k==2?1:0, b=k>1?1:0;
+                        q[k].x=(i&15)+b;
+                        q[k].y=16;
+                        q[k].z=(i>>4)+a;
+                        q[k].u=(tx+a)/(float)tilesX;
+                        q[k].v=(ty+b)/(float)tilesY;
+                        q[k].color=-1;
+                        q[k].ao=1;
+                        q[k].light=0xF000F0;
+                    }
+                    to=ChunkMeshFormats.COMPACT.getEncoder().write(to,0,q,section);
+                }
+                List<GlBufferSegment> at=new ArrayList<>();
+                if(upload(region.getResources().getGeometryArena(),data,at))region.refreshTesselation(c);
+                region.getStorage(DefaultTerrainRenderPasses.SOLID).setVertexData(section,at.getFirst(),new int[]{1024,1,0,0,0,2,0,3,0,4,0,5,0,6});
+                region.getResources().writeMeshTimes(section,Math.toIntExact(clock-region.getCreationTime()));
+                visible.getFirst().add(section);
+            }
         }
         private boolean upload(GlBufferArena arena,ByteBuffer data,List<GlBufferSegment> at){
             NativeBuffer n=NativeBuffer.copy(data);
@@ -503,8 +533,8 @@ public final class TerrainScenario{
 
     private static final FogParameters NEAR=new FogParameters(0.6f,0.7f,0.9f,1f,12f,70f,40f,90f), CLEAR=new FogParameters(0.2f,0.9f,0.1f,1f,9e5f,1e6f,9e5f,1e6f),
             THIN=new FogParameters(0.9f,0.1f,0.3f,0.4f,-8f,48f,20f,21f);
-    /** Half of the smallest step a GPU with 8 bits tells apart in this atlas. */
-    private static final float INSET=1f/(ATLAS*256);
+    /** What Sodium works out for an atlas of this size on a GPU whose filter knows 256 steps from texel to texel (measured by GameTerrain). */
+    private static final float INSET=1f/(1<<15)-1f/(ATLAS*256);
     private static final View PLAIN=new View(0,false,INSET,INSET), MANY=new View(0,true,INSET,INSET);
 
     private static List<Shot> shots(double x,double y,double z,String where){
@@ -533,7 +563,7 @@ public final class TerrainScenario{
         Collections.reverse(back);
         boolean wrongOrder=side instanceof Vulkan v&&v.fault.equals("order");
         ChunkRenderListIterable given=backwards->(backwards&&!wrongOrder?back:lists).iterator();
-        ChunkRenderMatrices m=new ChunkRenderMatrices(new Matrix4f().perspective(1.2f,(float)W/H,0.05f,600f),new Matrix4f().rotateX(s.pitch()).rotateY(s.yaw()));
+        ChunkRenderMatrices m=new ChunkRenderMatrices(new Matrix4f().translation(2*shiftX/W,2*shiftY/H,0).perspective(1.2f,(float)W/H,0.05f,600f),new Matrix4f().rotateX(s.pitch()).rotateY(s.yaw()));
         side.view(s.view());
         side.clear();
         for(TerrainRenderPass p:s.passes())side.renderer().render(m,c,given,p,camera,s.fog(),s.sorted(),side.sampler());
@@ -549,6 +579,22 @@ public final class TerrainScenario{
         out.put(s.name()+"/depth",side.depth());
     }
     private static long built;
+
+    /** In pixels: how far the whole picture is moved. */
+    private static float shiftX, shiftY;
+    /** The same picture moved by a small part of a pixel in eight directions, for SodiumTerrainProbe to see which pixels lie on an edge. */
+    private static void shifted(Side side,World world,CommandList c,Shot s,Map<String,byte[]> out){
+        try{
+            for(int part:new int[]{1024,512,256})for(int i=0;i<9;i++)if(i!=4){
+                shiftX=(i%3-1f)/part;
+                shiftY=(i/3-1f)/part;
+                draw(side,world,c,s,out,false);
+                out.put("own: "+s.name()+"/moved 1/"+part+" "+i,side.color());
+            }
+        }finally{
+            shiftX=shiftY=0;
+        }
+    }
 
     /**
      * device: null = Sodium's own renderer on the OpenGL context of this thread. fault: what is wrong on purpose on Vulkan, "" = nothing:
@@ -588,6 +634,7 @@ public final class TerrainScenario{
             for(Shot s:shots(9.3,20.6,-3.2,"")){
                 draw(side,world,c,s,out,true);
                 keep(side,s,out);
+                if(fault.isEmpty())shifted(side,world,c,s,out);
             }
             if(fault.isEmpty()){
                 lifetime(side,world,c,r,eye,out);
@@ -717,6 +764,7 @@ public final class TerrainScenario{
         Shot again=new Shot("drawn again",before.x(),before.y(),before.z(),before.yaw(),before.pitch(),before.fog(),before.view(),true,true,5000,before.passes());
         draw(side,world,c,again,out,true);
         keep(side,again,out);
+        shifted(side,world,c,again,out);
         // Only new times for the sections, while they fade: without fading the times would not count. SodiumTerrainProbe does not hold these
         // three against OpenGL: as it is, with new times written after drawing, and drawn once more with those.
         View fading=new View(1000,false,INSET,INSET);
@@ -743,7 +791,9 @@ public final class TerrainScenario{
         Shot after=new Shot("after growing",before.x(),before.y(),before.z(),before.yaw(),before.pitch(),NEAR,PLAIN,true,true,5000,before.passes());
         draw(side,world,c,after,out,true);
         keep(side,after,out);
+        shifted(side,world,c,after,out);
         Shot last=new Shot("drawn, then deleted",before.x(),before.y(),before.z(),0.4f,0.2f,NEAR,MANY,true,true,5000,before.passes());
+        shifted(side,world,c,last,out);   // before: afterwards there is nothing left to draw
         draw(side,world,c,last,out,true);
         for(RenderRegion x:world.regions)x.delete(c);
         world.regions.clear();
@@ -781,6 +831,7 @@ public final class TerrainScenario{
             Shot s=new Shot("unsorted, yaw "+yaw,9.3,20.6,-3.2,yaw,0.1f,NEAR,PLAIN,false,true,5000,List.of(DefaultTerrainRenderPasses.ALL));
             draw(side,world,c,s,out,true);
             keep(side,s,out);
+            shifted(side,world,c,s,out);
         }
         world.delete();
     }
@@ -800,6 +851,7 @@ public final class TerrainScenario{
         for(Shot s:shots(230_000*128+5.37,64+22.81,-199_000*128+19.03,"far out: ").subList(3,7)){
             draw(side,world,c,s,out,true);
             keep(side,s,out);
+            shifted(side,world,c,s,out);
         }
         world.delete();
     }

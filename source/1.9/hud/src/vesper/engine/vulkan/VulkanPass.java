@@ -69,11 +69,16 @@ final class VulkanPass implements RenderPass{
         disableScissor();
     }
 
-    private void open(){if(closed)throw state("The render pass is closed");}
+    private void notClosed(){if(closed)throw state("The render pass is closed");}
+    /** Also throws once the device is lost: the command buffer belongs to a batch that has been given up. */
+    private void open(){
+        notClosed();
+        gpu.usable();
+    }
 
-    @Override public void pushDebugGroup(Supplier<String> label){open();groups++;}
+    @Override public void pushDebugGroup(Supplier<String> label){notClosed();groups++;}
     @Override public void popDebugGroup(){
-        open();
+        notClosed();
         if(groups==0)throw state("No debug group is open");
         groups--;
     }
@@ -190,12 +195,12 @@ final class VulkanPass implements RenderPass{
         int n=p.blocks().size()+p.textures().size(), i=0;
         long writes=gpu.c.alloc((long)WDS_SIZE*n), infos=gpu.c.alloc((long)DBI_SIZE*n), slot=gpu.c.alloc(8);
         try{
-            long set=gpu.descriptorSet(layout.set());
+            long set=gpu.descriptorSet(layout.set(),(int)p.textures().stream().filter(t->t.shape()!=GpuShaders.Shape.LIST).count());
             for(GpuShaders.Block b:p.blocks()){
                 GpuBufferSlice s=uniforms.get(b.name());
                 if(s==null)throw state("The shader needs the uniform "+b.name());
                 VulkanObjects.Buffer own=VulkanEncoder.buffer(s.buffer(),GpuBuffer.USAGE_UNIFORM,"uniforms");
-                require(s.length()>=b.bytes()&&s.offset()+s.length()<=own.size(),s.length()+" bytes at "+s.offset()+" are too few for "+b.name());
+                require(s.length()>=b.bytes()&&VulkanEncoder.fits(s.offset(),s.length(),own.size()),s.length()+" bytes at "+s.offset()+" are too few for "+b.name());
                 own.used=gpu.number();
                 long info=infos+(long)DBI_SIZE*i;
                 MemoryUtil.memPutLong(info+DBI_BUFFER,own.vk.handle());
@@ -235,7 +240,7 @@ final class VulkanPass implements RenderPass{
         GpuBufferSlice s=uniforms.get(name);
         if(s==null)throw state("The shader needs the texel buffer "+name);
         VulkanObjects.Buffer own=VulkanEncoder.buffer(s.buffer(),GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER,"texels");
-        require(s.length()>0&&s.offset()+s.length()<=own.size(),s.length()+" bytes at "+s.offset()+" are outside "+name);
+        require(s.length()>0&&VulkanEncoder.fits(s.offset(),s.length(),own.size()),s.length()+" bytes at "+s.offset()+" are outside "+name);
         require(s.offset()%gpu.texelAlignment==0,"texel buffer offset "+s.offset()+" is not a multiple of "+gpu.texelAlignment);
         if(s.length()>gpu.maxTexels)throw new GpuContext.Refused(name+" has "+s.length()+" elements, this GPU reads up to "+gpu.maxTexels);
         own.used=gpu.number();

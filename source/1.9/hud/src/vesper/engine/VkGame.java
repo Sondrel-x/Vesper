@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
@@ -44,8 +45,10 @@ public final class VkGame{
 
     /** A handler of ours, and the method of the game that has to call it. */
     record Hook(String mixin,String method,String handler){}
+    /** The one that decides everything: without it start() is never called. */
+    static final Hook WINDOW=new Hook("WindowMixin","<init>","vesperWindow");
     static final List<Hook> HOOKS=List.of(
-        new Hook("WindowMixin","<init>","vesperWindow"),
+        WINDOW,
         new Hook("WindowMixin","method_4497","vesperVsync"),
         new Hook("DeviceMixin","initRenderer","vesperDevice"),
         new Hook("DeviceMixin","flipFrame","vesperFlip"),
@@ -67,10 +70,12 @@ public final class VkGame{
     private final Set<Hook> landed=ConcurrentHashMap.newKeySet();
     private volatile boolean decided, drawing, ended;
     private volatile List<String> reasons=List.of();
-    private volatile String device="", lost, trouble;
+    private volatile String device="", lost, trouble, waiting, slow;
     /** Written by the render thread only. */
     private volatile long frames, shown;
-    private final Set<String> latePacks=ConcurrentHashMap.newKeySet(), effects=ConcurrentHashMap.newKeySet();
+    private final Set<String> latePacks=ConcurrentHashMap.newKeySet();
+    /** The post effects left out, each with the first reason. */
+    private final Map<String,String> effects=new ConcurrentHashMap<>();
 
     // ---------------------------------------------------------------- hooks
 
@@ -79,7 +84,24 @@ public final class VkGame{
         if(!mixin.startsWith(PACKAGE)||target==null)return;
         String name=mixin.substring(PACKAGE.length());
         for(Hook h:HOOKS)if(h.mixin().equals(name)&&calls(target,h))landed.add(h);
-        if(sodium)changed.addAll(VkSodiumHooks.edit(name,target));
+        if(sodium)changed.addAll(VkSodiumHooks.edit(name,target));   // before windowLoaded(): one of the places is the window's
+        if(name.equals(WINDOW.mixin()))windowLoaded();
+    }
+    /** Sodium takes the call that makes the window. Then the same is done inside of what Sodium put there. */
+    private boolean there(Hook h){return landed.contains(h)||h==WINDOW&&changed.contains(VkSodiumHooks.Place.WINDOW);}
+    /** The window's class is as it will be. Without the hook that decides, the decision is OpenGL already. */
+    void windowLoaded(){
+        if(!there(WINDOW)&&!decided)
+            reasons=List.of("vkgame's window hook is not in the game's window: another mod has taken its place, or the game is another version");
+    }
+    /**
+     * The game is past the place where the window hook decides. If it did not, nothing will any more: the report then gives the
+     * reason instead of waiting. True if it did not.
+     */
+    boolean past(String when){
+        if(decided)return false;
+        if(reasons.isEmpty())reasons=List.of("vkgame's window hook "+(there(WINDOW)?"is there but had not been called ":"was never put into the game and had not been called ")+when);
+        return true;
     }
     static boolean calls(ClassNode target,Hook h){
         for(MethodNode m:target.methods){
@@ -92,8 +114,7 @@ public final class VkGame{
     /** Null when the game calls every hook. */
     String missingHooks(){
         List<String> out=new ArrayList<>();
-        // Sodium takes the call that makes the window. Then the same is done inside of what Sodium put there.
-        for(Hook h:HOOKS)if(!landed.contains(h)&&!(h.handler().equals("vesperWindow")&&changed.contains(VkSodiumHooks.Place.WINDOW)))out.add(h.mixin()+"."+h.handler());
+        for(Hook h:HOOKS)if(!there(h))out.add(h.mixin()+"."+h.handler());
         if(sodium)for(var p:VkSodiumHooks.Place.values())if(!changed.contains(p))out.add("Sodium's "+p.name().toLowerCase(java.util.Locale.ROOT));
         return out.isEmpty()?null:String.join(", ",out);
     }
@@ -151,15 +172,27 @@ public final class VkGame{
         return picture&&shown==1;
     }
 
+    /**
+     * A driver call that does not come back, null when it did. The game stands still in it; if the player ends the process, the marker
+     * is still there and the next start uses OpenGL. This may also come while the window is being made, before anything is decided.
+     */
+    void waiting(String call){
+        waiting=call;
+        if(call!=null)slow=call;
+    }
+
     // ---------------------------------------------------------------- later
 
     /** Packs with shaders that came after the window. True if one is new. */
     boolean late(Set<String> packs){return latePacks.addAll(packs);}
     /** True the first time an effect is left out. */
-    boolean skipped(String effect){return effects.add(effect);}
+    boolean skipped(String effect,String why){return effects.putIfAbsent(effect,why)==null;}
 
-    /** The game ended with this. Null = Vulkan had nothing to do with it, else what the player is told. saved: null = no world of this computer was open. */
-    String crashed(Throwable cause,Boolean saved){
+    /**
+     * The game ended with this. Null = Vulkan had nothing to do with it, else what the player is told. world: one of this computer was
+     * open. Nothing in the game proves that it was saved (VkGameHost.crashed), so that is never said.
+     */
+    String crashed(Throwable cause,boolean world){
         if(!drawing)return null;
         VkLost v=VkLost.in(cause);
         if(v==null){
@@ -169,7 +202,7 @@ public final class VkGame{
         lost=v.getMessage()!=null?v.getMessage():v.toString();
         // Plain words without quotes: the message box refuses them.
         return "The graphics device stopped working, so Minecraft has to close.\n\n"
-                +(saved==null?"":saved?"Your world was saved.\n":"Your world could not be closed in the normal way. The last autosave is there.\n")
+                +(world?"It is not known whether your latest changes to the world were saved. Please check the world after the next start.\n":"")
                 +"The next start uses OpenGL. To try Vulkan again, switch vkgame off and on in the Vesper settings.";
     }
     /** The game has closed everything in the normal way. */
@@ -201,10 +234,10 @@ public final class VkGame{
 
     /** What keeps "on" from being true, or null. */
     private String problem(){
-        if(!decided)return "awaiting the game's window";
-        if(!drawing)return "OpenGL is used: "+reasons.getFirst();
         if(lost!=null)return "the Vulkan device was lost: "+lost;
         if(trouble!=null)return trouble;
+        if(waiting!=null)return "the graphics driver hangs: "+waiting;
+        if(!drawing)return reasons.isEmpty()?"awaiting the game's window":"OpenGL is used: "+reasons.getFirst();
         return shown==0?"no frame was shown yet":null;
     }
     /** Engaged only when the game's own frames were shown with Vulkan and nothing went wrong up to now. */
@@ -218,9 +251,11 @@ public final class VkGame{
             e.addProperty("framesShown",shown);
             // Their shaders are not used: Vulkan has Vesper's version of the game's own.
             e.add("packsWithShadersSwitchedOnLater",list(latePacks));
-            e.add("postEffectsLeftOut",list(effects));
+            e.add("postEffectsLeftOut",list(effects.entrySet().stream().map(x->x.getKey()+": "+x.getValue()).sorted().toList()));
             e.addProperty("closedProperly",ended);
         }
+        // Also with OpenGL: the call may have been one of those that make the device.
+        if(slow!=null)e.addProperty("lastCallThatHung",slow);
         String p=problem();
         return !state.on()||p==null?state:new Modules.State(false,p);
     }
