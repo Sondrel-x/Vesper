@@ -27,7 +27,8 @@ import net.minecraft.class_5218;
  * -Dvesper.gate.shots=a,b   scenes to capture (empty on the restart)
  * -Dvesper.gate.change=true change and save the selected settings after the captures
  * -Dvesper.gate.fail=text   simulate a vesperterrain failure once the module is drawing, with pictures of one view
- *                           before it, of the frame it happens in and five seconds later (before, failed, after)
+ *                           before it, of the frame it happens in and five seconds later (before, failed, after),
+ *                           and first one of the bare background in the same direction (background)
  */
 public final class GateDriver {
     private GateDriver() {}
@@ -36,10 +37,12 @@ public final class GateDriver {
     private static final boolean CHANGE=Boolean.getBoolean("vesper.gate.change");
     private static final String FAIL=System.getProperty("vesper.gate.fail","");
     private static final int FLOOR=200, SPACING=24;
+    /** Blocks end at 320. From here all of them are far past the render distance, straight down too: only background. */
+    private static final int ABOVE_ALL=4000;
     private static final long SECOND=1_000_000_000L;
 
-    private enum Phase { JOIN, SETUP, SCENE, SETTLE, SHOOT, SAVING, VIDEO, SETTINGS, VIEW, BEFORE, INJECT, FALLBACK, AFTER,
-        RECOVER, PROBE, DONE }
+    private enum Phase { JOIN, SETUP, SCENE, SETTLE, SHOOT, SAVING, VIDEO, SETTINGS, BACKGROUND, DESCEND, VIEW, BEFORE, INJECT,
+        FALLBACK, AFTER, RECOVER, PROBE, DONE }
     private static Phase phase=Phase.JOIN;
     private static long since;
     private static int scene, x, z;
@@ -65,7 +68,7 @@ public final class GateDriver {
     /** End of a drawn frame: holds the scene's view against mouse input and takes the picture. */
     public static void frame(class_310 mc) {
         switch (phase) {
-            case SETTLE, SHOOT, VIEW, BEFORE, INJECT, FALLBACK, AFTER -> {}
+            case SETTLE, SHOOT, BACKGROUND, VIEW, BEFORE, INJECT, FALLBACK, AFTER -> {}
             default -> { return; }
         }
         try {
@@ -83,7 +86,12 @@ public final class GateDriver {
             }
             synchronized (commands) { if (!commands.isEmpty()) return; }
             if (!steady) return;
-            if (phase==Phase.BEFORE) { capture(mc,"before"); next(Phase.INJECT); }
+            if (phase==Phase.BACKGROUND) {
+                if (System.nanoTime()-since<2*SECOND) return; // the first frames up here may still show the old place
+                capture(mc,"background");
+                next(Phase.DESCEND);
+            }
+            else if (phase==Phase.BEFORE) { capture(mc,"before"); next(Phase.INJECT); }
             else if (phase==Phase.AFTER) { capture(mc,"after"); next(Phase.RECOVER); }
             else if (phase==Phase.SHOOT) {
                 String name=SHOTS.get(scene);
@@ -182,10 +190,22 @@ public final class GateDriver {
                     result.addProperty("savedSettings",settings(mc));
                 }
                 if (FAIL.isEmpty()) { next(Phase.RECOVER); return; }
-                // Down onto the natural terrain with sky above it, away from the platform: the far-terrain scene shows
-                // mostly platform, where a lost region would hardly be seen. A barrier is invisible.
+                // First the background alone, in the direction of the view below: Gate.ps1 must not guess its colour from
+                // a view whose top edge may be terrain. A spectator floats, so nothing has to be built up there.
                 mc.field_1690.field_1842=true;
-                run(mc,"setblock "+block(-SPACING,FLOOR,0)+" barrier","tp "+PLAYER+" "+at(-SPACING,FLOOR+1,0)+" 90 55");
+                run(mc,"gamemode spectator "+PLAYER,"tp "+PLAYER+" "+at(-SPACING,ABOVE_ALL,0)+" 90 55");
+                aim=new GateAim(x-SPACING+0.5,ABOVE_ALL,z+0.5,90,55);
+                next(Phase.BACKGROUND);
+            }
+            case BACKGROUND -> { // frame() takes the picture
+                if (waited>15) stop(mc,"the background view never held still, leave mouse and keyboard alone");
+            }
+            case DESCEND -> {
+                if (!shotSaved) { if (waited>15) stop(mc,"screenshot not saved"); return; }
+                // Down onto the natural terrain, away from the platform: the far-terrain scene shows mostly platform,
+                // where a lost region would hardly be seen. A barrier is invisible. Survival in between ends the flight.
+                run(mc,"setblock "+block(-SPACING,FLOOR,0)+" barrier","gamemode survival "+PLAYER,"gamemode creative "+PLAYER,
+                        "tp "+PLAYER+" "+at(-SPACING,FLOOR+1,0)+" 90 55");
                 aim=new GateAim(x-SPACING+0.5,FLOOR+1,z+0.5,90,55);
                 next(Phase.VIEW);
             }

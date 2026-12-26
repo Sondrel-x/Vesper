@@ -84,14 +84,18 @@ sections with vanilla, which gives the two fallbacks Gate.ps1 requires (latch
 plus frame). It does not exercise driver error detection. worldReady then means
 the server ran a command and the change reached the client.
 
-Around that failure the driver holds one view, down onto the natural terrain
-with background colour above it, and saves three pictures of it: before.png,
-failed.png (the very frame the failure happened in) and after.png (at least five
-seconds later). Gate.ps1 compares each with before.png, using `holes` in
-configs-gate.json:
+Around that failure the driver holds one view, down onto the natural terrain,
+and saves three pictures of it: before.png, failed.png (the very frame the
+failure happened in) and after.png (at least five seconds later). Before that it
+saves background.png: the same direction from height 4000, as a spectator, where
+every block is past the render distance and only the background is drawn.
+Gate.ps1 compares each view with before.png, using `holes` in configs-gate.json:
 
-- Background colours are read from before.png, from the top of each column down
-  to the first edge. Black counts as background too.
+- Background colours come only from background.png, never from the view, whose
+  top edge may be terrain. The picture must be complete, not black and one
+  colour within skyTolerance. Black counts as background in the views too.
+- before.png must confirm that colour: less than minBackground of it within
+  skyTolerance fails, also when terrain fills the whole view.
 - Ground is what differs from all of them by more than groundDistance in a
   colour channel. Less than minGround of the picture as ground fails: nothing
   could be lost.
@@ -118,7 +122,7 @@ cannot pass Gate.ps1. Launched steps add vesper-engine.json and each shot as `<s
 vanilla's size and with at least two visible colors. Standalone needs
 vesperterrain on with positive drawsSubmitted. Standalone and restart record
 savedSettings/savedProfile and loadedSettings/loadedProfile. Restart has no
-scenes, but before.png, failed.png and after.png.
+scenes, but background.png, before.png, failed.png and after.png.
 
 Gate.ps1 exits 0 when automatic checks passed, 1 on failure, 2 when a person has
 to look, 3 when a partial run is fine as far as it goes. REVIEW above 1% different ARGB pixels stays pending even alongside

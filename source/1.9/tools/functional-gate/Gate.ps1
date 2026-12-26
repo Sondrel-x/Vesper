@@ -9,32 +9,41 @@ public static class GatePixels {
     static int Apart(int a, int b) {
         return Math.Max(Math.Abs((a>>16&255)-(b>>16&255)), Math.Max(Math.Abs((a>>8&255)-(b>>8&255)), Math.Abs((a&255)-(b&255))));
     }
-    // Same view twice: {ground pixels before, of those now sky, pixels that changed clearly}.
-    // The sky colours come from the first picture: from the top of each column down to the first visible edge.
+    // Null when the picture shows only the background, one visible colour, otherwise the reason.
+    public static string Background(Bitmap image, int skyTolerance, int groundDistance) {
+        if (image.RawFormat.Guid != System.Drawing.Imaging.ImageFormat.Png.Guid) return "not a PNG";
+        int first = image.GetPixel(0,0).ToArgb() & 0xffffff;
+        for (int y=0; y<image.Height; y++)
+            for (int x=0; x<image.Width; x++) {
+                Color pixel = image.GetPixel(x,y);
+                if (pixel.A == 0) return "transparent at " + x + "," + y;
+                int rgb = pixel.ToArgb() & 0xffffff;
+                if (Apart(rgb,first) > skyTolerance)
+                    return "not only background: #" + rgb.ToString("x6") + " at " + x + "," + y + ", #" + first.ToString("x6") + " at 0,0";
+            }
+        return Apart(first,0) <= groundDistance ? "black, nothing was drawn" : null;
+    }
+    // Same view twice: {ground pixels before, of those now sky, pixels that changed clearly, background pixels before}.
+    // The sky colours come only from the background picture, never from the view itself: terrain may fill its top edge.
     // Fog has the colour of the sky, so fully fogged ground counts as sky. Black counts as sky too: nothing was drawn.
-    public static long[] Holes(Bitmap before, Bitmap after, int skyTolerance, int groundDistance) {
+    public static long[] Holes(Bitmap background, Bitmap before, Bitmap after, int skyTolerance, int groundDistance) {
         if (before.Size != after.Size) throw new ArgumentException();
         Dictionary<int,int> sky = new Dictionary<int,int>(), apart = new Dictionary<int,int>();
+        for (int y=0; y<background.Height; y++)
+            for (int x=0; x<background.Width; x++) sky[background.GetPixel(x,y).ToArgb() & 0xffffff] = 0;
         sky[0] = 0;
-        for (int x=0; x<before.Width; x++) {
-            int top = before.GetPixel(x,0).ToArgb() & 0xffffff, last = top;
-            for (int y=0; y<before.Height; y++) {
-                int rgb = before.GetPixel(x,y).ToArgb() & 0xffffff;
-                if (Apart(rgb,last) > 2 || Apart(rgb,top) > 32) break;
-                sky[rgb] = 0;
-                last = rgb;
-            }
-        }
-        long ground = 0, holes = 0, changed = 0;
+        long ground = 0, holes = 0, changed = 0, shown = 0;
         for (int y=0; y<before.Height; y++)
             for (int x=0; x<before.Width; x++) {
                 int a = before.GetPixel(x,y).ToArgb() & 0xffffff, b = after.GetPixel(x,y).ToArgb() & 0xffffff;
                 if (Apart(a,b) > groundDistance) changed++;
-                if (FromSky(a,sky,apart) <= groundDistance) continue;
+                int far = FromSky(a,sky,apart);
+                if (far <= skyTolerance && Apart(a,0) > groundDistance) shown++;
+                if (far <= groundDistance) continue;
                 ground++;
                 if (FromSky(b,sky,apart) <= skyTolerance) holes++;
             }
-        return new long[] { ground, holes, changed };
+        return new long[] { ground, holes, changed, shown };
     }
     static int FromSky(int rgb, Dictionary<int,int> sky, Dictionary<int,int> known) {
         int least;
@@ -76,7 +85,8 @@ function Get-GatePlan {
     if ($config.rounds -ne 1 -or $steps.Count * $config.timeoutSeconds -ge 1500) {
         throw 'Invalid gate budget'
     }
-    if ($config.restart.pictures.Count -lt 2 -or !($config.holes.minGround -gt 0) -or $null -eq $config.holes.maxHoles) {
+    if ($config.restart.pictures.Count -lt 3 -or $config.restart.pictures[0] -cne 'background' -or
+        !($config.holes.minGround -gt 0) -or !($config.holes.minBackground -gt 0) -or $null -eq $config.holes.maxHoles) {
         throw 'Invalid gate picture check'
     }
     if (!$config.modules -or @($steps | ForEach-Object { $_.on } | Where-Object { $_ -and $_ -cnotin $config.modules }).Count) {
@@ -174,8 +184,19 @@ function Invoke-GateEvaluation($root) {
                 ($terrain.fallbacks -is [int] -or $terrain.fallbacks -is [long]) -and $terrain.fallbacks -ge 2 -and
                 $run.worldReady -is [bool] -and $run.worldReady) "vesperterrain '$($terrain.state)', reason '$($terrain.reason)', fallbacks '$($terrain.fallbacks)'"
             # One view before the failure, in the failing frame and five seconds later: ground must not turn into sky.
-            $first = $step.pictures[0]
-            foreach ($picture in $step.pictures) {
+            # What counts as sky comes from a picture without any terrain, and the view before the failure has to confirm it.
+            $background, $views = $step.pictures
+            $first = $views[0]
+            $usable = $false
+            $sky = $null
+            try {
+                try { $sky = [Drawing.Bitmap]::new("$dir/$background.png") } catch { throw 'picture missing or unreadable' }
+                $problem = [GatePixels]::Background($sky,$plan.holes.skyTolerance,$plan.holes.groundDistance)
+                if ($problem) { throw $problem }
+                $usable = $true
+                Write-GateCheck $background $true
+            } catch { Write-GateCheck $background $false $_.Exception.Message }
+            foreach ($picture in $views) {
                 $shot = $reference = $null
                 try {
                     try { $shot = [Drawing.Bitmap]::new("$dir/$picture.png") } catch { throw 'picture missing or unreadable' }
@@ -185,8 +206,14 @@ function Invoke-GateEvaluation($root) {
                     if ($shot.Size -ne $reference.Size) {
                         throw "$($shot.Width)x$($shot.Height), $first has $($reference.Width)x$($reference.Height)"
                     }
-                    $ground, $holes, $changed = [GatePixels]::Holes($reference,$shot,$plan.holes.skyTolerance,$plan.holes.groundDistance)
+                    if (!$usable) { throw "no valid $background picture to compare with" }
+                    if ($sky.Size -ne $reference.Size) {
+                        throw "$background is $($sky.Width)x$($sky.Height), $first has $($reference.Width)x$($reference.Height)"
+                    }
+                    $ground, $holes, $changed, $shown = [GatePixels]::Holes($sky,$reference,$shot,$plan.holes.skyTolerance,$plan.holes.groundDistance)
                     $total = $shot.Width * $shot.Height
+                    # A background colour the view never shows is unproven: holes of another colour would go unnoticed.
+                    if ($shown -lt $total * $plan.holes.minBackground) { throw "only $shown/$total pixels of $first show the background, its colour is not confirmed" }
                     # Without ground in the first picture nothing could be lost, so the comparison would prove nothing.
                     if ($ground -lt $total * $plan.holes.minGround) { throw "only $ground/$total pixels of $first show ground" }
                     if ($holes -gt $total * $plan.holes.maxHoles) { throw "$holes/$total pixels show sky where ground was" }
@@ -200,6 +227,7 @@ function Invoke-GateEvaluation($root) {
                     if ($reference) { $reference.Dispose() }
                 }
             }
+            if ($sky) { $sky.Dispose() }
             continue
         }
         if ($step.renderer) {
