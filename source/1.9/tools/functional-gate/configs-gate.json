@@ -17,5 +17,7 @@
     {"name":"boost-engine","profile":"sodium","setup":"fps-boost-preset","engine":"on","defaults":true,"on":["videosettings","regionscan","lightscan","entityvis","renderstack","entityglow"]},
     {"name":"conflict","setup":["sodium-only","vulkan-only"],"refusal":"sodium-vulkanmod-incompatible"}
   ],
-  "restart":{"name":"restart","reuse":"standalone","forceFailure":"gate simulated GL failure","fallback":"vanilla","profile":"standalone","on":["videosettings","taskbudget","frameclock"]}
+  "restart":{"name":"restart","reuse":"standalone","forceFailure":"gate simulated GL failure","fallback":"vanilla","profile":"standalone","on":["videosettings","taskbudget","frameclock"],
+    "pictures":["before","failed","after"]},
+  "holes": {"skyTolerance": 4, "groundDistance": 24, "minGround": 0.2, "maxHoles": 0.0005}
 }

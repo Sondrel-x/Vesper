@@ -36,6 +36,21 @@ foreach ($setup in 'sodium','vulkanmod') {
 }
 $root = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 $img = [Drawing.Bitmap]::new(10,10)
+# The restart view: a sky that fades towards the horizon in the upper 40 rows, ground in the lower 60. Then rectangles: x, y, width, height, colour.
+function Save-View($path, $rectangles) {
+    $view = [Drawing.Bitmap]::new(100,100)
+    $brush = [Drawing.SolidBrush]::new([Drawing.Color]::Black)
+    $canvas = [Drawing.Graphics]::FromImage($view)
+    try {
+        $sky = @(0..39 | ForEach-Object { ,@(0,$_,100,1,('#{0:x2}d0ff' -f [Math]::Min(181,160+$_))) })
+        foreach ($r in $sky + @(,@(0,40,100,60,'#4a7a30')) + @($rectangles)) {
+            if (!$r) { continue }
+            $brush.Color = [Drawing.ColorTranslator]::FromHtml($r[4])
+            $canvas.FillRectangle($brush,[int]$r[0],[int]$r[1],[int]$r[2],[int]$r[3])
+        }
+        $view.Save($path,[Drawing.Imaging.ImageFormat]::Png)
+    } finally { $canvas.Dispose(); $brush.Dispose(); $view.Dispose() }
+}
 function Assert-ExitCode($expected) {
     $output = & "$PSHOME/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot/Gate.ps1" $root
     Assert-Gate ($LASTEXITCODE -eq $expected -and $output -match '^PASS ') "entry point $expected"
@@ -63,12 +78,77 @@ try {
         @{engine=@{state=if ($step.engine) {$step.engine} else {'off'}}
           environment=@{profile=$step.profile;fpsBoost=$true;preset='fps-boost'}
           modules=$modules} | ConvertTo-Json -Depth 5 | Set-Content "$dir/vesper-engine.json"
-        foreach ($scene in $plan.shots) { $img.Save("$dir/$scene.png",[Drawing.Imaging.ImageFormat]::Png) }
+        if ($step.reuse) { foreach ($picture in $step.pictures) { Save-View "$dir/$picture.png" } }
+        else { foreach ($scene in $plan.shots) { $img.Save("$dir/$scene.png",[Drawing.Imaging.ImageFormat]::Png) } }
     }
     $img.SetPixel(0,0,[Drawing.Color]::Red)
     $img.Save("$root/standalone/hud.png",[Drawing.Imaging.ImageFormat]::Png)
     $lines = @(Invoke-GateEvaluation $root)
     Assert-Gate ($lines[-1] -eq 0 -and $lines -contains 'PASS standalone hud 1/100 differing pixels' -and !($lines -match 'fps')) "threshold $($lines -match '^FAIL')"
+    Assert-ExitCode 0
+    # The pictures around the simulated failure. Identical ones pass.
+    foreach ($picture in 'before','failed','after') {
+        Assert-Gate ($lines -contains "PASS restart $picture 0/10000 pixels lost their ground") "identical $picture"
+    }
+    # Exit code, line, rectangles over the ground. 5 of 10000 pixels are allowed to turn into sky, 100 to change.
+    foreach ($picture in 'failed','after') {
+        foreach ($case in @(1,"FAIL restart ${picture}: 256/10000 pixels show sky where ground was",@(,@(30,60,16,16,'#b5d0ff'))),
+            @(1,"FAIL restart ${picture}: 6000/10000 pixels show sky where ground was",@(,@(0,40,100,60,'#b5d0ff'))),
+            @(1,"FAIL restart ${picture}: 64/10000 pixels show sky where ground was",@(,@(0,40,8,8,'#a2d0ff'))),
+            @(1,"FAIL restart ${picture}: 100/10000 pixels show sky where ground was",@(,@(90,90,10,10,'#000000'))),
+            @(1,"FAIL restart ${picture}: 6/10000 pixels show sky where ground was",@(,@(50,50,6,1,'#b5d0ff'))),
+            @(0,"PASS restart $picture 5/10000 pixels lost their ground",@(,@(50,50,5,1,'#b5d0ff'))),
+            @(0,"PASS restart $picture 0/10000 pixels lost their ground",@(,@(0,40,100,60,'#548a40'))),
+            @(2,"REVIEW restart $picture 400/10000 changed pixels, no holes to the sky",@(,@(20,50,20,20,'#7a5030')))) {
+            Save-View "$root/restart/$picture.png" $case[2]
+            $lines = @(Invoke-GateEvaluation $root)
+            Assert-Gate ($lines[-1] -eq $case[0] -and $lines -contains $case[1] -and
+                @($lines -match '^(FAIL|REVIEW)').Count -eq [int]($case[0] -ne 0)) "$($case[1]) instead of $($lines -match "restart $picture")"
+        }
+        # Missing, unreadable, one flat colour or another size.
+        Remove-Item -LiteralPath "$root/restart/$picture.png"
+        $lines = @(Invoke-GateEvaluation $root)
+        Assert-Gate ($lines[-1] -eq 1 -and $lines -contains "FAIL restart ${picture}: picture missing or unreadable" -and
+            @($lines -match '^FAIL').Count -eq 1) "missing $picture"
+        Save-View "$root/restart/$picture.png" @(,@(0,0,100,100,'#b5d0ff'))
+        $lines = @(Invoke-GateEvaluation $root)
+        Assert-Gate ($lines[-1] -eq 1 -and $lines -contains "FAIL restart ${picture}: every visible pixel is #b5d0ff") "flat $picture"
+        $img.Save("$root/restart/$picture.png",[Drawing.Imaging.ImageFormat]::Png)
+        $lines = @(Invoke-GateEvaluation $root)
+        Assert-Gate ($lines[-1] -eq 1 -and $lines -contains "FAIL restart ${picture}: 10x10, before has 100x100") "size $picture"
+        Save-View "$root/restart/$picture.png"
+    }
+    # A first picture that is missing or shows hardly any ground leaves nothing to compare with.
+    Remove-Item -LiteralPath "$root/restart/before.png"
+    $lines = @(Invoke-GateEvaluation $root)
+    Assert-Gate ($lines[-1] -eq 1 -and @($lines -match '^FAIL').Count -eq 3 -and
+        $lines -contains 'FAIL restart after: before picture missing or unreadable') 'missing before'
+    foreach ($picture in $plan.restart.pictures) { Save-View "$root/restart/$picture.png" @(,@(0,40,100,45,'#b5d0ff')) }
+    $lines = @(Invoke-GateEvaluation $root)
+    Assert-Gate ($lines[-1] -eq 1 -and @($lines -match '^FAIL').Count -eq 3 -and
+        $lines -contains 'FAIL restart before: only 1500/10000 pixels of before show ground') 'no ground before'
+    foreach ($picture in $plan.restart.pictures) { Save-View "$root/restart/$picture.png" }
+    # A partial run judges its two steps and can never pass. Without the mark in the manifest it is a broken whole run.
+    $whole = $root
+    $root = "$whole/partial"
+    New-Item -ItemType Directory -Path $root | Out-Null
+    Copy-Item -Recurse "$whole/standalone","$whole/restart" $root
+    '{"partial":false}' | Set-Content "$root/manifest.json"
+    Assert-ExitCode 1
+    '{"partial":true}' | Set-Content "$root/manifest.json"
+    $lines = @(Invoke-GateEvaluation $root)
+    Assert-Gate ($lines[-1] -eq 3 -and $lines[0] -match '^PARTIAL run: only standalone and restart .*cannot pass the whole gate' -and
+        !($lines -match '^(FAIL|REVIEW)') -and $lines -contains 'PASS standalone hud' -and
+        $lines -contains 'PASS restart after 0/10000 pixels lost their ground' -and
+        !($lines -match '^PASS (?!standalone |restart )')) "partial $($lines -match '^FAIL')"
+    Assert-ExitCode 3
+    Save-View "$root/restart/after.png" @(,@(30,60,16,16,'#b5d0ff'))
+    Assert-ExitCode 1
+    # All nine steps do not help while the manifest says partial.
+    $root = $whole
+    '{"partial":true}' | Set-Content "$root/manifest.json"
+    Assert-ExitCode 3
+    '{"partial":false}' | Set-Content "$root/manifest.json"
     Assert-ExitCode 0
     # One opaque colour is no picture. The first real run had VulkanMod's flat sky, a dead renderer gives black.
     $path = "$root/vulkanmod/opaque.png"

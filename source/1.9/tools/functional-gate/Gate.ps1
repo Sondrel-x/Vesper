@@ -2,8 +2,48 @@
 Add-Type -AssemblyName System.Drawing
 if (-not ('GatePixels' -as [type])) {
     Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @"
+using System;
+using System.Collections.Generic;
 using System.Drawing;
 public static class GatePixels {
+    static int Apart(int a, int b) {
+        return Math.Max(Math.Abs((a>>16&255)-(b>>16&255)), Math.Max(Math.Abs((a>>8&255)-(b>>8&255)), Math.Abs((a&255)-(b&255))));
+    }
+    // Same view twice: {ground pixels before, of those now sky, pixels that changed clearly}.
+    // The sky colours come from the first picture: from the top of each column down to the first visible edge.
+    // Fog has the colour of the sky, so fully fogged ground counts as sky. Black counts as sky too: nothing was drawn.
+    public static long[] Holes(Bitmap before, Bitmap after, int skyTolerance, int groundDistance) {
+        if (before.Size != after.Size) throw new ArgumentException();
+        Dictionary<int,int> sky = new Dictionary<int,int>(), apart = new Dictionary<int,int>();
+        sky[0] = 0;
+        for (int x=0; x<before.Width; x++) {
+            int top = before.GetPixel(x,0).ToArgb() & 0xffffff, last = top;
+            for (int y=0; y<before.Height; y++) {
+                int rgb = before.GetPixel(x,y).ToArgb() & 0xffffff;
+                if (Apart(rgb,last) > 2 || Apart(rgb,top) > 32) break;
+                sky[rgb] = 0;
+                last = rgb;
+            }
+        }
+        long ground = 0, holes = 0, changed = 0;
+        for (int y=0; y<before.Height; y++)
+            for (int x=0; x<before.Width; x++) {
+                int a = before.GetPixel(x,y).ToArgb() & 0xffffff, b = after.GetPixel(x,y).ToArgb() & 0xffffff;
+                if (Apart(a,b) > groundDistance) changed++;
+                if (FromSky(a,sky,apart) <= groundDistance) continue;
+                ground++;
+                if (FromSky(b,sky,apart) <= skyTolerance) holes++;
+            }
+        return new long[] { ground, holes, changed };
+    }
+    static int FromSky(int rgb, Dictionary<int,int> sky, Dictionary<int,int> known) {
+        int least;
+        if (known.TryGetValue(rgb, out least)) return least;
+        least = 255;
+        foreach (int colour in sky.Keys) least = Math.Min(least, Apart(rgb,colour));
+        known[rgb] = least;
+        return least;
+    }
     // Null when the picture shows something, otherwise the reason. One colour is no picture, whatever the colour.
     public static string Problem(Bitmap image) {
         if (image.RawFormat.Guid != System.Drawing.Imaging.ImageFormat.Png.Guid) return "not a PNG";
@@ -36,6 +76,9 @@ function Get-GatePlan {
     if ($config.rounds -ne 1 -or $steps.Count * $config.timeoutSeconds -ge 1500) {
         throw 'Invalid gate budget'
     }
+    if ($config.restart.pictures.Count -lt 2 -or !($config.holes.minGround -gt 0) -or $null -eq $config.holes.maxHoles) {
+        throw 'Invalid gate picture check'
+    }
     if (!$config.modules -or @($steps | ForEach-Object { $_.on } | Where-Object { $_ -and $_ -cnotin $config.modules }).Count) {
         throw 'Invalid gate module list'
     }
@@ -58,12 +101,21 @@ function Read-GateObject($path) {
 function Invoke-GateEvaluation($root) {
     $plan = Get-GatePlan
     $result = @{code=0}
-    $camera = (Read-GateObject "$root/vanilla/run.json").origin
+    $steps = @($plan.providers) + $plan.restart
+    # collect.py --partial says so in the manifest. Only this one pair may be judged alone, and never with exit 0.
+    $manifest = Read-GateObject "$root/manifest.json"
+    $partial = $manifest -and $manifest.psobject.Properties['partial'] -and $manifest.partial -ne $false
+    if ($partial) {
+        $steps = @($steps | Where-Object { $_.name -cin $plan.restart.reuse,$plan.restart.name })
+        Write-Output "PARTIAL run: only $($steps.name -join ' and ') are judged. It cannot pass the whole gate."
+    }
+    $base = $steps[0].name # the first step sets the camera and the reference pictures: vanilla in a whole run
+    $camera = (Read-GateObject "$root/$base/run.json").origin
     function Write-GateCheck($label, $ok, $why) {
         if ($ok) { Write-Output "PASS $name $label" }
         else { Write-Output "FAIL $name $label$(if ($why) { ": $why" })"; $result.code = 1 }
     }
-    foreach ($step in ($plan.providers + $plan.restart)) {
+    foreach ($step in $steps) {
         $name = $step.name
         $dir = Join-Path $root $name
         $run = Read-GateObject "$dir/run.json"
@@ -84,7 +136,7 @@ function Invoke-GateEvaluation($root) {
         Write-GateCheck 'driver' ($run -and $run.psobject.Properties['problem'] -and $null -eq $run.problem -and
             $run.worldReady -is [bool] -and $run.worldReady) "problem '$($run.problem)', worldReady '$($run.worldReady)'"
         Write-GateCheck 'time' ($run.withinTime -is [bool] -and $run.withinTime -and $run.runner -ceq 'exited') "withinTime '$($run.withinTime)', runner '$($run.runner)'"
-        Write-GateCheck 'camera' ($run.origin -is [string] -and $run.origin -match '^-?\d+,-?\d+$' -and $run.origin -ceq $camera) "origin '$($run.origin)', vanilla '$camera'"
+        Write-GateCheck 'camera' ($run.origin -is [string] -and $run.origin -match '^-?\d+,-?\d+$' -and $run.origin -ceq $camera) "origin '$($run.origin)', $base '$camera'"
         $report = Read-GateObject "$dir/vesper-engine.json"
         Write-GateCheck 'engine report' ($null -ne $report) 'missing or not JSON'
         $envInfo = $report.environment
@@ -118,6 +170,33 @@ function Invoke-GateEvaluation($root) {
                 $terrain.reason -ceq "fell back to $($step.fallback): $($step.forceFailure)" -and
                 ($terrain.fallbacks -is [int] -or $terrain.fallbacks -is [long]) -and $terrain.fallbacks -ge 2 -and
                 $run.worldReady -is [bool] -and $run.worldReady) "vesperterrain '$($terrain.state)', reason '$($terrain.reason)', fallbacks '$($terrain.fallbacks)'"
+            # One view before the failure, in the failing frame and five seconds later: ground must not turn into sky.
+            $first = $step.pictures[0]
+            foreach ($picture in $step.pictures) {
+                $shot = $reference = $null
+                try {
+                    try { $shot = [Drawing.Bitmap]::new("$dir/$picture.png") } catch { throw 'picture missing or unreadable' }
+                    $problem = [GatePixels]::Problem($shot)
+                    if ($problem) { throw $problem }
+                    try { $reference = [Drawing.Bitmap]::new("$dir/$first.png") } catch { throw "$first picture missing or unreadable" }
+                    if ($shot.Size -ne $reference.Size) {
+                        throw "$($shot.Width)x$($shot.Height), $first has $($reference.Width)x$($reference.Height)"
+                    }
+                    $ground, $holes, $changed = [GatePixels]::Holes($reference,$shot,$plan.holes.skyTolerance,$plan.holes.groundDistance)
+                    $total = $shot.Width * $shot.Height
+                    # Without ground in the first picture nothing could be lost, so the comparison would prove nothing.
+                    if ($ground -lt $total * $plan.holes.minGround) { throw "only $ground/$total pixels of $first show ground" }
+                    if ($holes -gt $total * $plan.holes.maxHoles) { throw "$holes/$total pixels show sky where ground was" }
+                    if ($changed -gt $total * $plan.reviewFraction) {
+                        Write-Output "REVIEW $name $picture $changed/$total changed pixels, no holes to the sky"
+                        if (!$result.code) { $result.code = 2 }
+                    } else { Write-GateCheck "$picture $holes/$total pixels lost their ground" $true }
+                } catch { Write-GateCheck $picture $false $_.Exception.Message }
+                finally {
+                    if ($shot) { $shot.Dispose() }
+                    if ($reference) { $reference.Dispose() }
+                }
+            }
             continue
         }
         if ($step.renderer) {
@@ -130,13 +209,13 @@ function Invoke-GateEvaluation($root) {
                 try { $shot = [Drawing.Bitmap]::new("$dir/$scene.png") } catch { throw 'picture missing or unreadable' }
                 $problem = [GatePixels]::Problem($shot)
                 if ($problem) { throw $problem }
-                if ($name -ne 'vanilla') {
-                    try { $reference = [Drawing.Bitmap]::new("$root/vanilla/$scene.png") } catch { throw 'vanilla picture missing or unreadable' }
+                if ($name -ne $base) {
+                    try { $reference = [Drawing.Bitmap]::new("$root/$base/$scene.png") } catch { throw "$base picture missing or unreadable" }
                     if ($shot.Size -ne $reference.Size) {
-                        throw "$($shot.Width)x$($shot.Height), vanilla has $($reference.Width)x$($reference.Height)"
+                        throw "$($shot.Width)x$($shot.Height), $base has $($reference.Width)x$($reference.Height)"
                     }
                 }
-                if ($name -eq 'standalone') {
+                if ($name -eq 'standalone' -and !$partial) { # a partial run has no vanilla to compare with
                     $count = [GatePixels]::Count($shot,$reference)
                     $total = $shot.Width * $shot.Height
                     $label = "$scene $count/$total differing pixels"
@@ -152,6 +231,7 @@ function Invoke-GateEvaluation($root) {
             }
         }
     }
+    if ($partial -and !$result.code) { $result.code = 3 } # the judged steps are fine, the gate is still open
     $result.code
 }
 
