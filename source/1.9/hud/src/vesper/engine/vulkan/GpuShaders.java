@@ -603,14 +603,17 @@ final class GpuShaders{
     /** From one texel of the input to the next. */
     private static V texel(ShaderCode c){return c.div(c.f(1),c.uniform(SIZES,"InSize"));}
 
+    /** The largest blur in texels; the game's own go up to 10. A pack's effect file can ask for any number, and the GPU would hang. */
+    static final int MOST_BLUR=64;
+
     /**
      * The mean of the texels up to `radius` away along one axis. Two at a time, read between them with a linear sampler; the
      * last one alone, with half its weight because the sampler gives it whole.
      */
     private static void blur(ShaderCode c){
         V wanted=c.uniform(BLUR,"Radius"), step=c.mul(texel(c),c.uniform(BLUR,"BlurDir")), place=c.from("place");
-        // Without a radius of its own it is the player's menu blur option.
-        V radius=c.choose(c.atLeast(wanted,c.f(0.5)),c.round(wanted),c.real(c.uniform(GLOBALS,"MenuBlurRadius")));
+        // Without a radius of its own it is the player's menu blur option. Either is known only when the shader runs: limited here.
+        V radius=c.clamp(c.choose(c.atLeast(wanted,c.f(0.5)),c.round(wanted),c.real(c.uniform(GLOBALS,"MenuBlurRadius"))),0,MOST_BLUR);
         V pairs=c.sum(c.add(c.minus(radius),c.f(0.5)),radius,c.f(2),at->input(c,c.add(place,c.mul(step,at))));
         V all=c.add(pairs,c.mul(input(c,c.add(place,c.mul(step,radius))),c.f(0.5)));
         c.color(c.div(all,c.add(radius,c.f(0.5))));
@@ -618,7 +621,7 @@ final class GpuShaders{
     /** The same with a radius the shader has itself. Alpha is the sum, not the mean: outlines stay solid. */
     private static void outlineBlur(ShaderCode c){
         double radius=c.link.game.assigned(c.link.fragment,"radius",1,1)[0];
-        if(!(radius>=1&&radius<=64))throw new GpuContext.Refused("an outline blur over "+radius+" texels");
+        if(!(radius>=1&&radius<=MOST_BLUR))throw new GpuContext.Refused("an outline blur over "+radius+" texels");
         V step=c.mul(texel(c),c.uniform(BLUR,"BlurDir")), place=c.from("place"), all=c.mul(input(c,c.add(place,c.mul(step,c.f(radius)))),c.f(0.5));
         for(double at=-radius+0.5;at<=radius;at+=2)all=c.add(all,input(c,c.add(place,c.mul(step,c.f(at)))));
         c.color(c.join(c.div(c.rgb(all),c.f(radius+0.5)),c.alpha(all)));

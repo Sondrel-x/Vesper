@@ -95,13 +95,15 @@ final class EffectScene{
     }
 
     /** The targets the effect changes or could change, after it ran: colours of all, depth of the world's. `before`: without running it. */
-    static Map<String,Shot> run(GpuDevice device,String name,class_279 effect,Host host,boolean before){
+    static Map<String,Shot> run(GpuDevice device,String name,class_279 effect,Host host,boolean before){return run(device,name,effect,host,before,BLUR);}
+    /** menuBlur = the option's value for each variant. */
+    static Map<String,Shot> run(GpuDevice device,String name,class_279 effect,Host host,boolean before,int[] menuBlur){
         Map<String,Shot> out=new LinkedHashMap<>();
         for(int v=0;v<VARIANTS;v++){
             Map<class_2960,class_276> targets=new LinkedHashMap<>();
             try(Kit k=new Kit(device,name+" "+v,out)){
                 int w=SIZES[v][0], h=SIZES[v][1];
-                host.blur(BLUR[v],w,h);
+                host.blur(menuBlur[v],w,h);
                 int seed=1000*v;
                 for(class_2960 id:List.of(class_9960.field_53083,class_9960.field_53089,class_9960.field_53084,class_9960.field_53085,class_9960.field_53086,class_9960.field_53087,class_9960.field_53088)){
                     class_6367 t=new class_6367(id.method_12832(),w,h,true);

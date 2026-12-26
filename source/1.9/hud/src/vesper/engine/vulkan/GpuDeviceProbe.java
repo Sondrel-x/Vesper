@@ -78,6 +78,7 @@ public final class GpuDeviceProbe{
                 pipelines(gl,vulkan);
                 driversOwnLines(gl,vulkan);
                 effects(gl,vulkan);
+                largeBlurs(gl,vulkan);
                 leftOut(gl,vulkan);
                 manyTextures(gl,vulkan);
                 check(vulkan.open()==0,"every object made on the Vulkan device was closed");
@@ -433,6 +434,35 @@ public final class GpuDeviceProbe{
             for(GpuScene.Difference x:d)if(!x.same())System.out.println("             "+x+", "+GpuScene.pixels(expected.get(x.name()).bytes(),actual.get(x.name()).bytes(),GpuScene.TOLERANCE)+" pixels");
         }
         check(differ==0&&names.size()>=6,names.size()+" post effects of the game: "+identical+" identical, "+near+" within "+GpuScene.TOLERANCE+" of 255, "+differ+" differ");
+    }
+
+    /**
+     * Blurs of any radius end, as if they had the largest one allowed; that one is still OpenGL's. Only Vulkan draws the others: the
+     * game's own loop might not end either.
+     */
+    private static void largeBlurs(GpuDevice gl,VulkanGpu vulkan) throws Exception{
+        int most=GpuShaders.MOST_BLUR;
+        Map<String,GpuScene.Shot> expected=blurred(gl,most+".0",0), largest;
+        use(vulkan);
+        try{
+            largest=blurred(vulkan,most+".0",0);
+            check(GpuScene.compare(expected,largest).stream().allMatch(GpuScene.Difference::same),"a blur over "+most+" texels is OpenGL's");
+            for(String radius:List.of("65.0","67108864.0","1.0e30"))
+                check(GpuScene.compare(largest,blurred(vulkan,radius,0)).stream().allMatch(d->d.largest()==0),"a blur over "+radius+" texels ends and is one over "+most);
+            for(int option:new int[]{67108864,Integer.MAX_VALUE})
+                check(GpuScene.compare(largest,blurred(vulkan,"0.0",option)).stream().allMatch(d->d.largest()==0),"so does one by a menu option of "+option);
+            check(GpuScene.compare(blurred(vulkan,"0.0",0),blurred(vulkan,"0.0",-5)).stream().allMatch(d->d.largest()==0),"a menu option below 0 is 0");
+        }finally{
+            use(gl);
+        }
+    }
+    /** The game's menu blur with a radius in its file (0 = the option's). */
+    private static Map<String,GpuScene.Shot> blurred(GpuDevice d,String radius,int option) throws Exception{
+        String file=EffectScene.file("blur"), changed=file.replaceAll("(\"type\": \"float\",\\s*\"value\": )0\\.0","$1"+radius);
+        if(!radius.equals("0.0")&&changed.equals(file))throw new AssertionError("the game's file is written otherwise: blur");
+        try(var host=new EffectScene.Host();var effect=EffectScene.load("blur",changed,host)){
+            return EffectScene.run(d,"blur",effect,host,false,new int[]{option,option,option});
+        }
     }
 
     /** Effects Vulkan cannot draw, as a pack might bring them: a reason for each, and nothing thrown. */

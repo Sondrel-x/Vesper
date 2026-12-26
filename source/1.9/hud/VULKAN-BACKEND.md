@@ -563,6 +563,10 @@ the shaders, every input and uniform they read, each uniform's size, and whether
 gives the game null, its own answer for an effect that did not load, and the effect is in `postEffectsLeftOut` with the reason. The game accepts null
 at all four places that ask (`HookCheck`).
 
+**Blurs without end.** The radius of the menu blur is a uniform: a resource pack's effect file can ask for any number, and from about 2^24 on the
+loop would never end and hang the GPU. The Vulkan shader limits it to 0 to 64 texels (`GpuShaders.MOST_BLUR`; the game's own option goes up to 10), so a pack
+that asks for more gets a weaker blur than on OpenGL. `GpuCheck` looks for the limit in the shader, and the probe runs oversized radii on the GPU.
+
 Not shown by this: the effects in the running game, and Fabulous graphics as a whole. Its last pass is the one compared here; how the game fills
 the layers before it was not run on Vulkan.
 

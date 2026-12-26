@@ -476,7 +476,10 @@ final class ShaderCode{
         require(first.type()==second.type(),"branches of "+first.type()+" and "+second.type());
         return new V(b.val(OP_PHI,type(first.type()),first.id(),firstEnd,second.id(),secondEnd),first.type());
     }
-    /** The sum of `each` for from, from+step, ... as long as that is at most `last`: vectors of four numbers, zero for none. */
+    /**
+     * The sum of `each` for from, from+step, ... as long as that is at most `last`: vectors of four numbers, zero for none.
+     * `from` and `last` must be limited by the caller: from 2^24 on, adding a small step changes nothing and the loop never ends.
+     */
     V sum(V from,V last,V step,UnaryOperator<V> each){
         require(from.type()==T.FLOAT&&last.type()==T.FLOAT&&step.type()==T.FLOAT,"a loop counts in single real numbers");
         V zero=constant(0,0,0,0);

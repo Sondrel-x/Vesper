@@ -78,12 +78,31 @@ public final class GpuCheck{
         unread("an outline blur over",()->GpuShaders.program(quad,outline,GpuShaders.Defines.NONE,new GameNumbers(f->"float radius = 100000.0;")));
         check(GpuShaders.program(quad,outline,GpuShaders.Defines.NONE,new GameNumbers(f->"float radius = 5.0;")).fragment().length
                 >GpuShaders.program(quad,outline,GpuShaders.Defines.NONE,MADE_UP).fragment().length,"a larger radius reads more texels");
+        // The menu blur's radius is known only when it runs: its loop has to end at a limited number, whatever the uniforms hold.
+        int[] blur=GpuShaders.program(quad,"minecraft:post/box_blur",GpuShaders.Defines.NONE,MADE_UP).fragment();
+        check(loopsEndBy(blur,GpuShaders.MOST_BLUR)==1,"the blur's loop ends by "+GpuShaders.MOST_BLUR+" texels");
+        check(loopsEndBy(blur,GpuShaders.MOST_BLUR-1)==0,"and that is the limit it has");
         // Mistakes in a shader are found when it is written.
         var c=new ShaderCode(new ShaderCode.Link(MADE_UP,"core/gui.fsh"),true);
         wrong("vectors of two sizes",()->c.add(c.constant(1,2),c.constant(1,2,3)));
         wrong("a fourth component of three",()->c.alpha(c.constant(1,2,3)));
         wrong("a value nobody handed on",()->c.from("nothing"));
         wrong("a uniform that is not there",()->c.uniform(GpuShaders.FOG,"FogColour"));
+    }
+    /** How many `a <= b` of a shader have a b that is clamped to 0..most. */
+    private static int loopsEndBy(int[] w,int most){
+        Set<Integer> zero=new HashSet<>(), limit=new HashSet<>(), limited=new HashSet<>();
+        int found=0;
+        for(int at=5;at<w.length;at+=w[at]>>>16)switch(w[at]&0xFFFF){
+            case Spirv.OP_CONSTANT->{
+                if(w[at+3]==Spirv.f(0))zero.add(w[at+2]);
+                if(w[at+3]==Spirv.f(most))limit.add(w[at+2]);
+            }
+            case Spirv.OP_EXT_INST->{if(w[at+4]==Spirv.GLSL_FCLAMP&&zero.contains(w[at+6])&&limit.contains(w[at+7]))limited.add(w[at+2]);}
+            case Spirv.OP_FORD_LESS_EQUAL->{if(limited.contains(w[at+4]))found++;}
+            default->{}
+        }
+        return found;
     }
     /** Files with the names GpuShaders looks for, but other numbers than the game's: the game's jar need not be there for these checks. */
     private static final Map<String,String> FILES=Map.of(
