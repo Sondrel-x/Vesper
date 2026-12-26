@@ -17,6 +17,7 @@ import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import vesper.engine.vulkan.ProbeResult;
 import vesper.engine.vulkan.VkLost;
+import vesper.engine.vulkan.VkNative;
 import vesper.engine.vulkan.WindowPlan;
 
 /**
@@ -162,6 +163,20 @@ public final class VkGame{
         probe.run(ask);
         if(probe.hung!=null)return "the graphics driver hangs: "+probe.hung;
         return probe.result==null&&probe.failure!=null?probe.failure:WindowPlan.gpu(probe.result);
+    }
+    /** gpus() with the real driver, for VkGameHost. The first Vulkan calls of the process, so who hears of a hang is there before them. */
+    static String askDriver(){
+        VkProbe probe=new VkProbe(3000,VkGame::hanging);
+        return gpus(probe,()->VkNative.probe(VkNative.defaultLibraries(),probe::step));
+    }
+    /**
+     * Hears of a hang from the first Vulkan call on: asking for the GPUs (above), and all of the device (VkGameHost). On any thread; null = it
+     * has come back. The report is written at once, because nothing may come after it.
+     */
+    static void hanging(String what){
+        LIVE.waiting(what);
+        System.err.println("Vesper engine: vkgame: "+(what==null?"the graphics driver has come back":what));
+        EngineReport.refresh();
     }
     void device(String what){device=what;}
 

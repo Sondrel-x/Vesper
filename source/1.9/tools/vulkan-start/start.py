@@ -3,7 +3,7 @@
 
   py start.py                  check everything and print the plan
   py start.py --run            play it: one start with OpenGL, then the same with Vulkan, then the result (also in the clipboard)
-  py start.py --run --sodium   later: the same with Fabric API, Sodium and Lithium (the world has no terrain on Vulkan yet)
+  py start.py --run --sodium   later: the same with Fabric API, Sodium and Lithium (Vesper draws Sodium's terrain on Vulkan)
 
 Every start goes through tools/local-game/run_local.py: offline test user, own folder, copied test world, shared GPU lock, and only
 the process it started is ever stopped. A picture test: no benchmark, no frame rates. See README.md.
@@ -46,11 +46,12 @@ PICTURES = ["blocks", "water", "mobs", "landscape", "clouds", "night", "hud", "i
             "small-window", "fullscreen", "window-again"]
 MOVING = {"water", "clouds", "chat"}      # can differ between any two starts: waves, drifting clouds, blinking cursor
 # Exit codes. 1 = no result: refused, not ready or broken off. 2 = wrong arguments (argparse).
-FINE, PICTURES_DIFFER, NOT_VULKAN, CRASH_OR_HANG = 0, 3, 4, 5
+FINE, PICTURES_DIFFER, NOT_VULKAN, CRASH_OR_HANG, BAD_COMPARISON = 0, 3, 4, 5, 6
 VERDICT = {FINE: "started on Vulkan, all pictures are like OpenGL's within the limits",
            PICTURES_DIFFER: "started on Vulkan, but pictures differ or could not be compared",
            NOT_VULKAN: "no picture of the game on Vulkan was seen",
-           CRASH_OR_HANG: "the start with Vulkan crashed, hung, or did not close properly"}
+           CRASH_OR_HANG: "the start with Vulkan crashed, hung, or did not close properly",
+           BAD_COMPARISON: "started on Vulkan and closed properly, but the OpenGL start it is compared with had a problem"}
 
 
 class Refused(Exception):
@@ -62,11 +63,8 @@ def starts(sodium):
     """The two starts: name, setup for run_local, properties. They differ in the switch only."""
     slugs = ["fabric-api", "sodium", "lithium"] if sodium else ["fabric-api"]
     tail = "-sodium" if sodium else ""
-    vulkan = {"vesper.engine.vkgame": "on"}
-    if sodium:
-        vulkan["vesper.vkgame.sodiumWithoutTerrain"] = "true"   # Vesper's chunk renderer is not connected to the game yet
     return [("opengl", {"name": "vulkan-start-opengl" + tail, "slugs": slugs}, {}),
-            ("vulkan", {"name": "vulkan-start-vulkan" + tail, "slugs": slugs}, vulkan)]
+            ("vulkan", {"name": "vulkan-start-vulkan" + tail, "slugs": slugs}, {"vesper.engine.vkgame": "on"})]
 
 
 # ---- safety ----
@@ -112,14 +110,14 @@ def exclusive(wait=5):
 def refuse_links(path, inside=False):
     """Neither the path nor a folder above it may be a link, up to the user's own folder (or the drive, if it is not in there).
     inside: nothing in it either."""
-    path = Path(os.path.abspath(path))
-    for place in (path, *path.parents):
-        if place == Path.home():
-            break
-        if run_local.linked(place):
-            raise Refused(f"{place} is a link, which could lead to other files")
-    if inside and (link := run_local.first_link(path)):
+    if link := run_local.link_above(path) or (run_local.first_link(path) if inside else None):
         raise Refused(f"{link} is a link, which could lead to other files")
+
+
+def refuse_own_links(plan):
+    """The folders this tool itself writes to. run_local looks at those for downloads, and at everything else it writes to."""
+    for path in (WORLDS, CACHE / "vulkan-start", *(LOCAL / setup["name"] for _, setup, _ in plan)):
+        refuse_links(path)
 
 
 def fresh_folder(name):
@@ -244,7 +242,7 @@ def size(path):
 
 def preflight(plan, world, hud, work):
     """Everything that can be checked without the game. Returns (problems, extra jars, notes)."""
-    problems, notes, extra, missing = [], [], {}, []
+    problems, notes, extra, missing, needed = [], [], {}, [], 0
     download, run_local.get = run_local.get, cached_only(missing)
     try:
         if (LOCAL / "NO-BENCHMARKS").exists():
@@ -260,26 +258,26 @@ def preflight(plan, world, hud, work):
             notes.append(f"game files: {len(run_local.classpath()[0])}")
         except (OSError, ValueError, KeyError, StopIteration) as exc:
             missing.append(f"game or loader description: {exc}")
-        needed = 0
         for name, setup, _ in plan:
-            jars = run_local.mods(setup, [])
-            notes.append(f"{name}: {', '.join(j.name for j in jars)}")
-            needed += sum(j.stat().st_size for j in jars if j.is_file())
             path = LOCAL / setup["name"]
             if path.exists() and not (path / MARKER).is_file():
                 problems.append(f"{path} was not made by this tool")
+            jars = run_local.mods(setup, [])
+            notes.append(f"{name}: {', '.join(j.name for j in jars)}")
+            needed += sum(j.stat().st_size for j in jars if j.is_file())
+    except SystemExit as exc:                     # a link where downloads go
+        problems.append(str(exc))
     finally:
         run_local.get = download
     problems += dict.fromkeys(missing)
     try:
-        for path in (WORLDS, CACHE / "vulkan-start", *(LOCAL / setup["name"] for _, setup, _ in plan)):
-            refuse_links(path)
+        refuse_own_links(plan)
         if WORLDS.resolve() not in world.resolve().parents or not (world / "level.dat").is_file():
             problems.append(f"no test world at {world} (it has to be a template inside {WORLDS})")
         else:
             refuse_links(world, inside=True)      # before anything looks into it
             needed += 4 * size(world)
-            notes.append("no links in the test world or above the test folders")
+            notes.append("no links in the test world, above the test folders, or where downloads go")
     except (Refused, OSError) as exc:
         problems.append(str(exc))
     problems += (bad := check_hud(hud))
@@ -334,6 +332,7 @@ def keep(source, target, since):
 
 def play(name, setup, props, extra, out, world, hud):
     refuse_links(world, inside=True)     # again: the check before the first start can be minutes old
+    refuse_links(out)
     run = fresh_folder(setup["name"])
     out.mkdir(parents=True)
     setup_file = out / "setup.json"
@@ -474,8 +473,12 @@ def result(out):
         code = CRASH_OR_HANG
     elif what != "vulkan":
         code = NOT_VULKAN
+    elif not finished:
+        code = PICTURES_DIFFER
+    elif not base_ok or base_end != "closed":
+        code = BAD_COMPARISON                     # also with like pictures: OpenGL's are no measure then
     else:
-        code = FINE if finished and alike(rows) else PICTURES_DIFFER
+        code = FINE if alike(rows) else PICTURES_DIFFER
     head = {"vulkan": "The game RAN ON VULKAN.", "opengl": "The game ran on OPENGL, not on Vulkan.",
             "none": "Vulkan was started, but NO PICTURE was shown.", "unknown": "It is NOT KNOWN what the game ran on."}[what]
     lines = [f"VESPER VULKAN START  {info.get('time', '')}", f"Result {code}: {VERDICT[code]}", head,
@@ -489,7 +492,7 @@ def result(out):
     if not base_ok or base_end != "closed":
         lines.append(f"The OpenGL start for comparison had a problem. Steps: {base_how}. End: {base_words}")
     if info.get("sodium"):
-        lines.append("With Sodium and Lithium. The world has no terrain on Vulkan yet: pictures with terrain are expected to differ here.")
+        lines.append("With Sodium and Lithium. On Vulkan, Vesper draws Sodium's terrain: a world without terrain is a fault.")
     lines.append("")
     if what == "opengl":
         lines.append("Pictures: both starts used OpenGL, so they say nothing about Vulkan.")
@@ -513,11 +516,11 @@ def result(out):
     elif record["switchStored"]:
         lines.append("WARNING: the Vulkan switch was stored in the test folder.")
     else:
-        lines.append("The Vulkan switch was given to this one start only. It was not stored in the test folder.")
+        lines.append("The Vulkan switch was given to the one start with Vulkan. It is not in the engine settings of the test folder.")
     if all(read_json(out / name / "vesper-start.json").get("joined") is True for name in ("opengl", "vulkan")):
-        lines.append("Both starts checked in the game: test folder, offline test user, copied test world.")
+        lines.append("Checked in the game, in both starts: the test folder, the name of the test user, the copied test world. Nothing outside was looked at.")
     else:
-        lines.append("Not both starts came far enough to check in the game that it is the test folder, the offline test user and the copied test world.")
+        lines.append("Not both starts came far enough to check in the game: the test folder, the name of the test user, the copied test world.")
     lines += [f"Test tool: {str(info.get('commit') or 'not known')[:10]}, Vesper jar: {str(info.get('hud') or 'not known')[:10]}", f"Details: {out}"]
     return code, "\n".join(lines).encode("ascii", "replace").decode("ascii") + "\n"
 
@@ -550,6 +553,7 @@ def main(argv=None):
     try:
         if a.run:
             print("Getting ready. This can take a moment.", flush=True)
+            refuse_own_links(plan)                      # before anything is written; run_local does the same for the downloads
             run_local.classpath()                       # public files with a checksum, only what is missing
             run_local.mods(plan[0][1], [])
         with tempfile.TemporaryDirectory(prefix="vesper-vulkan-start-") as tmp:

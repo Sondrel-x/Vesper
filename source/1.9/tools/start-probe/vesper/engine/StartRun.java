@@ -39,6 +39,8 @@ public final class StartRun{
         if(how.startsWith("sodium"))SodiumRun.before(VkSodium.VERSION);
         if(!how.equals("off")&&!other)check(entry().get("reason").getAsString().equals("awaiting the game's window"),"and vkgame waits for it");
         if(how.endsWith("pipeline"))unknownPipeline();
+        // As if another mod had changed how the game draws solid blocks.
+        if(how.equals("sodium-refused"))put(RenderPipeline.class.getDeclaredField("depthBiasConstant"),class_11515.field_60923.method_72020(),-1f);
         // The driver does not come back from the first instance until the game's OpenGL has shown frames.
         var driver=new java.util.concurrent.CountDownLatch(1);
         if(how.equals("hang"))VkProbe.pretend=call->{
@@ -55,10 +57,10 @@ public final class StartRun{
         int code=0;
         switch(how){
             case "off"->off(window,"explicit off",()->{});
-            case "sodium-other"->off(window,"requires Sodium "+VkSodium.VERSION+", found 0.8.13+mc1.21.11",()->SodiumRun.places(game,window,false));
-            case "sodium-refused"->openGl(window,"Sodium (Vesper's chunk renderer for it is not connected to the game yet) draws the game",false,()->SodiumRun.places(game,window,false));
-            case "sodium-pipeline"->openGl(window,"vesper_probe:unknown",false,()->SodiumRun.places(game,window,false));
-            case "sodium"->{if(vulkan(window)){SodiumRun.places(game,window,true);works(window);}else code=2;}
+            case "sodium-other"->off(window,"requires Sodium "+VkSodium.VERSION+", found 0.8.13+mc1.21.11",()->SodiumRun.places(game,window,false,false));
+            case "sodium-refused"->openGl(window,"Sodium (its layer minecraft:pipeline/solid_terrain has a depth bias) draws the game",false,()->SodiumRun.places(game,window,false,false));
+            case "sodium-pipeline"->openGl(window,"vesper_probe:unknown",false,()->SodiumRun.places(game,window,false,true));
+            case "sodium","sodium-empty"->{if(vulkan(window)){SodiumRun.places(game,window,true,how.equals("sodium"));works(window);}else code=2;}
             case "works"->{if(vulkan(window))works(window);else code=2;}
             case "lost"->{if(vulkan(window))lost(game,window);else code=2;}
             case "mod"->openGl(window,"calls OpenGL itself: The mod draws [draws] (CallsOpenGl: GL11C.glEnable)",false);

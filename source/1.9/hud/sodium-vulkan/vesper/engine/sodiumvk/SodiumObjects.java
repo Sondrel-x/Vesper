@@ -16,6 +16,7 @@ import net.caffeinemc.mods.sodium.client.gl.tessellation.GlTessellation;
 import net.caffeinemc.mods.sodium.client.gl.tessellation.TessellationBinding;
 import net.caffeinemc.mods.sodium.client.gl.util.EnumBitField;
 import vesper.engine.vulkan.GpuProgress;
+import vesper.engine.vulkan.QuadIndices;
 import vesper.engine.vulkan.VulkanGpu;
 
 /**
@@ -47,6 +48,8 @@ final class SodiumObjects{
     /** A buffer of Sodium with its Vulkan memory; null while it has none (size 0). */
     interface Stored{
         GpuBuffer memory();
+        /** What SodiumCommands knows of the indices in that memory; null without memory. */
+        QuadIndices quads();
         void memory(GpuBuffer b);
     }
     static Stored stored(GlBuffer b){
@@ -56,6 +59,7 @@ final class SodiumObjects{
 
     static final class Mutable extends GlMutableBuffer implements Stored{
         private GpuBuffer memory;
+        private QuadIndices quads;
         private Mutable(){throw never();}
         static Mutable make(){
             Mutable b=unbuilt(Mutable.class);
@@ -63,23 +67,32 @@ final class SodiumObjects{
             return b;
         }
         @Override public GpuBuffer memory(){return memory;}
-        @Override public void memory(GpuBuffer b){memory=b;}
+        @Override public QuadIndices quads(){return quads;}
+        @Override public void memory(GpuBuffer b){
+            memory=b;
+            quads=b==null?null:new QuadIndices(b);
+        }
     }
 
     static final class Immutable extends GlImmutableBuffer implements Stored{
         private GpuBuffer memory;
+        private QuadIndices quads;
         private EnumBitField<GlBufferStorageFlags> allowed;
         private Immutable(){super(null);throw never();}
         static Immutable make(EnumBitField<GlBufferStorageFlags> flags,GpuBuffer memory){
             Immutable b=unbuilt(Immutable.class);
             b.setHandle(++handles);
             b.allowed=flags;
-            b.memory=memory;
+            b.memory(memory);
             return b;
         }
         @Override public EnumBitField<GlBufferStorageFlags> getFlags(){return allowed;}
         @Override public GpuBuffer memory(){return memory;}
-        @Override public void memory(GpuBuffer b){memory=b;}
+        @Override public QuadIndices quads(){return quads;}
+        @Override public void memory(GpuBuffer b){
+            memory=b;
+            quads=b==null?null:new QuadIndices(b);
+        }
     }
 
     /**
@@ -113,9 +126,13 @@ final class SodiumObjects{
             return GpuProgress.reached(gpu,mark);
         }
         @Override public void sync(){sync(Long.MAX_VALUE);}
+        /**
+         * Returns nothing, so whoever calls it goes on to use or free what the GPU was using. A wait that has run out is therefore no reason
+         * to return: it goes on until the GPU is done. If that never comes, GpuContext ends the wait with VkLost.
+         */
         @Override public void sync(long ns){
             usable();
-            GpuProgress.await(gpu,mark,ns);
+            if(!GpuProgress.await(gpu,mark,ns)&&!GpuProgress.await(gpu,mark,Long.MAX_VALUE))throw new IllegalStateException("the GPU has not reached the fence");
         }
         @Override public void delete(){gone=true;}
     }

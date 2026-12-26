@@ -103,6 +103,9 @@ final class GpuPipelines implements AutoCloseable{
         return l;
     }
 
+    /** How many shader pairs have a layout, for the probes: they stay until the device closes, so a pair must not be made anew each time. */
+    int layouts(){return layouts.size();}
+
     private long shader(int[] words){
         String problem=Spirv.problem(words);
         if(problem!=null)throw new IllegalStateException("shader: "+problem);

@@ -41,8 +41,8 @@ final class SodiumRun{
         call(type(CLIENT+"SodiumClientMod",true).getMethod("onInitialization",String.class),null,version);
     }
 
-    /** With the window and the device there and frames shown. */
-    static void places(class_310 game,class_1041 window,boolean vulkan) throws Throwable{
+    /** With the window and the device there and frames shown. terrain: draw some too, through the game's and Sodium's own calls (GameTerrain). */
+    static void places(class_310 game,class_1041 window,boolean vulkan,boolean terrain) throws Throwable{
         String api=vulkan?"Vulkan":"OpenGL";
         // The constant.
         Class<?> renderDevice=type(DEVICE,true);
@@ -76,14 +76,14 @@ final class SodiumRun{
         Object on=call(enabled,null,(Object)null);
         check(!vulkan||on.equals(false),api+": the setting \"no error context\" can be used: "+on);
 
-        chunks(renderDevice,device,vulkan,api);
+        chunks(game,renderDevice,device,vulkan,terrain,api);
     }
 
     /**
      * Sodium's own manager of the terrain, made as loading a world does, but without a world, and only up to its chunk renderer (GameLoader):
      * the rest needs all of the game's registries.
      */
-    private static void chunks(Class<?> renderDevice,Object device,boolean vulkan,String api) throws Throwable{
+    private static void chunks(class_310 game,Class<?> renderDevice,Object device,boolean vulkan,boolean terrain,String api) throws Throwable{
         Class<?> manager=type(CLIENT+"render.chunk.RenderSectionManager",true), list=type(CLIENT+"gl.device.CommandList",false), sorting=type(CLIENT+"render.chunk.translucent_sorting.SortBehavior",true);
         call(renderDevice.getMethod("enterManagedCode"),null);
         try{
@@ -96,7 +96,17 @@ final class SodiumRun{
             Field f=manager.getDeclaredField("chunkRenderer");
             f.setAccessible(true);
             Object renderer=f.get(made);
-            check(renderer.getClass().getName().equals(vulkan?"vesper.engine.sodiumvk.SodiumNoTerrain":CLIENT+"render.chunk.DefaultChunkRenderer"),api+": the terrain is drawn by "+renderer.getClass().getSimpleName());
+            check(renderer.getClass().getName().equals(vulkan?"vesper.engine.sodiumvk."+(terrain?"SodiumTerrain":"SodiumNoTerrain"):CLIENT+"render.chunk.DefaultChunkRenderer"),api+": the terrain is drawn by "+renderer.getClass().getSimpleName());
+            if(terrain){
+                // The game's own call switches Sodium's device on and off by itself.
+                call(renderDevice.getMethod("exitManagedCode"),null);
+                try{
+                    String file=System.getProperty("vesper.startprobe.terrain");
+                    call(type("vesper.engine.sodiumvk.GameTerrain",true).getMethod("run",class_310.class,Object.class,boolean.class,java.nio.file.Path.class),null,game,made,vulkan,file==null?null:java.nio.file.Path.of(file));
+                }finally{
+                    call(renderDevice.getMethod("enterManagedCode"),null);
+                }
+            }
             call(type(CLIENT+"render.chunk.ChunkRenderer",false).getMethod("delete",list),renderer,commands);
         }finally{
             call(renderDevice.getMethod("exitManagedCode"),null);

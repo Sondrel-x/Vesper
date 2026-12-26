@@ -146,7 +146,7 @@ public final class VulkanGpu implements GpuDevice,AutoCloseable{
     @Override public GpuTextureView createTextureView(GpuTexture texture,int baseMip,int mips){
         require(!texture.isClosed(),"the texture is closed");
         require(baseMip>=0&&mips>=1&&VulkanEncoder.fits(baseMip,mips,texture.getMipLevels()),mips+" mip levels from "+baseMip+" of "+texture.getMipLevels());
-        return new VulkanObjects.View(VulkanEncoder.texture(texture),baseMip,mips);
+        return new VulkanObjects.View(VulkanEncoder.texture(gpu,texture),baseMip,mips);
     }
 
     @Override public GpuBuffer createBuffer(Supplier<String> label,int usage,long size){

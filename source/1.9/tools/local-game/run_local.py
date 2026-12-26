@@ -121,6 +121,7 @@ def take_lock(wait=1800):
     before this change may still hold the legacy PID file (.run.lock), wait for it too."""
     global _lock_handle
     import msvcrt
+    refuse_links(GPU_LOCK)  # LOCK is next to it and only ever created anew
     GPU_LOCK.parent.mkdir(parents=True, exist_ok=True)
     end = time.time() + wait
     f = open(GPU_LOCK, "a+b")
@@ -234,6 +235,7 @@ def validity(header, row):
 def archive(run, label, setup, start, rows, status):
     stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(start))
     dest = RESULTS / f"{stamp}-{setup}-{label or 'run'}"
+    refuse_links(dest, inside=True)
     dest.mkdir(parents=True, exist_ok=True)
     for f in ("local-run.log", "runner.txt", "logs/latest.log", "vesper-render.json", "vesper-render-gui.json", "vesper-startup.json",
               "benchmark-scene.json", "vesper-engine.json", "options.txt", "profile.jfr"):
@@ -253,6 +255,7 @@ def archive(run, label, setup, start, rows, status):
 
 def get(url, dest, digest=None, algo="sha512"):
     dest = Path(dest)
+    refuse_links(dest)
     if dest.exists() and dest.stat().st_size and (digest is None or hashlib.new(algo, dest.read_bytes()).hexdigest() == digest):
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -261,6 +264,7 @@ def get(url, dest, digest=None, algo="sha512"):
         data = r.read()
     if digest and hashlib.new(algo, data).hexdigest() != digest:
         raise SystemExit(f"checksum mismatch for {url}")
+    refuse_links(dest)  # again: the download can have taken minutes
     dest.write_bytes(data)
     return dest
 
@@ -273,7 +277,13 @@ def allowed(lib):
             return False
     return True
 
+def check_downloads():
+    """Every place a download can go to, before the first one: the two folders with all that is in them, and the single files."""
+    refuse_links(CACHE / "libraries", CACHE / "mods", CACHE / "manifest.json", CACHE / f"game-{MC}.json",
+                 CACHE / f"fabric-{MC}-{LOADER}.json", CACHE / f"client-{MC}.jar", inside=True)
+
 def classpath():
+    check_downloads()
     manifest = json.loads(get("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json", CACHE / "manifest.json").read_text())
     url = next(v["url"] for v in manifest["versions"] if v["id"] == MC)
     game = json.loads(get(url, CACHE / f"game-{MC}.json").read_text())
@@ -299,6 +309,7 @@ def classpath():
 
 def mods(spec, exclude=()):
     """spec: {"groups": [...], "slugs": [...], "fps_defaults": bool} (catalog names or Modrinth ids for slugs)."""
+    check_downloads()
     rows = [r.split("\t") for r in (BASE / "resources" / "catalog.tsv").read_text(encoding="utf-8").splitlines() if r.strip()]
     byid = {r[2]: r for r in rows}
     groups, names = set(spec.get("groups", [])), set(spec.get("slugs", [])) | set(spec.get("mods", []))
@@ -536,6 +547,23 @@ def first_link(folder):
     return None
 
 
+def link_above(path):
+    """The first link among a path and the folders above it, up to the user's own folder (or the drive, if it is not in there), or None."""
+    path = Path(os.path.abspath(path))
+    for place in (path, *path.parents):
+        if place == Path.home(): break
+        if linked(place): return place
+    return None
+
+
+def refuse_links(*places, inside=False):
+    """For places that are about to be written to: a link would lead the writing somewhere else, maybe into a real profile. A place that is not
+    there yet is fine. inside: nothing below them may be a link either."""
+    for place in places:
+        link = link_above(place) or (first_link(place) if inside else None)
+        if link: raise SystemExit(f"Stopped before writing to {place}: {link} is a link, which could lead to other files")
+
+
 def install_timer(run, cp):
     """Test-only Fabric mixin. Both arms time exactly the same Sodium call."""
     import tempfile, zipfile
@@ -581,8 +609,24 @@ def sample_game(a, server=None):
             sampler.wait()
 
 
+def world_template(a):
+    return CACHE / "local-game" / "worlds" / (f"seed-{a.make_world}" + ("-rd32" if a.cpu_scene else ""))
+
+
+def check_places(a, run):
+    """Everything a run writes to, before its first change. The game writes into its folder too, so nothing in there may be a link."""
+    check_downloads()
+    refuse_links(run, CACHE / "tuning", CACHE / "crashdoctor", inside=True)
+    refuse_links(RESULTS)  # archive() makes a new folder in it and checks that one
+    if a.make_world is not None:
+        template = world_template(a)
+        refuse_links(template, template.with_name(template.name + ".new"), inside=True)
+    if a.sample_out: refuse_links(a.sample_out)
+
+
 def _run_locked(a, spec, exclude):
     run = CACHE / "local-game" / a.setup
+    check_places(a, run)
     (run / "mods").mkdir(parents=True, exist_ok=True)
     for old in (run / "mods").glob("*.jar"):
         old.unlink()
@@ -716,7 +760,7 @@ def _run_locked(a, spec, exclude):
     if a.make_world is not None:
         made = False
         if status == "exited" and (rows or not a.cpu_scene) and (run / "saves" / world / "level.dat").exists():
-            tpl = CACHE / "local-game" / "worlds" / (f"seed-{a.make_world}" + ("-rd32" if a.cpu_scene else ""))
+            tpl = world_template(a)
             stage = tpl.with_name(tpl.name + ".new")
             if stage.exists(): shutil.rmtree(stage)
             shutil.copytree(run / "saves" / world, stage, ignore=shutil.ignore_patterns("session.lock"))

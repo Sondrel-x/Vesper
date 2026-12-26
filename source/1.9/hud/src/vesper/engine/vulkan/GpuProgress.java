@@ -24,7 +24,7 @@ public final class GpuProgress{
      * writing into mapped memory without fences of one's own: mapBuffer does not wait for that. A buffer never used costs nothing.
      */
     public static void awaitUnused(VulkanGpu device,GpuBuffer buffer){
-        long used=VulkanEncoder.buffer(buffer,0,"").used;
+        long used=VulkanEncoder.buffer(device.gpu,buffer,0,"").used;
         if(!device.gpu.await(used,Long.MAX_VALUE))throw new IllegalStateException("the GPU still uses the buffer");
     }
     /** Sends off what is recorded, as glFlush does. */

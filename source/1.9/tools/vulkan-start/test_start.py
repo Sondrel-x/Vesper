@@ -74,7 +74,7 @@ class Result(Folder):
         self.assertEqual(start.PICTURES_DIFFER, code)
         for part in ("Result 3: started on Vulkan, but pictures differ", "RAN ON VULKAN", "Vulkan, RTX", "End of the game: closed by itself", "Steps: all 2 done",
                      "As OpenGL (up to 1%): blocks 0%", "A little different (up to 5%): water 3.0%", "CLEARLY DIFFERENT: night 40.0%",
-                     "hud (no Vulkan picture)", "not stored in the test folder", "Both starts checked in the game"):
+                     "hud (no Vulkan picture)", "not in the engine settings of the test folder", "Checked in the game, in both starts"):
             self.assertIn(part, text)
 
     def test_only_a_full_set_of_like_pictures_is_fine(self):
@@ -99,15 +99,32 @@ class Result(Folder):
             code, text = start.result(self.evidence(self.ON, run=run, numbers=self.rows()))
             self.assertEqual(start.CRASH_OR_HANG, code)
             self.assertIn(words, text)
-        # In the OpenGL start: told, but it is not Vulkan's.
-        code, text = start.result(self.evidence(self.ON, reference=late, numbers=self.rows()))
-        self.assertEqual(start.FINE, code)
-        self.assertIn("comparison had a problem. Steps: all 2 done. End: HANG while closing", text)
+
+    def test_a_bad_opengl_start_is_no_success(self):
+        """Vulkan did everything right and all pictures are alike: still not fine, because OpenGL's are no measure."""
+        late = {"exitCode": 1, "ended": "timeout", "seconds": 300}
+        for reference, words in ((late, "HANG while closing"), ({"ended": "frozen"}, "HANG while closing"), ({"crashReports": ["crash-1.txt"]}, "CRASH while closing"),
+                                 ({"exitCode": 1, "ended": "failed (exit 1)"}, "CRASH while closing"), ({"crashMarkLeft": True}, "NOT CLOSED PROPERLY"),
+                                 ({"exitCode": None, "ended": None}, "not known")):
+            for numbers in (self.rows(), self.rows(night=("ok", 400)), ""):
+                code, text = start.result(self.evidence(self.ON, reference=reference, numbers=numbers))
+                self.assertEqual(start.BAD_COMPARISON, code, reference)
+                self.assertIn("Result 6: started on Vulkan and closed properly, but the OpenGL start it is compared with had a problem", text)
+                self.assertIn("comparison had a problem. Steps: all 2 done. End: " + words, text)
+        # It hung before the driver was done.
+        out = self.evidence(self.ON, reference=late, numbers=self.rows())
+        (out / "opengl/vesper-start.json").unlink()
+        code, text = start.result(out)
+        self.assertEqual(start.BAD_COMPARISON, code)
+        self.assertIn("HANG before the test world was open", text)
+        # What Vulkan itself did wrong counts more.
+        self.assertEqual(start.CRASH_OR_HANG, start.result(self.evidence(self.ON, reference=late, run=late, numbers=self.rows()))[0])
+        self.assertEqual(start.NOT_VULKAN, start.result(self.evidence({"state": "off", "reason": "x"}, reference=late, numbers=self.rows()))[0])
 
     def test_exit_codes_are_told_apart(self):
-        codes = [start.FINE, start.PICTURES_DIFFER, start.NOT_VULKAN, start.CRASH_OR_HANG]
+        codes = [start.FINE, start.PICTURES_DIFFER, start.NOT_VULKAN, start.CRASH_OR_HANG, start.BAD_COMPARISON]
         self.assertEqual(sorted(start.VERDICT), codes)
-        self.assertEqual(6, len({1, 2, *codes}))                 # 1: no result, 2: argparse
+        self.assertEqual(7, len({1, 2, *codes}))                 # 1: no result, 2: argparse
         readme = (start.HERE / "README.md").read_text(encoding="utf-8")
         for code in (*codes, 1, 2):
             self.assertRegex(readme, rf"(?m)^\| {code} \|")
@@ -166,7 +183,7 @@ class Result(Folder):
         entry = {**self.ON, "device": "Grafik\u00fc\u201c"}
         text = start.result(self.evidence(entry, run={"switchStored": True}, sodium=True))[1]
         self.assertIn("WARNING", text)
-        self.assertIn("no terrain on Vulkan yet", text)
+        self.assertIn("a world without terrain is a fault", text)
         text.encode("ascii")
 
     def test_nothing_at_all(self):
@@ -174,7 +191,14 @@ class Result(Folder):
         self.assertEqual(start.NOT_VULKAN, code)
         self.assertIn("NOT KNOWN", text)
         self.assertIn("not looked at", text)                     # nothing is promised about the switch
-        self.assertNotIn("Both starts checked", text)
+        self.assertNotIn("Checked in the game", text)
+
+    def test_nothing_is_promised_about_the_owners_minecraft(self):
+        """Nobody looks at it, so neither the text for the clipboard nor the README says that it was not changed."""
+        readme = (start.HERE / "README.md").read_text(encoding="utf-8")
+        text = start.result(self.evidence(self.ON, numbers=self.rows()))[1]
+        for words in (readme, text):
+            self.assertNotRegex(words, r"(?is)(your own|account)[^.]{0,80}not (used|changed|touched)|not in your own")
 
 
 def link(at, target):
@@ -247,8 +271,8 @@ class Links(Folder):
     def test_the_launcher_does_not_copy_it(self):
         link(self.world / "region/more", self.outside)
         run = self.local / "x"
-        args = mock.Mock(setup="x", no_hud=True, mod_jar=[], make_world=None, world=str(self.world))
-        with mock.patch.object(start.run_local, "CACHE", self.dir / "cache"), mock.patch.object(start.run_local, "mods", return_value=[]), \
+        args = mock.Mock(setup="x", no_hud=True, mod_jar=[], make_world=None, sample_out=None, world=str(self.world))
+        with mock.patch.multiple(start.run_local, CACHE=self.dir / "cache", RESULTS=self.local / "results", mods=lambda *_: []), \
                 self.assertRaisesRegex(SystemExit, "there is a link in it"):
             start.run_local._run_locked(args, {}, ())
         self.assertFalse((run / "saves").exists())
@@ -258,6 +282,139 @@ class Links(Folder):
         with mock.patch.object(start, "LOCAL", self.local), mock.patch.object(start.run_local, "main") as main, self.assertRaises(start.Refused):
             start.play("vulkan", *start.starts(False)[1][1:], [], self.dir / "out", self.world, Path("hud.jar"))
         main.assert_not_called()
+
+
+class Downloads(Folder):
+    """run_local with a made-up cache, a made-up profile that links lead to, and no network: each request is only written down."""
+    def setUp(self):
+        super().setUp()
+        self.cache = self.dir / "cache"
+        (self.cache / "local-game").mkdir(parents=True)
+        self.profile = self.dir / "profile"
+        for name in ("mods/sodium.jar", "saves/My World/level.dat", "options.txt", "libraries/org/a.jar", "manifest.json"):
+            (self.profile / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.profile / name).write_text("the owner's " + name)
+        self.before = self.content()
+        self.asked = []
+        def request(req, timeout):
+            self.asked.append(req.full_url)
+            return io.BytesIO(b"downloaded")
+        rl = start.run_local
+        for patch in (mock.patch.multiple(rl, CACHE=self.cache, RESULTS=self.cache / "local-game/results", GPU_LOCK=self.cache / "local-game/.gpu.lock",
+                                          LOCK=self.cache / "local-game/.run.lock"), mock.patch.object(rl.urllib.request, "urlopen", request)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def content(self):
+        return {p.relative_to(self.profile).as_posix(): p.read_bytes() if p.is_file() else None for p in self.profile.rglob("*")}
+
+    def refused(self, call):
+        with self.assertRaisesRegex(SystemExit, "is a link, which could lead to other files"):
+            call()
+        self.assertEqual([], self.asked)
+        self.assertEqual(self.before, self.content())
+
+    def test_a_download_without_links(self):
+        rl = start.run_local
+        made = rl.get("https://example.invalid/a.jar", self.cache / "mods/deep/a.jar")
+        self.assertEqual(b"downloaded", made.read_bytes())
+        self.assertEqual(1, len(self.asked))
+        rl.check_downloads()
+
+    def test_downloads_do_not_follow_a_junction(self):
+        """Every place a download goes to, with nothing asked for before the refusal."""
+        rl = start.run_local
+        for at, to in (("mods", "mods"), ("libraries", "libraries"), ("libraries/org", "libraries/org"), ("libraries/com/x/y", "libraries/org")):
+            with self.subTest(at):
+                place = self.cache / at
+                place.parent.mkdir(parents=True, exist_ok=True)
+                link(place, self.profile / to)
+                self.refused(rl.classpath)
+                self.refused(lambda: rl.mods({"slugs": ["fabric-api"]}))
+                self.refused(lambda: rl.get("https://example.invalid/x", place / "sodium.jar", "0" * 128))
+                self.refused(lambda: rl.get("https://example.invalid/x", place / "new/new.jar"))
+                os.rmdir(place)                                  # the junction only
+        self.assertEqual(self.before, self.content())
+
+    def test_downloads_do_not_write_into_a_file_with_a_second_name(self):
+        rl = start.run_local
+        for name in ("manifest.json", f"game-{rl.MC}.json", f"fabric-{rl.MC}-{rl.LOADER}.json", f"client-{rl.MC}.jar", "mods/a.jar", "libraries/a.jar"):
+            with self.subTest(name):
+                place = self.cache / name
+                place.parent.mkdir(exist_ok=True)
+                os.link(self.profile / "options.txt", place)
+                self.refused(rl.classpath)
+                self.refused(lambda: rl.mods({"slugs": ["fabric-api"]}))
+                self.refused(lambda: rl.get("https://example.invalid/x", place, "0" * 128))
+                place.unlink()
+
+    def test_the_whole_cache_behind_a_junction(self):
+        for name in ("moved", "above"):
+            link(self.dir / name, self.profile if name == "moved" else self.dir)
+        for cache in (self.dir / "moved", self.dir / "above/cache"):
+            with mock.patch.object(start.run_local, "CACHE", cache):
+                self.refused(start.run_local.classpath)
+                self.refused(lambda: start.run_local.mods({"slugs": ["fabric-api"]}))
+
+    def test_a_link_made_while_downloading(self):
+        def request(req, timeout):
+            os.rmdir(self.cache / "mods")                        # get() has just made it
+            link(self.cache / "mods", self.profile / "mods")
+            return io.BytesIO(b"downloaded")
+        with mock.patch.object(start.run_local.urllib.request, "urlopen", request):
+            self.refused(lambda: start.run_local.get("https://example.invalid/x", self.cache / "mods/sodium.jar"))
+
+    def test_a_run_changes_nothing_before_all_places_are_checked(self):
+        rl, local = start.run_local, self.cache / "local-game"
+        def args(**more):
+            return mock.Mock(**{"setup": "x", "no_hud": True, "mod_jar": [], "make_world": None, "cpu_scene": False, "sample_out": None, "world": None, **more})
+        (local / "x/mods").mkdir(parents=True)
+        (local / "x/mods/old.jar").write_text("x")               # the first change of a run would delete it
+        for at, to, a in ((local / "x/saves", "saves", args()), (local / "x/config", "mods", args()), (local / "y", ".", args(setup="y")), (local / "results", "mods", args()),
+                          (self.cache / "tuning", "mods", args()), (self.cache / "crashdoctor", "mods", args()), (self.cache / "mods", "mods", args()),
+                          (local / "worlds", "saves", args(make_world=5)), (local / "worlds/seed-5.new", "saves/My World", args(make_world=5)),
+                          (self.dir / "samples", "mods", args(sample_out=self.dir / "samples/run"))):
+            with self.subTest(at.name):
+                at.parent.mkdir(parents=True, exist_ok=True)
+                link(at, self.profile / to)
+                self.refused(lambda: rl._run_locked(a, {"slugs": ["fabric-api"]}, ()))
+                self.assertTrue((local / "x/mods/old.jar").is_file())
+                self.assertFalse((local / "x/assets").exists())
+                os.rmdir(at)
+                if at.parent.name == "worlds":
+                    at.parent.rmdir()
+
+    def test_results_and_the_lock_do_not_follow_a_junction(self):
+        rl = start.run_local
+        run = self.cache / "local-game/x"
+        run.mkdir()
+        link(self.cache / "local-game/results", self.profile / "mods")
+        self.refused(lambda: rl.archive(run, "a", "x", 0, [], "exited"))
+        with mock.patch.multiple(rl, GPU_LOCK=self.cache / "local-game/results/.gpu.lock", LOCK=self.cache / "local-game/results/.run.lock"):
+            self.refused(lambda: rl.take_lock(0))
+
+    def test_the_start_asks_for_nothing_before_the_check(self):
+        """start.py --run with a junction, the real run_local, and everything after the downloads replaced."""
+        local = self.cache / "local-game"
+        for at, to in ((self.cache / "mods", "mods"), (self.cache / "libraries", "libraries"), (self.cache / "vulkan-start", "mods"), (local / "vulkan-start-vulkan", "mods"), (local / "worlds", "saves")):
+            with self.subTest(at.name), mock.patch.multiple(start, CACHE=self.cache, LOCAL=local, WORLDS=local / "worlds"), mock.patch.object(start, "preflight") as preflight, \
+                    mock.patch.object(start, "play") as play, mock.patch.object(start, "clipboard", return_value=True) as clip, contextlib.redirect_stdout(io.StringIO()):
+                link(at, self.profile / to)
+                self.assertEqual(1, start.main(["--run"]))
+                self.assertIn("is a link", clip.call_args[0][0])
+                self.assertIn("No game was started", clip.call_args[0][0])
+                preflight.assert_not_called()
+                play.assert_not_called()
+                self.assertEqual(([], self.before), (self.asked, self.content()))
+                os.rmdir(at)
+
+    def test_the_dry_run_names_the_link(self):
+        link(self.cache / "mods", self.profile / "mods")
+        with mock.patch.multiple(start, CACHE=self.cache, LOCAL=self.cache / "local-game", WORLDS=self.cache / "local-game/worlds", check_hud=lambda hud: [],
+                                 build_driver=mock.DEFAULT, javac=mock.DEFAULT, refuse_if_playing=mock.DEFAULT, java21=lambda: "java21"), mock.patch.dict(os.environ):
+            problems = start.preflight(start.starts(False), self.dir / "none", Path("hud.jar"), self.dir / "work")[0]
+        self.assertIn("is a link", " | ".join(problems))
+        self.assertEqual(([], self.before), (self.asked, self.content()))
 
 
 class Safety(Folder):
@@ -280,7 +437,7 @@ class Safety(Folder):
         for sodium in (False, True):
             gl, vk = start.starts(sodium)
             self.assertEqual({}, gl[2])
-            self.assertEqual("on", vk[2]["vesper.engine.vkgame"])
+            self.assertEqual({"vesper.engine.vkgame": "on"}, vk[2])   # with Sodium too: nothing switches its terrain off
             self.assertEqual(gl[1]["slugs"], vk[1]["slugs"])
             self.assertTrue(all(s[1]["name"].startswith("vulkan-start") for s in (gl, vk)))   # StartDriver plays nowhere else
         self.assertEqual(["fabric-api"], start.starts(False)[0][1]["slugs"])
@@ -493,12 +650,13 @@ class Jars(Folder):
         with zipfile.ZipFile(jar) as z:
             names = z.namelist()
             meta = json.loads(z.read("fabric.mod.json"))
-        self.assertIn("vesper/engine/sodiumvk/SodiumDevice.class", names)
-        self.assertIn("vesper/engine/vulkan/SodiumTerrainGpu.class", names)
+        for part in ("sodiumvk/SodiumDevice", "sodiumvk/SodiumGame", "vulkan/SodiumTerrainGpu", "vulkan/QuadIndices"):
+            self.assertIn(f"vesper/engine/{part}.class", names)
         self.assertEqual({"minecraft", "sodium", "vesperhud"}, set(meta["depends"]))
         # Nothing of Sodium, and none of the classes that are in vesper-hud.jar already.
+        own = ("vesper/engine/sodiumvk/", "vesper/engine/vulkan/SodiumTerrainGpu", "vesper/engine/vulkan/QuadIndices")
         for n in names:
-            self.assertTrue(n == "fabric.mod.json" or n.startswith("vesper/engine/sodiumvk/") or n.startswith("vesper/engine/vulkan/SodiumTerrainGpu"), n)
+            self.assertTrue(n == "fabric.mod.json" or n.startswith(own), n)
 
     @unittest.skipUnless(shutil.which("javac"), "needs javac")
     def test_compare(self):

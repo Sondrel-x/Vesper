@@ -106,6 +106,8 @@ final class GpuContext implements AutoCloseable{
     /** Only for the probes: the next call of this name (result(), create()) is not made and returns pretendResult; null = none. */
     String pretendCall;
     int pretendResult;
+    /** Only for the probes: what the next waits for a batch return, one after the other, without being made. */
+    final java.util.ArrayDeque<Integer> pretendWaits=new java.util.ArrayDeque<>();
     /** Only for the probes: the patience a new device starts with, for what hangs while it is made. */
     static volatile long startPatience=STUCK_NS;
     volatile long patience=startPatience;
@@ -681,7 +683,7 @@ final class GpuContext implements AutoCloseable{
     private boolean finish(Batch b,long ns){
         if(ns>0)waits++;
         MemoryUtil.memPutLong(fenceSlot,b.fence);
-        int r=c.pipiji(device,1,fenceSlot,VK_TRUE,ns,fnWaitFences);
+        int r=pretendWaits.isEmpty()?c.pipiji(device,1,fenceSlot,VK_TRUE,ns,fnWaitFences):pretendWaits.poll();
         if(r==TIMEOUT)return false;
         check(r,"vkWaitForFences");
         check(c.pipi(device,1,fenceSlot,fnResetFences),"vkResetFences");

@@ -125,7 +125,7 @@ final class VulkanObjects{
         private final long handle;
         /** Made when first needed. */
         private long oneLevel;
-        private final GpuContext gpu;
+        final GpuContext gpu;
         private final AddressMode u, v;
         private final FilterMode min, mag;
         private final int anisotropy;

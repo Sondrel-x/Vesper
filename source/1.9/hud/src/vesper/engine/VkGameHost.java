@@ -23,7 +23,6 @@ import org.lwjgl.system.MemoryStack;
 import vesper.engine.vulkan.GlScan;
 import vesper.engine.vulkan.PostEffects;
 import vesper.engine.vulkan.ShaderScan;
-import vesper.engine.vulkan.VkNative;
 import vesper.engine.vulkan.VulkanGpu;
 import vesper.engine.vulkan.WindowPlan;
 
@@ -45,7 +44,7 @@ public final class VkGameHost{
         if(opened)return GLFW.glfwCreateWindow(width,height,title,monitor,share);
         opened=true;
         Path dir=FabricLoader.getInstance().getGameDir();
-        var o=VkGame.LIVE.start(()->facts(dir),VkGameHost::gpus,VkGame.marker(dir),new WindowPlan.Host<VulkanGpu>(){
+        var o=VkGame.LIVE.start(()->facts(dir),VkGame::askDriver,VkGame.marker(dir),new WindowPlan.Host<VulkanGpu>(){
             private boolean changed;
             @Override public long window(boolean vulkan){
                 if(vulkan)changed=true;
@@ -59,12 +58,6 @@ public final class VkGameHost{
         if(gpu!=null)describe();
         EngineReport.refresh();
         return o.window();
-    }
-    /** From the first Vulkan call on: asking for the GPUs, and all of the device. On any thread; null = it has come back. */
-    private static void hanging(String what){
-        VkGame.LIVE.waiting(what);
-        System.err.println("Vesper engine: vkgame: "+(what==null?"the graphics driver has come back":what));
-        EngineReport.refresh();
     }
 
     /** Everything known before the window but the GPU. Throws when something cannot be found out, which means OpenGL. */
@@ -95,16 +88,11 @@ public final class VkGameHost{
         if(vesper.render.VesperRender.ON)own.add("vesper.render");
         return new WindowPlan.Facts(true,VkGame.marker(dir).left(),VkGame.LIVE.missingHooks(),VkSodium.unready(),own,GlScan.find(mods),ShaderScan.find(packs),null);
     }
-    private static String gpus(){
-        // The first Vulkan calls of the process, so who hears of a hang is there before them.
-        VkProbe probe=new VkProbe(3000,VkGameHost::hanging);
-        return VkGame.gpus(probe,()->VkNative.probe(VkNative.defaultLibraries(),probe::step));
-    }
     /** A device that can draw with every pipeline of the game, or the reason. */
     private static WindowPlan.Attempt<VulkanGpu> open(long window){
         int[] size=framebuffer(window);
         // The game says what its vsync option is a moment after it has made the device.
-        var o=VulkanGpu.open(Boolean.getBoolean("vesper.vkgame.validation"),new VulkanGpu.Window(window,size[0],size[1],true),VkGameHost::hanging);
+        var o=VulkanGpu.open(Boolean.getBoolean("vesper.vkgame.validation"),new VulkanGpu.Window(window,size[0],size[1],true),VkGame::hanging);
         if(o.device()==null)return new WindowPlan.Attempt<>(null,o.refusal());
         String why;
         try{

@@ -38,6 +38,7 @@ final class VkGameCheck{
             Files.delete(dir);
         }
         check(new VkGame().missingHooks().split(", ").length==VkGame.HOOKS.size(),"no hook has landed yet");
+        wiring();
         System.out.println("Vesper engine vkgame verified (its hooks: tools/start-probe).");
     }
 
@@ -228,6 +229,50 @@ final class VkGameCheck{
             }
         }
     }
+
+    /**
+     * The same with what the game itself uses, not with a listener of this check: VkGame.askDriver, which has to have the report written while
+     * the first call hangs and again when it comes back. The driver is not touched. VkGameHost needs the game's classes and cannot be loaded
+     * here, so its compiled class is searched for the names: it asks the driver through askDriver only, and gives the device the same listener.
+     */
+    private static void wiring() throws IOException{
+        var back=new java.util.concurrent.CountDownLatch(1);
+        List<String> written=Collections.synchronizedList(new ArrayList<>());
+        String says="loading the Vulkan library has not come back for 3000 ms", hangs="the graphics driver hangs: "+says;
+        VkProbe.pretend=step->{
+            try{back.await(30,java.util.concurrent.TimeUnit.SECONDS);}catch(InterruptedException e){throw new IllegalStateException(e);}
+            throw new IllegalStateException("not a real driver");
+        };
+        try{
+            var again=EngineReport.class.getDeclaredField("again");
+            again.setAccessible(true);
+            Object before=again.get(null);
+            again.set(null,(Runnable)()->written.add(VkGame.LIVE.snapshot(new JsonObject(),ON).reason()));
+            try{
+                check(hangs.equals(VkGame.askDriver()),"what the game asks the driver with does not notice a hang");
+                check(written.equals(List.of(hangs)),"no report was written while the driver hangs: "+written);
+                back.countDown();
+                for(long end=System.nanoTime()+30_000_000_000L;written.size()<2&&System.nanoTime()<end;)java.util.concurrent.locks.LockSupport.parkNanos(1_000_000L);
+                check(written.size()==2&&written.getLast().startsWith("awaiting"),"nor when it came back: "+written);
+            }finally{
+                again.set(null,before);
+            }
+        }catch(ReflectiveOperationException e){
+            throw new AssertionError("vkgame: "+e,e);
+        }finally{
+            back.countDown();
+            VkProbe.pretend=step->{};
+        }
+        String host;
+        try(InputStream in=VkGameCheck.class.getResourceAsStream("VkGameHost.class")){
+            check(in!=null,"VkGameHost.class");
+            host=new String(in.readAllBytes(),java.nio.charset.StandardCharsets.ISO_8859_1);
+        }
+        for(String name:List.of("askDriver","hanging"))check(host.contains(constant(name)),"VkGameHost does not use VkGame."+name+": a hang would not be reported");
+        for(String name:List.of("vesper/engine/VkProbe","vesper/engine/vulkan/VkNative"))check(!host.contains(constant(name)),"VkGameHost asks the driver past VkGame.askDriver: "+name);
+    }
+    /** A name as a class file stores it: a tag, its length, the letters. */
+    private static String constant(String name){return "\1\0"+(char)name.length()+name;}
 
     /** The window hook never runs: the report must not wait for it for ever, but say why. */
     private static void unhooked(Path dir){
