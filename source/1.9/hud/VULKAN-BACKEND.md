@@ -282,6 +282,7 @@ not been reviewed. It has to be before step 7 ships.
 
 In `hud/sodium-vulkan` (package `vesper.engine.sodiumvk`): Sodium's `RenderDevice` and `CommandList` on `VulkanGpu`. It needs Sodium's jar
 to compile, so **no build script compiles or packs it**. In every build that is shipped `vkgame` therefore stays off next to Sodium, as before.
+Only `tools/vulkan-start --sodium` makes a separate jar of it, for its own test folder.
 `SodiumDevice.open` refuses every version but 0.8.12+mc1.21.11. Buffers, copies, mapping and fences work. Drawing through Sodium's `CommandList`
 throws: Vesper's own chunk renderer draws past it (see "Drawing Sodium's terrain").
 
@@ -835,6 +836,10 @@ acceptable has not been reviewed, and it should be before this is ever more than
 
 For a person, with the isolated test user `VesperLocalTest`: its own game folder, offline, only Fabric API and Vesper. No Vesper profile, account or
 world is touched. This is a test of the picture, not of speed; frame rates from it mean nothing.
+
+**The easy way is one line for PowerShell:** `tools/vulkan-start` (see its README) plays the same steps with OpenGL and with Vulkan, compares the pictures and
+puts a short result into the clipboard. Prepared and tested with made-up evidence only; not run with a real game yet. By hand, for what it does not
+do (the Nether, rain, breaking blocks, minimising, F3+T):
 
 1. In Git Bash, in the repository, on this branch. The first line builds the jar and needs the cosmetic artwork, or take the jar the runner built
    from the same commit and add `--hud <path to vesper-hud.jar>` to the second:
