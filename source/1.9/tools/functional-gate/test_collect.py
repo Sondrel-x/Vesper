@@ -41,7 +41,7 @@ class CollectTest(unittest.TestCase):
     def test_repeat_preserves_crash_and_checks_identity(self):
         with self.sandbox() as tmp:
             hud, world = tmp / "hud.jar", collect.WORLDS / "seed"
-            manifest = dict(hud=collect.sha256(hud), world="seed", partial=False, steps=list(self.step))
+            manifest = dict(java="21.0.13.1", worldPath=str(world.resolve()), hud=collect.sha256(hud), world="seed", partial=False, steps=list(self.step))
             (tmp / "manifest.json").write_text(json.dumps(manifest))
             (tmp / "vanilla").mkdir()
             (tmp / "vanilla/run.json").write_text('{"exitCode":3221225477}')
@@ -52,6 +52,16 @@ class CollectTest(unittest.TestCase):
                     collect.repeat_manifest(tmp, plan, jar, source)
             with self.assertRaises(collect.Refused):
                 collect.repeat_manifest(tmp, dict(plan, selected=["../"]), hud, world)
+            kept = tmp / "sodium/run.json"
+            for key in ("java", "hud", "world", "worldPath"):
+                kept.write_text(json.dumps({**manifest, key: "25.0.5"}))
+                with self.assertRaisesRegex(collect.Refused, "full run"):
+                    collect.repeat_manifest(tmp, plan, hud, world)
+            kept.write_text(json.dumps(manifest))
+            (tmp / "manifest.json").write_text(json.dumps(dict(manifest, java="25.0.5")))
+            with self.assertRaisesRegex(collect.Refused, "Java 25.*full run"):
+                collect.repeat_manifest(tmp, plan, hud, world)
+            (tmp / "manifest.json").write_text(json.dumps(manifest))
             old = collect.repeat_manifest(tmp, plan, hud, world)
             names = [s["name"] for s in collect.steps(plan)]
             collect.archive_steps(tmp, old, names, "native crash", "head")
@@ -59,6 +69,29 @@ class CollectTest(unittest.TestCase):
             self.assertEqual((repeat["steps"], repeat["reason"]), (["vanilla"], "native crash"))
             self.assertTrue((tmp / "sodium").is_dir())
             self.assertEqual(collect.read_json(tmp / repeat["archive"] / "vanilla/run.json", 0)["exitCode"], 3221225477)
+
+    def test_pair_before_archive(self):
+        with self.sandbox() as tmp:
+            hud, world = tmp / "hud.jar", collect.WORLDS / "seed"
+            manifest = dict(java="21.0.13.1", worldPath=str(world.resolve()), hud=collect.sha256(hud),
+                            world="seed", partial=False, steps=list(self.step))
+            (tmp / "manifest.json").write_text(json.dumps(manifest))
+            (tmp / "standalone").mkdir()
+            record = tmp / "standalone/run.json"
+            pair = ["standalone", "restart"]
+            def repeat(names):
+                return collect.repeat_manifest(tmp, dict(self.plan, selected=names), hud, world)
+            for names in (pair[:1], pair[1:], pair):
+                with self.assertRaises(collect.Refused):
+                    repeat(names)
+            marker = collect.fresh_folder("gate-standalone") / collect.MARKER
+            for token, saved in [("wrong", "a"*64), (marker.read_text(), None)]:
+                record.write_text(json.dumps(dict(runId=token, savedSettings=saved)))
+                with self.assertRaises(collect.Refused):
+                    repeat(pair)
+            record.write_text(json.dumps(dict(runId=marker.read_text(), savedSettings="a"*64)))
+            self.assertEqual(repeat(pair), manifest)
+            self.assertFalse(list(tmp.glob("previous-*")))
 
     def test_native_crash(self):
         with self.sandbox() as tmp:
@@ -203,6 +236,9 @@ class CollectTest(unittest.TestCase):
         with self.sandbox() as tmp:
             shots = collect.fresh_folder("gate-standalone") / "screenshots"
             shots.mkdir()
+            (tmp / "standalone").mkdir()
+            (tmp / "standalone/run.json").write_text(json.dumps(dict(
+                runId=(shots.parent / collect.MARKER).read_text(), savedSettings="a"*64)))
             (shots / "gate-after.png").write_bytes(b"old")
             os.utime(shots / "gate-after.png", (1, 1))
 

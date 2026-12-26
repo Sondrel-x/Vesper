@@ -24,6 +24,7 @@ import sys
 import tempfile
 import time
 import zipfile
+import uuid
 
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent
@@ -149,7 +150,7 @@ def fresh_folder(name):
             raise Refused(f"{path} was not made by the functional gate")
         shutil.rmtree(path)
     path.mkdir(parents=True)
-    (path / MARKER).write_text("functional gate sandbox\n", encoding="utf-8")
+    (path / MARKER).write_text(uuid.uuid4().hex, encoding="utf-8")
     (path / "options.txt").write_text(FIRST_OPTIONS, encoding="utf-8")
     return path
 
@@ -390,6 +391,9 @@ def play(step, plan, out, world, hud, driver):
         fresh_folder(folder(step))
     elif not (run / MARKER).is_file():
         raise Refused(f"{run} is missing, the restart needs the folder of {step['reuse']}")
+    run_id = (run / MARKER).read_text(encoding="utf-8")
+    if step.get("reuse"):
+        check_pair(out.parent, step)
     setup, exclude = spec(step)
     setup_file = out / "setup.json"
     setup_file.write_text(json.dumps(setup, indent=1), encoding="utf-8")
@@ -440,7 +444,7 @@ def play(step, plan, out, world, hud, driver):
     for shot in step.get("pictures", plan["shots"]):
         keep(run / "screenshots" / f"gate-{shot}.png", out / f"{shot}.png", started)
     profile = (read_json(run / "vesper-engine.json", started).get("environment") or {}).get("profile")
-    record = {"booted": state.get("joined") is True, "exitCode": int(ended.group(2)) if ended else None,
+    record = {"runId": run_id, "booted": state.get("joined") is True, "exitCode": int(ended.group(2)) if ended else None,
               "runner": ended.group(1) if ended else None,   # "exited", or why run_local closed the game
               "crashReports": len(crashes), "worldReady": state.get("worldReady") is True,
               "savedSettings": state.get("savedSettings"), "savedProfile": profile,
@@ -456,6 +460,7 @@ def collect(plan, out, world, hud, driver, work):
     # run_local calls this right before it starts the game. Refuse instead of waiting for another one to end.
     run_local.ensure_no_test_instance = refuse_if_playing
     done, trouble = {}, []
+    identity = read_json(out / "manifest.json", 0)
     first = steps(plan)[0]["name"]       # vanilla, or standalone in a partial run
     for step in steps(plan):
         name = step["name"]
@@ -481,6 +486,8 @@ def collect(plan, out, world, hud, driver, work):
                 trouble.append(f"{name}: {record['problem'] or 'did not finish and close cleanly, see runner.log'}")
             elif not record["origin"] or record["origin"] != done.get(first, record)["origin"]:
                 trouble.append(f"{name}: camera position differs from {first}, its images are not comparable")
+        for key in ("hud", "world", "worldPath"):
+            record[key] = identity.get(key)
         record["java"] = run_local.runtime()[1]
         (target / "run.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
         done[name] = record
@@ -490,17 +497,45 @@ def collect(plan, out, world, hud, driver, work):
     return trouble
 
 
+def check_pair(out, restart):
+    prior = read_json(out / restart["reuse"] / "run.json", 0)
+    sandbox = LOCAL / folder(restart)
+    marker = sandbox / MARKER
+    if (sandbox.resolve() != LOCAL.resolve() / folder(restart) or marker.is_symlink()
+            or not marker.is_file() or not re.fullmatch("[0-9a-f]{32}", str(prior.get("runId")))
+            or marker.read_text(encoding="utf-8") != prior["runId"]
+            or not re.fullmatch("[0-9a-f]{64}", str(prior.get("savedSettings")))):
+        raise Refused("standalone sandbox, run ID or savedSettings invalid. A full run is needed.")
+
+
 def repeat_manifest(out, plan, hud, world):
     manifest = read_json(out / "manifest.json", 0)
     if not manifest or manifest.get("partial") is not False:
         raise Refused("need a full evidence manifest")
+    java = run_local.runtime()[1]
+    if manifest.get("java") != java:
+        raise Refused(f"Evidence Java {manifest.get('java')} differs from Java {java}. A full run is needed.")
     if manifest.get("hud") != sha256(hud) or manifest.get("world") != world.name:
         raise Refused("HUD hash or world differs")
-    if Path(manifest.get("worldPath", WORLDS / world.name)).resolve() != world.resolve():
+    if Path(manifest.get("worldPath", "")).resolve() != world.resolve():
         raise Refused("world path differs")
     names = [s["name"] for s in steps(plan)]
     if len(names) != len(plan["selected"]) or not set(names).issubset(manifest.get("steps", [])):
         raise Refused("unknown or duplicate repeat step")
+    restart = plan["restart"]
+    pair = {restart["reuse"], restart["name"]}
+    if pair.intersection(names):
+        if not pair.issubset(names):
+            raise Refused("repeat standalone and restart together")
+        check_pair(out, restart)
+    for step in [*plan["providers"], restart]:
+        name = step["name"]
+        if step.get("refusal") or name in names or not (out / name).exists():
+            continue
+        record = read_json(out / name / "run.json", 0)
+        for key in ("java", "hud", "world", "worldPath"):
+            if record.get(key) != manifest.get(key):
+                raise Refused(f"{name} {key} differs or is missing. A full run is needed.")
     return manifest
 
 
@@ -540,7 +575,6 @@ def main():
                 raise Refused("use --into and --steps together, without --partial or --out")
             out = a.into
             plan["selected"] = [name.strip() for name in a.steps.split(",")]
-            repeat_manifest(out, plan, a.hud, a.world)
         elif out.exists():
             raise Refused(f"evidence folder already exists: {out}")
         if a.fetch:
@@ -564,6 +598,8 @@ def main():
             if problems:
                 print("Not ready. No game was started.")
                 return 1
+            if a.into:
+                repeat_manifest(out, plan, a.hud, a.world)
             if not a.run:
                 print("Ready. Dry-run only, no game was started.")
                 return 0
@@ -572,8 +608,6 @@ def main():
                 names = [s["name"] for s in steps(plan)]
                 if a.into:
                     manifest = repeat_manifest(out, plan, a.hud, a.world)
-                    if manifest.get("java") != run_local.runtime()[1]:
-                        raise Refused("Java version changed or unknown. Start a fresh gate.")
                     archive_steps(out, manifest, names, a.reason, head)
                 else:
                     out.mkdir(parents=True)
