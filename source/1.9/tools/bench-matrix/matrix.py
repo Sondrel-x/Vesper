@@ -336,7 +336,7 @@ def native_failure(out, output):
     if fatal:
         return fatal.name
     match = re.search(r"exit code (-?\d+)", output)
-    if match and (int(match[1]) & 0xffffffff) >= 0xc0000000:
+    if match and (int(match[1]) & 0xffffffff) in range(0xc0000000, 0xc0010000):
         return "Windows exception " + match[1]
     marker = re.search(r"EXCEPTION_ACCESS_VIOLATION|SIGSEGV|SIGBUS|A fatal error has been detected by the Java Runtime Environment", output)
     return marker[0] if marker else None
@@ -400,6 +400,8 @@ def run_one(cfg, rnd, batch, args, flags):
     if failure:
         res.update(status="failed (native crash)", reasons=[failure])
         return res
+    if cfg.get("frozen_mode") and not version and proc.returncode:
+        return res  # Launcher failed before identifying a runtime.
     if cfg.get("frozen_mode") and res["javaVersion"] != PLAYER_JAVA:
         res.update(status="failed (Java)", reasons=["expected player Java " + PLAYER_JAVA])
         return res
@@ -524,7 +526,7 @@ def check_modules(cfg, report_path, since=None):
         if since is not None and report_path.stat().st_mtime < since - 1:
             return [f"engine report ({report_path.name}) predates this run"]
         report = json.loads(report_path.read_text(encoding="utf-8"))
-        if report.get("finalReport") is not True:
+        if frozen and report.get("finalReport") is not True:
             return ["missing final engine report"]
         if not frozen and not toggled and not expect_on:
             return []
@@ -535,9 +537,11 @@ def check_modules(cfg, report_path, since=None):
                 not isinstance(e, dict) or e.get("state") not in ("on", "off")
                 for e in modules.values()):
             return ["missing or malformed frozen module evidence"]
+        if frozen == "off" and "videosettings" in modules:
+            expect_on = ["videosettings"]  # The settings screen survives the master switch.
         if frozen == "discover":
             expect_on = [m for m, e in modules.items() if e["state"] == "on"]
-        if frozen != "off" and not expect_on and not toggled:
+        if frozen != "off" and not (set(expect_on) - {"videosettings"}) and not toggled:
             return ["no active engine defaults"]
     problems = validate_config(cfg)
     problems += [f"{m}: not registered in this engine build" for m in sorted(set(toggled) | set(expect_on)) if m not in modules]
@@ -674,7 +678,8 @@ def main():
     if any(r["status"] == "failed (native crash)" for r in state["runs"]):
         sys.exit("Native crash recorded. Diagnose before starting a new batch.")
     if any(c.get("frozen_mode") for c in configs) and any(
-            r.get("javaVersion") != PLAYER_JAVA for r in state["runs"]):
+            r.get("javaVersion") != PLAYER_JAVA for r in state["runs"]
+            if not (r["status"].startswith("failed (exit ") and r.get("javaVersion") == "unknown")):
         sys.exit("Missing or mismatched player Java in batch.")
     saved = {c["name"]: c for c in state.get("configs", [])} if state["runs"] else {}
     for cfg in configs:

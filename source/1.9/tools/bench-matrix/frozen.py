@@ -46,7 +46,7 @@ def pair(renderer, scene, report=None, omit=None):
         active = matrix.engine_summary(report)["engaged"]
         on.update(frozen_mode="locked", expect_on=active)
         if omit is not None:
-            if omit not in active or not re.fullmatch("[a-zA-Z0-9_-]+", omit):
+            if omit == "videosettings" or omit not in active or not re.fullmatch("[a-zA-Z0-9_-]+", omit):
                 raise ValueError("only an active default may be removed")
             control = dict(on, name=name+"-without-"+omit,
                            props={**on["props"], "vesper.engine."+omit: "off"},

@@ -51,7 +51,9 @@ class FrozenTests(unittest.TestCase):
                     run = dict(config=configs[1]["name"], status="valid", out=str(report.parent),
                                javaVersion=matrix.PLAYER_JAVA)
                     (root / "state.json").write_text(json.dumps(dict(configs=configs, runs=[run])))
-                    for omit in [None, *modules]:
+                    with self.assertRaises(ValueError):
+                        frozen.pair(renderer, scene, report, "videosettings")
+                    for omit in [None, *(modules.keys() - {"videosettings"})]:
                         spec = frozen.pair(renderer, scene, report, omit)
                         control, full = spec["configs"]
                         self.assertEqual(set(full["expect_on"]), set(modules))
@@ -124,10 +126,35 @@ class FrozenTests(unittest.TestCase):
             self.assertFalse(matrix.check_modules(reduced, path))
             self.assertTrue(matrix.check_modules(full, path))
 
+    def test_launch_java(self):
+        from types import SimpleNamespace
+        args = SimpleNamespace(tag="test", validation_shot=False, world="", hud="", seconds=1)
+        with tempfile.TemporaryDirectory() as folder, patch.dict(matrix.os.environ, {"VESPER_TEST_JAVA": "custom"}), \
+                patch.object(matrix, "CACHE", Path(folder)), patch.object(matrix, "command", return_value=["mock"]), \
+                patch.object(matrix.subprocess, "run") as run:
+            for mode, version, expected in [("off", "", "failed (exit 1)"),
+                    ("off", matrix.PLAYER_JAVA, "failed (exit 1)"), ("off", "25", "failed (Java)"),
+                    (None, "25", "failed (exit 1)")]:
+                banner = f"Game Java {version} (java)" if version else ""
+                run.return_value = subprocess.CompletedProcess([], 1, banner, "")
+                result = matrix.run_one(dict(name="test", frozen_mode=mode), 1, Path(folder), args, [])
+                self.assertEqual(result["status"], expected)
+                self.assertEqual(result["javaVersion"], version or "unknown")
+                self.assertEqual(run.call_args.kwargs["env"].get("VESPER_TEST_JAVA"), None if mode else "custom")
+
+    def test_control_reports(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "report.json"
+            path.write_text(json.dumps(dict(finalReport=False, modules=dict(lightscan=dict(state="off")))))
+            self.assertEqual(matrix.check_modules(dict(props={"vesper.engine.lightscan": "off"}), path), [])
+            path.write_text(json.dumps(dict(finalReport=True, modules=dict(videosettings=dict(state="on")))))
+            self.assertEqual(matrix.check_modules(frozen.pair("sodium", "normal")["configs"][0], path), [])
+
     def test_native_stop(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
-            self.assertIsNone(matrix.native_failure(out, "exit code 0"))
+            for code in ("0", "-1", "-2", "4294967295"):
+                self.assertIsNone(matrix.native_failure(out, "exit code " + code))
             for code in ("3221225477", "-1073741819"):
                 self.assertTrue(matrix.native_failure(out, "exit code " + code))
             (out / "hs_err_pid123.log").touch()
