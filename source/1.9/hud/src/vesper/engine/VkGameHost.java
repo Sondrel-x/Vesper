@@ -13,12 +13,15 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.class_10799;
 import net.minecraft.class_128;
 import net.minecraft.class_2561;
+import net.minecraft.class_279;
+import net.minecraft.class_2960;
 import net.minecraft.class_310;
 import net.minecraft.class_3300;
 import net.minecraft.class_370;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.system.MemoryStack;
 import vesper.engine.vulkan.GlScan;
+import vesper.engine.vulkan.PostEffects;
 import vesper.engine.vulkan.ShaderScan;
 import vesper.engine.vulkan.VkNative;
 import vesper.engine.vulkan.VulkanGpu;
@@ -31,6 +34,7 @@ import vesper.engine.vulkan.WindowPlan;
 public final class VkGameHost{
     private VkGameHost(){}
     private static VulkanGpu gpu;
+    private static final PostEffects effects=new PostEffects();
     private static boolean opened, hadWorld;
 
     // ---------------------------------------------------------------- the window
@@ -52,7 +56,14 @@ public final class VkGameHost{
             @Override public WindowPlan.Attempt<VulkanGpu> device(long window){return open(window);}
         });
         gpu=o.device();
-        if(gpu!=null)describe();
+        if(gpu!=null){
+            describe();
+            gpu.whenCallsHang(what->{
+                VkGame.LIVE.waiting(what);
+                System.err.println("Vesper engine: vkgame: "+(what==null?"the graphics driver has come back":what));
+                EngineReport.refresh();
+            });
+        }
         EngineReport.refresh();
         return o.window();
     }
@@ -165,10 +176,15 @@ public final class VkGameHost{
             System.err.println("Vesper engine: vkgame cannot look for packs with shaders: "+e);
         }
     }
-    /** Post effects have no Vulkan version yet. True = leave this one out, which the game does itself when one cannot be loaded. */
-    public static boolean leaveOut(Object effect){
-        if(gpu==null)return false;
-        if(VkGame.LIVE.skipped(String.valueOf(effect)))System.err.println("Vesper engine: vkgame leaves out the post effect "+effect);
+    /**
+     * Each time the game asks for a post effect; null = it could not load it. True = leave it out, as the game does with one it cannot
+     * load, because Vulkan cannot draw all of it.
+     */
+    public static boolean leaveOut(class_2960 id,class_279 effect){
+        if(gpu==null||effect==null)return false;
+        String why=effects.problem(gpu,effect);
+        if(why==null)return false;
+        if(VkGame.LIVE.skipped(id.toString(),why))System.err.println("Vesper engine: vkgame leaves out the post effect "+id+": "+why);
         return true;
     }
 

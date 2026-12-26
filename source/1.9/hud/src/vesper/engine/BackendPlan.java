@@ -46,7 +46,7 @@ final class BackendPlan{
     /** What Vesper's Vulkan still lacks before it can draw every player's game. vkgame draws the whole game, vkterrain only terrain. */
     static final List<String> MISSING=List.of(
         "a first start of the whole game on Vulkan (vkgame) by a person: until then it has only run outside the game",
-        "Vulkan versions of the post effects (menu blur, glowing outlines, Fabulous graphics) and of shaders from resource packs and mods; those of the game's 87 pipelines exist",
+        "Vulkan versions of shaders from resource packs and mods; those of the game's 87 pipelines and its post effects exist",
         "Sodium's terrain on Vulkan buffers: vkgame is refused next to Sodium",
         "mods that draw with OpenGL directly: vkgame is refused next to them");
 

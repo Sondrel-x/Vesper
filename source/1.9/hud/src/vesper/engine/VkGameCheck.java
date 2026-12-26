@@ -184,7 +184,12 @@ final class VkGameCheck{
                 &&entry(g).get("device").getAsString().equals("a GPU"),"engaged with frames");
         check(!g.late(Set.of())&&g.late(Set.of("file/a.zip"))&&!g.late(Set.of("file/a.zip"))&&g.late(Set.of("file/a.zip","server"))
                 &&entry(g).getAsJsonArray("packsWithShadersSwitchedOnLater").size()==2,"packs that come later, each told once");
-        check(g.skipped("minecraft:blur")&&!g.skipped("minecraft:blur")&&entry(g).getAsJsonArray("postEffectsLeftOut").size()==1,"post effects left out");
+        check(entry(g).getAsJsonArray("postEffectsLeftOut").isEmpty()&&g.skipped("a:b","why")&&!g.skipped("a:b","another reason")
+                &&entry(g).getAsJsonArray("postEffectsLeftOut").toString().equals("[\"a:b: why\"]"),"post effects left out, each once with its name and reason");
+        g.waiting("vkSomething has not come back");
+        check(g.snapshot(new JsonObject(),ON).reason().equals("the graphics driver hangs: vkSomething has not come back")&&marker.left()!=null,"a driver call that hangs is reported while it does");
+        g.waiting(null);
+        check(g.snapshot(new JsonObject(),ON).equals(ON)&&entry(g).get("lastCallThatHung").getAsString().startsWith("vkSomething"),"and remembered when it comes back");
 
         // A lost device: told in words the message box takes, the marker stays, and the next start uses OpenGL.
         Throwable cause=new RuntimeException("Rendering",new IllegalStateException(lost()));

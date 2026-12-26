@@ -83,6 +83,7 @@ public final class GpuWindowProbe{
                     fullscreen(gpu,o.window());
                     timers(gpu);
                     outOfDate(gpu,o.window());
+                    slowShowing(gpu,o.window());
                     surfaceLost(gpu,o.window());
                     check(gpu.open()==0,"every object made on the device was closed");
                     System.out.println("Vulkan: "+gpu.describe());
@@ -443,6 +444,25 @@ public final class GpuWindowProbe{
         check(!show(gpu,quarters(W,H),W,H,window)&&s.timeouts==1&&s.losses==0,"no image in time: this frame is left out");
         exact(gpu,window,W,H,6,"after a timeout");
         check(s.rebuilds==before+3,"and the next one is shown");
+    }
+
+    /** Showing takes longer than the patience (pretended): told while it lasts, and the picture still comes. */
+    private static void slowShowing(VulkanGpu gpu,long window){
+        List<String> told=java.util.Collections.synchronizedList(new ArrayList<>());
+        long patience=gpu.gpu.patience;
+        gpu.whenCallsHang(told::add);
+        exact(gpu,window,W,H,60,"in time");
+        check(told.isEmpty(),"calls that come back are not told");
+        gpu.gpu.patience=200_000_000L;
+        gpu.swapchain.pretendSlowPresent=1_000_000_000L;
+        try{
+            exact(gpu,window,W,H,61,"late");
+        }finally{
+            gpu.swapchain.pretendSlowPresent=0;
+            gpu.gpu.patience=patience;
+        }
+        check(told.size()==2&&told.get(0).startsWith("vkQueuePresentKHR has not come back")&&told.get(1)==null&&!gpu.gpu.stuck(),"showing that takes too long is told while it does, then the picture is exact: "+told);
+        exact(gpu,window,W,H,62,"after that");
     }
 
     private static void surfaceLost(VulkanGpu gpu,long window){

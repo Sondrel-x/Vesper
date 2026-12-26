@@ -23,7 +23,7 @@ import org.lwjgl.system.MemoryUtil;
 /**
  * The game's GpuDevice on Vulkan: first step of running the whole game without OpenGL (VULKAN-BACKEND.md). Buffers, textures,
  * views, samplers, fences and render passes work for every use the contract has; of the shaders those in GpuShaders
- * do (every pipeline of the game's own list). Everything else throws with the reason, so nothing can be drawn wrongly without
+ * do (every pipeline of the game's own list and its post effects). Everything else throws with the reason, so nothing can be drawn wrongly without
  * notice. With a window it also shows pictures (flip). The game gets this device only with vkgame, which is off by default; vkgpu's
  * self-test, GpuDeviceProbe and GpuWindowProbe open it outside the game's own drawing. Still missing: missing().
  *
@@ -74,7 +74,7 @@ public final class VulkanGpu implements GpuDevice,AutoCloseable{
 
     /** What keeps this from being every player's device, in the order of VULKAN-BACKEND.md. */
     public static List<String> missing(){
-        return List.of("shaders of post effects, resource packs and mods","Sodium's terrain on Vulkan buffers");
+        return List.of("shaders of resource packs and mods","Sodium's terrain on Vulkan buffers");
     }
 
     // ---------------------------------------------------------------- the window
@@ -96,6 +96,11 @@ public final class VulkanGpu implements GpuDevice,AutoCloseable{
         }
         return swapchain.show(v.texture.vk.handle(),v.baseMipLevel(),v.getWidth(0),v.getHeight(0),width,height);
     }
+    /**
+     * Hears which driver call does not come back (on a thread of its own, while the render thread is in it), and null should it come
+     * back after all.
+     */
+    public void whenCallsHang(java.util.function.Consumer<String> listener){gpu.watch.listener(listener);}
     /** The place of glfwSwapInterval. */
     public void vsync(boolean on){if(swapchain!=null)swapchain.vsync(on);}
 

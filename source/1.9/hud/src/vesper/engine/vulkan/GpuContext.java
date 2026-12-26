@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.IntSupplier;
 import org.lwjgl.system.MemoryUtil;
 
 /**
@@ -47,11 +48,13 @@ final class GpuContext implements AutoCloseable{
         final List<Runnable> after=new ArrayList<>();
         final List<Buffer> staging=new ArrayList<>();
         final List<Long> pools=new ArrayList<>();
-        int chunk, pool, sets;
+        int chunk, pool, sets, textures;
         long used;
     }
 
     static final int BATCHES=4, SETS=256, UNIFORMS_PER_SET=4, TEXTURES_PER_SET=3, LISTS_PER_SET=1;
+    /** So many textures every Vulkan device lets one shader read (maxPerStageDescriptorSamplers is at least that). */
+    static final int STAGE_TEXTURES=16;
     static final long STAGING=4L<<20, STAGING_LIMIT=64L<<20;
     /** Longest wait for the GPU before it counts as hung. */
     static final long STUCK_NS=10_000_000_000L;
@@ -98,8 +101,13 @@ final class GpuContext implements AutoCloseable{
     private String failed;
     /** Only for the probes: results the next calls are to pretend (a pretended call is not made), a wait for the device that never ends, and the patience. */
     int pretendEnd, pretendSubmit;
-    boolean pretendHang;
-    long patience=STUCK_NS;
+    boolean pretendHang, pretendSubmitHang;
+    volatile long patience=STUCK_NS;
+    /** What the first call did that did not come back in time, as part of a sentence. */
+    private String stuckIn="the GPU did not finish";
+    private final GpuWait.Helper helper=new GpuWait.Helper();
+    /** For calls that may have to do with the window. */
+    final GpuWatch watch=new GpuWatch(()->patience);
     /** The batch being recorded (or the next one), and the last one known to be done. */
     private long number=1, done;
     /** Objects not closed by their owner; close() does it. */
@@ -283,7 +291,7 @@ final class GpuContext implements AutoCloseable{
     long surface(){return surface;}
     /** Makes the surface; null, or why it cannot be. */
     String createSurface(){
-        int r=c.ppppi(instance,window.handle(),0,pHandle,window.fnSurface());
+        int r=watch.call("glfwCreateWindowSurface",()->c.ppppi(instance,window.handle(),0,pHandle,window.fnSurface()));
         if(r!=SUCCESS)return "no Vulkan surface on this window: "+SwapchainPlan.result(r);
         surface=MemoryUtil.memGetLong(pHandle);
         // A second surface of the same window; Vulkan wants to be asked again.
@@ -300,7 +308,7 @@ final class GpuContext implements AutoCloseable{
     }
     /** Its swapchain is gone already. */
     void destroySurface(){
-        if(surface!=0)c.pjpv(instance,surface,0,need("vkDestroySurfaceKHR"));
+        if(surface!=0)watch.call("vkDestroySurfaceKHR",()->{c.pjpv(instance,surface,0,need("vkDestroySurfaceKHR"));return 0;});
         surface=0;
     }
 
@@ -505,7 +513,7 @@ final class GpuContext implements AutoCloseable{
                 must(c.ppi(cb,beginInfo,fnBegin),"vkBeginCommandBuffer");
             }
             b.number=number;
-            b.chunk=b.pool=b.sets=0;
+            b.chunk=b.pool=b.sets=b.textures=0;
             b.used=0;
             recording=true;
             dirty=earlyUsed=false;
@@ -560,7 +568,7 @@ final class GpuContext implements AutoCloseable{
         MemoryUtil.memPutInt(submit+SUBMIT_WAIT_COUNT,wait!=0?1:0);
         MemoryUtil.memPutInt(submit+SUBMIT_SIGNAL_COUNT,signal!=0?1:0);
         attempts++;
-        must(pretendSubmit!=0?pretendSubmit:c.pipji(queue,1,submit,b.fence,fnSubmit),"vkQueueSubmit");
+        must(pretendSubmit!=0?pretendSubmit:limited(pretendSubmitHang,()->c.pipji(queue,1,submit,b.fence,fnSubmit),"vkQueueSubmit did not come back"),"vkQueueSubmit");
         b.pending=true;
         recording=false;
         submits++;
@@ -585,7 +593,16 @@ final class GpuContext implements AutoCloseable{
             }
         };
     }
-    private VkLost hung(){return new VkLost("the GPU did not finish within "+patience/1_000_000L+" ms");}
+    private VkLost hung(){return new VkLost(stuckIn+" within "+patience/1_000_000L+" ms");}
+    /** A call of the device without a time limit of its own: here it hangs like a batch. */
+    private int limited(boolean pretend,IntSupplier call,String otherwise){
+        OptionalInt r=helper.within(patience,pretend?GpuContext::never:call);
+        if(r.isPresent())return r.getAsInt();
+        stuck=true;
+        recording=false;
+        stuckIn=otherwise;
+        throw hung();
+    }
     /** Every batch up to n is done after this, or it throws: for whoever goes on to use what they used. */
     void finishUpTo(long n){
         if(!await(n,patience))throw new IllegalStateException("batch "+n+" was never sent off");
@@ -608,16 +625,9 @@ final class GpuContext implements AutoCloseable{
         finishUpTo(submit());
         waitIdle();
     }
-    /** vkDeviceWaitIdle also waits for showing, which no fence covers, and has no time limit of its own: here it hangs like a batch. */
+    /** vkDeviceWaitIdle also waits for showing, which no fence covers. */
     private void waitIdle(){
-        if(fnWaitIdle==0)return;
-        long on=device, fn=fnWaitIdle;
-        OptionalInt r=GpuWait.within(patience,pretendHang?GpuContext::never:()->c.pi(on,fn));
-        if(r.isEmpty()){
-            stuck=true;
-            throw hung();
-        }
-        noticed(r.getAsInt(),"vkDeviceWaitIdle");
+        if(fnWaitIdle!=0)noticed(limited(pretendHang,()->c.pi(device,fnWaitIdle),"the GPU did not finish"),"vkDeviceWaitIdle");
     }
     private static int never(){
         for(;;)java.util.concurrent.locks.LockSupport.park();
@@ -672,7 +682,7 @@ final class GpuContext implements AutoCloseable{
             try{
                 MemoryUtil.memPutLong(info+MAI_BYTES,bytes);
                 MemoryUtil.memPutInt(info+MAI_TYPE,type);
-                int r=c.ppppi(device,info,0,pHandle,fnAllocate);
+                int r=watch.call("vkAllocateMemory",()->c.ppppi(device,info,0,pHandle,fnAllocate));
                 if(VkLost.lost(r))check(r,"vkAllocateMemory");
                 return r==SUCCESS?MemoryUtil.memGetLong(pHandle):0;
             }finally{
@@ -854,10 +864,15 @@ final class GpuContext implements AutoCloseable{
         }
     }
 
-    /** A descriptor set for this batch only. */
-    long descriptorSet(long layout){
+    /**
+     * A descriptor set for this batch only, with so many sampled textures. Vulkan 1.0 leaves undefined what happens when a pool has
+     * too few descriptors left, so they are counted here: one post effect has more textures than TEXTURES_PER_SET.
+     */
+    long descriptorSet(long layout,int textures){
         Batch b=batch();
-        if(b.sets==SETS){b.pool++;b.sets=0;}
+        if(textures>SETS*TEXTURES_PER_SET)throw new Refused(textures+" textures in one shader");
+        if(b.sets==SETS||b.textures+textures>SETS*TEXTURES_PER_SET){b.pool++;b.sets=b.textures=0;}
+        b.textures+=textures;
         if(b.pool==b.pools.size())b.pools.add(descriptorPool());
         long pool=b.pools.get(b.pool);
         if(b.sets++==0)check(g.resetPool(device,pool,0,fnResetPool),"vkResetDescriptorPool");
@@ -865,6 +880,12 @@ final class GpuContext implements AutoCloseable{
         MemoryUtil.memPutLong(setLayoutSlot,layout);
         check(c.pppi(device,setAlloc,pHandle,fnAllocSets),"vkAllocateDescriptorSets");
         return MemoryUtil.memGetLong(pHandle);
+    }
+    /** How many there are, for the probe. */
+    int pools(){
+        int n=0;
+        for(Batch b:batches)n+=b.pools.size();
+        return n;
     }
     private long descriptorPool(){
         int[][] kinds={{DESCRIPTOR_UNIFORM_BUFFER,UNIFORMS_PER_SET},{DESCRIPTOR_COMBINED_IMAGE_SAMPLER,TEXTURES_PER_SET},{DESCRIPTOR_UNIFORM_TEXEL_BUFFER,LISTS_PER_SET}};
@@ -899,6 +920,14 @@ final class GpuContext implements AutoCloseable{
     @Override public void close(){
         if(closed)return;
         closed=true;
+        try{
+            destroyAll();
+        }finally{
+            helper.close();
+            watch.close();
+        }
+    }
+    private void destroyAll(){
         RuntimeException first=null;
         if(device!=0){
             List<RuntimeException> troubles=new ArrayList<>();
@@ -917,7 +946,7 @@ final class GpuContext implements AutoCloseable{
             }
             if(commandPool!=0)c.pjpv(device,commandPool,0,fnDestroyCommandPool);
             if(memory!=null)memory.close();
-            if(fnDestroyDevice!=0)c.ppv(device,0,fnDestroyDevice);
+            if(fnDestroyDevice!=0)watch.call("vkDestroyDevice",()->{c.ppv(device,0,fnDestroyDevice);return 0;});
             device=0;
         }
         destroySurface();

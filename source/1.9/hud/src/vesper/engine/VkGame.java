@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
@@ -63,10 +64,12 @@ public final class VkGame{
     private final Set<Hook> landed=ConcurrentHashMap.newKeySet();
     private volatile boolean decided, drawing, ended;
     private volatile List<String> reasons=List.of();
-    private volatile String device="", lost, trouble;
+    private volatile String device="", lost, trouble, waiting, slow;
     /** Written by the render thread only. */
     private volatile long frames, shown;
-    private final Set<String> latePacks=ConcurrentHashMap.newKeySet(), effects=ConcurrentHashMap.newKeySet();
+    private final Set<String> latePacks=ConcurrentHashMap.newKeySet();
+    /** The post effects left out, each with the first reason. */
+    private final Map<String,String> effects=new ConcurrentHashMap<>();
 
     // ---------------------------------------------------------------- hooks
 
@@ -157,12 +160,21 @@ public final class VkGame{
         return picture&&shown==1;
     }
 
+    /**
+     * A driver call that does not come back, null when it did. The game stands still in it; if the player ends the process, the marker
+     * is still there and the next start uses OpenGL.
+     */
+    void waiting(String call){
+        waiting=call;
+        if(call!=null)slow=call;
+    }
+
     // ---------------------------------------------------------------- later
 
     /** Packs with shaders that came after the window. True if one is new. */
     boolean late(Set<String> packs){return latePacks.addAll(packs);}
     /** True the first time an effect is left out. */
-    boolean skipped(String effect){return effects.add(effect);}
+    boolean skipped(String effect,String why){return effects.putIfAbsent(effect,why)==null;}
 
     /**
      * The game ended with this. Null = Vulkan had nothing to do with it, else what the player is told. world: one of this computer was
@@ -213,6 +225,7 @@ public final class VkGame{
         if(!drawing)return reasons.isEmpty()?"awaiting the game's window":"OpenGL is used: "+reasons.getFirst();
         if(lost!=null)return "the Vulkan device was lost: "+lost;
         if(trouble!=null)return trouble;
+        if(waiting!=null)return "the graphics driver hangs: "+waiting;
         return shown==0?"no frame was shown yet":null;
     }
     /** Engaged only when the game's own frames were shown with Vulkan and nothing went wrong up to now. */
@@ -226,7 +239,8 @@ public final class VkGame{
             e.addProperty("framesShown",shown);
             // Their shaders are not used: Vulkan has Vesper's version of the game's own.
             e.add("packsWithShadersSwitchedOnLater",list(latePacks));
-            e.add("postEffectsLeftOut",list(effects));
+            e.add("postEffectsLeftOut",list(effects.entrySet().stream().map(x->x.getKey()+": "+x.getValue()).sorted().toList()));
+            if(slow!=null)e.addProperty("lastCallThatHung",slow);
             e.addProperty("closedProperly",ended);
         }
         String p=problem();

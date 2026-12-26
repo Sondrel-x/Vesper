@@ -77,6 +77,9 @@ public final class GpuDeviceProbe{
                 lineFormat();
                 pipelines(gl,vulkan);
                 driversOwnLines(gl,vulkan);
+                effects(gl,vulkan);
+                leftOut(gl,vulkan);
+                manyTextures(gl,vulkan);
                 check(vulkan.open()==0,"every object made on the Vulkan device was closed");
                 System.out.println("Vulkan: "+vulkan.describe());
             }
@@ -396,6 +399,75 @@ public final class GpuDeviceProbe{
                 +lines+" with thin lines on other pixels, "+single+" with up to "+PipelineScene.SINGLE+" single pixels beyond that, "+differ+" differ, "+missing+" missing");
     }
 
+    /** Every post effect in the game's jar, run by the game's own code: with its shaders on OpenGL, with Vesper's on Vulkan. */
+    private static void effects(GpuDevice gl,VulkanGpu vulkan) throws Exception{
+        Set<String> names=EffectScene.names();
+        int identical=0, near=0, differ=0;
+        for(String name:names){
+            Map<String,GpuScene.Shot> untouched, expected, actual;
+            try(var host=new EffectScene.Host();var effect=EffectScene.load(name,EffectScene.file(name),host)){
+                untouched=EffectScene.run(gl,name,effect,host,true);
+                expected=EffectScene.run(gl,name,effect,host,false);
+            }
+            if(GL11C.glGetError()!=GL11C.GL_NO_ERROR)throw new AssertionError(name+": OpenGL error in the reference");
+            use(vulkan);
+            try(var host=new EffectScene.Host();var effect=EffectScene.load(name,EffectScene.file(name),host)){
+                String why=new PostEffects().problem(vulkan,effect);
+                if(why!=null)throw new AssertionError("the post effect "+name+" is left out: "+why);
+                actual=EffectScene.run(vulkan,name,effect,host,false);
+            }finally{
+                use(gl);
+            }
+            // An effect that changes nothing on OpenGL would prove nothing.
+            int least=Integer.MAX_VALUE;
+            for(int v=0;v<EffectScene.VARIANTS;v++){
+                String at=name+" "+v+": "+(name.equals("entity_outline")?"outline":"main");
+                least=Math.min(least,GpuScene.pixels(untouched.get(at).bytes(),expected.get(at).bytes(),GpuScene.TOLERANCE));
+            }
+            if(least<1000)throw new AssertionError(name+": OpenGL changed only "+least+" pixels");
+            List<GpuScene.Difference> d=GpuScene.compare(expected,actual);
+            int largest=d.stream().mapToInt(GpuScene.Difference::largest).max().orElseThrow();
+            boolean same=d.stream().allMatch(GpuScene.Difference::same);
+            if(largest==0)identical++;else if(same)near++;else differ++;
+            System.out.println((largest==0?"identical  ":same?"within "+GpuScene.TOLERANCE+"   ":"DIFFERS    ")+"post effect "+name+", "+least+" pixels or more changed");
+            for(GpuScene.Difference x:d)if(!x.same())System.out.println("             "+x+", "+GpuScene.pixels(expected.get(x.name()).bytes(),actual.get(x.name()).bytes(),GpuScene.TOLERANCE)+" pixels");
+        }
+        check(differ==0&&names.size()>=6,names.size()+" post effects of the game: "+identical+" identical, "+near+" within "+GpuScene.TOLERANCE+" of 255, "+differ+" differ");
+    }
+
+    /** Effects Vulkan cannot draw, as a pack might bring them: a reason for each, and nothing thrown. */
+    private static void leftOut(GpuDevice gl,VulkanGpu vulkan) throws Exception{
+        String invert=EffectScene.file("invert");
+        Map<String,String> changed=new java.util.LinkedHashMap<>();
+        changed.put("no Vulkan version of the shaders",invert.replace("minecraft:post/invert","vesper_probe:post/unknown"));
+        changed.put("needs the input InSampler",invert.replace("\"In\"","\"Out\""));
+        changed.put("needs the uniform InvertConfig",invert.replace("\"InvertConfig\"","\"OtherConfig\""));
+        changed.put("bytes of BlitConfig",invert.replace("\"vec4\"","\"vec2\"").replace("[ 1.0, 1.0, 1.0, 1.0 ]","[ 1.0, 1.0 ]"));
+        use(vulkan);
+        try(var host=new EffectScene.Host()){
+            for(var e:changed.entrySet()){
+                if(e.getValue().equals(invert))throw new AssertionError("the game's file is written otherwise: "+e.getKey());
+                try(var effect=EffectScene.load("changed",e.getValue(),host)){
+                    PostEffects known=new PostEffects();
+                    String why=known.problem(vulkan,effect);
+                    check(why!=null&&why.contains(e.getKey())&&why.equals(known.problem(vulkan,effect)),"a post effect that cannot be drawn is left out: "+why);
+                }
+            }
+        }finally{
+            use(gl);
+        }
+    }
+
+    /** More textures in one batch than a descriptor pool has, by the effect that has 12 in one pass. */
+    private static void manyTextures(GpuDevice gl,VulkanGpu vulkan) throws Exception{
+        int pools=vulkan.gpu.pools(), sets=GpuContext.SETS*GpuContext.TEXTURES_PER_SET/12+10;
+        long layout=vulkan.pipelines.layout(GpuShaders.find("minecraft:core/screenquad","minecraft:post/transparency",GpuShaders.Defines.NONE)).set();
+        Set<Long> made=new HashSet<>();
+        for(int i=0;i<sets;i++)made.add(vulkan.gpu.descriptorSet(layout,12));
+        check(made.size()==sets&&!made.contains(0L)&&vulkan.gpu.pools()>pools,sets+" sets of 12 textures in one batch take a second pool instead of too much of the first");
+        vulkan.gpu.submit();
+    }
+
     /** Without Vulkan there is a reason instead of a device or an exception, and OpenGL works on. */
     private static void withoutVulkan(GpuDevice gl){
         VulkanGpu.Opened none=VulkanGpu.open(false,()->0,null), broken=VulkanGpu.open(false,()->{throw new UnsatisfiedLinkError("simulated");},null);
@@ -442,8 +514,18 @@ public final class GpuDeviceProbe{
             check(gpu.attempts==given&&d.open()==0&&t.isClosed()&&gpu.device==0,"closing sends nothing off again and destroys everything");
         }
     }
-    /** The device never gets idle (pretended): noticed after the time limit, and nothing is destroyed. Both devices stay until the process ends. */
+    /** The device never gets idle, or never takes a batch (pretended): noticed after the time limit, and nothing is destroyed. These devices stay until the process ends. */
     private static void hangs(boolean validation){
+        VulkanGpu s=VulkanGpu.open(validation).device();
+        GpuTexture on=s.createTexture("t",GpuTexture.USAGE_RENDER_ATTACHMENT,TextureFormat.RGBA8,8,8,1,1);
+        s.createCommandEncoder().clearColorTexture(on,-1);
+        s.gpu.patience=300_000_000L;
+        s.gpu.pretendSubmitHang=true;
+        long start=System.nanoTime();
+        VkLost e1=loss(s.gpu::submit), e2=loss(s.gpu::submit), e3=loss(()->s.createCommandEncoder().clearColorTexture(on,0));
+        s.close();
+        check(e1!=null&&e2!=null&&e3!=null&&e1.getMessage().startsWith("vkQueueSubmit did not come back")&&e1.getMessage().equals(e3.getMessage())&&System.nanoTime()-start<5_000_000_000L
+                &&s.gpu.attempts==1&&s.gpu.stuck()&&s.gpu.device!=0&&!on.isClosed(),"a batch the driver never takes: told once in time, not tried again, nothing destroyed ("+(e1==null?"":e1.getMessage())+")");
         for(boolean before:new boolean[]{true,false}){
             VulkanGpu d=VulkanGpu.open(validation).device();
             GpuTexture t=d.createTexture("t",GpuTexture.USAGE_RENDER_ATTACHMENT,TextureFormat.RGBA8,8,8,1,1);

@@ -205,11 +205,27 @@ public final class StartRun{
                 throw new AssertionError("pixel "+i/4+" is "+(p[i]&255)+","+(p[i+1]&255)+","+(p[i+2]&255)+" instead of "+Integer.toHexString(argb));
     }
 
-    /** The shader loader's two hooks, on a loader without textures and a resource manager with one foreign shader. */
+    /**
+     * The shader loader's two hooks, on a loader without textures. It holds two effects: the game's menu blur from its jar, and the same with
+     * a shader nobody knows. The resource manager has one foreign shader.
+     */
     private static void shaders() throws Throwable{
         class_10151 loader=(class_10151)blank(class_10151.class);
-        class_2960 blur=class_2960.method_60656("blur");
-        check(loader.method_62941(blur,Set.of())==null&&loader.method_62941(blur,Set.of())==null,"a post effect is left out, as the game does with one it cannot load");
+        String file;
+        try(var in=StartRun.class.getClassLoader().getResourceAsStream("assets/minecraft/post_effect/blur.json")){file=new String(in.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);}
+        String foreign=file.replace("minecraft:post/box_blur","vesper_probe:post/unknown");
+        check(!foreign.equals(file),"the game's blur uses the shader this check replaces");
+        class_2960 blur=class_2960.method_60656("blur"), unknown=class_2960.method_60655("vesper_probe","unknown");
+        put(class_10151.class.getDeclaredField("field_60129"),loader,new class_11278("post",0.1f,1000f,false));
+        var definitions=Class.forName("net.minecraft.class_10151$class_10153").getDeclaredConstructor(Map.class,Map.class);
+        definitions.setAccessible(true);
+        var cache=Class.forName("net.minecraft.class_10151$class_10170").getDeclaredConstructors()[0];
+        cache.setAccessible(true);
+        put(class_10151.class.getDeclaredField("field_54020"),loader,cache.newInstance(loader,definitions.newInstance(Map.of(),Map.of(blur,effect(file),unknown,effect(foreign)))));
+        Set<class_2960> targets=Set.of(class_9960.field_53083);
+        class_279 drawn=loader.method_62941(blur,targets);
+        check(drawn!=null&&loader.method_62941(blur,targets)==drawn,"the game's menu blur is loaded and stays");
+        check(loader.method_62941(unknown,targets)==null&&loader.method_62941(unknown,targets)==null,"a post effect with an unknown shader is left out, as the game does with one it cannot load");
         class_3262 pack=(class_3262)Proxy.newProxyInstance(StartRun.class.getClassLoader(),new Class<?>[]{class_3262.class},(self,m,a)->
                 m.getReturnType()==String.class?"file/later.zip":null);
         class_3298 shader=new class_3298(pack,()->java.io.InputStream.nullInputStream());
@@ -220,8 +236,13 @@ public final class StartRun{
         prepare.invoke(loader,resources,null);
         JsonObject e=new JsonObject();
         VkGame.LIVE.snapshot(e,new Modules.State(true,"config on"));
-        check(e.getAsJsonArray("packsWithShadersSwitchedOnLater").toString().equals("[\"file/later.zip\"]")&&e.getAsJsonArray("postEffectsLeftOut").toString().equals("[\"minecraft:blur\"]"),
-                "a pack with shaders that comes later is noticed: "+e.get("packsWithShadersSwitchedOnLater"));
+        check(e.getAsJsonArray("packsWithShadersSwitchedOnLater").toString().equals("[\"file/later.zip\"]"),"a pack with shaders that comes later is noticed: "+e.get("packsWithShadersSwitchedOnLater"));
+        var out=e.getAsJsonArray("postEffectsLeftOut");
+        check(out.size()==1&&out.get(0).getAsString().startsWith("vesper_probe:unknown: ")&&out.get(0).getAsString().contains("vesper_probe:post/unknown"),"the report names the effect and the reason: "+out);
+        loader.close();
+    }
+    private static class_9962 effect(String json){
+        return class_9962.field_53111.parse(com.mojang.serialization.JsonOps.INSTANCE,JsonParser.parseString(json)).getOrThrow();
     }
 
     /** A pipeline like a later version of the game might bring: its shaders have no Vulkan version. */

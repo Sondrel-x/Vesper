@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
 /**
  * Writes one shader stage as SPIR-V 1.0 from typed expressions in Java; GpuShaders says what the shaders compute. Types,
@@ -420,6 +421,7 @@ final class ShaderCode{
     V mix(V a,V c,V share){return call(GLSL_FMIX,a,c,share);}
     V abs(V a){return call(GLSL_FABS,a);}
     V floor(V a){return call(GLSL_FLOOR,a);}
+    V fract(V a){return call(GLSL_FRACT,a);}
     V round(V a){return call(GLSL_ROUND,a);}
     V sqrt(V a){return call(GLSL_SQRT,a);}
     V log2(V a){return call(GLSL_LOG2,a);}
@@ -473,6 +475,30 @@ final class ShaderCode{
         label(end);
         require(first.type()==second.type(),"branches of "+first.type()+" and "+second.type());
         return new V(b.val(OP_PHI,type(first.type()),first.id(),firstEnd,second.id(),secondEnd),first.type());
+    }
+    /** The sum of `each` for from, from+step, ... as long as that is at most `last`: vectors of four numbers, zero for none. */
+    V sum(V from,V last,V step,UnaryOperator<V> each){
+        require(from.type()==T.FLOAT&&last.type()==T.FLOAT&&step.type()==T.FLOAT,"a loop counts in single real numbers");
+        V zero=constant(0,0,0,0);
+        int head=b.id(), test=b.id(), body=b.id(), again=b.id(), end=b.id(), nextAt=b.id(), nextSum=b.id(), before=block;
+        Builder.op(b.code,OP_BRANCH,head);
+        label(head);
+        V at=new V(b.val(OP_PHI,type(T.FLOAT),from.id(),before,nextAt,again),T.FLOAT);
+        V sum=new V(b.val(OP_PHI,type(T.VEC4),zero.id(),before,nextSum,again),T.VEC4);
+        Builder.op(b.code,OP_LOOP_MERGE,end,again,0);
+        Builder.op(b.code,OP_BRANCH,test);
+        label(test);
+        Builder.op(b.code,OP_BRANCH_CONDITIONAL,atMost(at,last).id(),body,end);
+        label(body);
+        V one=each.apply(at);
+        require(one.type()==T.VEC4,"sum of "+one.type());
+        Builder.op(b.code,OP_FADD,type(T.VEC4),nextSum,sum.id(),one.id());
+        Builder.op(b.code,OP_BRANCH,again);
+        label(again);
+        Builder.op(b.code,OP_FADD,type(T.FLOAT),nextAt,at.id(),step.id());
+        Builder.op(b.code,OP_BRANCH,head);
+        label(end);
+        return sum;
     }
     /** Draws nothing at this pixel if the condition holds. */
     void discard(V condition){

@@ -188,7 +188,7 @@ final class VulkanPass implements RenderPass{
         int n=p.blocks().size()+p.textures().size(), i=0;
         long writes=gpu.c.alloc((long)WDS_SIZE*n), infos=gpu.c.alloc((long)DBI_SIZE*n), slot=gpu.c.alloc(8);
         try{
-            long set=gpu.descriptorSet(layout.set());
+            long set=gpu.descriptorSet(layout.set(),(int)p.textures().stream().filter(t->t.shape()!=GpuShaders.Shape.LIST).count());
             for(GpuShaders.Block b:p.blocks()){
                 GpuBufferSlice s=uniforms.get(b.name());
                 if(s==null)throw state("The shader needs the uniform "+b.name());

@@ -54,7 +54,7 @@ public final class GpuCheck{
                 check(Spirv.problem(p.vertex())==null,p.name()+" vertex: "+Spirv.problem(p.vertex()));
                 check(Spirv.problem(p.fragment())==null,p.name()+" fragment: "+Spirv.problem(p.fragment()));
                 long lists=p.textures().stream().filter(t->t.shape()==GpuShaders.Shape.LIST).count();
-                check(p.blocks().size()<=GpuContext.UNIFORMS_PER_SET&&p.textures().size()-lists<=GpuContext.TEXTURES_PER_SET&&lists<=GpuContext.LISTS_PER_SET,p.name()+" fits a descriptor pool");
+                check(p.blocks().size()<=GpuContext.UNIFORMS_PER_SET&&p.textures().size()-lists<=GpuContext.STAGE_TEXTURES&&lists<=GpuContext.LISTS_PER_SET,p.name()+" fits a descriptor pool");
                 Set<Integer> bindings=new HashSet<>();
                 p.blocks().forEach(b->bindings.add(b.binding()));
                 p.textures().forEach(t->bindings.add(t.binding()));
@@ -72,6 +72,12 @@ public final class GpuCheck{
         check(GpuShaders.GLOBALS.members().stream().map(ShaderCode.Member::offset).toList().equals(List.of(0,16,32,40,44,48,52)),"Globals");
         check(GpuShaders.SECTION.members().stream().map(ShaderCode.Member::offset).toList().equals(List.of(0,64,72,80)),"ChunkSection");
         check(GpuShaders.LIGHTMAP.members().get(7).offset()==32&&GpuShaders.LIGHTMAP.bytes()==60,"LightmapInfo");
+        check(GpuShaders.CONVOLVE.members().get(2).offset()==32&&GpuShaders.ROTSCALE.members().get(2).offset()==16&&GpuShaders.BLUR.bytes()==12,"the post effects' blocks");
+        // Post effects: a radius that would make an endless shader is refused, and one of the file is used.
+        String quad="minecraft:core/screenquad", outline="minecraft:post/entity_outline_box_blur";
+        unread("an outline blur over",()->GpuShaders.program(quad,outline,GpuShaders.Defines.NONE,new GameNumbers(f->"float radius = 100000.0;")));
+        check(GpuShaders.program(quad,outline,GpuShaders.Defines.NONE,new GameNumbers(f->"float radius = 5.0;")).fragment().length
+                >GpuShaders.program(quad,outline,GpuShaders.Defines.NONE,MADE_UP).fragment().length,"a larger radius reads more texels");
         // Mistakes in a shader are found when it is written.
         var c=new ShaderCode(new ShaderCode.Link(MADE_UP,"core/gui.fsh"),true);
         wrong("vectors of two sizes",()->c.add(c.constant(1,2),c.constant(1,2,3)));
@@ -81,6 +87,10 @@ public final class GpuCheck{
     }
     /** Files with the names GpuShaders looks for, but other numbers than the game's: the game's jar need not be there for these checks. */
     private static final Map<String,String> FILES=Map.of(
+            "post/entity_outline_box_blur.fsh","float radius = 3.0;",
+            "post/entity_sobel.fsh","fragColor = vec4(outColor * 0.4, total);",
+            "post/color_convolve.fsh","const vec3 Gray = vec3(0.2, 0.3, 0.4);\nconst float Saturation = 1.2;",
+            "post/bits.fsh","const float Saturation = 1.3;\nfloat luma = dot(fractTexel, vec3(0.4, 0.3, 0.2));",
             "include/light.glsl","#define MINECRAFT_LIGHT_POWER   (0.25)\n#define MINECRAFT_AMBIENT_LIGHT (0.5)\n",
             "core/rendertype_lines.vsh","const float VIEW_SHRINK = 2.0 - (3.0 / 4.0);",
             "core/rendertype_clouds.vsh","const vec4[] faceColors = vec4[]("+row(24)+");",
@@ -273,9 +283,12 @@ public final class GpuCheck{
 
         // A call without a time limit: its result, its error, or nothing in time; never a wait without end.
         long minute=60_000_000_000L;
-        check(GpuWait.within(minute,()->-4).getAsInt()==-4,"the result of a call that comes back");
+        var helper=new GpuWait.Helper();
+        var threads=new HashSet<Thread>();
+        for(int i=0;i<3;i++)check(helper.within(minute,()->{threads.add(Thread.currentThread());return -4;}).getAsInt()==-4,"the result of a call that comes back");
+        check(threads.size()==1&&!threads.contains(Thread.currentThread()),"every call on the same thread, not on the caller's");
         try{
-            GpuWait.within(minute,()->{throw new IllegalStateException("boom");});
+            helper.within(minute,()->{throw new IllegalStateException("boom");});
             throw new AssertionError("vkgpu: the error of a call is swallowed");
         }catch(IllegalStateException e){check(e.getMessage().equals("boom"),"the error of a call: "+e);}
         var end=new java.util.concurrent.CountDownLatch(1);
@@ -285,12 +298,38 @@ public final class GpuCheck{
             for(;;)try{end.await();return 0;}catch(InterruptedException ignored){}
         };
         long from=System.nanoTime();
-        check(GpuWait.within(50_000_000L,hanging).isEmpty()&&System.nanoTime()-from<minute/2,"a call that hangs is left behind");
+        check(helper.within(50_000_000L,hanging).isEmpty()&&System.nanoTime()-from<minute/2,"a call that hangs is left behind");
+        helper.close();
         check(thread.get()!=null&&thread.get().isDaemon()&&thread.get()!=Thread.currentThread(),"on a thread that does not keep the process alive");
         Thread.currentThread().interrupt();
-        boolean waited=GpuWait.within(50_000_000L,hanging).isEmpty()&&GpuWait.within(minute,()->7).getAsInt()==7;
+        var second=new GpuWait.Helper();
+        boolean waited=second.within(minute,()->7).getAsInt()==7&&second.within(50_000_000L,hanging).isEmpty();
         check(Thread.interrupted()&&waited,"an interrupt neither ends the wait nor is lost");
+        second.close();
         end.countDown();
+        watching();
+    }
+    /** Calls that stay on their thread: told while they hang, and when they come back; a quick one is never told. */
+    private static void watching(){
+        var told=java.util.Collections.synchronizedList(new ArrayList<String>());
+        long[] patience={60_000_000_000L};
+        try(var watch=new GpuWatch(()->patience[0])){
+            watch.listener(told::add);
+            Thread here=Thread.currentThread();
+            check(watch.call("quick",()->Thread.currentThread()==here)&&told.isEmpty(),"a watched call stays on its thread");
+            patience[0]=1_000_000L;
+            int result=watch.call("slow",()->{
+                for(long end=System.nanoTime()+30_000_000_000L;told.isEmpty()&&System.nanoTime()<end;)java.util.concurrent.locks.LockSupport.parkNanos(1_000_000L);
+                return told.size();
+            });
+            check(result==1&&told.equals(java.util.Arrays.asList("slow has not come back for 1 ms",null)),"told once while it hangs, and when it is back: "+told);
+            told.clear();
+            patience[0]=60_000_000_000L;
+            try{
+                watch.call("fails",()->{throw new IllegalStateException("boom");});
+                throw new AssertionError("vkgpu: the error of a watched call is swallowed");
+            }catch(IllegalStateException e){check(e.getMessage().equals("boom")&&told.isEmpty(),"the error of a watched call: "+e);}
+        }
     }
 
     /** Apart, so that the rest runs without the game's classes. */

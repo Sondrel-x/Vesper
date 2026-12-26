@@ -187,8 +187,8 @@ This list is about `vkterrain`. `vkgame` answers items 1, 3, 5 and 6 by replacin
 
 1. Minecraft's `GpuDevice` and `CommandEncoder` on Vulkan, used by the game. They exist (`VulkanGpu`) and match OpenGL in an
    offline probe, but without `vkgame` every texture, buffer and render pass of the game is an OpenGL object.
-2. Vulkan versions of the shaders. Those of the game's 87 pipelines exist and match OpenGL in the same offline probe. Missing:
-   the post effects, and shaders from resource packs and mods.
+2. Vulkan versions of the shaders. Those of the game's 87 pipelines and of its post effects exist and match OpenGL in the same
+   offline probe. Missing: shaders from resource packs and mods.
 3. Everything that is not terrain: entities, block entities, particles, sky, clouds, weather, hand, GUI, text.
 4. Chunk fade with Sodium, and lightmap, fog, the texture filtering setting and chunk fade outside `frame`.
 5. The main window without an OpenGL context. Only `vkgame` and `GpuWindowProbe` open one.
@@ -285,7 +285,7 @@ not been reviewed. It has to be before step 7 ships.
 | Part | Plan |
 | --- | --- |
 | `GpuDevice`, `CommandEncoder`, `RenderPass` | `VulkanGpu` (exists). Every image stays in one layout and a full barrier separates every two operations. That is simple and right, and probably slow; it is to be measured before it is changed. |
-| Shaders | Written for the 87 pipelines (see below). Open: post effects, resource packs and mods. |
+| Shaders | Written for the 87 pipelines and the game's post effects (see below). Open: resource packs and mods. |
 | Textures, light texture, atlas | Ordinary textures of the device. Block animations and the light texture are draws; their shaders exist. No readbacks from OpenGL any more. |
 | GUI, text, entities, particles, sky, clouds, weather | No code of their own; their shaders exist. Only clouds read a texel buffer, which exists too. |
 | Swapchain | Exists: `GpuSwapchain`, see "The window". |
@@ -309,8 +309,8 @@ contains a compiler. The choices:
    only, but the download from Maven Central was refused on the development machine. So its size per platform, its hashes and
    its licence are **not recorded**, and nothing depends on it.
 2. Vesper's own SPIR-V for each game shader. No dependency. **This is what exists**, for all 39 shader pairs of the 87
-   pipelines with every define they use. Not covered: the post effects, which are not in the game's list of 87. Resource packs
-   and mods that bring or replace shaders have to be refused.
+   pipelines with every define they use, and for the shaders of the game's post effects, which are not in that list. Resource
+   packs and mods that bring or replace shaders have to be refused.
 3. Vesper's own GLSL compiler. Too large.
 4. Shipping compiled versions of the game's shaders. Not acceptable: they are Mojang's.
 
@@ -375,8 +375,8 @@ one with shaders.
 - **A hole:** packs that come after the window has opened (from a server, a world, or switched on in the menu) cannot change the
   window any more. Vesper's version of the game's shaders stays. A notice in the game, the log and the report name the pack, and the next
   start uses OpenGL if the pack is still switched on in `options.txt`. The picture is then not what the pack wants.
-- **The game's own post effects** have no Vulkan version yet (step 3b). `vkgame` leaves them out, as the game does with one it cannot load: no blur
-  behind menus, no glowing outlines, no creeper or spider view. Fabulous graphics was not tried and should stay off.
+- **The game's own post effects** have Vulkan versions (see "Post effects"). One that Vulkan cannot draw completely is left out, as the game does
+  with one it cannot load, and the report names it with the reason.
 
 ### The window
 
@@ -412,15 +412,16 @@ four mixins is applied. Never run in a real game.
 | `WindowMixin` | `glfwSwapInterval` in `class_1041.method_4497` | the present mode |
 | `DeviceMixin` | `RenderSystem.initRenderer` | the game's own steps with `VulkanGpu`, and the window's largest size |
 | `DeviceMixin` | start of `RenderSystem.flipFrame`, and `glfwSwapBuffers` in it | `VulkanGpu.flip`, and nothing |
-| `ShaderMixin` | loading shaders (`class_10151.method_62942`), loading a post effect (`method_62941`) | finds packs that come later; leaves the effect out |
+| `ShaderMixin` | loading shaders (`class_10151.method_62942`), loading a post effect (`method_62941`) | finds packs that come later; leaves out an effect Vulkan cannot draw |
 | `ClientMixin` | end of `class_310.close`, `method_54580`, `method_1565` | removes the marker; notes a crash and tells the player about a lost device |
 
 If the decision is OpenGL, the hooks that are there do what the game did at each place. They have low priority, so another mod that wants the same
 call gets it, and `vkgame` then uses OpenGL.
 
 The `vkgame` entry of `vesper-engine.json` is `on` only after a frame of the game was shown with Vulkan, and off again after a loss or crash. It has
-`reasonsForOpenGl`, `device`, `frames`, `framesShown`, `packsWithShadersSwitchedOnLater`, `postEffectsLeftOut` and `closedProperly`. It is written
-before the window, after it, at the first frame, after a crash and at the end. If the window hook is missing, nothing is decided there (`decided` is false), the
+`reasonsForOpenGl`, `device`, `frames`, `framesShown`, `packsWithShadersSwitchedOnLater`, `postEffectsLeftOut` (each as "name: reason"),
+`lastCallThatHung` (only if there was one) and `closedProperly`. It is written
+before the window, after it, at the first frame, when a driver call hangs or comes back after all, after a crash and at the end. If the window hook is missing, nothing is decided there (`decided` is false), the
 game uses OpenGL, and the reason says that the hook is missing or was never called.
 
 ### Platforms
@@ -439,8 +440,8 @@ Two GPUs: the first discrete one is taken. A laptop whose display hangs on the i
 `VulkanGpu` implements the game's `GpuDevice`, on a Vulkan device of its own and without a window: buffers, textures with mip
 levels, cube maps, samplers, texel buffers, copies, clears, readbacks, fences and render passes, with the blending, depth tests,
 culling, scissors and draw modes of the game's pipelines, points included. It draws with each of the game's 87 pipelines (see
-"The game's pipelines"), and it has GPU timers. Not there yet, and refused: shaders and defines that are not the game's, and post
-effects. `presentTexture` works on a device opened with a window (see "The window") and is refused on this one.
+"The game's pipelines") and runs its post effects, and it has GPU timers. Refused: shaders and defines that are not the
+game's. `presentTexture` works on a device opened with a window (see "The window") and is refused on this one.
 
 `vesper.engine.vkgpu=on` runs a self-test at startup: when the game has made its OpenGL device, the same 94 small jobs run on
 that device and on Vulkan, and the results are compared. The Vulkan device is then closed. **The game keeps OpenGL whatever
@@ -455,13 +456,31 @@ It is refused next to VulkanMod. It has never run in a real game.
 - `GpuWait`: a batch that is not done after 10 seconds means the GPU hangs, and that is an error (`VkLost`) wherever the result is needed. The time
   is counted for each batch, so several slow ones are not a hang. Shorter waits (the game's fences) just say "not yet". After a hang nothing
   is destroyed: that could wait forever.
-- `vkDeviceWaitIdle`, which also waits for showing, has no time limit of its own. It runs on a helper thread and counts as a hang after the same 10
-  seconds; the thread is then left behind. **Still without a limit:** the other calls into the driver, `vkQueuePresentKHR` among them. A driver
-  that never returns from one of those stops the render thread.
+- Calls that know no time limit of their own: see "Calls without a time limit" below.
 - A batch that cannot be begun, ended or sent off, or a lost device, is the end of the device (`GpuContext.failed`, `VkLost`): nothing is recorded or sent off
   any more, also not while closing. What was sent off before is still waited for, then everything is destroyed.
 - Uploads read native memory only. A buffer on the Java heap is refused, because it has no address that could be copied from.
 - A readback's callback may record new work, also while the next batch is waited for.
+
+**Calls without a time limit.** Most Vulkan calls cannot be told how long they may take. A driver that never returns from one stops the thread that
+called. What is done depends on whether the call may have to do with the window:
+
+| Calls | What happens after 10 seconds |
+| --- | --- |
+| waiting for a batch (`vkWaitForFences`), `vkAcquireNextImageKHR` | They have limits of their own: a hang (`VkLost`), and a frame left out after one second. |
+| `vkQueueSubmit`, `vkDeviceWaitIdle` | They run on one helper thread, kept for all of them (`GpuWait.Helper`), while the caller waits. Then: `VkLost`, nothing is destroyed, the thread is left behind. |
+| `vkQueuePresentKHR`; making, asking and destroying the surface and the swapchain; `vkCreateGraphicsPipelines`; `vkAllocateMemory`; `vkDestroyDevice` | They stay on the render thread and are watched (`GpuWatch`). The log and `vesper-engine.json` name the call that hangs. The game stands still until it comes back. |
+| instance, device, the first questions to the GPU | Not watched. They run at the start with the marker already written. The question for a GPU before them has its three seconds. |
+| everything else: recording, small objects, mapping | Not watched. They are not expected to wait for the GPU or the window. |
+
+- **Why the window's calls get no limit:** on Windows a driver may send a message to the thread that owns the window during such a call. That thread
+  only gets it while it is in the call itself. If it waited for a helper thread instead, both could wait for each other forever: the limit would cause
+  the hang it is meant to end. This was not seen here; it follows from how windows work. The calls in that row that have nothing to do with the
+  window can be slow without a fault (compiling, making room), so they are not cut short either.
+- **What a player can do:** end the process. The marker is still there, so the next start uses OpenGL.
+- **Deliberately not done:** ending the process automatically. The world's server runs on another thread and may still be saving. This would be a decision
+  for the owner.
+- **Next, once such a hang was really seen:** the report says which call it was. For showing, the choice would then be another present mode or `VK_EXT_swapchain_maintenance1`.
 
 **Vertices of lines.** The game packs them into 23 bytes: position at 0, colour at 12, normal at 16, line width at 19. Vulkan allows real numbers only at
 multiples of 4, so the line shader reads position and width as single bytes and puts them together (`ShaderCode.inBytes`). All other formats of the
@@ -522,6 +541,31 @@ Vulkan leaves to the driver.
 What this does not show: that the game sets the same uniforms and textures as the probe, anything on another GPU, and
 combinations of a pipeline with a target or vertex format that the probe does not use.
 
+### Post effects
+
+The game reads its post effects from files (`assets/minecraft/post_effect`), makes a pipeline for each pass, and runs them with its own code
+(`class_279`, `class_283`). None of that is replaced: Vulkan only needs the shaders, and `GpuShaders` describes them like all others. Numbers that make
+the look (colour matrices, sizes, the spider's eyes) come from the game's effect files through its own uniforms, or are read from its shader files by `GameNumbers`.
+
+`GpuDeviceProbe` runs each effect in the game's jar with the game's code on both devices (`EffectScene`). Every target is filled with patches of
+colour, alpha and depth, at three sizes and three strengths of the menu blur; colours of the main and the outline target and the main depth are
+compared byte by byte, and each effect has to change something. Measured on 2026-12-25 on the RTX 5060 (driver 621.47):
+
+| Effect | Used for | Result |
+| --- | --- | --- |
+| `blur` | behind menus | identical |
+| `entity_outline` | glowing | identical |
+| `transparency` | Fabulous graphics | identical |
+| `creeper`, `spider`, `invert` | looking through a creeper, spider, enderman | identical |
+
+**Effects that cannot be drawn.** Each time the game asks for an effect, `PostEffects` looks at all its passes (once per loaded effect): a Vulkan version of
+the shaders, every input and uniform they read, each uniform's size, and whether the driver makes the pipeline. If anything is missing, `vkgame`
+gives the game null, its own answer for an effect that did not load, and the effect is in `postEffectsLeftOut` with the reason. The game accepts null
+at all four places that ask (`HookCheck`).
+
+Not shown by this: the effects in the running game, and Fabulous graphics as a whole. Its last pass is the one compared here; how the game fills
+the layers before it was not run on Vulkan.
+
 ### Steps
 
 Each can be tested alone. The game stays on OpenGL unless `vkgame` (step 5) is switched on. Size: S = one task, M = a few, L = many.
@@ -531,7 +575,7 @@ Each can be tested alone. The game stays on OpenGL unless `vkgame` (step 5) is s
 | 1 | The device, offline | `GpuDeviceProbe`: done on one GPU | L | done; AMD, Intel and the validation layer open |
 | 2 | `vkgpu` in a real game | One launch, and the report entry | S | low |
 | 3 | All of the game's shaders, texel buffers, points | The probe draws with each of the 87 pipelines on both devices: done on one GPU, 0 differ, 0 missing | L | done with choice 2; AMD, Intel and the validation layer open |
-| 3b | Post effects (blur, entity outline, Fabulous graphics and others, not in the list of 87); refusing packs and mods with shaders of their own, or choice 1 for them | The probe, with the pipelines the game makes for them | M | medium: owner decision about choice 1 |
+| 3b | Post effects (blur, entity outline, Fabulous graphics and others, not in the list of 87); refusing packs and mods with shaders of their own, or choice 1 for them | The probe runs the game's 6 effects on both devices: done on one GPU, 0 differ. Packs and mods with shaders are refused | M | done but for the owner's decision about choice 1; AMD, Intel and the validation layer open |
 | 4 | A window without OpenGL: surface, swapchain, vsync, resizing, timer, the decision and the way back | `GpuWindowProbe`: done on one GPU, losses only pretended. Open: the list for a person (see "Checking it") | M | medium: drivers differ most here; AMD, Intel, Linux and the validation layer open |
 | 5 | The game on Vulkan without Sodium: device swapped in `initRenderer`, checks before the window, falling back | Written; `StartProbe` runs the start without the game: done on one GPU. Open: the first real start (see "The first real start"), then pictures compared with OpenGL's at the same place | M | high: first time everything meets |
 | 6 | Barriers, layouts, uploads and memory made fast | The probe still agrees; measurements against step 5 | M | medium: mistakes show on other GPUs only; needs the validation layer |
@@ -620,7 +664,8 @@ acceptable has not been reviewed, and it should be before this is ever more than
 - `vesper.engine.vulkan.GpuDeviceProbe` runs the self-test's 94 jobs without the game, on its own OpenGL backend in a hidden
   window and on `VulkanGpu`, and compares every byte. It also checks refusals (data on the Java heap and overflowing sizes among them), a readback through `RenderSystem`, a missing Vulkan
   loader, that nothing is left open, a batch that cannot be ended or sent off, and a device that never gets idle (both pretended). Then it draws with each of the game's 87 pipelines on both (`PipelineScene`, see "The
-  game's pipelines") and fails if one differs or is missing. Class path as for
+  game's pipelines") and fails if one differs or is missing. Then it runs the game's post effects on both (`EffectScene`, see "Post effects"), tries
+  four effects that have to be left out with a reason, and a batch the driver never takes (pretended). Class path as for
   `SharedProbe`, plus these libraries of the game: jtracy, logging, datafixerupper, brigadier (Mojang), commons-lang3, slf4j-api, log4j
   (api, core, slf4j2-impl), fastutil, guava, netty (common, buffer, codec-base). The game's log settings make it leave a `logs` folder where it is
   started. Passed on 2026-12-25 on the RTX 5060: of the 94 results 92 are the same bytes, one differs by 1 of 255, and
@@ -634,7 +679,7 @@ acceptable has not been reviewed, and it should be before this is ever more than
   `GpuDeviceProbe`. It reads the window's image back and compares every pixel with what the game's OpenGL backend puts into a window, and looks
   once at its own rectangle on the screen for the right way up. Also: all 87 pipelines on that device, vsync on and off, the game's frame limit, 36 changes
   of size with nothing left behind, minimised, fullscreen and back, timers, pretended results (out of date, suboptimal, timeout, lost surface,
-  surface lost too often, lost device, a hang in showing), a new device on the same window, a window for OpenGL after three kinds of refusal, and that `VkPresenter`
+  surface lost too often, lost device, a hang in showing, and showing that takes too long and is told meanwhile), a new device on the same window, a window for OpenGL after three kinds of refusal, and that `VkPresenter`
   still works. `mods=<folder>` lists the jars with shaders. Passed on 2026-12-25 on the RTX 5060 (Windows 11, one 1920x1080 screen
   used, 180 Hz). The validation layer was not installed.
 - `VkGameCheck` (part of `EngineCheck`) covers `vkgame` without a game: the switch, the refused mods, the start with its marker and every way back,
@@ -644,7 +689,8 @@ acceptable has not been reviewed, and it should be before this is ever more than
     that OpenGL is used nowhere else outside its backend, and that each of Vesper's own classes with OpenGL belongs to a module `vkgame` refuses.
   - `startprobe.StartProbe <start>` applies the real mixins with the real mixin library to the game's own classes and goes through the
     start in the game's order in a hidden window: window, device, frames through the game's render target and `flipFrame`, closing. The
-    client object is empty: no menu, world, resources or sound. The starts: `off`, `works`, `mod`, `pack`, `marker`, `hook`, `pipeline`, `lost`. Its class path is
+    client object is empty: no menu, world, resources or sound. In `works` the game's shader loader also hands out the menu blur, and an effect with
+    an unknown shader is left out and named. The starts: `off`, `works`, `mod`, `pack`, `marker`, `hook`, `pipeline`, `lost`. Its class path is
     in its header; besides `GpuDeviceProbe`'s it needs asm, commons-io, icu4j, oshi-core, netty-transport and lwjgl-tinyfd and -stb.
     All eight passed on 2026-12-25 on the RTX 5060. In `hook` another mixin really takes the window call. In `lost` the loss is pretended, and the open
     world's server is an empty object that cannot save. The message box and the notice about a late pack were not shown, and no real world was open.
@@ -681,11 +727,11 @@ world is touched. This is a test of the picture, not of speed; frame rates from 
 
    Both times are needed: the runner otherwise closes the game after two minutes, which counts as a bad end. If it refuses because of a `NO-BENCHMARKS`
    file, that machine is not meant to run the game: ask the owner.
-2. What should be visible: the game's window may appear twice for a moment. Then the title screen, looking as always, but without blur
-   behind menus. There is no sound; the test folder has none. Whether it is Vulkan is in `~/.cache/vesper-dev/local-game/vanilla/local-run.log`, also while
+2. What should be visible: the game's window may appear twice for a moment. Then the title screen, looking as always, with the
+   blur behind menus. There is no sound; the test folder has none. Whether it is Vulkan is in `~/.cache/vesper-dev/local-game/vanilla/local-run.log`, also while
    the game runs: `vkgame shows the game with Vulkan`, or `vkgame the game uses OpenGL:` and the reason.
 3. Create a new world in creative mode. Leave graphics on Fancy. Look at, and take a screenshot (F2) of anything wrong: terrain, water, clouds, sky by day
-   and night, rain, mobs, items in the hand and inventory, text, particles, breaking a block, the Nether. Then change the window's size, F11 and back,
+   and night, rain, mobs, items in the hand and inventory, text, particles, breaking a block, the Nether, a glowing mob (`/effect give @e glowing`). `postEffectsLeftOut` in the report should be empty. Then change the window's size, F11 and back,
    minimise and restore, vsync on and off, F3+T.
 4. Leave with "Save and Quit" and "Quit Game". Closing the console or killing the game leaves the marker behind.
 5. Send back the folder named in the last lines ("Saved results to ..."), with `vesper-engine.json`, `latest.log`, `local-run.log` and any crash report
