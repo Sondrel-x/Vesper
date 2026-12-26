@@ -9,20 +9,18 @@ public static class GatePixels {
     static int Apart(int a, int b) {
         return Math.Max(Math.Abs((a>>16&255)-(b>>16&255)), Math.Max(Math.Abs((a>>8&255)-(b>>8&255)), Math.Abs((a&255)-(b&255))));
     }
-    // Null when the picture shows only the background, within the overall channel limits, otherwise the reason.
-    public static string Background(Bitmap image, int spread, int groundDistance) {
+    // Null when the picture shows only the background, flat or gently graded, otherwise the reason.
+    public static string Background(Bitmap image, int spread, int neighbour, int groundDistance) {
         if (image.RawFormat.Guid != System.Drawing.Imaging.ImageFormat.Png.Guid) return "not a PNG";
-        int[] low = {255,255,255}, high = new int[3];
-
+        int[] row = new int[image.Width], low = {255,255,255}, high = new int[3];
         int first = image.GetPixel(0,0).ToArgb() & 0xffffff;
         for (int y=0; y<image.Height; y++)
             for (int x=0; x<image.Width; x++) {
                 Color pixel = image.GetPixel(x,y);
                 if (pixel.A != 255) return "transparent at " + x + "," + y;
                 int rgb = pixel.ToArgb() & 0xffffff;
-
-                bool bad = false;
-
+                bool bad = (x>0 && Apart(rgb,row[x-1])>neighbour) || (y>0 && Apart(rgb,row[x])>neighbour);
+                row[x] = rgb;
                 for (int c=0;c<3;c++) {
                     int v = (rgb >> (8*c)) & 255;
                     low[c] = Math.Min(low[c],v);
@@ -229,7 +227,7 @@ function Invoke-GateEvaluation($root) {
             $sky = $null
             try {
                 try { $sky = [Drawing.Bitmap]::new("$dir/$background.png") } catch { throw 'picture missing or unreadable' }
-                $problem = [GatePixels]::Background($sky,$plan.holes.skySpread,$plan.holes.groundDistance)
+                $problem = [GatePixels]::Background($sky,$plan.holes.skySpread,$plan.holes.skyNeighbour,$plan.holes.groundDistance)
                 if ($problem) { throw $problem }
                 $usable = $true
                 Write-GateCheck $background $true
