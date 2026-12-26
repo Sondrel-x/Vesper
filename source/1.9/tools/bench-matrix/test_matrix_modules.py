@@ -211,7 +211,7 @@ class Validation(unittest.TestCase):
                 self.assertEqual("--mod-jar" in cmd, cfg["name"] != "vulkan-fly-noengine")
             with tempfile.TemporaryDirectory() as batch, patch("sys.argv", [
                     "matrix.py", "--configs", str(path), "--world", str(matrix.HERE / "lineups"), "--batch", batch,
-                    "--hud", __file__, "--gap", "0"]), patch.object(matrix, "keep_awake"), \
+                    "--gap", "0"]), patch.object(matrix, "keep_awake"), \
                     patch.object(matrix, "runner_flags", return_value="--setup-file"), \
                     patch.object(matrix, "run_one", side_effect=lambda *args: {"status": "valid"}) as run, \
                     patch("builtins.print"):
@@ -268,7 +268,7 @@ class Validation(unittest.TestCase):
         # bench-1223-184225-17ad: both FPS Boost arms crashed in every attempt and the batch still ended as a success.
         def batch(status):
             with tempfile.TemporaryDirectory() as tmp, patch("sys.argv", [
-                    "matrix", "--configs", str(HERE / "archive" / "configs-smoke.json"), "--world", str(matrix.HERE / "lineups"), "--batch", tmp, "--hud", __file__,
+                    "matrix", "--configs", str(HERE / "archive" / "configs-smoke.json"), "--world", str(matrix.HERE / "lineups"), "--batch", tmp,
                     "--gap", "0"]), patch.object(matrix, "keep_awake"), patch.object(matrix, "runner_flags", return_value=""), \
                     patch.object(matrix, "run_one", side_effect=lambda cfg, *a: {"status": status(cfg["name"])}) as run, \
                     patch("builtins.print"):
@@ -495,7 +495,7 @@ class Validity(unittest.TestCase):
             spec = batch / "configs.json"
             spec.write_text(json.dumps({"configs": [{"name": "test", "no_hud": True}]}))
             argv = ["matrix", "--configs", str(spec), "--world", str(matrix.HERE / "lineups"), "--batch", tmp,
-                    "--rounds", "1", "--hud", __file__, "--retries", "0"]
+                    "--rounds", "1", "--retries", "0"]
             with patch("sys.argv", argv + ["--validation-shot", "--dry-run"]):
                 with self.assertRaisesRegex(SystemExit, "requires the HUD"):
                     matrix.main()

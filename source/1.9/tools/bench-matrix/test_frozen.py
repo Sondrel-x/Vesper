@@ -12,19 +12,25 @@ import frozen
 import matrix
 
 
+def hud_args(root):
+    jar = Path(root) / "hud.jar"
+    jar.write_bytes(b"jar")
+    return ["--hud", str(jar), "--expect-hud-sha256", matrix.digest(jar)]
+
+
+def defaults():
+    return {m: dict(state="on", **{k: 1 for k in matrix.ENGAGED.get(m, ())})
+            for m in matrix.DEFAULTS["sodium"]}
+
+
 def pilot(root, configs):
-    for arm in configs:
-        arm["hud"] = str(root / "hud.jar")
-        arm["mod_jars"] = [str(root / "engine.jar")]
-        for jar in [arm["hud"], *arm["mod_jars"]]:
-            Path(jar).write_bytes(b"jar")
-    matrix.snapshot_configs(configs, root)
+    (root / "hud.jar").write_bytes(b"jar")
     world = root / "world"
     world.mkdir(exist_ok=True)
     for cfg in configs:
         if cfg.get("requires_driver"):
             cfg["server_sha256"] = "a"*64
-    return dict(world=str(world), identity=matrix.identity(None, world, configs))
+    return dict(world=str(world), identity=matrix.identity(root / "hud.jar", world, configs))
 
 
 class FrozenTests(unittest.TestCase):
@@ -44,7 +50,7 @@ class FrozenTests(unittest.TestCase):
                     self.assertEqual(off["setup_file"], on["setup_file"])
                     self.assertEqual(matrix.balanced_order([off, on], 2), [on, off])
                     path.write_text(json.dumps(spec))
-                    subprocess.run([sys.executable, "-B", matrix.__file__, "--dry-run",
+                    subprocess.run([sys.executable, "-B", matrix.__file__, "--dry-run", *hud_args(folder),
                                     "--configs", str(path), "--world", "offline"],
                                    check=True, stdout=subprocess.DEVNULL)
 
@@ -77,7 +83,7 @@ class FrozenTests(unittest.TestCase):
                         path = root / "pair.json"
                         path.write_text(json.dumps(spec))
                         result = subprocess.check_output([sys.executable, "-B", matrix.__file__,
-                            "--dry-run", "--configs", str(path), "--world", "offline"], text=True)
+                            "--dry-run", *hud_args(folder), "--configs", str(path), "--world", "offline"], text=True)
                         self.assertIn("24 planned runs", result)
                         self.assertIn(matrix.PLAYER_JAVA, result)
 
@@ -93,14 +99,15 @@ class FrozenTests(unittest.TestCase):
 
             def write(**states):
                 path.write_text(json.dumps(dict(finalReport=True, environment=dict(profile="sodium"), config=config,
-                                                modules={k: dict(state=v) for k, v in states.items()})))
+                                                modules={**(defaults() if "lightscan" in states else {}),
+                                                         **{k: dict(state=v) for k, v in states.items()}})))
 
             write()
             self.assertTrue(matrix.check_modules(off, path))
             write(new="off")
             self.assertTrue(matrix.check_modules(on, path))
             self.assertFalse(matrix.check_modules(off, path))
-            write(new="on", other="on", dormant="off")
+            write(lightscan="on", dormant="off")
             state_path = Path(folder) / "state.json"
             state = json.loads(state_path.read_text())
             for version in ("25.0.1", None):
@@ -119,7 +126,7 @@ class FrozenTests(unittest.TestCase):
                 data["finalReport"] = flag
                 path.write_text(json.dumps(data))
                 self.assertTrue(matrix.check_modules(on, path))
-            write(new="on", other="on", dormant="off")
+            write(lightscan="on", dormant="off")
             with self.assertRaises(ValueError):
                 frozen.pair("sodium", "fly", path)
             for key in ("overrides", "values"):
@@ -129,15 +136,15 @@ class FrozenTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     frozen.pair("sodium", "normal", path)
                 config[key] = original
-            write(new="on", other="on", dormant="off")
+            write(lightscan="on", dormant="off")
             self.assertTrue(matrix.check_modules(off, path))
             self.assertTrue(matrix.check_modules(on, path, path.stat().st_mtime + 10))
             with self.assertRaises(ValueError):
                 frozen.pair("sodium", "normal", path, "dormant")
-            reduced, full = frozen.pair("sodium", "normal", path, "new")["configs"]
+            reduced, full = frozen.pair("sodium", "normal", path, "lightscan")["configs"]
             self.assertFalse(matrix.check_modules(full, path))
             self.assertTrue(matrix.check_modules(reduced, path))
-            write(new="off", other="on")
+            write(lightscan="off")
             self.assertFalse(matrix.check_modules(reduced, path))
             self.assertTrue(matrix.check_modules(full, path))
 
@@ -171,6 +178,8 @@ class FrozenTests(unittest.TestCase):
                 for reason in ("no settings screen built", "settings failed", "no settings screen built "):
                     modules = dict(videosettings=dict(state="off", reason=reason),
                                    lightscan=dict(state="off" if cfg == off else "on"))
+                    if cfg == on:
+                        modules.update(defaults())
                     path.write_text(json.dumps(dict(finalReport=True, modules=modules)))
                     self.assertEqual(bool(matrix.check_modules(cfg, path)), reason != "no settings screen built")
 
@@ -180,9 +189,9 @@ class FrozenTests(unittest.TestCase):
             configs = frozen.pair("sodium", "normal")["configs"]
             evidence = pilot(root, configs)
             world = Path(evidence["world"])
-            for path in (root / "hud.jar", root / "engine.jar", world / "level.dat"):
+            for path in (root / "hud.jar", world / "level.dat"):
                 path.write_bytes(b"changed")
-                self.assertNotEqual(evidence["identity"], matrix.identity(None, world, configs))
+                self.assertNotEqual(evidence["identity"], matrix.identity(root / "hud.jar", world, configs))
                 path.write_bytes(b"jar")
             with patch("sys.argv", ["matrix", "--world", tmp, "--hud", str(root / "missing"), "--dry-run"]):
                 with self.assertRaisesRegex(SystemExit, "Missing HUD"):
@@ -197,15 +206,14 @@ class FrozenTests(unittest.TestCase):
             path.parent.mkdir(parents=True)
             path.write_text(json.dumps(dict(finalReport=True, environment=dict(profile="sodium"),
                 config=dict(overrides={"engine": "on"}, values={}),
-                modules=dict(lightscan=dict(state="on"), videosettings=dict(
+                modules=dict(**defaults(), videosettings=dict(
                     state="off", reason="no settings screen built")))))
             run = dict(config=configs[1]["name"], status="valid", out=str(path.parent),
                        javaVersion=matrix.PLAYER_JAVA)
             state = root / "state.json"
             state.write_text(json.dumps(dict(configs=configs, runs=[run], **evidence)))
             self.assertEqual(frozen.pair("sodium", "normal", path)["identity"], evidence["identity"])
-            for target in (root / "world" / "level.dat", root / "hud.jar",
-                           next((root / "jars").rglob("engine.jar"))):
+            for target in (root / "world" / "level.dat", root / "hud.jar"):
                 target.write_bytes(b"changed")
                 with self.assertRaisesRegex(ValueError, "discovery HUD"):
                     frozen.pair("sodium", "normal", path)
@@ -238,3 +246,66 @@ class FrozenTests(unittest.TestCase):
                     with self.assertRaisesRegex(SystemExit, "native crash|Native crash"):
                         matrix.main()
                 self.assertEqual(run.call_count, 1)
+
+class FreezeGuards(unittest.TestCase):
+    def test_discovery(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "report.json"
+            for renderer, roster in matrix.DEFAULTS.items():
+                def check(scene, modules):
+                    path.write_text(json.dumps(dict(finalReport=True, modules=modules)))
+                    return matrix.check_modules(frozen.pair(renderer, scene)["configs"][1], path)
+
+                active = {m: defaults()[m] for m in roster}
+                self.assertFalse(check("normal", active))
+                for name in roster:
+                    self.assertTrue(check("normal", {k: v for k, v in active.items() if k != name}))
+                    for reason in ("failed", "awaiting world render pass hook"):
+                        self.assertTrue(check("normal", {**active, name: dict(state="off", reason=reason)}))
+                idle = dict(active, lightscan=dict(state="off", reason="awaiting light chunks"))
+                self.assertFalse(check("normal", idle))
+                self.assertTrue(check("fly", idle))
+                idle = dict(active, entityvis=dict(state="on", hits=0, misses=0, uncacheable=0))
+                self.assertFalse(check("normal", idle))
+                self.assertTrue(check("combat-hud", idle))
+
+    def test_pause(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("subprocess.check_output") as inventory:
+            root = Path(tmp)
+            for value in ('["javaw"]', '["Minecraft.Windows"]', '[]', 'bad'):
+                inventory.return_value = value
+                with self.assertRaises(SystemExit):
+                    matrix.check_idle(root)
+            inventory.return_value = '["explorer","System"]'
+            (root / "STOP").touch()
+            with self.assertRaises(SystemExit):
+                matrix.check_idle(root)
+            (root / "STOP").unlink()
+            matrix.check_idle(root)
+
+    def test_hash(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = Path(tmp) / "pair.json"
+            plan = frozen.pair("sodium", "normal")
+            spec.write_text(json.dumps(plan))
+            args = ["matrix", "--configs", str(spec), "--world", "offline", "--dry-run"]
+            hud = hud_args(tmp)
+            for extra in ([], hud[:2], hud[:-1] + ["0"*64]):
+                with patch("sys.argv", args + extra), self.assertRaises(SystemExit):
+                    matrix.main()
+            plan["configs"][0]["hud"] = "other.jar"
+            spec.write_text(json.dumps(plan))
+            with patch("sys.argv", args + hud), self.assertRaises(SystemExit):
+                matrix.main()
+
+    def test_entries(self):
+        import zipfile
+        from compare_jars import differences
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = Path(tmp) / "a.jar", Path(tmp) / "b.jar"
+            with zipfile.ZipFile(a, "w") as jar:
+                jar.writestr("x", b"A")
+            for name, content, changed in (("x", b"A", []), ("x", b"B", ["x"]), ("y", b"A", ["x", "y"])):
+                with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as jar:
+                    jar.writestr(name, content)
+                self.assertEqual(differences(a, b), changed)

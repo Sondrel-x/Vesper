@@ -1,12 +1,59 @@
-## Frozen 2.2 protocol (supersedes the exploratory campaign in CAMPAIGN.md)
+# Frozen 2.2 protocol
 
-Integration is offline only. Keep NO-BENCHMARKS intact. From this directory in PowerShell, preview one discovery pair and check all ten with synthetic evidence in the tests.
+This supersedes the exploratory campaign. Integration permits tests and dry-runs only. Keep NO-BENCHMARKS intact.
+
+## Freeze record
+
+Copy this record into each machine's evidence folder and fill every pending item before live use. Do not substitute a laptop build or the gate rebuild. Transfer the published desktop jar unchanged.
+
+| Input | Frozen value or evidence required |
+|---|---|
+| Engine and HUD source | 7e24bd19c3206a79ea8e91dcea79714c3177db2e |
+| Tools commit | Pending runner commit of Integration 15 on codex/vesper-2.2-integrated after 7f1fce6. Record git rev-parse HEAD on both machines and require equality with state.toolsCommit |
+| vesper-hud.jar | hud-7e24bd19c3-82ab, SHA-256 acb9956f8c360726e84b15e65f46c19ad2f50b73f402c102787a13e694562c5f |
+| Player Java | 21.0.13.1 |
+| World | Pending state.identity.worldSha256 per fixture, including loopback descriptor |
+| Runtime | Minecraft 1.21.11 client, server where applicable, Fabric Loader, Fabric API, Sodium or VulkanMod. Record exact versions and each file SHA-256 with Get-FileHash before clearance. Pending archived manifest |
+| Gate evidence folder | Pending absolute path to owner's archived gate results and retained jar. Record its raw hash and comparison output |
+
+From this directory in PowerShell, point the paths at isolated test inputs. Compare the retained gate jar using the command below. ZIP timestamps, compression and order can differ. Require every entry name and payload to match. This never relaxes the raw SHA-256 check on either computer. Keep the jar immutable. The legacy identity.sourceCommit tracks the tools checkout.
 
 ```powershell
-py -3 -B frozen.py sodium normal | Set-Content -Encoding ascii "$env:TEMP/frozen-pair.json"
-py -3 -B matrix.py --world offline --configs "$env:TEMP/frozen-pair.json" --dry-run
+$jar = 'C:\VesperTest\vesper-hud.jar'
+$sha = 'acb9956f8c360726e84b15e65f46c19ad2f50b73f402c102787a13e694562c5f'
+py -3 -B compare_jars.py $jar 'C:\VesperTest\gate\vesper-hud.jar'
 py -3 -B -m unittest discover
+$world = 'C:\VesperTest\world'
+$renderer = 'sodium'
+$scene = 'normal'
+function Invoke-FrozenPair($machine, $phase, $report, $omit) {
+    $dir = "C:\VesperTest\$machine-$renderer-$scene-$phase-$omit"
+    $plan = "$dir.json"
+    $options = @()
+    $flags = @()
+    if ($phase -eq 'dry') { $flags += '--dry-run' }
+    if ($phase -in 'A','B') { $options += @('--report',$report) }
+    if ($phase -eq 'B') { $options += @('--omit',$omit) }
+    py -3 -B frozen.py $renderer $scene @options | Set-Content -Encoding ascii $plan
+    if ($LASTEXITCODE) { throw 'Invalid pair' }
+    py -3 -B matrix.py --configs $plan --world $world --batch $dir --hud $jar --expect-hud-sha256 $sha @flags
+    if ($LASTEXITCODE) { throw 'Matrix stopped' }
+}
 ```
+
+Run only the row for the current machine and approved step. Repeat per renderer and scene. Short means one discovery pair. Set $report to that cell's absolute valid on report and $module to one engaged ID for isolation.
+
+| Step | Desktop | Laptop |
+|---|---|---|
+| Dry-run | `Invoke-FrozenPair desktop dry` | `Invoke-FrozenPair laptop dry` |
+| Short after clearance | `Invoke-FrozenPair desktop short` | `Invoke-FrozenPair laptop short` |
+| A after discovery review | `Invoke-FrozenPair desktop A $report` | `Invoke-FrozenPair laptop A $report` |
+| B if indicated | `Invoke-FrozenPair desktop B $report $module` | `Invoke-FrozenPair laptop B $report $module` |
+
+To pause, run `New-Item -ItemType File "$batch\STOP"` in another shell with $batch set to the absolute batch directory. The current arm finishes. Remove that marker and repeat the same command to resume saved slots. Before each arm matrix rejects failed process inventories, Java, Minecraft and recognized game names or installation paths. Process detection cannot identify every executable or prevent a later launch. Keep coordinator exclusivity and verify the machine is unused.
+
+AutoRules.java requires lightscan and entityvis on both setups plus entityglow, regionscan and renderstack on Sodium. Require all five discovery scenes before A. Fly must prove lightscan and combat-hud must prove entityvis and applicable renderstack. Elsewhere only exact "awaiting light chunks" or explicit all-zero entityvis/renderstack counters while on qualify as no work. Review each named scene and no_work list in state.json. Missing defaults, failed modules and pending hooks invalidate discovery. No-work modules cannot be isolated there.
+
 
 Frozen runs use the player Java 21 build (21.0.13.1). Matrix removes VESPER_TEST_JAVA from the runner environment so run_local uses its verified player archive. The far scene requires javac 21+ on PATH to compile its helper. Check the required build in dry-run output. Each state.json attempt and rows.csv row carries javaVersion from the runner banner. Missing evidence or another build including Java 25 disqualifies a row. Keep legacy batches separate. Only accept fresh engine reports with boolean finalReport=true.
 
@@ -14,16 +61,16 @@ Frozen runs use the player Java 21 build (21.0.13.1). Matrix removes VESPER_TEST
 
 Keep the same Git HEAD, HUD jar and original template. state.json records sourceCommit, hudSha256 and worldSha256 (relative paths and file contents, or generated fixture ID, seed descriptor and server hash for loopback). Keep discovery reports in their original batch under `runs/<attempt>/vesper-engine.json`. Use an absolute batch path so the output directory recorded in `state.json` resolves from any working directory. The generator verifies the scene and valid discovery run there. The only permitted JVM engine override is `vesper.engine=on`, and any recorded file values must be `auto`.
 
-Run independently on RTX 5060 desktop and Core Ultra 9 185H / Arc laptop. For each of sodium (OpenGL default) and vulkanmod (Vulkan), use only Fabric API and that renderer alongside identical frozen HUD and engine jars. No native Vulkan or mesh bridge. Compare within a renderer. Hash all jars, module settings, template, options and Java arguments. Record OS, driver, resolution, heap, AC power mode, initial temperature band and background load. Hold these fixed, including uncapped foreground rendering, warmup, cache preparation and cosmetics. Restore isolated creative tester snapshots before each arm. Never access owner profiles.
+Run independently on RTX 5060 desktop and Core Ultra 9 185H / Arc laptop. For each of sodium (OpenGL default) and vulkanmod (Vulkan), use only Fabric API and that renderer alongside identical frozen combined HUD jars. No native Vulkan or mesh bridge. Compare within a renderer. Hash all jars, module settings, template, options and Java arguments. Record OS, driver, resolution, heap, AC power mode, initial temperature band and background load. Hold these fixed, including uncapped foreground rendering, warmup, cache preparation and cosmetics. Restore isolated creative tester snapshots before each arm. Never access owner profiles.
 
 Use normal for spin, fly for streaming, far for RD32 terrain traversal, combat-hud for entities, particles and GUI, multiplayer for loopback chunk churn and join (connection start to first playable frame, outside steady state). Use the fixtures in CAMPAIGN.md. Require visual parity screenshots and proof of creative survival, renderer, path and scenario activity. Before live use verify combat actions still work with master off and instrument both arms identically outside the engine for input and join timing. Never enable latencyprobe to rescue a control. Missing coverage stays undecided.
 
-Require coordinator exclusivity and a successful process inventory before every arm, including before server startup. Defer on any owner game, competing test, unknown process state or active lock. Stop scheduling if the owner returns. Never terminate owner processes. These are runner prerequisites, not protections implemented by the generator.
+Require coordinator exclusivity and a successful process inventory before every arm, including before server startup. Defer on any owner game, competing test, unknown process state or active lock. Stop scheduling if the owner returns. Never terminate owner processes.
 
 1. **Phase A discovery.** Start with one discovery pair per machine, renderer and scene. Only vesper.engine changes. Exclude pilots from inference. Archive both fresh vesper-engine.json files and verify all registered IDs match, every engine module is off in the control and on has reviewed defaults with engagement evidence. In either arm videosettings may be on or off with exactly `no settings screen built`. Check positive entityvis counters on both renderers and renderstack on Sodium in combat-hud. Check lightscan during chunk loading, regionscan during Sodium section cleanup and entityglow during Sodium world rendering. Review every refusal and flag failures. Reject overrides, stale evidence or unexplained differences.
 2. **Phase A on/off.** Supply that exact untouched on report via --report PATH to frozen.py with the same renderer and scene. Freeze the resulting expected set before collecting 12 complete pairs in alternating AB/BA order. Use one matrix batch per comparison. Finish A across both setups before B. Complete the prescribed second look for undecided A cells with usable evidence first.
 
-3. **Phase B isolation.** Only for a machine, renderer and scene where A is slower or still undecided, repair missing instrumentation before proceeding. Exclude videosettings because opening the screen is optional in both arms. For each remaining ID in the generated on arm's expect_on, regenerate with --report PATH --omit ID for another 12 pairs against full on. Only that switch changes. Reject cascades or fallback changes. Report inactive modules and reasons separately. No fixed module roster.
+3. **Phase B isolation.** Only for a machine, renderer and scene where A is slower or still undecided, repair missing instrumentation before proceeding. Exclude videosettings because opening the screen is optional in both arms. For each remaining ID in the generated on arm's expect_on, regenerate with --report PATH --omit ID for another 12 pairs against full on. Only that switch changes. Reject cascades or fallback changes. Report inactive modules and reasons separately.
 4. Resume with identical config, hashes and --batch directory using state.json. Retain raw logs, reports, screenshots, telemetry and failed attempts. Exclude interrupted pairs together and replace in the original order in a separate batch if necessary. Repeat for lost focus, thermal throttling, fixture drift or missing proof. Stop after two invalid replacements per slot for diagnosis. Crashes, disconnects and visual defects trigger review immediately and remain in the report. A native crash (JVM fatal log, fatal banner or Windows exception) stops the entire paired batch, including resume with fresh retries. Preserve the failed row and diagnose before a new batch. Restart affected comparisons on any build change.
 
 ### Preregistered analysis
