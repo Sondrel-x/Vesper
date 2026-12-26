@@ -30,7 +30,7 @@ public final class VkGame{
     static final String PACKAGE="vesper.engine.mixin.vkgame.";
     /**
      * Mods next to which no hook is applied at all. The first group draws the game or its terrain itself. The second was never
-     * looked into, so whether it calls OpenGL is not known.
+     * looked into, so whether it calls OpenGL is not known. Sodium: unless VkSodium says otherwise, which it does in no released build.
      */
     static final Set<String> CONFLICTS=Set.of("sodium","vulkanmod","iris","nvidium","canvas","optifabric",
             "essential","essential-container","polydium","hotwire");
@@ -56,7 +56,13 @@ public final class VkGame{
         new Hook("ClientMixin","method_54580","vesperCrash"),
         new Hook("ClientMixin","method_1565","vesperCrashed"));
 
-    static final VkGame LIVE=new VkGame();
+    static final VkGame LIVE=new VkGame(VkSodium.here());
+
+    /** Next to Sodium the places in VkSodiumHooks have to be changed as well. */
+    private final boolean sodium;
+    private final Set<VkSodiumHooks.Place> changed=ConcurrentHashMap.newKeySet();
+    VkGame(){this(false);}
+    VkGame(boolean sodium){this.sodium=sodium;}
 
     private final Set<Hook> landed=ConcurrentHashMap.newKeySet();
     private volatile boolean decided, drawing, ended;
@@ -71,7 +77,9 @@ public final class VkGame{
     /** After a mixin was applied: which of its handlers the game really calls. Another mod may have taken the place. */
     void applied(String mixin,ClassNode target){
         if(!mixin.startsWith(PACKAGE)||target==null)return;
-        for(Hook h:HOOKS)if(h.mixin().equals(mixin.substring(PACKAGE.length()))&&calls(target,h))landed.add(h);
+        String name=mixin.substring(PACKAGE.length());
+        for(Hook h:HOOKS)if(h.mixin().equals(name)&&calls(target,h))landed.add(h);
+        if(sodium)changed.addAll(VkSodiumHooks.edit(name,target));
     }
     static boolean calls(ClassNode target,Hook h){
         for(MethodNode m:target.methods){
@@ -84,7 +92,9 @@ public final class VkGame{
     /** Null when the game calls every hook. */
     String missingHooks(){
         List<String> out=new ArrayList<>();
-        for(Hook h:HOOKS)if(!landed.contains(h))out.add(h.mixin()+"."+h.handler());
+        // Sodium takes the call that makes the window. Then the same is done inside of what Sodium put there.
+        for(Hook h:HOOKS)if(!landed.contains(h)&&!(h.handler().equals("vesperWindow")&&changed.contains(VkSodiumHooks.Place.WINDOW)))out.add(h.mixin()+"."+h.handler());
+        if(sodium)for(var p:VkSodiumHooks.Place.values())if(!changed.contains(p))out.add("Sodium's "+p.name().toLowerCase(java.util.Locale.ROOT));
         return out.isEmpty()?null:String.join(", ",out);
     }
 
@@ -129,6 +139,8 @@ public final class VkGame{
 
     /** The game runs on Vulkan. False as long as nothing is decided, and always without the module. */
     public static boolean drawing(){return LIVE.drawing;}
+    /** The game has its window, whichever it is. */
+    static boolean decided(){return LIVE.decided;}
     /** Vulkan has put a frame of the game on the screen. */
     static boolean presents(){return LIVE.drawing&&LIVE.shown>0;}
 

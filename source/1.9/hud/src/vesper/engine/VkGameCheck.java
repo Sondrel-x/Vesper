@@ -59,10 +59,34 @@ final class VkGameCheck{
                 if(e.getAsString().startsWith("vkgame."))listed.add(e.getAsString().substring("vkgame.".length()));
         }
         VkGame.HOOKS.forEach(h->used.add(h.mixin()));
+        var anchors=VkSodiumHooks.Place.ANCHORS;
+        check(anchors.size()==3&&Collections.disjoint(used,anchors),"mixins for Sodium's classes "+anchors);
+        for(String mixin:anchors){
+            check(listed.remove(mixin),mixin+" is not listed");
+            check(!plugin.applies(VkGame.PACKAGE+mixin,Map.of(VkGame.ID,ON)),mixin+" without Vesper's part for Sodium");
+        }
         check(listed.equals(used),"mixins listed "+listed+", hooks in "+used);
+        for(var p:VkSodiumHooks.Place.values())check(used.contains(p.by)||anchors.contains(p.by),"nothing brings "+p);
+        sodium();
         for(String mixin:listed)
             check(plugin.applies(VkGame.PACKAGE+mixin,Map.of(VkGame.ID,ON))&&!plugin.applies(VkGame.PACKAGE+mixin,Map.of(VkGame.ID,OFF)),mixin+" follows the switch");
         check(!VkGame.drawing()&&!VkGame.presents(),"nothing draws here");
+    }
+
+    /** The build that is shipped has no part for Sodium, so vkgame stays off next to every Sodium (above). With the part: next to one. */
+    private static void sodium(){
+        check(!VkSodium.PACKED,"Vesper's part for Sodium is not to be packed");
+        check(VkSodium.unready()==null&&VkSodium.device()==null&&VkSodium.chunkRenderer()==null,"without the part Sodium gets nothing from here");
+        check(VkSodium.conflict(id->false,"",true)==null&&VkSodium.conflict(id->false,"",false)==null,"no Sodium, no conflict");
+        java.util.function.Predicate<String> there=VkSodium.MOD::equals;
+        check("conflicts with sodium".equals(VkSodium.conflict(there,VkSodium.VERSION,false)),"no part");
+        check(VkSodium.conflict(there,VkSodium.VERSION,true)==null,"the one Sodium");
+        for(String other:List.of("","0.8.12","0.8.12+mc1.21.10","0.8.13+mc1.21.11","0.8.12+mc1.21.11-local"))
+            check(String.valueOf(VkSodium.conflict(there,other,true)).startsWith("requires Sodium "+VkSodium.VERSION),"another Sodium: "+other);
+        // Next to Sodium each place that was not changed keeps Vulkan off.
+        String missing=new VkGame(true).missingHooks();
+        for(var p:VkSodiumHooks.Place.values())check(missing.contains("Sodium's "+p.name().toLowerCase(Locale.ROOT)),p+" in "+missing);
+        check(!new VkGame().missingHooks().contains("Sodium"),"without Sodium none is asked for");
     }
 
     // ---------------------------------------------------------------- the start and the end

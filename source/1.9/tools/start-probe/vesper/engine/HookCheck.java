@@ -19,7 +19,9 @@ import vesper.engine.vulkan.GameUse;
  * the two things in the game they count on: a post effect may be null, and nothing outside the OpenGL backend uses OpenGL except
  * at the hooked places. Reads class files; loads nothing of the game. Needs asm, asm-tree and the mapped game jar.
  *
- *   java -cp <engine classes>;<this>;<asm>;<libs>;<mapped.jar> vesper.engine.HookCheck
+ * With the pinned Sodium jar on the class path also the places in Sodium (SodiumHookCheck).
+ *
+ *   java -cp <engine classes>;<this>;<asm>;<libs>;<mapped.jar>[;<sodium.jar>] vesper.engine.HookCheck
  */
 public final class HookCheck{
     private HookCheck(){}
@@ -31,6 +33,7 @@ public final class HookCheck{
         for(String mixin:new TreeSet<>(VkGame.HOOKS.stream().map(VkGame.Hook::mixin).toList()))mixin(mixin,found);
         check(found.equals(Set.copyOf(VkGame.HOOKS)),"hooks in the mixins "+found);
         System.out.println(VkGame.HOOKS.size()+" hooks fit the game's classes");
+        SodiumHookCheck.run();
         rest();
         own();
     }
@@ -43,6 +46,7 @@ public final class HookCheck{
         Map.entry("VesperTerrain",VesperTerrainPlan.ID),Map.entry("VesperTerrainMdiGl",VesperTerrainPlan.ID),Map.entry("VesperHiz",VesperHizCull.ID),
         Map.entry("VkTerrainGame",VkTerrain.ID),Map.entry("vulkan/GlCompose",VkTerrain.ID),Map.entry("vulkan/GlRead",VkTerrain.ID),
         Map.entry("vulkan/GlShare",VkTerrain.ID),Map.entry("vulkan/GlViewport",VkTerrain.ID),
+        Map.entry("vulkan/GpuScene",VkGpu.ID),
         Map.entry("VkGameHost","asks for the device first"),Map.entry("mixin/vkgame/WindowMixin","names the call it replaces"),Map.entry("mixin/vkgame/DeviceMixin","names the call it replaces"),
         Map.entry("vulkan/GlScan","names only"),Map.entry("vulkan/WindowCheck","names only"));
 

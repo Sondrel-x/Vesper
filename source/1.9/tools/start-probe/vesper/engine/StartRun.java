@@ -35,8 +35,10 @@ public final class StartRun{
         RenderSystem.initRenderThread();
         new EngineReport().onInitializeClient();
         check(Files.exists(dir.resolve("vesper-engine.json")),"the first report is written before the window");
-        if(!how.equals("off"))check(entry().get("reason").getAsString().equals("awaiting the game's window"),"and vkgame waits for it");
-        if(how.equals("pipeline"))unknownPipeline();
+        boolean other=how.equals("sodium-other");
+        if(how.startsWith("sodium"))SodiumRun.before(VkSodium.VERSION);
+        if(!how.equals("off")&&!other)check(entry().get("reason").getAsString().equals("awaiting the game's window"),"and vkgame waits for it");
+        if(how.endsWith("pipeline"))unknownPipeline();
         class_310 game=client();
         RenderSystem.initBackendSystem();
         class_1041 window=window();
@@ -47,7 +49,11 @@ public final class StartRun{
         window.method_4497(true);
         int code=0;
         switch(how){
-            case "off"->off(window);
+            case "off"->off(window,"explicit off",()->{});
+            case "sodium-other"->off(window,"requires Sodium "+VkSodium.VERSION+", found 0.8.13+mc1.21.11",()->SodiumRun.places(game,window,false));
+            case "sodium-refused"->openGl(window,"Sodium (Vesper's chunk renderer for it is not written yet) draws the game",false,()->SodiumRun.places(game,window,false));
+            case "sodium-pipeline"->openGl(window,"vesper_probe:unknown",false,()->SodiumRun.places(game,window,false));
+            case "sodium"->{if(vulkan(window)){SodiumRun.places(game,window,true);works(window);}else code=2;}
             case "works"->{if(vulkan(window))works(window);else code=2;}
             case "lost"->{if(vulkan(window))lost(game,window);else code=2;}
             case "mod"->openGl(window,"calls OpenGL itself: The mod draws [draws] (CallsOpenGl: GL11C.glEnable)",false);
@@ -108,15 +114,19 @@ public final class StartRun{
 
     // ---------------------------------------------------------------- the starts
 
-    private static void off(class_1041 window) throws Throwable{
+    /** More to look at while the window is open. */
+    private interface Then{void run() throws Throwable;}
+
+    private static void off(class_1041 window,String why,Then then) throws Throwable{
         for(String c:List.of("net.minecraft.class_1041","com.mojang.blaze3d.systems.RenderSystem","net.minecraft.class_10151","net.minecraft.class_310"))
             check(hooksIn(Class.forName(c,false,StartRun.class.getClassLoader()))==0,"switched off: nothing of vkgame in "+c);
-        opened(window);
-        check(!marker()&&entry().get("state").getAsString().equals("off"),"no marker, reported as off");
+        opened(window,then);
+        check(!marker()&&entry().get("state").getAsString().equals("off"),"no marker, reported as off: "+entry().get("reason").getAsString());
+        if(!why.equals("explicit off"))check(entry().get("reason").getAsString().equals(why),"and why");
     }
 
     /** The game's OpenGL, working, whatever came before it. */
-    private static void opened(class_1041 window) throws Throwable{
+    private static void opened(class_1041 window,Then then) throws Throwable{
         check(GLFW.glfwGetWindowAttrib(window.method_4490(),GLFW.GLFW_CLIENT_API)==GLFW.GLFW_OPENGL_API&&GLFW.glfwGetCurrentContext()==window.method_4490(),"the window is for OpenGL and its context is current");
         check(GLFW.glfwGetWindowAttrib(window.method_4490(),GLFW.GLFW_VISIBLE)==0,"the window is hidden");
         GpuDevice d=RenderSystem.getDevice();
@@ -126,13 +136,15 @@ public final class StartRun{
         window.method_4497(false);
         frame(window,target,0xFF102030);
         check(org.lwjgl.opengl.GL11C.glGetError()==0,"four frames, vsync on and off, no OpenGL error");
+        then.run();
         target.method_1238();
         clouds.close();
         d.close();
         window.close();
     }
-    private static void openGl(class_1041 window,String why,boolean marked) throws Throwable{
-        opened(window);
+    private static void openGl(class_1041 window,String why,boolean marked) throws Throwable{openGl(window,why,marked,()->{});}
+    private static void openGl(class_1041 window,String why,boolean marked,Then then) throws Throwable{
+        opened(window,then);
         VkGameHost.closed();
         JsonObject e=entry(), backend=report().getAsJsonObject("backend");
         check(e.get("state").getAsString().equals("off")&&e.get("reason").getAsString().startsWith("OpenGL is used: ")&&e.get("reason").getAsString().contains(why),"vesper-engine.json: "+e.get("reason").getAsString());

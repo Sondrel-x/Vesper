@@ -54,6 +54,8 @@ public final class EngineMixinPlugin implements IMixinConfigPlugin{
             if(name.equals(PREFIX+"frameclock.FrameMixin")&&decisions.containsKey("uploadbudget")
                     &&decisions.get("uploadbudget").on())return true;
             Modules.State state=decisions.get(name.substring(PREFIX.length(),end));
+            // vkgame's three mixins for Sodium's own classes, which are there only with Sodium.
+            if(name.startsWith(VkGame.PACKAGE)&&VkSodiumHooks.Place.ANCHORS.contains(name.substring(VkGame.PACKAGE.length()))&&!VkSodium.here())return false;
             if(state!=null)return state.on();
         }
         String pkg=name.substring(0,Math.max(0,name.lastIndexOf('.')));

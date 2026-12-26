@@ -28,6 +28,13 @@ import org.spongepowered.asm.mixin.Mixins;
  *   marker    the last start did not end properly: the same
  *   pipeline  Vulkan opens but cannot make one of the pipelines: a new window for OpenGL
  *   lost      the device is lost while frames are shown: the game's own crash path, and what is left for the next start
+ * With Sodium, whose own mixins (sodium-common.mixins.json) are applied too:
+ *   sodium          the terrain left out by the test property: Vulkan, and every place where Sodium wants OpenGL is quiet
+ *   sodium-refused  without that property: OpenGL, with the reason, and Sodium as it always was
+ *   sodium-pipeline Vulkan opens next to Sodium, then cannot make a pipeline: a new window for OpenGL, and Sodium as it always was
+ *   sodium-other    another version of Sodium: vkgame is off, no hook in any class
+ * These need, in addition: the classes of hud/sodium-vulkan and the pinned Sodium jar, but not the mods inside that jar. Sodium
+ * writes config/sodium-mixins.properties where the probe is started.
  * Class path: this folder; its classes and the engine's; source/1.9/hud/resources; asm (all five); then as for GpuDeviceProbe,
  * plus these libraries of the game: commons-io, icu4j, oshi-core, netty-transport, lwjgl-tinyfd, lwjgl-stb.
  * Exit code 0 = as expected, 2 = no usable Vulkan here, 1 = not as expected.
@@ -47,18 +54,26 @@ public final class StartProbe{
             Files.writeString(dir.resolve("resourcepacks/bright/assets/minecraft/shaders/core/terrain.fsh"),"void main(){}\n");
             Files.writeString(dir.resolve("options.txt"),"resourcePacks:[\"vanilla\",\"file/bright\"]\n");
         }
-        fabric(dir,how.equals("mod"));
+        boolean sodium=how.startsWith("sodium");
+        fabric(dir,how.equals("mod"),!sodium?null:how.equals("sodium-other")?"0.8.13+mc1.21.11":"0.8.12+mc1.21.11");
+        if(how.equals("sodium")||how.equals("sodium-pipeline"))System.setProperty("vesper.vkgame.sodiumWithoutTerrain","true");
 
         GameLoader loader=new GameLoader();
         Service.game=loader;
         Thread.currentThread().setContextClassLoader(loader);
         MixinBootstrap.init();
+        var transformer=Service.transformer();
+        if(sodium){
+            // Fabric does this for every mod.
+            Class.forName("com.llamalad7.mixinextras.MixinExtrasBootstrap").getMethod("init").invoke(null);
+            Mixins.addConfiguration("sodium-common.mixins.json");
+        }
         Mixins.addConfiguration("vesper-engine.mixins.json");
         var phase=MixinEnvironment.class.getDeclaredMethod("gotoPhase",MixinEnvironment.Phase.class);
         phase.setAccessible(true);
         phase.invoke(null,MixinEnvironment.Phase.INIT);
         phase.invoke(null,MixinEnvironment.Phase.DEFAULT);
-        loader.mixins=Service.transformer();
+        loader.mixins=transformer;
         try{
             Class.forName("vesper.engine.StartRun",true,loader).getMethod("run",String.class,Path.class).invoke(null,how,dir);
         }catch(InvocationTargetException e){
@@ -70,7 +85,7 @@ public final class StartProbe{
 
     // ---------------------------------------------------------------- a Fabric that has loaded a few mods
 
-    private static void fabric(Path dir,boolean openGl) throws Exception{
+    private static void fabric(Path dir,boolean openGl,String sodium) throws Exception{
         FabricLoaderImpl fabric=FabricLoaderImpl.INSTANCE;
         set(fabric,"gameDir",dir);
         set(fabric,"configDir",dir.resolve("config"));
@@ -83,6 +98,13 @@ public final class StartProbe{
         Files.write(own.resolve("CallsOpenGl.class"),Service.bytes("startprobe.CallsOpenGl"));
         for(String id:List.of("vesperhud","vesper_engine"))add(fabric,id,"0.0.0","fabric",List.of(own));
         add(fabric,"clean","1.0.0","fabric",List.of(clean));
+        if(sodium!=null){
+            // Like the real one it calls OpenGL and brings shaders. Neither may count when Vesper has its part for it.
+            Path its=Files.createDirectories(dir.resolve("mods/sodium/assets/sodium/shaders"));
+            Files.writeString(its.resolve("terrain.fsh"),"void main(){}\n");
+            Files.write(dir.resolve("mods/sodium/CallsOpenGl.class"),Service.bytes("startprobe.CallsOpenGl"));
+            add(fabric,"sodium",sodium,"fabric",List.of(dir.resolve("mods/sodium")));
+        }
         if(!openGl)return;
         Path draws=Files.createDirectories(dir.resolve("mods/draws"));
         Files.write(draws.resolve("CallsOpenGl.class"),Service.bytes("startprobe.CallsOpenGl"));
@@ -101,7 +123,7 @@ public final class StartProbe{
     @SuppressWarnings("unchecked")
     private static void add(FabricLoaderImpl fabric,String id,String version,String type,List<Path> roots) throws Exception{
         Version v=Version.parse(version);
-        ModMetadata meta=stub(ModMetadata.class,Map.of("getId",id,"getName","The mod "+id,"getType",type,"getVersion",v,"getProvides",List.of()));
+        ModMetadata meta=stub(ModMetadata.class,Map.of("getId",id,"getName","The mod "+id,"getType",type,"getVersion",v,"getProvides",List.of(),"containsCustomValue",false));
         ModContainer mod=stub(ModContainer.class,Map.of("getMetadata",meta,"getRootPaths",roots));
         ((List<Object>)get(fabric,"mods")).add(mod);
         ((Map<String,Object>)get(fabric,"modMap")).put(id,mod);

@@ -68,7 +68,8 @@ public final class GlShare implements GlOutput{
         if(!caps.GL_EXT_memory_object_win32)missing.add("GL_EXT_memory_object_win32");
         if(!caps.GL_EXT_semaphore)missing.add("GL_EXT_semaphore");
         if(!caps.GL_EXT_semaphore_win32)missing.add("GL_EXT_semaphore_win32");
-        return missing.isEmpty()?null:"the OpenGL driver has no "+String.join(", ",missing);
+        if(!missing.isEmpty())return "the OpenGL driver has no "+String.join(", ",missing);
+        return SharedImages.driverProblem(GL11C.glGetString(GL11C.GL_VENDOR),GL11C.glGetString(GL11C.GL_RENDERER));
     }
 
     /** Which GPU and driver this context uses. */
@@ -208,6 +209,8 @@ public final class GlShare implements GlOutput{
         compose.close();
     }
     private void release(){
+        // The last copy or draw may still be reading them, and Vulkan frees or reuses the memory without asking OpenGL.
+        if(images!=null)GL11C.glFinish();
         images=null;
         sync.reset();
         for(int i=0;i<SharedRing.SLOTS;i++){

@@ -14,7 +14,7 @@ final class GameLoader extends ClassLoader{
     GameLoader(){super("game",GameLoader.class.getClassLoader());}
 
     private static boolean ours(String name){
-        for(String p:new String[]{"net.minecraft.","com.mojang.blaze3d.","com.mojang.math.","com.mojang.realmsclient.","vesper."})if(name.startsWith(p))return true;
+        for(String p:new String[]{"net.minecraft.","com.mojang.blaze3d.","com.mojang.math.","com.mojang.realmsclient.","vesper.","net.caffeinemc.","net.fabricmc.fabric."})if(name.startsWith(p))return true;
         return false;
     }
     @Override protected Class<?> loadClass(String name,boolean resolve) throws ClassNotFoundException{
@@ -25,6 +25,8 @@ final class GameLoader extends ClassLoader{
                 byte[] b=Service.bytes(name);
                 if(b==null)throw new ClassNotFoundException(name);
                 if(name.equals("net.minecraft.class_1041"))b=hidden(b);
+                if(name.endsWith(".MeshTaskSizeEstimator"))b=worldless(b);
+                if(name.endsWith(".RenderSectionManager"))b=cut(b);
                 if(mixins!=null)b=mixins.transformClassBytes(name,name,b);
                 c=defineClass(name,b,0,b.length);
             }catch(IOException e){
@@ -35,7 +37,50 @@ final class GameLoader extends ClassLoader{
         }
     }
 
-    /** The one change that is not Vesper's: the game's window is never shown. After glfwDefaultWindowHints: GLFW_VISIBLE = 0. */
+    /**
+     * Not Vesper's either: SodiumRun has no world, and an estimate in Sodium asks it for one number before the chunk renderer is
+     * made. That number is 63 here.
+     */
+    private static byte[] worldless(byte[] b){
+        ClassNode c=new ClassNode();
+        new ClassReader(b).accept(c,0);
+        int n=0;
+        for(MethodNode m:c.methods)if(m.name.equals("<init>"))for(AbstractInsnNode i:m.instructions.toArray())
+            if(i instanceof MethodInsnNode call&&call.name.equals("method_8615")&&call.desc.equals("()I")){
+                m.instructions.insertBefore(i,new InsnNode(Opcodes.POP));
+                m.instructions.set(i,new IntInsnNode(Opcodes.BIPUSH,63));
+                n++;
+            }
+        if(n!=1)throw new IllegalStateException(n+" places that ask the world");
+        ClassWriter w=new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        c.accept(w);
+        return w.toByteArray();
+    }
+
+    /**
+     * Nor this one: the constructor of Sodium's RenderSectionManager ends when it has its chunk renderer. What comes next needs all of
+     * the game's registries. Before the mixins, so Vesper's change is made to what is left.
+     */
+    private static byte[] cut(byte[] b){
+        ClassNode c=new ClassNode();
+        new ClassReader(b).accept(c,0);
+        int n=0;
+        for(MethodNode m:c.methods)if(m.name.equals("<init>"))for(AbstractInsnNode i:m.instructions.toArray())
+            if(i instanceof FieldInsnNode f&&f.getOpcode()==Opcodes.PUTFIELD&&f.name.equals("chunkRenderer")){
+                while(i.getNext()!=null)m.instructions.remove(i.getNext());
+                m.instructions.add(new InsnNode(Opcodes.RETURN));
+                m.localVariables=null;
+                m.tryCatchBlocks.clear();
+                n++;
+                break;
+            }
+        if(n!=1)throw new IllegalStateException(n+" places that make the chunk renderer");
+        ClassWriter w=new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        c.accept(w);
+        return w.toByteArray();
+    }
+
+    /** Not Vesper's change: the game's window is never shown. After glfwDefaultWindowHints: GLFW_VISIBLE = 0. */
     private static byte[] hidden(byte[] b){
         ClassNode c=new ClassNode();
         new ClassReader(b).accept(c,0);

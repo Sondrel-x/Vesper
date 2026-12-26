@@ -86,6 +86,10 @@ All three need Windows and those extensions. If they are missing, the GPU does n
 is copied or drawn and the game's own frame stays on screen. The `vkterrain` entry of `vesper-engine.json` gives the reason.
 No test window opens instead.
 
+**Refused with Intel's OpenGL driver**, `replace` included (`SharedImages.driverProblem`, asked by `GlShare.problem`): an outside test on an Arc GPU
+found that OpenGL reads wrong depth and wrong pixels from the shared images there, although the driver has the extensions. This is not repaired:
+sharing is the old way, and `vkgame` shares nothing. The refusal goes by the driver's name; it has not been run on an Intel GPU.
+
 ### Replacing the game's terrain draw
 
 `-Dvesper.vkterrain.replace=true`, default off, only with `output=frame`. Never run in a real game yet. The game's own solid
@@ -276,31 +280,49 @@ not been reviewed. It has to be before step 7 ships.
 
 ### The layer under Sodium
 
-Groundwork for step 7, in `hud/sodium-vulkan` (package `vesper.engine.sodiumvk`): Sodium's `RenderDevice` and `CommandList` on
-`VulkanGpu`. It needs Sodium's jar to compile, so **no build script compiles or packs it**, and nothing in the game uses it. Only
-`GpuProgress`, which knows nothing of Sodium, is in `hud/src`. `SodiumDevice.open` refuses every version but 0.8.12+mc1.21.11.
-Buffers, copies, mapping and fences work. Everything about drawing throws.
+In `hud/sodium-vulkan` (package `vesper.engine.sodiumvk`): Sodium's `RenderDevice` and `CommandList` on `VulkanGpu`. It needs Sodium's jar
+to compile, so **no build script compiles or packs it**. In every build that is shipped `vkgame` therefore stays off next to Sodium, as before.
+`SodiumDevice.open` refuses every version but 0.8.12+mc1.21.11. Buffers, copies, mapping and fences work. Everything about drawing throws.
 
 Every place where Sodium 0.8.12 reaches OpenGL, read from its class files (`tools/interop-scan`, `uses` and `trace`; the 9 jars
-inside its jar were not opened). "Hook" = still to be written:
+inside its jar were not opened). "Hook" = written, see the next section:
 
 | Place | Without OpenGL |
 | --- | --- |
-| `RenderDevice`'s constant (makes `GLRenderDevice`, which asks for capabilities) | **Hook**, the only one the region buffers need: take `SodiumDevice.instance()`. The probe makes this change in memory. |
+| `RenderDevice`'s constant (makes `GLRenderDevice`, which asks for capabilities) | Hook `DEVICE`: `SodiumDevice.instance()` |
 | `GlBuffer` (its constructor makes an OpenGL buffer) | No hook: subclasses, made without running a constructor |
 | `GlFence`, `DeviceFunctions`, `BufferStorageFunctions` | No hook: subclasses, and "no persistent buffers" as the answer |
 | `GlVertexArray`, `GlAbstractTessellation`, `GlStateTracker` | Never reached: Vesper has its own `GlTessellation` |
-| `GlBufferStreamer` (fade times) | No hook while the answer is "no persistent buffers". With them it asks for OpenGL's capabilities itself: **hook** |
-| `RenderSectionManager`'s constructor: makes `DefaultChunkRenderer` | **Hook**, was missing here: make Vesper's `ChunkRenderer`. Then `ShaderChunkRenderer`, `DefaultShaderInterface` and all of `client/gl/shader` are never reached |
-| `mixin/core/MinecraftMixin`: `glFenceSync` after every frame, waits before it | **Hook**. Not a setting: the fence is made whatever the limit is |
-| `mixin/workarounds/context_creation/RenderSystemMixin`: `glGetString` when `initRenderer` returns, then checks that may call `glEnable` (`NvidiaWorkarounds`); `wglGetCurrentContext` there and in every `flipFrame` | **Hook**. `glGetString` was missing here, and without a context it ends the process |
-| `mixin/workarounds/context_creation/WindowMixin` and `mixin/core/WindowMixin`: both on the `glfwCreateWindow` that `vkgame` redirects | Was missing here. By Mixin's rules Sodium's redirect wins (priority 1000 against 500), so `vkgame` would find its hook missing and use OpenGL: safe, but Vulkan could never start. **Needs another hook** for the window |
-| `SodiumConfigBuilder`: capabilities for the "no error" setting | **Hook**, was only described as something to grey out: opening the settings would throw |
-| `GlScan`, `ShaderScan` in `vkgame`, and its list of refused mods | Sodium has to be exempt from all three, not only from the search for shaders |
+| `GlBufferStreamer` (fade times) | No hook while the answer is "no persistent buffers". With them it asks for OpenGL's capabilities itself: a hook would be needed |
+| `RenderSectionManager`'s constructor: makes `DefaultChunkRenderer` | Hook `CHUNKS`: Vesper's `ChunkRenderer`. Then `ShaderChunkRenderer`, `DefaultShaderInterface` and all of `client/gl/shader` are never reached |
+| `mixin/core/MinecraftMixin`: `glFenceSync` after every frame, waits before it | Hook `FENCE`: no fence, so nothing to wait for. How far the CPU runs ahead is then up to `VulkanGpu`'s frame slots, not to Sodium's setting |
+| `mixin/workarounds/context_creation/RenderSystemMixin`: `glGetString` when `initRenderer` returns, then checks that may call `glEnable` (`NvidiaWorkarounds`); `wglGetCurrentContext` there and in every `flipFrame` | Hooks `CONTEXT` and `SWAP`: left out, together with Sodium's warnings about overlays (RivaTuner, ASUS GPU Tweak) and Android launchers that are made there |
+| `mixin/workarounds/context_creation/WindowMixin` and `mixin/core/WindowMixin`: both on the `glfwCreateWindow` that `vkgame` redirects | Hook `WINDOW`. Sodium's redirect wins (priority 1000 against 500), so `vkgame`'s own is skipped, with a warning of the mixin library in the log. The same is done at the call inside Sodium's |
+| `SodiumConfigBuilder`: capabilities for the "no error" setting | Hook `SETTINGS`: it cannot be used, so it is greyed out |
+| `GlScan`, `ShaderScan` in `vkgame`, and its list of refused mods | This one Sodium is exempt from all three, if Vesper's part for it is there |
 
-A mixin cannot change another mod's mixin. So the two hooks on Sodium's own mixins have to change what these have left in the
-game's classes, after Sodium's were applied, and Vulkan has to be refused if they are not found there. Switching Sodium's mixins off in our
-`fabric.mod.json` (its `FabricMixinOverrides` reads such entries) is no way out: that holds for OpenGL starts too.
+### The hooks for Sodium
+
+A mixin cannot change another mod's mixin. But when the last mixin of a class has been applied, all of them are ordinary methods of that class, and
+Vesper's config plugin is handed the class (`postApply`). `VkSodiumHooks` makes its seven changes there: four in the game's classes, through `vkgame`'s own
+mixins, and three in Sodium's, through mixins that are empty otherwise (`SodiumDeviceMixin`, `SodiumChunksMixin`, `SodiumSettingsMixin`).
+Switching Sodium's mixins off in our `fabric.mod.json` (its `FabricMixinOverrides` reads such entries) would be no way out: that holds for OpenGL starts too.
+
+- **Every change asks at run time** whether Vulkan draws. With OpenGL, whatever the reason for it, Sodium's code runs as it was.
+- **A place counts only if it looks exactly as expected**: the method, whose mixin it is from, a single call, and for `DEVICE` and `CHUNKS` the instructions
+  around it. Otherwise it is left alone, and `vkgame` uses OpenGL with "vkgame cannot reach the game: Sodium's ..." as the reason. That is also what happens if
+  the player has switched one of these mixins off in `sodium-mixins.properties`.
+- **All of it is decided before the window.** Sodium's three classes are loaded for that, but not initialized. If Sodium has taken its OpenGL device before,
+  Vulkan is refused.
+- `VkSodium` is all that `hud/src` knows of `hud/sodium-vulkan`, by name. It holds none of Sodium's code.
+- **There is no chunk renderer yet**, so also with Vesper's part `vkgame` says "Vesper's chunk renderer for it is not written yet" and uses OpenGL. For tests of
+  everything else, `-Dvesper.vkgame.sodiumWithoutTerrain=true` goes on without terrain: Sodium builds and uploads, and `SodiumNoTerrain` draws nothing.
+
+What was run is under "Checking it" (`HookCheck` and the starts of `StartProbe` with Sodium). Not run: a real launch with Sodium, the rest of `RenderSectionManager`'s
+constructor (it needs the game's registries), Sodium's settings screen itself, and Sodium's two other mixin configs (`sodium-fabric`, `sodium-frapi`; none of the classes
+hooked here is in them).
+
+### What the region code shows
 
 `tools/sodium-probe/SodiumLayerProbe` runs Sodium's own region code (`GlBufferArena`, both staging buffers, `RenderRegion`,
 `SectionRenderDataStorage`, `SharedQuadIndexBuffer`, `GlBufferStreamer`) on Sodium's OpenGL device and on this one, the latter without any
@@ -353,6 +375,14 @@ contains a compiler. The choices:
 How choice 2 is built: `ShaderCode` writes a shader stage from typed Java calls and refuses type mistakes, `GpuShaders`
 describes each shader pair with it, and `Spirv` assembles the words. No GLSL of the game is in the repository; the probe
 reads it from the installed game's jar when it runs. A shader pair or a define that is not known is refused with its name.
+
+The numbers that make the game's look are not in the repository either: the end portal's colours, turning, size and movement, the tints and the
+curve of the light texture, the strength of the two lamps, the shades of the clouds' sides, how far lines are drawn in front, and the limits for
+alpha that stand in a shader. `GameNumbers` reads them by name from the installed game's shader files when a shader is made, and expects an exact count.
+If a file, a name or the count is not as expected, that pipeline is refused with the reason, and `vkgame` then uses OpenGL. What is done
+with the numbers is written for 1.21.11: a version that calculates differently with the same names would not be noticed here, only by the probe.
+Still in the source, because they describe a format or a common method and not a look: 16 light levels in 256 steps, sprite progress in
+thousandths, the bits of a cloud face, and the four places of rotated grid supersampling.
 
 **Still open for the owner:** whether shaders from resource packs and mods justify choice 1 in addition. Without it, a pack or
 mod with such shaders means OpenGL. Nothing may be taken out of VulkanMod's jar.
@@ -430,7 +460,7 @@ of its own: present mode, format, size, what a result means and which GPU come f
 ### The game on Vulkan: `vkgame`
 
 `vkgame=on` in `config/vesper-engine.properties`, or `-Dvesper.engine.vkgame=on`. Off by default, also with `auto`. While it is off, none of its
-four mixins is applied. Never run in a real game.
+mixins is applied: the four below, and three that are only for Sodium (see "The hooks for Sodium"). Never run in a real game.
 
 | Hook | In the game | With Vulkan |
 | --- | --- | --- |
@@ -453,7 +483,7 @@ before the window, after it, at the first frame, after a crash and at the end.
 | | State |
 | --- | --- |
 | Windows, NVIDIA | The device and the window were run on an RTX 5060 (driver 621.47). |
-| Windows, AMD and Intel | Not run. The device needs only Vulkan 1.0 and checks what is optional: logic operations, wireframe, anisotropy, large points, texel buffers, and two extensions (`VK_EXT_provoking_vertex`, `VK_EXT_line_rasterization`). Without the first, `leash` is refused. Integrated GPUs share memory with the CPU, for which the present memory choice is not made. |
+| Windows, AMD and Intel | AMD: not run. Intel: an outside test of an earlier state on an Arc GPU led to several of the fixes here; the present state was not run on one. The device needs only Vulkan 1.0 and checks what is optional: logic operations, wireframe, anisotropy, large points, texel buffers, blending of depth values, and two extensions (`VK_EXT_provoking_vertex`, `VK_EXT_line_rasterization`). Without the first, `leash` is refused. GPUs that share memory with the CPU are covered by the memory choice (see "Memory and waiting"), checked with made-up layouts only. |
 | Linux | Not run. The loader is found by name. X11 and Wayland surfaces come from GLFW. |
 | macOS | Not planned. It would need MoltenVK, which was not looked at. |
 
@@ -471,6 +501,24 @@ effects. `presentTexture` works on a device opened with a window (see "The windo
 that device and on Vulkan, and the results are compared. The Vulkan device is then closed. **The game keeps OpenGL whatever
 comes out.** The `vkgpu` entry of `vesper-engine.json` is `on` only if every result agreed; otherwise it gives the reason.
 It is refused next to VulkanMod. It has never run in a real game.
+
+**Memory and waiting.** Both rules make no Vulkan call, so `GpuCheck` tries them with layouts and delays this machine does not have.
+
+- `GpuMemory`: every memory type an object allows is tried once, the best first; types that need a feature of their own (lazily allocated, protected,
+  AMD's uncached) are never taken. Buffers in memory the CPU can see are mapped, whoever asked for the block first: on GPUs that share memory, one block holds
+  buffers of both kinds. What the CPU writes or reads never comes from memory without an address.
+- `GpuWait`: a batch that is not done after 10 seconds means the GPU hangs, and that is an error (`VkLost`) wherever the result is needed. The time
+  is counted for each batch, so several slow ones are not a hang. Shorter waits (the game's fences) just say "not yet". After a hang nothing
+  is destroyed: that could wait forever.
+- A readback's callback may record new work, also while the next batch is waited for.
+
+**Vertices of lines.** The game packs them into 23 bytes: position at 0, colour at 12, normal at 16, line width at 19. Vulkan allows real numbers only at
+multiples of 4, so the line shader reads position and width as single bytes and puts them together (`ShaderCode.inBytes`). All other formats of the
+game fit. A pipeline whose format does not is refused with the attribute and its place.
+
+**Left as they are:** the position is not marked as invariant, so two different shaders could place the same corner a last digit apart (the pipelines that
+need equal depth agree on the tested GPU); and an old swapchain and its semaphores are destroyed after `vkDeviceWaitIdle`, which strictly does not
+cover showing. Only an extension has an exact answer for that.
 
 Known differences to the game's OpenGL backend:
 
@@ -536,7 +584,7 @@ Each can be tested alone. The game stays on OpenGL unless `vkgame` (step 5) is s
 | 4 | A window without OpenGL: surface, swapchain, vsync, resizing, timer, the decision and the way back | `GpuWindowProbe`: done on one GPU, losses only pretended. Open: the list for a person (see "Checking it") | M | medium: drivers differ most here; AMD, Intel, Linux and the validation layer open |
 | 5 | The game on Vulkan without Sodium: device swapped in `initRenderer`, checks before the window, falling back | Written; `StartProbe` runs the start without the game: done on one GPU. Open: the first real start (see "The first real start"), then pictures compared with OpenGL's at the same place | M | high: first time everything meets |
 | 6 | Barriers, layouts, uploads and memory made fast | The probe still agrees; measurements against step 5 | M | medium: mistakes show on other GPUs only; needs the validation layer |
-| 7 | Sodium on Vulkan: `RenderDevice`, `ChunkRenderer`, terrain shader | Sodium's region code runs offline on both devices, buffers compared: done on one GPU (`SodiumLayerProbe`). Open: the hooks, the chunk renderer, then the drawn terrain | L | high: licence question, one Sodium version, shader has to match Sodium's look |
+| 7 | Sodium on Vulkan: `RenderDevice`, `ChunkRenderer`, terrain shader | Sodium's region code runs offline on both devices, buffers compared: done on one GPU (`SodiumLayerProbe`). The hooks: written, the start with Sodium runs offline on one GPU (`StartProbe sodium`). Open: the chunk renderer, then the drawn terrain | L | high: licence question, one Sodium version, shader has to match Sodium's look |
 | 8 | Real use: other mods, AMD and Intel, Linux, long sessions | The game | L | high |
 
 **When a speed comparison makes sense.** After step 6 for vanilla: Vulkan alone against OpenGL alone, without Sodium. After
@@ -615,8 +663,9 @@ acceptable has not been reviewed, and it should be before this is ever more than
   `light`, `filter`. Passed on 2026-12-25 on an RTX 5060 (driver 621.47, Windows 11). Run it on AMD and Intel before relying on `inset`, `full` or
   `frame` there. The validation layer was not installed, so API misuse that this driver tolerates would not have been
   noticed.
-- `VkGpuCheck` (part of `EngineCheck`) covers `vkgpu` without a driver: switches, report, struct layouts, native call names, shaders
-  and the memory allocator. With the mapped game jar on the classpath also the hooked method and the comparison rules.
+- `VkGpuCheck` (part of `EngineCheck`) covers `vkgpu` without a driver: switches, report, struct layouts, native call names, shaders,
+  reading the game's numbers (from made-up files), the memory allocator and which type it takes, waiting and hanging, and the refusal of Intel's
+  driver. With the mapped game jar on the classpath also the hooked method, the comparison rules and the vertices of lines.
 - `vesper.engine.vulkan.GpuDeviceProbe` runs the self-test's 94 jobs without the game, on its own OpenGL backend in a hidden
   window and on `VulkanGpu`, and compares every byte. It also checks refusals, a readback through `RenderSystem`, a missing Vulkan
   loader and that nothing is left open. Then it draws with each of the game's 87 pipelines on both (`PipelineScene`, see "The
@@ -625,8 +674,9 @@ acceptable has not been reviewed, and it should be before this is ever more than
   (api, core, slf4j2-impl), fastutil, guava, netty (common, buffer, codec-base). The game's log settings make it leave a `logs` folder where it is
   started. Passed on 2026-12-25 on the RTX 5060: of the 94 results 92 are the same bytes, one differs by 1 of 255, and
   anisotropic filtering is compared by a looser rule (nearer to OpenGL's than half of what leaving it out would cost). The three
-  line pictures may differ by a pixel beside, for drivers without `VK_EXT_line_rasterization`; here they are the same bytes.
-  The validation layer was not installed.
+  line pictures and the `wireframe` pipeline may differ by a pixel beside, for drivers without `VK_EXT_line_rasterization`; here they are the same bytes.
+  To try that rule, the wireframe is drawn once more with this driver's own lines: 6 pictures, none like OpenGL's, all accepted. In the picture of 600 small
+  shapes at most 8 pixels may differ, for drivers that round an edge differently; here none does. The validation layer was not installed.
 - `WindowCheck` (part of `EngineCheck`, through `GpuCheck`) covers the window's decisions without a driver: every reason for OpenGL, the way
   back after each kind of failure, the marker, the search for shaders in folders and zip files, present modes and formats.
 - `vesper.engine.vulkan.GpuWindowProbe` opens small windows for a few seconds, one of them fullscreen for a moment. Class path as for
@@ -640,12 +690,17 @@ acceptable has not been reviewed, and it should be before this is ever more than
   the end, a lost device, the report. `WindowCheck` tries all 256 combinations of the eight reasons for OpenGL.
 - `tools/start-probe` (developer tools, in no jar):
   - `vesper.engine.HookCheck` compares every hook with the game's own classes, checks that the game accepts a missing post effect wherever it loads one,
-    that OpenGL is used nowhere else outside its backend, and that each of Vesper's own classes with OpenGL belongs to a module `vkgame` refuses.
+    that OpenGL is used nowhere else outside its backend, and that each of Vesper's own classes with OpenGL belongs to a module `vkgame` refuses. With the
+    pinned Sodium jar also the seven places in Sodium, and 31 that differ a little and have to be left alone (`SodiumHookCheck`).
   - `startprobe.StartProbe <start>` applies the real mixins with the real mixin library to the game's own classes and goes through the
     start in the game's order in a hidden window: window, device, frames through the game's render target and `flipFrame`, closing. The
     client object is empty: no menu, world, resources or sound. The starts: `off`, `works`, `mod`, `pack`, `marker`, `pipeline`, `lost`. Its class path is
     in its header; besides `GpuDeviceProbe`'s it needs asm, commons-io, icu4j, oshi-core, netty-transport and lwjgl-tinyfd and -stb.
-    All seven passed on 2026-12-25 on the RTX 5060. The loss is pretended, the message box and the notice about a late pack were not
+    With Sodium: `sodium`, `sodium-refused`, `sodium-pipeline`, `sodium-other`. Its real mixins (`sodium-common.mixins.json`) are applied together with
+    Vesper's, and each hooked place is entered, on Vulkan and on OpenGL. For this the probe changes two things in Sodium: a number an estimate asks the world
+    for, and the constructor of `RenderSectionManager` ends once it has its chunk renderer.
+    The first seven passed on 2026-12-25 on the RTX 5060, and all eleven on the same day on an Intel Arc iGPU (driver 32.0.101.8991). There, seven variants of
+    `VkSodiumHooks` that each only claim one change were all found, two of them by a crash of the process. The loss is pretended, the message box and the notice about a late pack were not
     shown, and no world was open to be saved.
 - What a person has to look at in that window, or in step 5 in the game, because no check here can:
   - dragging the window's edge and moving it slowly: no wrong or stretched picture, no long freeze;

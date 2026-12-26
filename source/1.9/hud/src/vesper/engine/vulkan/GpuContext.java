@@ -34,16 +34,8 @@ final class GpuContext implements AutoCloseable{
     /** A GLFW window made with GLFW_NO_API, and the addresses of glfwGetRequiredInstanceExtensions and glfwCreateWindowSurface. */
     record Window(long handle,long fnExtensions,long fnSurface){}
 
-    record Buffer(long handle,Span span,long bytes){}
-    record Image(long handle,Span span){}
-    /** A piece of device memory; mapped = its address, 0 if the CPU cannot see it. */
-    record Span(Block block,long offset,long bytes,long mapped){}
-    static final class Block{
-        long memory, mapped;
-        int type;
-        boolean image, shared;
-        FreeSpace space;
-    }
+    record Buffer(long handle,GpuMemory.Span span,long bytes){}
+    record Image(long handle,GpuMemory.Span span){}
     /** Room in a staging buffer that belongs to the batch being recorded. */
     record Stage(long buffer,long offset,long address){}
 
@@ -58,7 +50,7 @@ final class GpuContext implements AutoCloseable{
     }
 
     static final int BATCHES=4, SETS=256, UNIFORMS_PER_SET=4, TEXTURES_PER_SET=3, LISTS_PER_SET=1;
-    static final long BLOCK=32L<<20, OWN=BLOCK/4, STAGING=4L<<20, STAGING_LIMIT=64L<<20;
+    static final long STAGING=4L<<20, STAGING_LIMIT=64L<<20;
     /** Longest wait for the GPU before it counts as hung. */
     static final long STUCK_NS=10_000_000_000L;
 
@@ -81,8 +73,9 @@ final class GpuContext implements AutoCloseable{
     long maxTexels;
     /** lastVertex: `flat` values can come from a triangle's last vertex, as in OpenGL; bresenham: thin lines cover OpenGL's pixels. */
     boolean logicOp, wireframe, largePoints, lastVertex, bresenham;
+    /** Samplers may blend between texels or mip levels of a depth texture. */
+    boolean linearDepth;
     private boolean properties2;
-    private long memProps;
 
     private long fnDestroyDevice, fnWaitIdle, fnCreateBuffer, fnDestroyBuffer, fnBufferReq, fnBindBuffer, fnCreateImage, fnDestroyImage, fnImageReq,
             fnBindImage, fnAllocate, fnFree, fnMap, fnCreateView, fnDestroyView, fnBarrier, fnBegin, fnEnd, fnReset, fnSubmit, fnWaitFences,
@@ -90,7 +83,8 @@ final class GpuContext implements AutoCloseable{
             fnBufferView, fnDestroyBufferView;
     private long commandPool, pHandle, req, beginInfo, submit, semaphoreSlots, commandSlots, fenceSlot, memoryBarrier, imageBarrier, setAlloc, setLayoutSlot;
 
-    private final List<Block> blocks=new ArrayList<>();
+    /** Null until there is a device. */
+    private GpuMemory memory;
     private final Batch[] batches=new Batch[BATCHES];
     private int current;
     private boolean recording, dirty, earlyUsed, stuck;
@@ -100,7 +94,7 @@ final class GpuContext implements AutoCloseable{
     final Set<AutoCloseable> live=Collections.newSetFromMap(new IdentityHashMap<>());
     private boolean closed;
     // Counters for the report.
-    long submits, waits, allocations;
+    long submits, waits;
 
     /** loader: the address of vkGetInstanceProcAddr, 0 if there is no Vulkan on this machine. */
     GpuContext(boolean validation,java.util.function.LongSupplier loader,Window window){
@@ -357,10 +351,14 @@ final class GpuContext implements AutoCloseable{
         t.pipv(physical,FORMAT_D32_SFLOAT,formats,need("vkGetPhysicalDeviceFormatProperties"));
         if((MemoryUtil.memGetInt(formats+FORMAT_PROPS_OPTIMAL)&FEATURE_DEPTH_STENCIL_ATTACHMENT)==0)
             throw new Refused(gpu+" cannot draw with 32-bit depth");
+        linearDepth=(MemoryUtil.memGetInt(formats+FORMAT_PROPS_OPTIMAL)&FEATURE_SAMPLED_LINEAR)!=0;
         t.pipv(physical,FORMAT_R8_SINT,formats,need("vkGetPhysicalDeviceFormatProperties"));
         if((MemoryUtil.memGetInt(formats+FORMAT_PROPS_BUFFER)&FEATURE_UNIFORM_TEXEL_BUFFER)==0)maxTexels=0;
-        memProps=c.alloc(MEMPROPS_SIZE);
+        long memProps=c.alloc(MEMPROPS_SIZE);
         t.ppv(physical,memProps,need("vkGetPhysicalDeviceMemoryProperties"));
+        int[] types=new int[Math.clamp(MemoryUtil.memGetInt(memProps+MEMPROPS_TYPE_COUNT),0,32)];
+        for(int i=0;i<types.length;i++)types[i]=MemoryUtil.memGetInt(memProps+MEMPROPS_TYPES+(long)MEMTYPE_SIZE*i+MEMTYPE_FLAGS);
+        memory=new GpuMemory(types,new Memory());
 
         Set<String> offered=extensions(physical,need("vkEnumerateDeviceExtensionProperties"));
         List<String> wanted=new ArrayList<>();
@@ -460,9 +458,10 @@ final class GpuContext implements AutoCloseable{
     // ---------------------------------------------------------------- batches
 
     private Batch batch(){
-        Batch b=batches[current];
-        if(!recording){
-            if(b.pending)finish(b,STUCK_NS);
+        // A loop, because what runs when a batch is done (a readback's callback) may itself record something: that batch is then the one.
+        while(!recording){
+            Batch b=batches[current];
+            if(b.pending){finishUpTo(b.number);continue;}
             for(long cb:new long[]{b.early,b.main}){
                 check(c.pii(cb,0,fnReset),"vkResetCommandBuffer");
                 check(c.ppi(cb,beginInfo,fnBegin),"vkBeginCommandBuffer");
@@ -473,7 +472,7 @@ final class GpuContext implements AutoCloseable{
             recording=true;
             dirty=earlyUsed=false;
         }
-        return b;
+        return batches[current];
     }
 
     /** The command buffer for the next operation, separated from everything before it. Not inside a render pass. */
@@ -528,35 +527,52 @@ final class GpuContext implements AutoCloseable{
         return number++;
     }
 
-    /** True once every batch up to n is done; waits at most `ns` for it. */
+    /**
+     * True once every batch up to n is done; false if it is not within `ns`. From STUCK_NS on there is no false: a GPU that takes
+     * that long for one batch hangs (VkLost, stuck()).
+     */
     boolean await(long n,long ns){
         if(n<=done)return true;
+        if(stuck)throw hung();   // it had its time
         if(n>=number)submit();
-        long start=System.nanoTime();
-        for(int i=0;i<BATCHES&&done<n;i++){
-            Batch b=batches[(current+i)%BATCHES];   // oldest first
-            if(!b.pending)continue;
-            long left=Math.max(0,ns-(System.nanoTime()-start));
-            if(!finish(b,left))return false;
-        }
-        return done>=n;
+        return switch(GpuWait.upTo(n,ns,STUCK_NS,queued,System::nanoTime)){
+            case DONE->true;
+            case NOT_YET->false;
+            case HUNG->{
+                stuck=true;
+                throw hung();
+            }
+        };
     }
+    private static VkLost hung(){return new VkLost("the GPU did not finish within "+STUCK_NS/1_000_000_000L+" s");}
+    /** Every batch up to n is done after this, or it throws: for whoever goes on to use what they used. */
+    void finishUpTo(long n){
+        if(!await(n,STUCK_NS))throw new IllegalStateException("batch "+n+" was never sent off");
+    }
+    private final GpuWait.Queue queued=new GpuWait.Queue(){
+        @Override public long done(){return done;}
+        @Override public boolean empty(){return oldest()==null;}
+        @Override public boolean finishOldest(long ns){return finish(oldest(),ns);}
+        private Batch oldest(){
+            for(int i=0;i<BATCHES;i++){
+                Batch b=batches[(current+i)%BATCHES];
+                if(b.pending)return b;
+            }
+            return null;
+        }
+    };
 
     /** Sends off what is recorded and waits until the GPU has nothing left to do, showing pictures included. */
     void idle(){
-        await(submit(),STUCK_NS);
-        check(c.pi(device,fnWaitIdle),"vkDeviceWaitIdle");
+        finishUpTo(submit());
+        check(c.pi(device,fnWaitIdle),"vkDeviceWaitIdle");   // has no time limit, so only after the batches
     }
 
     private boolean finish(Batch b,long ns){
         if(ns>0)waits++;
         MemoryUtil.memPutLong(fenceSlot,b.fence);
-        int r=c.pipiji(device,1,fenceSlot,VK_TRUE,Math.min(ns,STUCK_NS),fnWaitFences);
-        if(r==TIMEOUT){
-            if(ns<STUCK_NS)return false;
-            stuck=true;
-            throw new VkLost("the GPU did not finish within "+STUCK_NS/1_000_000_000L+" s");
-        }
+        int r=c.pipiji(device,1,fenceSlot,VK_TRUE,ns,fnWaitFences);
+        if(r==TIMEOUT)return false;
         check(r,"vkWaitForFences");
         check(c.pipi(device,1,fenceSlot,fnResetFences),"vkResetFences");
         b.pending=false;
@@ -576,67 +592,29 @@ final class GpuContext implements AutoCloseable{
 
     // ---------------------------------------------------------------- memory
 
-    private int memoryType(int bits,int flags){
-        int count=Math.min(32,MemoryUtil.memGetInt(memProps+MEMPROPS_TYPE_COUNT));
-        for(int i=0;i<count;i++){
-            int has=MemoryUtil.memGetInt(memProps+MEMPROPS_TYPES+(long)MEMTYPE_SIZE*i+MEMTYPE_FLAGS);
-            if((bits&(1<<i))!=0&&(has&flags)==flags)return i;
-        }
-        return -1;
-    }
-
-    /** From the first kind of memory in `wanted` that exists for this object and has room. */
-    private Span allocate(long bytes,long align,int bits,boolean image,int... wanted){
-        for(int flags:wanted){
-            int type=memoryType(bits,flags);
-            if(type<0)continue;
-            boolean own=bytes>OWN;
-            if(!own)for(Block b:blocks)if(b.shared&&b.type==type&&b.image==image){
-                long at=b.space.take(bytes,align);
-                if(at>=0)return new Span(b,at,bytes,b.mapped==0?0:b.mapped+at);
+    private final class Memory implements GpuMemory.Driver{
+        @Override public long allocate(long bytes,int type){
+            long info=struct(MAI_SIZE,ST_MEMORY_ALLOCATE_INFO);
+            try{
+                MemoryUtil.memPutLong(info+MAI_BYTES,bytes);
+                MemoryUtil.memPutInt(info+MAI_TYPE,type);
+                int r=c.ppppi(device,info,0,pHandle,fnAllocate);
+                if(VkLost.lost(r))check(r,"vkAllocateMemory");
+                return r==SUCCESS?MemoryUtil.memGetLong(pHandle):0;
+            }finally{
+                c.release(info);
             }
-            Block b=block(own?bytes:BLOCK,type,(flags&MEMORY_HOST_VISIBLE)!=0);
-            if(b==null)continue;
-            b.image=image;
-            b.shared=!own;
-            blocks.add(b);
-            long at=b.space.take(bytes,align);
-            return new Span(b,at,bytes,b.mapped==0?0:b.mapped+at);
         }
-        throw new IllegalStateException("no Vulkan memory for "+bytes+" bytes");
+        @Override public long map(long of){return t.pjjjipi(device,of,0,WHOLE_SIZE,0,pHandle,fnMap)==SUCCESS?MemoryUtil.memGetAddress(pHandle):0;}
+        @Override public void free(long of){c.pjpv(device,of,0,fnFree);}
     }
-    private Block block(long bytes,int type,boolean map){
-        long info=struct(MAI_SIZE,ST_MEMORY_ALLOCATE_INFO);
-        Block b=new Block();
-        try{
-            MemoryUtil.memPutLong(info+MAI_BYTES,bytes);
-            MemoryUtil.memPutInt(info+MAI_TYPE,type);
-            int r=c.ppppi(device,info,0,pHandle,fnAllocate);
-            if(VkLost.lost(r))check(r,"vkAllocateMemory");
-            if(r!=SUCCESS)return null;
-            b.memory=MemoryUtil.memGetLong(pHandle);
-        }finally{
-            c.release(info);
-        }
-        b.type=type;
-        b.space=new FreeSpace(bytes);
-        allocations++;
-        if(map){
-            int r=t.pjjjipi(device,b.memory,0,WHOLE_SIZE,0,pHandle,fnMap);
-            if(r!=SUCCESS){c.pjpv(device,b.memory,0,fnFree);check(r,"vkMapMemory");}
-            b.mapped=MemoryUtil.memGetAddress(pHandle);
-        }
-        return b;
-    }
-    private void free(Span s){
-        s.block().space.give(s.offset(),s.bytes());
-        if(s.block().shared||!s.block().space.empty())return;
-        c.pjpv(device,s.block().memory,0,fnFree);
-        blocks.remove(s.block());
+    /** For the object whose requirements are in `req`. */
+    private GpuMemory.Span allocate(boolean image,GpuMemory.Use use){
+        return memory.take(MemoryUtil.memGetLong(req+MEMREQ_BYTES),MemoryUtil.memGetLong(req+MEMREQ_ALIGNMENT),MemoryUtil.memGetInt(req+MEMREQ_TYPE_BITS),image,use);
     }
 
-    /** cpu: 0 = only the GPU sees it, 1 = the CPU writes, 2 = the CPU reads. Mapped for as long as it lives unless 0. */
-    Buffer buffer(long bytes,int usage,int cpu){
+    /** Mapped for as long as it lives if the CPU uses it; for the GPU alone only if its memory happens to be. */
+    Buffer buffer(long bytes,int usage,GpuMemory.Use use){
         long info=struct(BCI_SIZE,ST_BUFFER_CREATE_INFO), handle;
         try{
             MemoryUtil.memPutLong(info+BCI_BYTES,Math.max(1,bytes));
@@ -647,23 +625,21 @@ final class GpuContext implements AutoCloseable{
         }finally{
             c.release(info);
         }
-        Span span=null;
+        GpuMemory.Span span=null;
         try{
             c.pjpv(device,handle,req,fnBufferReq);
-            int seen=MEMORY_HOST_VISIBLE|MEMORY_HOST_COHERENT;
-            int[] wanted=cpu==0?new int[]{MEMORY_DEVICE_LOCAL,0}:cpu==1?new int[]{seen}:new int[]{seen|MEMORY_HOST_CACHED,seen};
-            span=allocate(MemoryUtil.memGetLong(req+MEMREQ_BYTES),MemoryUtil.memGetLong(req+MEMREQ_ALIGNMENT),MemoryUtil.memGetInt(req+MEMREQ_TYPE_BITS),false,wanted);
+            span=allocate(false,use);
             check(t.pjjji(device,handle,span.block().memory,span.offset(),fnBindBuffer),"vkBindBufferMemory");
             return new Buffer(handle,span,bytes);
         }catch(RuntimeException e){
             c.pjpv(device,handle,0,fnDestroyBuffer);
-            if(span!=null)free(span);
+            if(span!=null)memory.give(span);
             throw e;
         }
     }
     void destroy(Buffer b){
         c.pjpv(device,b.handle(),0,fnDestroyBuffer);
-        free(b.span());
+        memory.give(b.span());
     }
 
     /** An image in the GENERAL layout; its contents are undefined, as in OpenGL. */
@@ -688,14 +664,14 @@ final class GpuContext implements AutoCloseable{
         }finally{
             c.release(info);
         }
-        Span span=null;
+        GpuMemory.Span span=null;
         try{
             c.pjpv(device,handle,req,fnImageReq);
-            span=allocate(MemoryUtil.memGetLong(req+MEMREQ_BYTES),MemoryUtil.memGetLong(req+MEMREQ_ALIGNMENT),MemoryUtil.memGetInt(req+MEMREQ_TYPE_BITS),true,MEMORY_DEVICE_LOCAL,0);
+            span=allocate(true,GpuMemory.Use.GPU);
             check(t.pjjji(device,handle,span.block().memory,span.offset(),fnBindImage),"vkBindImageMemory");
         }catch(RuntimeException e){
             c.pjpv(device,handle,0,fnDestroyImage);
-            if(span!=null)free(span);
+            if(span!=null)memory.give(span);
             throw e;
         }
         imageBarrier(early(),handle,aspect,mips,layers,STAGE_ALL_COMMANDS,0,LAYOUT_UNDEFINED,STAGE_ALL_COMMANDS,ACCESS_MEMORY_READ|ACCESS_MEMORY_WRITE,LAYOUT_GENERAL);
@@ -722,7 +698,7 @@ final class GpuContext implements AutoCloseable{
     }
     void destroy(Image i){
         c.pjpv(device,i.handle(),0,fnDestroyImage);
-        free(i.span());
+        memory.give(i.span());
     }
 
     long view(Image image,int type,int format,int aspect,int baseMip,int mips,int layers){
@@ -766,7 +742,7 @@ final class GpuContext implements AutoCloseable{
         long at=(b.used+15)/16*16;
         while(b.chunk<b.staging.size()&&at+bytes>b.staging.get(b.chunk).bytes()){b.chunk++;at=0;}
         if(b.chunk==b.staging.size()){
-            b.staging.add(buffer(Math.max(STAGING,bytes),BUFFER_USAGE_TRANSFER_SRC,1));
+            b.staging.add(buffer(Math.max(STAGING,bytes),BUFFER_USAGE_TRANSFER_SRC,GpuMemory.Use.WRITE));
             at=0;
         }
         Buffer s=b.staging.get(b.chunk);
@@ -842,7 +818,7 @@ final class GpuContext implements AutoCloseable{
     }
 
     String describe(){
-        return submits+" submits, "+waits+" waits, "+allocations+" memory blocks";
+        return submits+" submits, "+waits+" waits, "+(memory==null?0:memory.allocations)+" memory blocks";
     }
 
     /** Waits for the GPU, then destroys everything, also what its owners forgot. Safe to call twice and after a failed start. */
@@ -855,6 +831,12 @@ final class GpuContext implements AutoCloseable{
             try{
                 if(recording)submit();
             }catch(RuntimeException e){first=e;}
+            // The wait after this one has no time limit: a hung GPU has to be noticed here. A lost device has nothing to wait for.
+            try{
+                await(number-1,STUCK_NS);
+            }catch(VkLost ignored){
+            }catch(RuntimeException e){if(first==null)first=e;}
+            if(stuck)return;
             if(fnWaitIdle!=0)c.pi(device,fnWaitIdle);   // a lost device answers at once, and may be torn down
             for(AutoCloseable o:List.copyOf(live))try{o.close();}catch(Exception e){if(first==null)first=new IllegalStateException(e);}
             for(Batch b:batches)if(b!=null){
@@ -868,8 +850,7 @@ final class GpuContext implements AutoCloseable{
                 if(b.fence!=0)c.pjpv(device,b.fence,0,fnDestroyFence);
             }
             if(commandPool!=0)c.pjpv(device,commandPool,0,fnDestroyCommandPool);
-            for(Block b:blocks)c.pjpv(device,b.memory,0,fnFree);
-            blocks.clear();
+            if(memory!=null)memory.close();
             if(fnDestroyDevice!=0)c.ppv(device,0,fnDestroyDevice);
             device=0;
         }

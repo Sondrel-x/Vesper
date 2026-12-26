@@ -4,15 +4,16 @@ import net.caffeinemc.mods.sodium.client.gl.device.CommandList;
 import net.caffeinemc.mods.sodium.client.gl.device.RenderDevice;
 import net.caffeinemc.mods.sodium.client.gl.functions.BufferStorageFunctions;
 import net.caffeinemc.mods.sodium.client.gl.functions.DeviceFunctions;
+import net.caffeinemc.mods.sodium.client.render.chunk.ChunkRenderer;
 import org.lwjgl.opengl.GLCapabilities;
 import vesper.engine.vulkan.VulkanGpu;
 
 /**
  * Sodium's RenderDevice on Vesper's Vulkan device: the layer under Sodium's region buffers (VULKAN-BACKEND.md, "The layer
- * under Sodium"). Groundwork: nothing in the game uses it, no build packs it, and it cannot draw.
+ * under Sodium"). No build packs it, and it cannot draw terrain yet, so vkgame refuses Vulkan next to Sodium (unready).
  *
- * Sodium keeps its device in a constant that it fills when RenderDevice loads. So open() has to come first, and the one hook
- * this needs makes RenderDevice take instance() instead of its OpenGL device.
+ * Sodium keeps its device in a constant that it fills when RenderDevice is initialized. So open() has to come first. The public
+ * static methods are what vkgame calls, by name (VkSodium).
  */
 public final class SodiumDevice implements RenderDevice{
     /** The one build whose interfaces this was written and checked against. */
@@ -34,7 +35,16 @@ public final class SodiumDevice implements RenderDevice{
     public static String refusal(String sodiumVersion){
         return VERSION.equals(sodiumVersion)?null:"needs Sodium "+VERSION+", found "+(sodiumVersion==null?"none":sodiumVersion);
     }
-    /** Before Sodium's RenderDevice loads. */
+    /**
+     * Null, or what is still missing here before a game can be drawn. The property is for tests of everything else: menus are
+     * drawn and Sodium builds and uploads its meshes, but the world has no terrain.
+     */
+    public static String unready(){
+        return Boolean.getBoolean("vesper.vkgame.sodiumWithoutTerrain")?null:"Vesper's chunk renderer for it is not written yet";
+    }
+    /** For RenderSectionManager, in place of Sodium's own. */
+    public static ChunkRenderer chunkRenderer(){return new SodiumNoTerrain();}
+    /** Before Sodium's RenderDevice is initialized. */
     public static void open(VulkanGpu gpu,String sodiumVersion){
         String no=refusal(sodiumVersion);
         if(no!=null)throw new IllegalStateException(no);

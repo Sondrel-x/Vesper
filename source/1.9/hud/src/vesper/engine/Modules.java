@@ -144,8 +144,15 @@ public final class Modules{
         if(m.id().equals("uploadbudget")&&!loaded.test("sodium"))return new State(false,"requires Sodium");
         boolean sodiumGated=m.id().equals("cullreuse")||m.id().equals("regionscan");
         if(sodiumGated&&!loaded.test("sodium"))return new State(false,"requires Sodium");
-        for(String id:m.providedBy())if(loaded.test(id))
+        for(String id:m.providedBy())if(loaded.test(id)){
+            // vkgame may be tried next to one exact Sodium, in a build that has Vesper's part for it (no released one has).
+            if(m.id().equals(VkGame.ID)&&id.equals(VkSodium.MOD)&&VkSodium.PACKED){
+                String no=VkSodium.conflict(loaded,Environment.installedVersion(id).orElse("another"),true);
+                if(no==null)continue;
+                return new State(false,no);
+            }
             return new State(false,(force?"conflicts with ":"provided by ")+id);
+        }
         if(m.id().equals("terrainbatch")&&!profiles(loaded,config).effective().equals(Set.of(Environment.Profile.STANDALONE)))
             return new State(false,"requires standalone terrain");
         // vesperterrain replaces vanilla's solid section submission: plain vanilla renderer only.

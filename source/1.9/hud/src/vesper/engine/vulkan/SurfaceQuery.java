@@ -25,10 +25,11 @@ final class SurfaceQuery{
         }
         return SwapchainPlan.format(formats,spaces);
     }
-    /** The swapchain's images, at least one. */
+    /** The swapchain's images, at least one, and all of them: any may be the next one to draw into. */
     static long[] images(VkCalls c,long device,long swapchain,long fn){
-        int[] halves=list(c,device,swapchain,fn,2,VkPresenter.MAX_IMAGES,"vkGetSwapchainImagesKHR");
+        int[] halves=list(c,device,swapchain,fn,2,VkPresenter.MAX_IMAGES+1,"vkGetSwapchainImagesKHR");
         if(halves.length==0)throw new IllegalStateException("swapchain has no images");
+        if(halves.length>2*VkPresenter.MAX_IMAGES)throw new IllegalStateException("swapchain has more than "+VkPresenter.MAX_IMAGES+" images");
         long[] out=new long[halves.length/2];
         for(int i=0;i<out.length;i++)out[i]=halves[2*i]&0xFFFFFFFFL|(long)halves[2*i+1]<<32;
         return out;

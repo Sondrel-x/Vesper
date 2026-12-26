@@ -216,7 +216,7 @@ final class VulkanPass implements RenderPass{
                 if(b.view().texture.cube!=(t.shape()==GpuShaders.Shape.CUBE))throw state("The shader needs "+(t.shape()==GpuShaders.Shape.CUBE?"a cube map":"an ordinary texture")+" as "+t.name());
                 if(b.sampler().isClosed())throw state("The sampler of "+t.name()+" is closed");
                 long info=infos+(long)DII_SIZE*i;
-                MemoryUtil.memPutLong(info+DII_SAMPLER,b.sampler().handle);
+                MemoryUtil.memPutLong(info+DII_SAMPLER,b.sampler().of(b.view()));
                 MemoryUtil.memPutLong(info+DII_VIEW,b.view().sampled);
                 MemoryUtil.memPutInt(info+DII_LAYOUT,LAYOUT_GENERAL);
                 MemoryUtil.memPutAddress(write(writes+(long)WDS_SIZE*i++,set,t.binding(),DESCRIPTOR_COMBINED_IMAGE_SAMPLER)+WDS_IMAGE,info);
