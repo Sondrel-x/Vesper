@@ -322,8 +322,9 @@ final class Engine {
             if(wanted.equals(installed)||(installed!=null&&sameHud(dst,bytes))){retireWardrobePreview(p,mods,read(Content.stateFile(p)));return;}
             if(installed!=null&&!"4ba922dcdbdb02d9b7b75b4606b17c5aa39e115948f916784b24ec541521042fc9d9ff9b6c21030e848ede2061328974c7d0919a262b7042824bd5f45873fd3b".equals(installed)&&!"d964efd49d926589b7a73282c9aac90f5f0af6759300bcb867c1b8ea880c500a57f35950575aa6766b038d6cbbc1b1f34e2754bff5f9170a58635fced4691d75".equals(installed)&&!"f2796a04d37d6d97a545460c135c4f6c5b115b39aafc20c94c61f91d3c7cc512db995fe7950e6b11bddc5187c45c2860a30a01721ef307a0995f49ceb5f12161".equals(installed)&&!"128418eda6d80ea66b62ed801aaac37fe895fccfc7b1aa57c2d1d998037dd65b9b7704d2ae62cac77ab58810695c370c25d619688c110d699f6966c560b0ada2".equals(installed)&&!"f4cd3919240f47357535ed3a059c8ad7b28da797870692b2c36e80506a28f6e48c7a5351dab7e93c1f15d7dbf16dd2ef11c3b4c21fc9d0e07b8709b7e81c0be9".equals(installed)){
                 try(var archive=new java.util.zip.ZipFile(dst.toFile())){
-                    if(archive.getEntry("vesper/cosmetics/WardrobeScreen.class")==null || archive.getEntry("vesper/hud/Menu.class")==null || archive.getEntry("vesper-wardrobe.mixins.json")==null)
-                        throw new IOException("Move the conflicting Vesper-HUD.jar out of this profile's mods folder to install the bundled HUD.");
+                    // Up to 2.1 the HUD's classes were in sonder/hud.
+                    if(archive.getEntry("vesper/cosmetics/WardrobeScreen.class")==null || (archive.getEntry("vesper/hud/Menu.class")==null && archive.getEntry("sonder/hud/Menu.class")==null) || archive.getEntry("vesper-wardrobe.mixins.json")==null)
+                        throw new IOException("Move the conflicting "+dst.getFileName()+" out of this profile's mods folder to install the bundled HUD.");
                 }
                 Path backups=p.dir().resolve("wardrobe-preview-backup");Files.createDirectories(backups);
                 Path backup=backups.resolve(installed+".jar");
