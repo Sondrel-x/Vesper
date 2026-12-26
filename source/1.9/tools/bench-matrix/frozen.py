@@ -43,7 +43,11 @@ def pair(renderer, scene, report=None, omit=None):
                 and r.get("javaVersion") == matrix.PLAYER_JAVA
                 and Path(r["out"]).resolve() == report.parent for r in batch["runs"]):
             raise ValueError("report must belong to a valid discovery run for this scene")
-        active = matrix.engine_summary(report)["engaged"]
+        snapshots = matrix.snapshot_configs(batch["configs"], state.parent, verify_only=True)
+        if not batch.get("identity") or any(batch["identity"] != matrix.identity(
+                None, batch["world"], arms) for arms in (batch["configs"], snapshots)):
+            raise ValueError("discovery HUD, source commit or world changed")
+        active = [m for m in matrix.engine_summary(report)["engaged"] if m != "videosettings"]
         on.update(frozen_mode="locked", expect_on=active)
         if omit is not None:
             if omit == "videosettings" or omit not in active or not re.fullmatch("[a-zA-Z0-9_-]+", omit):
@@ -54,7 +58,7 @@ def pair(renderer, scene, report=None, omit=None):
     elif omit is not None:
         raise ValueError("ablation requires a default report")
     on["baseline"] = control["name"]
-    return {"real_terrain": True, "single_attempt": True,
+    return {**({"identity": batch["identity"]} if report else {}), "real_terrain": True, "single_attempt": True,
             "rounds": 12 if report else 1, "configs": [control, on]}
 
 

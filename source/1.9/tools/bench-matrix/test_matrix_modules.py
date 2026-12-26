@@ -187,6 +187,7 @@ class Checks(unittest.TestCase):
         self.assertIn("no engine report", matrix.check_modules(on_cfg(), Path(tempfile.mkdtemp()) / "vesper-engine.json")[0])
 
 class Validation(unittest.TestCase):
+    @patch.object(matrix, 'digest', new=lambda path: '0'*64)
     @patch.object(matrix, 'snapshot_configs', new=lambda configs, batch: configs)
     def test_laptop_campaign_plans(self):
         # Exercise the actual round rotation without launching the runner.
@@ -209,8 +210,8 @@ class Validation(unittest.TestCase):
                     self.assertTrue(cfg["hud"].endswith("vesper-hud-noengine.jar"))
                 self.assertEqual("--mod-jar" in cmd, cfg["name"] != "vulkan-fly-noengine")
             with tempfile.TemporaryDirectory() as batch, patch("sys.argv", [
-                    "matrix.py", "--configs", str(path), "--world", "world", "--batch", batch,
-                    "--hud", "", "--gap", "0"]), patch.object(matrix, "keep_awake"), \
+                    "matrix.py", "--configs", str(path), "--world", str(matrix.HERE / "lineups"), "--batch", batch,
+                    "--hud", __file__, "--gap", "0"]), patch.object(matrix, "keep_awake"), \
                     patch.object(matrix, "runner_flags", return_value="--setup-file"), \
                     patch.object(matrix, "run_one", side_effect=lambda *args: {"status": "valid"}) as run, \
                     patch("builtins.print"):
@@ -261,12 +262,13 @@ class Validation(unittest.TestCase):
         states["environment"] = ("off", "auto environment (all (startup record)): unverified")
         self.assertEqual(matrix.check_modules(cfg, report(states), time.time() - 60), [])
 
+    @patch.object(matrix, 'digest', new=lambda path: '0'*64)
     @patch.object(matrix, 'snapshot_configs', new=lambda configs, batch: configs)
     def test_config_without_valid_run_fails_batch(self):
         # bench-1223-184225-17ad: both FPS Boost arms crashed in every attempt and the batch still ended as a success.
         def batch(status):
             with tempfile.TemporaryDirectory() as tmp, patch("sys.argv", [
-                    "matrix", "--configs", str(HERE / "archive" / "configs-smoke.json"), "--world", "world", "--batch", tmp, "--hud", "",
+                    "matrix", "--configs", str(HERE / "archive" / "configs-smoke.json"), "--world", str(matrix.HERE / "lineups"), "--batch", tmp, "--hud", __file__,
                     "--gap", "0"]), patch.object(matrix, "keep_awake"), patch.object(matrix, "runner_flags", return_value=""), \
                     patch.object(matrix, "run_one", side_effect=lambda cfg, *a: {"status": status(cfg["name"])}) as run, \
                     patch("builtins.print"):
@@ -492,8 +494,8 @@ class Validity(unittest.TestCase):
             batch = Path(tmp)
             spec = batch / "configs.json"
             spec.write_text(json.dumps({"configs": [{"name": "test", "no_hud": True}]}))
-            argv = ["matrix", "--configs", str(spec), "--world", "test", "--batch", tmp,
-                    "--rounds", "1", "--hud", "", "--retries", "0"]
+            argv = ["matrix", "--configs", str(spec), "--world", str(matrix.HERE / "lineups"), "--batch", tmp,
+                    "--rounds", "1", "--hud", __file__, "--retries", "0"]
             with patch("sys.argv", argv + ["--validation-shot", "--dry-run"]):
                 with self.assertRaisesRegex(SystemExit, "requires the HUD"):
                     matrix.main()
@@ -504,7 +506,7 @@ class Validity(unittest.TestCase):
                 (out / "resources.json").write_text(json.dumps(
                     {"samples": i, "background": {"disturbed": False}}))
                 runs.append(dict(config="test", round=1, status="valid", out=str(prefix/"runs"/str(i))))
-            matrix.save_state(batch, {"runs": runs})
+            matrix.save_state(batch, {"runs": runs, "identity": matrix.identity(None, matrix.HERE / "lineups", [])})
             with patch("sys.argv", argv), patch.object(matrix, "keep_awake"), patch.object(
                     matrix, "runner_flags"), patch("builtins.print") as log, patch.object(matrix, "run_one") as launch:
                 matrix.main()
@@ -672,8 +674,8 @@ class HarnessTests(unittest.TestCase):
                 patch.object(matrix, "run_one", side_effect=lambda *a: {"status": "valid"}) as run:
             spec = Path(tmp) / "spec.json"
             spec.write_text(json.dumps({"configs": [{"name": "a"}, {"name": "b"}]}))
-            argv = ["matrix", "--configs", str(spec), "--world", tmp, "--batch", tmp,
-                    "--gap", "0", "--hud", "", "--rounds", "1", "--only"]
+            argv = ["matrix", "--configs", str(spec), "--world", str(matrix.HERE / "lineups"), "--batch", tmp,
+                    "--gap", "0", "--hud", __file__, "--rounds", "1", "--only"]
             for selection in ("a", "b", "a,b"):
                 with patch("sys.argv", argv + [selection]):
                     matrix.main()
@@ -684,7 +686,7 @@ class HarnessTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             spec = Path(tmp) / "spec.json"
             spec.write_text(json.dumps({"real_terrain": True, "configs": [{"name": "x"}]}))
-            argv = ["matrix", "--configs", str(spec), "--world", tmp, "--batch", tmp, "--gap", "0", "--hud", ""]
+            argv = ["matrix", "--configs", str(spec), "--world", str(matrix.HERE / "lineups"), "--batch", tmp, "--gap", "0", "--hud", __file__]
             results = [dict(status="valid", out=tmp, measurements={"sectionsAdmitted": sections})
                        for sections in (10, 100, 105, 101)]
             with patch("sys.argv", argv), patch.object(matrix, "run_one", side_effect=results), \

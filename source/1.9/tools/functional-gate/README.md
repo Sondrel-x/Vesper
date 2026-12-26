@@ -26,7 +26,7 @@ This previews the selection. Adding `--run` when authorised archives the selecte
 folders and old manifest under a dated previous-* directory before collection.
 Kept steps must match the Java version, HUD hash and world name and path.
 Use the unchanged original template. Repeat standalone and restart together.
-The sandbox ID must match standalone/run.json and savedSettings must be present.
+The sandbox ID must match standalone/run.json and savedSettings must be present unless standalone crashed before saving it.
 Missing or incompatible evidence requires a full run.
 Gate.ps1 prints the repeat history and evaluates the full current evidence.
 
@@ -144,8 +144,8 @@ savedSettings/savedProfile and loadedSettings/loadedProfile. Restart has no
 scenes, but background.png, before.png, failed.png and after.png.
 
 Gate.ps1 exits 0 when automatic checks passed, 1 on failure, 2 when a person has
-to look, 3 when a partial run is fine as far as it goes, and 4 when a repeated
-crash needs human approval after all other checks pass. REVIEW above 1% different ARGB pixels stays pending even alongside
+to look, 3 when a partial run is fine as far as it goes, and 4 when prior crash or incomplete exit
+evidence needs human approval after all other checks pass. REVIEW above 1% different ARGB pixels stays pending even alongside
 other failures. Every FAIL line ends with its reason.
 
 ## Evaluate existing evidence again

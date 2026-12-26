@@ -102,6 +102,8 @@ try {
         $original | Set-Content "$root/$file"
     }
     '{"java":"21.0.13.1","partial":false,"repeats":[{"steps":["vanilla"],"reason":"native crash","archive":"previous-1"}]}' | Set-Content "$root/manifest.json"
+    $lines = @(Invoke-GateEvaluation $root)
+    Assert-Gate ($lines[-1] -eq 0) 'previously unrun step'
     New-Item -ItemType Directory "$root/previous-1/vanilla" -Force | Out-Null
     '{}' | Set-Content "$root/previous-1/vanilla/run.json"
     $lines = @(Invoke-GateEvaluation $root)
@@ -111,7 +113,7 @@ try {
     Assert-Gate ($lines[-1] -eq 0 -and $lines -contains 'repeated steps: vanilla (native crash, archive previous-1)') 'repeat history'
     '{"exitCode":3221225477,"exitHex":"0xC0000005"}' | Set-Content "$root/previous-1/vanilla/run.json"
     $lines = @(Invoke-GateEvaluation $root)
-    Assert-Gate ($lines[-1] -eq 4 -and ($lines -match 'repeated crash vanilla .*0xC0000005')) 'crash review'
+    Assert-Gate ($lines[-1] -eq 4 -and ($lines -match 'prior crash vanilla .*0xC0000005')) 'crash review'
     '{"java":"21.0.13.1","partial":false}' | Set-Content "$root/manifest.json"
     foreach ($stepName in 'standalone','restart') {
         $path = "$root/$stepName/vesper-engine.json"

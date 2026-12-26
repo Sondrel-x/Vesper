@@ -130,11 +130,12 @@ function Invoke-GateEvaluation($root) {
     foreach ($repeat in $manifest.repeats) {
         foreach ($prior in $repeat.steps) {
             $oldDir = "$root/$($repeat.archive)/$prior"
+            if (-not (Test-Path -LiteralPath $oldDir)) { continue }
             $old = Read-GateObject "$oldDir/run.json"
             if ($old.crashReports -gt 0 -or $null -eq $old.exitCode -or $old.exitCode -ne 0 -or
                 (Get-ChildItem -LiteralPath "$oldDir/crash-reports" -File -ErrorAction SilentlyContinue)) {
                 $recovered = $true
-                Write-Output "REVIEW repeated crash $prior exit $($old.exitCode) $($old.exitHex) in $($repeat.archive)"
+                Write-Output "REVIEW prior crash $prior exit $($old.exitCode) $($old.exitHex) in $($repeat.archive)"
             }
         }
         Write-Output "repeated steps: $($repeat.steps -join ', ') ($($repeat.reason), archive $($repeat.archive))"
@@ -301,7 +302,7 @@ function Invoke-GateEvaluation($root) {
     }
     if ($partial -and !$result.code) { $result.code = 3 } # the judged steps are fine, the gate is still open
     if ($recovered -and !$result.code) {
-        Write-Output 'Passed after repeating a crashed step. A person decides.'
+        Write-Output 'Passed after repeating a step with incomplete or crash evidence. A person decides.'
         $result.code = 4
     }
     $result.code

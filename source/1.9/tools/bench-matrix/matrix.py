@@ -33,6 +33,7 @@ Otherwise the run is marked "failed (engine modules)" with the reasons.
 Exit code: 0 only when every config has at least one valid run; otherwise 1, after all runs, naming the configs.
 """
 import gzip, base64, random
+import hashlib
 import argparse, csv, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 import uuid
@@ -295,14 +296,45 @@ def require_terrain(world):
     if b"\x08\x00\x04type\x00\x0eminecraft:flat" in data or b"minecraft:noise" not in data:
         raise SystemExit("Expected a normal terrain template, not a flat or unknown generator.")
 
-def snapshot_configs(configs, batch):
-    import hashlib
+def digest(path):
+    h = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def identity(hud, world, configs):
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=HERE, text=True).strip()
+    h = hashlib.sha256()
+    if any(c.get("requires_driver") for c in configs):
+        # Generated loopback world has no directory template.
+        h.update(json.dumps(sorted({(fixture.signature(c["requires_driver"]), c["server_sha256"])
+                                    for c in configs}), sort_keys=True).encode())
+        h.update(str(world).encode())
+    else:
+        root = Path(world)
+        if not root.is_dir():
+            raise ValueError("Missing world template")
+        for path in sorted(root.rglob("*")):
+            if path.is_file():
+                h.update(path.relative_to(root).as_posix().encode() + b"\0")
+                h.update(bytes.fromhex(digest(path)))
+    jars = {HERE / c["hud"] for c in configs if c.get("hud")}
+    if hud:
+        jars.add(Path(hud))
+    mods = {HERE / jar for c in configs for jar in c.get("mod_jars", [])}
+    return dict(sourceCommit=commit, hudSha256=sorted(map(digest, jars)),
+                worldSha256=h.hexdigest(), modSha256=sorted(map(digest, mods)))
+
+
+def snapshot_configs(configs, batch, verify_only=False):
 
     def snapshot(jar):
         src = (HERE / jar).resolve()
         key = hashlib.sha256(str(src).encode()).hexdigest()
         dest = batch.resolve() / "jars" / key / src.name
-        if not dest.exists():
+        if not verify_only and not dest.exists():
             dest.parent.mkdir(parents=True, exist_ok=True)
             stage = dest.with_suffix(".tmp")
             shutil.copy2(src, stage)
@@ -537,8 +569,12 @@ def check_modules(cfg, report_path, since=None):
                 not isinstance(e, dict) or e.get("state") not in ("on", "off")
                 for e in modules.values()):
             return ["missing or malformed frozen module evidence"]
-        if frozen == "off" and "videosettings" in modules:
-            expect_on = ["videosettings"]  # The settings screen survives the master switch.
+        screen = modules.get("videosettings")
+        if screen and screen["state"] == "off" and screen.get("reason") != "no settings screen built":
+            return ["videosettings: unexpected refusal " + str(screen.get("reason"))]
+        expect_on = [] if frozen == "off" else [m for m in expect_on if m != "videosettings"]
+        if screen and screen["state"] == "on":
+            expect_on.append("videosettings")
         if frozen == "discover":
             expect_on = [m for m, e in modules.items() if e["state"] == "on"]
         if frozen != "off" and not (set(expect_on) - {"videosettings"}) and not toggled:
@@ -609,7 +645,7 @@ def keep_awake():
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--configs", default=str(HERE / "configs.json"))
-    ap.add_argument("--world", required=True); ap.add_argument("--hud", default=str(BASE / "build" / "vesper-hud.jar"))
+    ap.add_argument("--world", required=True); ap.add_argument("--hud", type=str)
     ap.add_argument("--rounds", type=int, default=None,
                     help="rounds per config (default: the configs file's top-level \"rounds\", else 3)")
     ap.add_argument("--scenario", help="select one campaign scenario per world template")
@@ -624,6 +660,8 @@ def main():
     ap.add_argument("--seed", type=int, help="optional shuffle seed (default: balanced)")
     ap.add_argument("--dry-run", action="store_true", help="validate and print the run plan without starting a batch")
     args = ap.parse_args()
+    if args.hud is not None and not Path(args.hud).is_file():
+        sys.exit("Missing HUD jar: " + args.hud)
     spec = json.loads(Path(args.configs).read_text())
     if spec.get("single_attempt") is True:
         args.retries = args.disturbed_retries = 0
@@ -656,7 +694,6 @@ def main():
             cfg["driver_signature"] = fixture.signature(cfg["requires_driver"])
             cfg["scope"] = fixture.SCOPE
     if drivers and not args.dry_run:
-        import hashlib
         args.world = "dedicated-flat-2201223"
         jar = fixture.server_jar()
         digest = hashlib.sha256(jar.read_bytes()).hexdigest()
@@ -689,6 +726,15 @@ def main():
                           {c.get("scenario") for c in saved.values()} != {configs[0].get("scenario")} or
                           state.get("real_terrain", False) != bool(spec.get("real_terrain"))):
         sys.exit("World or scenario changed. Use a fresh batch.")
+    if all(c.get("no_hud") or c.get("hud") for c in configs):
+        args.hud = None
+    elif args.hud is None:
+        args.hud = BASE / "build" / "vesper-hud.jar"
+    inputs = identity(args.hud, args.world, configs)
+    if ((batch / "state.json").exists() and state.get("identity") != inputs or
+            any(c.get("frozen_mode") == "locked" for c in configs) and spec.get("identity") != inputs):
+        sys.exit("HUD, source commit or world differs from batch or discovery.")
+    state["identity"] = inputs
     state["configs"] = list(saved.values())
     keep_awake()
     batch.mkdir(parents=True, exist_ok=True)
@@ -696,7 +742,9 @@ def main():
     if args.hud and Path(args.hud).exists() and not (batch / "hud.jar").exists():
         shutil.copy2(args.hud, batch / "hud.jar")
     configs = snapshot_configs(configs, batch)
-    args.hud = batch / "hud.jar" if (batch / "hud.jar").exists() else None
+    args.hud = batch / "hud.jar" if args.hud else None
+    if identity(args.hud, args.world, configs) != inputs:
+        sys.exit("Batch snapshot differs from inputs.")
     if state["runs"] and state.get("validation_shot", False) != args.validation_shot:
         sys.exit("Use a separate batch for screenshot validation")
     state["validation_shot"] = args.validation_shot
@@ -725,6 +773,8 @@ def main():
         cfg, rnd = slots[key], key[1]
         while key not in done and tries.get(key, 0) <= args.retries + (args.disturbed_retries if disturbed.get(key) else 0):
             tries[key] = tries.get(key, 0) + 1
+            if identity(args.hud, args.world, configs) != inputs:
+                sys.exit("Batch inputs changed.")
             res = run_one(cfg, rnd, batch, args, flags)
             res.update(config=cfg["name"], round=rnd, time=time.strftime("%Y-%m-%dT%H:%M:%S"))
             state["runs"].append(res)
