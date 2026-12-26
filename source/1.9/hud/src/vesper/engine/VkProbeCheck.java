@@ -188,5 +188,11 @@ final class VkProbeCheck{
         JsonObject s=new JsonObject();
         var st=slow.snapshot(s,on);
         check(!st.on()&&st.reason().contains("timed out")&&s.get("timedOut").getAsBoolean(),"timeout: "+st);
+
+        // In time: nobody is told of a hang.
+        List<String> told=Collections.synchronizedList(new ArrayList<>());
+        var quick=new VkProbe(60_000,told::add);
+        quick.run(()->{quick.step("vkCreateInstance");return result(ProbeResult.OK,List.of());});
+        check(told.isEmpty()&&quick.hung==null&&!quick.timedOut,"no hang: "+told);
     }
 }

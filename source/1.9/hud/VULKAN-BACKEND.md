@@ -574,15 +574,17 @@ called. What is done depends on whether the call may have to do with the window:
 | --- | --- |
 | waiting for a batch (`vkWaitForFences`), `vkAcquireNextImageKHR` | They have limits of their own: a hang (`VkLost`), and a frame left out after one second. |
 | `vkQueueSubmit`, `vkDeviceWaitIdle` | They run on one helper thread, kept for all of them (`GpuWait.Helper`), while the caller waits. Then: `VkLost`, nothing is destroyed, the thread is left behind. |
-| Loading the Vulkan library, `vkCreateInstance`, `vkCreateDevice`; `vkQueuePresentKHR`; making, asking and destroying the surface and the swapchain; `vkCreateGraphicsPipelines`; `vkAllocateMemory`; `vkDestroyDevice` | They stay on the render thread and are watched (`GpuWatch`). The log and `vesper-engine.json` name the call that hangs. The game stands still until it comes back. |
-| the first questions to the GPU | Not watched. They run at the start with the marker already written. The question for a GPU before them has its three seconds. |
+| Loading the Vulkan library, the questions to the loader, `vkCreateInstance`, the questions to the GPUs, `vkCreateDevice`; `vkQueuePresentKHR`; making, asking and destroying the surface and the swapchain; `vkCreateGraphicsPipelines`; `vkAllocateMemory`; `vkDestroyDevice` | They stay on the render thread and are watched (`GpuWatch`). The log and `vesper-engine.json` name the call that hangs. The game stands still until it comes back. |
+| the very first calls: the question for a GPU before the window (`VkNative.probe`, an instance of its own) | They run on a thread of their own, because there is no window yet, and get three seconds. Then the log and the report name the call, before anything else is done, and the window is made for OpenGL. The marker is still there while that window is made, in case it hangs too; it is removed once the window is open. The thread is left behind. |
 | everything else: recording, small objects, mapping | Not watched. They are not expected to wait for the GPU or the window. |
 
 - **Why the window's calls get no limit:** on Windows a driver may send a message to the thread that owns the window during such a call. That thread
   only gets it while it is in the call itself. If it waited for a helper thread instead, both could wait for each other forever: the limit would cause
   the hang it is meant to end. This was not seen here; it follows from how windows work. The calls in that row that have nothing to do with the
   window can be slow without a fault (compiling, making room), so they are not cut short either.
-- **Who is told is set before the first of these calls** (`VulkanGpu.open` takes the listener), so a hang while the device is made is reported too.
+- **Who is told is set before the first of these calls** (`VkProbe` and `VulkanGpu.open` take the listener), so a hang at the first question or while the
+  device is made is reported too. `VkGameCheck` injects a hang at the first two calls; `StartProbe hang` does it with the real driver (not run yet).
+- **A question to the surface that fails** (`vkGetPhysicalDeviceSurfaceSupportKHR`) is a no, but a lost device or surface stays a loss (`VkLost.yes`).
 - **What a player can do:** end the process. The marker is still there, so the next start uses OpenGL.
 - **Deliberately not done:** ending the process automatically. The world's server runs on another thread and may still be saving. This would be a decision
   for the owner.
@@ -806,12 +808,12 @@ acceptable has not been reviewed, and it should be before this is ever more than
   - `startprobe.StartProbe <start>` applies the real mixins with the real mixin library to the game's own classes and goes through the
     start in the game's order in a hidden window: window, device, frames through the game's render target and `flipFrame`, closing. The
     client object is empty: no menu, world, resources or sound. In `works` the game's shader loader also hands out the menu blur, and an effect with
-    an unknown shader is left out and named. The starts: `off`, `works`, `mod`, `pack`, `marker`, `hook`, `pipeline`, `lost`. Its class path is
+    an unknown shader is left out and named. The starts: `off`, `works`, `mod`, `pack`, `marker`, `hook`, `hang` (not run yet), `pipeline`, `lost`. Its class path is
     in its header; besides `GpuDeviceProbe`'s it needs asm, commons-io, icu4j, oshi-core, netty-transport and lwjgl-tinyfd and -stb.
     With Sodium: `sodium`, `sodium-refused`, `sodium-pipeline`, `sodium-other`. Its real mixins (`sodium-common.mixins.json`) are applied together with
     Vesper's, and each hooked place is entered, on Vulkan and on OpenGL. For this the probe changes two things in Sodium: a number an estimate asks the world
     for, and the constructor of `RenderSectionManager` ends once it has its chunk renderer.
-    All twelve passed on 2026-12-26 on the RTX 5060; all but `hook` on 2026-12-25 on an Intel Arc iGPU (driver 32.0.101.8991), before the two branches were
+    The other twelve passed on 2026-12-26 on the RTX 5060; all but `hook` on 2026-12-25 on an Intel Arc iGPU (driver 32.0.101.8991), before the two branches were
     put together. There, seven variants of `VkSodiumHooks` that each only claim one change were all found, two of them by a crash of the process. In `hook` another mixin really takes the window call. In `lost` the loss is pretended, and the open
     world's server is an empty object that cannot save. The message box and the notice about a late pack were not shown, and no real world was open.
 - What a person has to look at in that window, or in step 5 in the game, because no check here can:

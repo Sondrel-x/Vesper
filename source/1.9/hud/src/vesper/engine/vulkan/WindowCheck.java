@@ -171,6 +171,13 @@ final class WindowCheck{
                 &&SwapchainPlan.gameProblem(new int[]{SwapchainPlan.B8G8R8A8_UNORM,1000104002},opaque,copy)!=null,"formats that change colours");
         check(SwapchainPlan.gameProblem(good,2,copy)!=null&&SwapchainPlan.gameProblem(good,opaque,16)!=null,"not opaque, or not to be copied to");
         check(new VkLost("",VkStructs.ERROR_SURFACE_LOST).surfaceOnly&&!new VkLost("",VkStructs.ERROR_DEVICE_LOST).surfaceOnly&&!new VkLost("").surfaceOnly,"which loss it is");
+        // Whether a GPU can show pictures in the window: an error is a no, a loss stays a loss.
+        check(VkLost.yes(VkStructs.SUCCESS,1,"q")&&!VkLost.yes(VkStructs.SUCCESS,0,"q")&&!VkLost.yes(-1,1,"q"),"yes, no, and out of memory");
+        for(int loss:new int[]{VkStructs.ERROR_DEVICE_LOST,VkStructs.ERROR_SURFACE_LOST}){
+            VkLost thrown=null;
+            try{VkLost.yes(loss,1,"q");}catch(VkLost e){thrown=e;}
+            check(thrown!=null&&thrown.surfaceOnly==(loss==VkStructs.ERROR_SURFACE_LOST)&&thrown.getMessage().startsWith("q returned "),"a loss is not a no: "+loss);
+        }
     }
 
     private static void marker(Path dir){

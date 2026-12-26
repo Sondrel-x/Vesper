@@ -214,7 +214,7 @@ final class GpuContext implements AutoCloseable{
             String problem=createSurface();
             if(problem!=null)throw new Refused(problem);
         }
-        pickDevice();
+        watch.call("asking for the GPUs",()->{pickDevice();return 0;});
         createDevice();
         createBatches();
     }
@@ -269,7 +269,7 @@ final class GpuContext implements AutoCloseable{
         MemoryUtil.memPutAddress(info+ICI_APP,app);
         if(validation){
             long layers=proc(0,"vkEnumerateInstanceLayerProperties");
-            boolean has=layers!=0&&listed(layers,VALIDATION_LAYER);
+            boolean has=layers!=0&&watch.call("vkEnumerateInstanceLayerProperties",()->listed(layers,VALIDATION_LAYER));
             validationState=has?"on":"requested, "+VALIDATION_LAYER+" not installed";
             if(has){
                 long names=c.alloc(8);
@@ -279,10 +279,10 @@ final class GpuContext implements AutoCloseable{
             }
         }
         // Only to ask for VK_EXT_provoking_vertex and VK_EXT_line_rasterization.
-        properties2=extensions(0,proc(0,"vkEnumerateInstanceExtensionProperties")).contains(PROPERTIES2_EXT);
+        properties2=watch.call("vkEnumerateInstanceExtensionProperties",()->extensions(0,proc(0,"vkEnumerateInstanceExtensionProperties"))).contains(PROPERTIES2_EXT);
         List<String> wanted=new ArrayList<>();
         if(properties2)wanted.add(PROPERTIES2_EXT);
-        if(window!=null)wanted.addAll(surfaceExtensions());
+        if(window!=null)wanted.addAll(watch.call("glfwGetRequiredInstanceExtensions",this::surfaceExtensions));
         if(!wanted.isEmpty()){
             MemoryUtil.memPutInt(info+ICI_EXT_COUNT,wanted.size());
             MemoryUtil.memPutAddress(info+ICI_EXTS,names(wanted));
@@ -329,9 +329,13 @@ final class GpuContext implements AutoCloseable{
         return null;
     }
     private boolean presents(long dev,int queueFamily){
-        long out=c.alloc(4);
+        String name="vkGetPhysicalDeviceSurfaceSupportKHR";
+        long out=c.alloc(4), fn=need(name);
         try{
-            return c.pijpi(dev,queueFamily,surface,out,need("vkGetPhysicalDeviceSurfaceSupportKHR"))==SUCCESS&&MemoryUtil.memGetInt(out)!=0;
+            return watched(name,()->{
+                int r=pretended(name,()->c.pijpi(dev,queueFamily,surface,out,fn));
+                return VkLost.yes(r,MemoryUtil.memGetInt(out),name);
+            });
         }finally{
             c.release(out);
         }

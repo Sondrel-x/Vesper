@@ -15,6 +15,7 @@ import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import vesper.engine.vulkan.ProbeResult;
 import vesper.engine.vulkan.VkLost;
 import vesper.engine.vulkan.WindowPlan;
 
@@ -156,6 +157,12 @@ public final class VkGame{
         System.out.println("Vesper engine: vkgame "+(drawing?"the window is made for Vulkan":"the game uses OpenGL: "+String.join("; ",reasons)));
         return o;
     }
+    /** Why no GPU can be used, null = there is one. A driver that hangs here costs the probe's time limit; then the window is made for OpenGL. */
+    static String gpus(VkProbe probe,Supplier<ProbeResult> ask){
+        probe.run(ask);
+        if(probe.hung!=null)return "the graphics driver hangs: "+probe.hung;
+        return probe.result==null&&probe.failure!=null?probe.failure:WindowPlan.gpu(probe.result);
+    }
     void device(String what){device=what;}
 
     /** The game runs on Vulkan. False as long as nothing is decided, and always without the module. */
@@ -236,7 +243,8 @@ public final class VkGame{
     private String problem(){
         if(lost!=null)return "the Vulkan device was lost: "+lost;
         if(trouble!=null)return trouble;
-        if(waiting!=null)return "the graphics driver hangs: "+waiting;
+        // Once OpenGL is chosen the game does not wait for that call any more; the reason below names it.
+        if(waiting!=null&&(drawing||!decided))return "the graphics driver hangs: "+waiting;
         if(!drawing)return reasons.isEmpty()?"awaiting the game's window":"OpenGL is used: "+reasons.getFirst();
         return shown==0?"no frame was shown yet":null;
     }

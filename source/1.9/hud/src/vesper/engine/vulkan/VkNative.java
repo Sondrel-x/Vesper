@@ -5,6 +5,7 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.function.Consumer;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.system.SharedLibrary;
 
@@ -119,8 +120,10 @@ public final class VkNative{
         return (SharedLibrary)Class.forName("org.lwjgl.system.APIUtil").getMethod("apiCreateLibrary",String.class).invoke(null,name);
     }
 
-    public static ProbeResult probe(List<String> libraries){
+    /** step: hears the name of each call that may take long, right before it is made, so that a hang has a name. */
+    public static ProbeResult probe(List<String> libraries,Consumer<String> step){
         long t0=System.nanoTime();
+        step.accept("loading the Vulkan library");
         List<String> tried=new ArrayList<>();
         Jni jni;
         try{jni=new Jni();}
@@ -144,7 +147,7 @@ public final class VkNative{
         if(gipa==0)return new ProbeResult(ProbeResult.NO_LOADER,"",0,List.of(),"no Vulkan loader library",System.nanoTime()-t0,tried);
         Calls calls=new Calls(jni,gipa);
         try{
-            return enumerate(calls,loader,t0,tried);
+            return enumerate(calls,loader,t0,tried,step);
         }catch(RuntimeException|LinkageError e){
             return ProbeResult.failed("probe fault: "+e,System.nanoTime()-t0,tried);
         }finally{
@@ -152,7 +155,8 @@ public final class VkNative{
         }
     }
 
-    private static ProbeResult enumerate(Calls c,String loader,long t0,List<String> tried){
+    private static ProbeResult enumerate(Calls c,String loader,long t0,List<String> tried,Consumer<String> step){
+        step.accept("vkEnumerateInstanceVersion");
         long enumVersion=c.proc(0,"vkEnumerateInstanceVersion");
         int instanceVersion=GpuInfo.makeVersion(1,0,0);
         if(enumVersion!=0){
@@ -163,6 +167,7 @@ public final class VkNative{
         int api=GpuInfo.makeVersion(1,0,0);
         if(Integer.compareUnsigned(instanceVersion,GpuInfo.makeVersion(1,1,0))>=0)
             api=Integer.compareUnsigned(instanceVersion,GpuInfo.makeVersion(1,3,0))>=0?GpuInfo.makeVersion(1,3,0):instanceVersion&~0xFFF;
+        step.accept("vkEnumerateInstanceExtensionProperties");
         boolean portability=hasInstanceExtension(c,PORTABILITY_EXT);
 
         long app=c.alloc(APP_SIZE);
@@ -185,6 +190,7 @@ public final class VkNative{
         long create=c.proc(0,"vkCreateInstance");
         if(create==0)return new ProbeResult(ProbeResult.NO_DRIVER,loader,instanceVersion,List.of(),"loader has no vkCreateInstance",System.nanoTime()-t0,tried);
         long pInstance=c.alloc(8);
+        step.accept("vkCreateInstance");
         int res=c.pppi(info,0,pInstance,create);
         if(res!=VK_SUCCESS)
             return new ProbeResult(ProbeResult.NO_DRIVER,loader,instanceVersion,List.of(),"vkCreateInstance returned "+res,System.nanoTime()-t0,tried);
@@ -200,6 +206,7 @@ public final class VkNative{
             if(enumerateDevices==0||getProps==0||getFeatures==0||getMemory==0)
                 return ProbeResult.failed("instance is missing core 1.0 entry points",System.nanoTime()-t0,tried);
             long pCount=c.alloc(4);
+            step.accept("vkEnumeratePhysicalDevices");
             int countRes=c.pppi(instance,pCount,0,enumerateDevices);
             int n=countRes==VK_SUCCESS?Math.min(Math.max(MemoryUtil.memGetInt(pCount),0),MAX_DEVICES):0;
             int fillRes=VK_SUCCESS;
@@ -209,13 +216,17 @@ public final class VkNative{
                 MemoryUtil.memPutInt(pCount,n);
                 fillRes=c.pppi(instance,pCount,handles,enumerateDevices);
                 if(fillRes==VK_SUCCESS||fillRes==VK_INCOMPLETE){
+                    step.accept("asking what the GPUs can do");
                     int got=Math.min(Math.max(MemoryUtil.memGetInt(pCount),0),n);
                     for(int i=0;i<got;i++)devices.add(device(c,MemoryUtil.memGetAddress(handles+8L*i),getProps,getFeatures,getFeatures2,getMemory));
                 }
             }
             return ProbeResult.enumerated(countRes,n,fillRes,devices,loader,instanceVersion,System.nanoTime()-t0,tried);
         }finally{
-            if(destroy!=0)c.ppv(instance,0,destroy);
+            if(destroy!=0){
+                step.accept("vkDestroyInstance");
+                c.ppv(instance,0,destroy);
+            }
         }
     }
 

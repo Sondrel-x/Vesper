@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import vesper.engine.vulkan.ApiChoice;
 import vesper.engine.vulkan.ProbeResult;
@@ -36,12 +37,54 @@ public final class VkProbe{
     volatile String failure;
     volatile long waitNs;
 
-    VkProbe(long timeoutMs){this.timeoutMs=Math.max(1,timeoutMs);}
+    /** Which call did not come back in time, null if all did. */
+    volatile String hung;
+    private final Consumer<String> hanging;
+    private volatile String step="asking for the GPUs";
+    /** Guarded by this. */
+    private boolean over, told;
+    /** Only for the checks: hears each step on the probe's thread before its call is made, and may keep it there like a driver that hangs. */
+    static volatile Consumer<String> pretend=s->{};
+
+    VkProbe(long timeoutMs){this(timeoutMs,s->{});}
+    /** hanging: hears the call that does not come back, before run() returns, and null (on the probe's thread) should it come back after all. */
+    VkProbe(long timeoutMs,Consumer<String> hanging){
+        this.timeoutMs=Math.max(1,timeoutMs);
+        this.hanging=hanging;
+    }
+
+    /** The probe is about to make this call. */
+    void step(String call){
+        step=call;
+        pretend.accept(call);
+    }
+    private ProbeResult asked(Supplier<ProbeResult> probe){
+        try{
+            return probe.get();
+        }finally{
+            synchronized(this){
+                over=true;
+                if(told)tell(null);
+            }
+        }
+    }
+    /** The time is up. False if the probe has just ended. */
+    private synchronized boolean late(){
+        if(over)return false;
+        told=timedOut=true;
+        hung=step+" has not come back for "+timeoutMs+" ms";
+        failure="probe timed out: "+hung+" (window creation continued)";
+        tell(hung);
+        return true;
+    }
+    private void tell(String what){
+        try{hanging.accept(what);}catch(RuntimeException|LinkageError e){System.err.println("Vesper engine: vkprobe: "+what+" ("+e+")");}
+    }
 
     /** WindowMixin entry point (main thread, before the window). Never throws into Minecraft. */
     public static void beforeWindow(){
         try{
-            LIVE.run(()->VkNative.probe(VkNative.defaultLibraries()));
+            LIVE.run(()->VkNative.probe(VkNative.defaultLibraries(),LIVE::step));
             LIVE.write(net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir().resolve(FILE));
         }catch(RuntimeException|LinkageError e){
             if(LIVE.failure==null)LIVE.failure="probe fault: "+e;
@@ -54,20 +97,23 @@ public final class VkProbe{
         hooked=true;
         long t0=System.nanoTime();
         try{
-            FutureTask<ProbeResult> task=new FutureTask<>(probe::get);
+            FutureTask<ProbeResult> task=new FutureTask<>(()->asked(probe));
             Thread thread=new Thread(task,"Vesper vkprobe");
             thread.setDaemon(true);
             thread.start();
-            ProbeResult r=task.get(timeoutMs,TimeUnit.MILLISECONDS);
+            ProbeResult r;
+            try{
+                r=task.get(timeoutMs,TimeUnit.MILLISECONDS);
+            }catch(TimeoutException e){
+                if(late())return;
+                r=task.get();
+            }
             if(r==null)failure="probe returned nothing";
             else{
                 result=r;
                 choice=ApiChoice.decide(ApiChoice.ROW,r.devices());
                 if(!r.worked())failure="probe failed: "+r.detail();
             }
-        }catch(TimeoutException e){
-            timedOut=true;
-            failure="probe timed out after "+timeoutMs+" ms (window creation continued)";
         }catch(ExecutionException e){
             failure="probe fault: "+e.getCause();
         }catch(InterruptedException e){
@@ -77,8 +123,8 @@ public final class VkProbe{
             failure="probe fault: "+e;
         }finally{
             waitNs=System.nanoTime()-t0;
+            System.out.println("Vesper engine: vkprobe "+summary());
         }
-        System.out.println("Vesper engine: vkprobe "+summary());
     }
 
     String summary(){

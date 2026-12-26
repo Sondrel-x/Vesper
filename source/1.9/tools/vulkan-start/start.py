@@ -461,8 +461,8 @@ def clipboard(text):
 
 def tell(text):
     print("\n" + "=" * 70 + "\n" + text + "=" * 70)
-    print("This text is in the clipboard: paste it into the chat (Ctrl+V)." if clipboard(text)
-          else "Please copy the text between the lines and send it back.")
+    print("Done. This text is copied already: click into the chat and press Ctrl+V." if clipboard(text)
+          else "Done. Please select the text between the two lines with the mouse, copy it (Ctrl+C) and send it back.")
 
 
 # ---- main ----
@@ -504,16 +504,17 @@ def main(argv=None):
                 (out / "manifest.json").write_text(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M"), "commit": head, "sodium": a.sodium,
                                                                "hud": hashlib.sha256(a.hud.read_bytes()).hexdigest(), "world": a.world.name,
                                                                "checks": notes}, indent=1), encoding="utf-8")
-                print("The game starts twice and plays by itself, then it closes. Please leave mouse and keyboard alone.\n"
-                      f"At most {2 * SECONDS // 60} minutes. If a message box appears, click OK.", flush=True)
+                print("Minecraft now starts twice, plays by itself and closes. Please do not touch mouse and keyboard.\n"
+                      f"This takes {2 * SECONDS // 60} minutes at most. If a message box appears, click OK.", flush=True)
                 for number, (name, setup, props) in enumerate(plan, 1):
-                    print(f"Start {number} of {len(plan)}: {'Vulkan' if name == 'vulkan' else 'OpenGL, for comparison'} ...", flush=True)
+                    print(f"Start {number} of {len(plan)}: {'the new way (Vulkan)' if name == 'vulkan' else 'the usual way (OpenGL), to compare with'} ...", flush=True)
                     refuse_if_playing()
                     play(name, setup, props, extra[name], out / name, a.world, a.hud)
             print("Comparing the pictures ...", flush=True)
             compare(out, work)
     except (Refused, SystemExit, OSError, subprocess.SubprocessError) as exc:
-        text = f"VESPER VULKAN START\nIt did NOT finish. Reason:\n  {exc}\nYour own profiles, accounts and worlds were not used.\n"
+        text = (f"VESPER VULKAN START\nIt did NOT finish. Reason:\n  {exc}\nUnless it asks you to close Minecraft, there is nothing for you to repair: just send this text.\n"
+                "Your own profiles, accounts and worlds were not used.\n")
         if out.is_dir():
             text += f"Details: {out}\n"
         if a.run:

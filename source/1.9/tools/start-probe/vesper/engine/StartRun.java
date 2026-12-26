@@ -39,6 +39,11 @@ public final class StartRun{
         if(how.startsWith("sodium"))SodiumRun.before(VkSodium.VERSION);
         if(!how.equals("off")&&!other)check(entry().get("reason").getAsString().equals("awaiting the game's window"),"and vkgame waits for it");
         if(how.endsWith("pipeline"))unknownPipeline();
+        // The driver does not come back from the first instance until the game's OpenGL has shown frames.
+        var driver=new java.util.concurrent.CountDownLatch(1);
+        if(how.equals("hang"))VkProbe.pretend=call->{
+            if(call.equals("vkCreateInstance"))try{driver.await();}catch(InterruptedException e){throw new IllegalStateException(e);}
+        };
         class_310 game=client();
         RenderSystem.initBackendSystem();
         class_1041 window=window();
@@ -60,6 +65,10 @@ public final class StartRun{
             case "pack"->openGl(window,"brings shaders of its own, which need OpenGL: resource pack bright (assets/minecraft/shaders/core/terrain.fsh)",false);
             case "marker"->openGl(window,"the last start with Vulkan did not end properly",true);
             case "hook"->openGl(window,"vkgame's window hook is not in the game's window: another mod has taken its place",false);
+            case "hang"->openGl(window,"the graphics driver hangs: vkCreateInstance has not come back for 3000 ms",false,()->{
+                check(entry().get("lastCallThatHung").getAsString().startsWith("vkCreateInstance "),"the call that hangs is named while it does");
+                driver.countDown();
+            });
             case "pipeline"->openGl(window,"vesper_probe:unknown",false);
             default->throw new IllegalArgumentException(how);
         }
