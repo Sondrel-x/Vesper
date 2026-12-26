@@ -3,6 +3,8 @@ import com.google.gson.JsonObject;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.StandardCopyOption;
 import java.util.*;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
@@ -135,7 +137,7 @@ public final class EngineReport implements ClientModInitializer{
         var env=Modules.ENVIRONMENT;
         System.out.println("Vesper engine environment: profile="+env.profiles.detected().id+", fpsBoost="+env.fpsBoost
                 +(env.failure!=null?", detection failed ("+env.failure+")":""));
-        write(path,states,budget,light);
+        write(path,states,budget,light,false);
         boolean counting=budget!=null||light!=null||FarBudgetHook.counters()!=null;
         counting|=states.get(ThreadPlan.ID).on();
         for(String id:List.of("regionscan","cullreuse","lightscan","entityvis","renderstack","frameclock","uploadbudget",
@@ -152,7 +154,7 @@ public final class EngineReport implements ClientModInitializer{
             LightBudget lightCounters=light;
             // The local harness archives this file after process exit. No per-frame file I/O.
             try{
-                Runtime.getRuntime().addShutdownHook(new Thread(()->write(path,states,counters,lightCounters),"Vesper engine report"));
+                ExitDiagnostics.register("Vesper engine report",()->write(path,states,counters,lightCounters,true));
             }catch(IllegalStateException|SecurityException e){
                 System.err.println("Vesper engine: cannot register final report: "+e);
             }
@@ -175,14 +177,25 @@ public final class EngineReport implements ClientModInitializer{
         o.addProperty("reason",state.reason());
         root.add("engine",o);
     }
-    private static void write(Path path,Map<String,Modules.State> states,TaskBudget budget,LightBudget light){
+    private static void write(Path path,Map<String,Modules.State> states,TaskBudget budget,LightBudget light,boolean finalReport){
         try{
             JsonObject root=json(states,budget,light);
             engine(root,Modules.engine());
             environment(root,Modules.ENVIRONMENT);
             BackendPlan.report(root);
             EngineConfig.current().report(root);
-            Files.writeString(path,root.toString());
+            root.addProperty("finalReport",finalReport);
+            Path temp=Files.createTempFile(path.toAbsolutePath().getParent(),"vesper-engine-", ".tmp");
+            try{
+                Files.writeString(temp,root.toString());
+                try{
+                    Files.move(temp,path,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+                }catch(AtomicMoveNotSupportedException unsupported){
+                    Files.move(temp,path,StandardCopyOption.REPLACE_EXISTING);
+                }
+            }finally{
+                Files.deleteIfExists(temp);
+            }
         }catch(IOException|RuntimeException|LinkageError e){ // Runs during game start: a report is never worth a crash.
             System.err.println("Vesper engine: cannot write report: "+e);
         }
