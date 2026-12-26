@@ -14,6 +14,7 @@ def pair(renderer, scene, report=None, omit=None):
     templates = json.loads(Path(__file__).with_name("configs.json").read_text())["configs"]
     name = f"{scene}-{renderer}"
     base = next(c for c in templates if c["name"] == name)
+    base["javaVersion"] = matrix.PLAYER_JAVA
     base.pop("baseline", None)
     base.pop("expect_on", None)
     if renderer == "vulkanmod":
@@ -39,6 +40,7 @@ def pair(renderer, scene, report=None, omit=None):
         if not any(c["name"] == on["name"] and c.get("scenario") == scene
                    and c.get("frozen_mode") == "discover" for c in batch["configs"]) or not any(
                 r["config"] == on["name"] and r["status"] == "valid"
+                and r.get("javaVersion") == matrix.PLAYER_JAVA
                 and Path(r["out"]).resolve() == report.parent for r in batch["runs"]):
             raise ValueError("report must belong to a valid discovery run for this scene")
         active = matrix.engine_summary(report)["engaged"]
