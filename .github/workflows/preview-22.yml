@@ -106,6 +106,8 @@ jobs:
           java -ea -cp "tests:$hud:libs/*" AnimationLoopTest
           javac -proc:none --release 21 -cp "$hud" -d tests "$base/hud/tests/RenderCheckTest.java"
           java -ea -cp "tests:$hud" RenderCheckTest
+          javac -proc:none --release 21 -cp "$hud" -d tests "$base/hud/tests/ExitDiagnosticsTest.java"
+          java -ea -cp "tests:$hud" ExitDiagnosticsTest
       - run: node --test source/1.9/wardrobe-service/test.mjs
       - uses: actions/upload-artifact@v4
         with:

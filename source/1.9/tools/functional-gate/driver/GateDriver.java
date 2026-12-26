@@ -26,7 +26,8 @@ import net.minecraft.class_5218;
  *
  * -Dvesper.gate.shots=a,b   scenes to capture (empty on the restart)
  * -Dvesper.gate.change=true change and save the selected settings after the captures
- * -Dvesper.gate.fail=text   simulate a vesperterrain failure once the module is drawing
+ * -Dvesper.gate.fail=text   simulate a vesperterrain failure once the module is drawing, with pictures of one view
+ *                           before it, of the frame it happens in and five seconds later (before, failed, after)
  */
 public final class GateDriver {
     private GateDriver() {}
@@ -37,10 +38,12 @@ public final class GateDriver {
     private static final int FLOOR=200, SPACING=24;
     private static final long SECOND=1_000_000_000L;
 
-    private enum Phase { JOIN, SETUP, SCENE, SETTLE, SHOOT, SAVING, VIDEO, SETTINGS, INJECT, RECOVER, PROBE, DONE }
+    private enum Phase { JOIN, SETUP, SCENE, SETTLE, SHOOT, SAVING, VIDEO, SETTINGS, VIEW, BEFORE, INJECT, FALLBACK, AFTER,
+        RECOVER, PROBE, DONE }
     private static Phase phase=Phase.JOIN;
     private static long since;
     private static int scene, x, z;
+    private static GateAim aim;
     private static final JsonObject result=new JsonObject();
     private static final JsonArray saved=new JsonArray();
 
@@ -49,6 +52,7 @@ public final class GateDriver {
     private static boolean serverBusy;
     private static volatile String commandError;
     private static volatile boolean shotSaved, injected;
+    private static boolean armed, steady; // render thread
 
     private static List<String> split(String s) { return s.isBlank()?List.of():List.of(s.split(",")); }
 
@@ -56,6 +60,43 @@ public final class GateDriver {
         if (phase==Phase.DONE) return;
         try { step(mc); }
         catch (Exception | LinkageError e) { stop(mc,e.toString()); }
+    }
+
+    /** End of a drawn frame: holds the scene's view against mouse input and takes the picture. */
+    public static void frame(class_310 mc) {
+        switch (phase) {
+            case SETTLE, SHOOT, VIEW, BEFORE, INJECT, FALLBACK, AFTER -> {}
+            default -> { return; }
+        }
+        try {
+            var p=mc.field_1724;
+            if (p==null) return;
+            // The failure happened while this very frame was drawn. arm() made sure the view was right.
+            if (phase==Phase.INJECT&&injected) {
+                capture(mc,"failed");
+                next(Phase.FALLBACK);
+            }
+            steady=aim.steady(System.nanoTime(),p.method_23317(),p.method_23318(),p.method_23321(),p.method_36454(),p.method_36455());
+            if (aim.turned(p.method_36454(),p.method_36455())) {
+                p.method_36456(aim.yaw);
+                p.method_36457(aim.pitch);
+            }
+            synchronized (commands) { if (!commands.isEmpty()) return; }
+            if (!steady) return;
+            if (phase==Phase.BEFORE) { capture(mc,"before"); next(Phase.INJECT); }
+            else if (phase==Phase.AFTER) { capture(mc,"after"); next(Phase.RECOVER); }
+            else if (phase==Phase.SHOOT) {
+                String name=SHOTS.get(scene);
+                if (name.equals("particles")&&(System.nanoTime()-since)<SECOND) return;
+                capture(mc,name);
+                next(Phase.SAVING);
+            }
+        } catch (RuntimeException | LinkageError e) { stop(mc,e.toString()); }
+    }
+    private static void capture(class_310 mc, String name) {
+        shotSaved=false;
+        class_318.method_22690(mc.field_1697,"gate-"+name+".png",mc.method_1522(),1,message->shotSaved=true);
+        saved.add(name);
     }
 
     private static void step(class_310 mc) throws Exception {
@@ -101,6 +142,8 @@ public final class GateDriver {
                 String name=SHOTS.get(scene);
                 mc.field_1690.field_1842=!name.equals("hud"); // the HUD scene is the only one with the interface
                 run(mc,build(name));
+                boolean far=name.equals("far-terrain");
+                aim=new GateAim(x+0.5,FLOOR+1,z+stage(name)*SPACING+0.5,far?90:0,far?25:0); // where build() teleports to
                 next(Phase.SETTLE);
             }
             case SETTLE -> {
@@ -113,16 +156,11 @@ public final class GateDriver {
                         "particle minecraft:campfire_cosy_smoke "+at(-3,FLOOR+2,4*SPACING+6)+" 0.5 0.5 0.5 0 40 force "+PLAYER);
                 next(Phase.SHOOT);
             }
-            case SHOOT -> {
-                if (SHOTS.get(scene).equals("particles")&&waited<1) return;
-                shotSaved=false;
-                String file="gate-"+SHOTS.get(scene)+".png";
-                class_318.method_22690(mc.field_1697,file,mc.method_1522(),1,message->shotSaved=true);
-                next(Phase.SAVING);
+            case SHOOT -> { // frame() takes the picture
+                if (waited>15) stop(mc,SHOTS.get(scene)+": the view never held still, leave mouse and keyboard alone");
             }
             case SAVING -> {
                 if (!shotSaved) { if (waited>15) stop(mc,"screenshot not saved"); return; }
-                saved.add(SHOTS.get(scene));
                 if (++scene<SHOTS.size()) next(Phase.SCENE);
                 else next(Phase.VIDEO);
             }
@@ -144,16 +182,34 @@ public final class GateDriver {
                     result.addProperty("savedSettings",settings(mc));
                 }
                 if (FAIL.isEmpty()) { next(Phase.RECOVER); return; }
-                if (SHOTS.isEmpty()&&waited<8) return;
-                arm();
-                next(Phase.INJECT);
+                // Down onto the natural terrain with sky above it, away from the platform: the far-terrain scene shows
+                // mostly platform, where a lost region would hardly be seen. A barrier is invisible.
+                mc.field_1690.field_1842=true;
+                run(mc,"setblock "+block(-SPACING,FLOOR,0)+" barrier","tp "+PLAYER+" "+at(-SPACING,FLOOR+1,0)+" 90 55");
+                aim=new GateAim(x-SPACING+0.5,FLOOR+1,z+0.5,90,55);
+                next(Phase.VIEW);
             }
-            case INJECT -> {
-                if (injected) next(Phase.RECOVER);
-                else if (waited>25) stop(mc,"vesperterrain drew no region, nothing to interrupt");
+            case VIEW -> { // like far-terrain: distant chunks must be there before the first picture
+                if (waited>=12&&(mc.field_1769.method_3281()||waited>=15)) next(Phase.BEFORE);
+            }
+            case BEFORE, AFTER -> { // frame() takes the picture
+                if (waited>15) stop(mc,"the view around the failure never held still, leave mouse and keyboard alone");
+            }
+            case INJECT -> { // frame() takes the picture of the failing frame
+                if (!armed) {
+                    if (!shotSaved) { if (waited>15) stop(mc,"screenshot not saved"); return; }
+                    arm();
+                    armed=true;
+                    next(Phase.INJECT);
+                } else if (waited>25) stop(mc,"vesperterrain drew no region in a steady view, nothing to interrupt");
+            }
+            case FALLBACK -> { // keep playing on the fallback
+                if (waited<5) return;
+                if (shotSaved) next(Phase.AFTER);
+                else if (waited>15) stop(mc,"screenshot not saved");
             }
             case RECOVER -> {
-                if (!FAIL.isEmpty()&&waited<5) return; // keep playing on the fallback
+                if (!FAIL.isEmpty()&&!shotSaved) { if (waited>15) stop(mc,"screenshot not saved"); return; }
                 run(mc,"setblock "+block(0,FLOOR+3,3)+" gold_block");
                 next(Phase.PROBE);
             }
@@ -172,10 +228,12 @@ public final class GateDriver {
     private static void next(Phase p) { phase=p; since=System.nanoTime(); }
 
     // ---- scenes: one stage each, seen from its near end looking along +Z ----
-    private static String[] build(String name) {
-        int s=switch (name) { case "opaque","hud" -> 1; case "water-glass" -> 2; case "leaves" -> 3; case "particles" -> 4;
+    private static int stage(String name) {
+        return switch (name) { case "opaque","hud" -> 1; case "water-glass" -> 2; case "leaves" -> 3; case "particles" -> 4;
             case "entities" -> 5; case "far-terrain" -> 0; default -> throw new IllegalArgumentException("unknown scene "+name); };
-        int o=s*SPACING;
+    }
+    private static String[] build(String name) {
+        int s=stage(name), o=s*SPACING;
         var out=new ArrayList<String>();
         if (s==0) return new String[]{"tp "+PLAYER+" "+at(0,FLOOR+1,0)+" 90 25"};
         out.add("tp "+PLAYER+" "+at(0,FLOOR+1,o)+" 0 0");
@@ -263,7 +321,12 @@ public final class GateDriver {
                 case "equals" -> proxy==args[0];
                 default -> "vesper gate callback";
             };
-            if (!injected) { fail.invoke(null,FAIL); injected=true; }
+            // Only in a frame drawn with the right view, or its picture could not be compared.
+            var p=class_310.method_1551().field_1724;
+            if (!injected&&steady&&p!=null&&!aim.turned(p.method_36454(),p.method_36455())) {
+                fail.invoke(null,FAIL);
+                injected=true;
+            }
             return true;
         });
         terrain.getMethod("setVisibility",callback).invoke(null,once);

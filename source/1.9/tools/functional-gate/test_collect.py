@@ -141,7 +141,52 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(int(stop), self.plan["timeoutSeconds"] - collect.SHUTDOWN)
         self.assertGreaterEqual(int(seen[seen.index("--freeze") + 1]), int(stop))
 
-    def collected(self, **changes):
+    def test_restart_pictures(self):
+        """The driver's three pictures around the failure reach the evidence, an old one of the same name does not."""
+        pictures = self.plan["restart"]["pictures"]
+        driver = (collect.HERE / "driver" / "GateDriver.java").read_text(encoding="utf-8")
+        for name in pictures:
+            self.assertIn(f'capture(mc,"{name}")', driver)
+        with self.sandbox() as tmp:
+            shots = collect.fresh_folder("gate-standalone") / "screenshots"
+            shots.mkdir()
+            (shots / "gate-after.png").write_bytes(b"old")
+            os.utime(shots / "gate-after.png", (1, 1))
+
+            def runner():
+                for name in ("before", "failed", "opaque"):
+                    (shots / f"gate-{name}.png").write_bytes(b"new")
+            out = tmp / "evidence"
+            out.mkdir()
+            with mock.patch.object(collect.run_local, "main", runner):
+                collect.play(self.step["restart"], self.plan, out, tmp / "world", tmp / "hud.jar", tmp / "driver.jar")
+            self.assertEqual({p.name for p in out.glob("*.png")}, {"before.png", "failed.png"})
+
+    def test_partial_plan(self):
+        plan = collect.only_restart(self.plan)
+        self.assertEqual([s["name"] for s in collect.steps(plan)], ["standalone", "restart"])
+        for step in collect.steps(plan):       # both steps run exactly as in a whole run
+            self.assertEqual(collect.props(step, plan), collect.props(step, self.plan))
+        self.assertEqual(len(self.plan["providers"]), 8)
+        trouble, records = self.collected(plan)
+        self.assertEqual((trouble, set(records)), ([], {"standalone", "restart"}))
+        trouble, _ = self.collected(plan, restart={"origin": "-4,12"})
+        self.assertEqual(len(trouble), 1)
+
+    @unittest.skipUnless(os.name == "nt", "the runner lock is Windows only")
+    def test_partial_run_is_marked(self):
+        for partial in (True, False):
+            with self.subTest(partial), self.sandbox() as tmp, \
+                    mock.patch.object(collect, "collect", return_value=[]) as collected:
+                collect.sys.argv += ["--partial"] if partial else []
+                self.assertEqual(collect.main(), 0)
+                manifest = json.loads((tmp / "out" / "manifest.json").read_text(encoding="utf-8"))
+                self.assertIs(manifest["partial"], partial)
+                self.assertEqual(len(manifest["steps"]), 2 if partial else 9)
+                self.assertEqual(collect.steps(collected.call_args[0][0])[0]["name"], "standalone" if partial else "vanilla")
+                self.assertEqual(collect.PARTIAL in collect.sys.stdout.getvalue(), partial)
+
+    def collected(self, plan=None, **changes):
         """collect() with every game step replaced by a good record, except for the given changes."""
         def play(step, *_):
             return {"booted": True, "exitCode": 0, "runner": "exited", "worldReady": True, "problem": None,
@@ -153,7 +198,7 @@ class CollectTest(unittest.TestCase):
             out, work = Path(tmp, "out"), Path(tmp, "work")
             out.mkdir()
             work.mkdir()
-            trouble = collect.collect(self.plan, out, None, None, None, work)
+            trouble = collect.collect(plan or self.plan, out, None, None, None, work)
             return trouble, {p.parent.name: json.loads(p.read_text(encoding="utf-8")) for p in out.glob("*/run.json")}
 
     def test_good_steps(self):
@@ -179,7 +224,7 @@ class CollectTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "needs a JDK")
     def test_driver_coordinates(self):
         with tempfile.TemporaryDirectory() as tmp:
-            collect.javac([collect.HERE / "driver" / n for n in ("GateCoords.java", "CoordsCheck.java")], Path(tmp), tmp)
+            collect.javac([collect.HERE / "driver" / n for n in ("GateCoords.java", "GateAim.java", "CoordsCheck.java")], Path(tmp), tmp)
             done = subprocess.run(["java", "-cp", tmp, "vesper.gatedriver.CoordsCheck"], capture_output=True, text=True,
                                   timeout=60)
             self.assertEqual((done.returncode, done.stdout.strip()), (0, "PASS coordinates"), done.stderr)

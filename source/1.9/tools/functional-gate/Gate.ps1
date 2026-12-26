@@ -2,10 +2,51 @@
 Add-Type -AssemblyName System.Drawing
 if (-not ('GatePixels' -as [type])) {
     Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @"
+using System;
+using System.Collections.Generic;
 using System.Drawing;
 public static class GatePixels {
-    public static bool HasContent(Bitmap image) {
-        if (image.RawFormat.Guid != System.Drawing.Imaging.ImageFormat.Png.Guid) return false;
+    static int Apart(int a, int b) {
+        return Math.Max(Math.Abs((a>>16&255)-(b>>16&255)), Math.Max(Math.Abs((a>>8&255)-(b>>8&255)), Math.Abs((a&255)-(b&255))));
+    }
+    // Same view twice: {ground pixels before, of those now sky, pixels that changed clearly}.
+    // The sky colours come from the first picture: from the top of each column down to the first visible edge.
+    // Fog has the colour of the sky, so fully fogged ground counts as sky. Black counts as sky too: nothing was drawn.
+    public static long[] Holes(Bitmap before, Bitmap after, int skyTolerance, int groundDistance) {
+        if (before.Size != after.Size) throw new ArgumentException();
+        Dictionary<int,int> sky = new Dictionary<int,int>(), apart = new Dictionary<int,int>();
+        sky[0] = 0;
+        for (int x=0; x<before.Width; x++) {
+            int top = before.GetPixel(x,0).ToArgb() & 0xffffff, last = top;
+            for (int y=0; y<before.Height; y++) {
+                int rgb = before.GetPixel(x,y).ToArgb() & 0xffffff;
+                if (Apart(rgb,last) > 2 || Apart(rgb,top) > 32) break;
+                sky[rgb] = 0;
+                last = rgb;
+            }
+        }
+        long ground = 0, holes = 0, changed = 0;
+        for (int y=0; y<before.Height; y++)
+            for (int x=0; x<before.Width; x++) {
+                int a = before.GetPixel(x,y).ToArgb() & 0xffffff, b = after.GetPixel(x,y).ToArgb() & 0xffffff;
+                if (Apart(a,b) > groundDistance) changed++;
+                if (FromSky(a,sky,apart) <= groundDistance) continue;
+                ground++;
+                if (FromSky(b,sky,apart) <= skyTolerance) holes++;
+            }
+        return new long[] { ground, holes, changed };
+    }
+    static int FromSky(int rgb, Dictionary<int,int> sky, Dictionary<int,int> known) {
+        int least;
+        if (known.TryGetValue(rgb, out least)) return least;
+        least = 255;
+        foreach (int colour in sky.Keys) least = Math.Min(least, Apart(rgb,colour));
+        known[rgb] = least;
+        return least;
+    }
+    // Null when the picture shows something, otherwise the reason. One colour is no picture, whatever the colour.
+    public static string Problem(Bitmap image) {
+        if (image.RawFormat.Guid != System.Drawing.Imaging.ImageFormat.Png.Guid) return "not a PNG";
         int first = -1;
         for (int y=0; y<image.Height; y++)
             for (int x=0; x<image.Width; x++) {
@@ -13,9 +54,9 @@ public static class GatePixels {
                 if (pixel.A == 0) continue;
                 int rgb = pixel.ToArgb() & 0xffffff;
                 if (first < 0) first = rgb;
-                if (first != rgb) return true;
+                if (first != rgb) return null;
             }
-        return false;
+        return first < 0 ? "every pixel is transparent" : "every visible pixel is #" + first.ToString("x6");
     }
     public static long Count(Bitmap a, Bitmap b) {
         if (a.Size != b.Size) throw new System.ArgumentException();
@@ -34,6 +75,9 @@ function Get-GatePlan {
     $steps = $config.providers + $config.restart
     if ($config.rounds -ne 1 -or $steps.Count * $config.timeoutSeconds -ge 1500) {
         throw 'Invalid gate budget'
+    }
+    if ($config.restart.pictures.Count -lt 2 -or !($config.holes.minGround -gt 0) -or $null -eq $config.holes.maxHoles) {
+        throw 'Invalid gate picture check'
     }
     if (!$config.modules -or @($steps | ForEach-Object { $_.on } | Where-Object { $_ -and $_ -cnotin $config.modules }).Count) {
         throw 'Invalid gate module list'
@@ -57,80 +101,124 @@ function Read-GateObject($path) {
 function Invoke-GateEvaluation($root) {
     $plan = Get-GatePlan
     $result = @{code=0}
-    $camera = (Read-GateObject "$root/vanilla/run.json").origin
-    function Write-GateCheck($label, $ok) {
-        if ($ok) { Write-Output "PASS $name $label" }
-        else { Write-Output "FAIL $name $label"; $result.code = 1 }
+    $steps = @($plan.providers) + $plan.restart
+    # collect.py --partial says so in the manifest. Only this one pair may be judged alone, and never with exit 0.
+    $manifest = Read-GateObject "$root/manifest.json"
+    $partial = $manifest -and $manifest.psobject.Properties['partial'] -and $manifest.partial -ne $false
+    if ($partial) {
+        $steps = @($steps | Where-Object { $_.name -cin $plan.restart.reuse,$plan.restart.name })
+        Write-Output "PARTIAL run: only $($steps.name -join ' and ') are judged. It cannot pass the whole gate."
     }
-    foreach ($step in ($plan.providers + $plan.restart)) {
+    $base = $steps[0].name # the first step sets the camera and the reference pictures: vanilla in a whole run
+    $camera = (Read-GateObject "$root/$base/run.json").origin
+    function Write-GateCheck($label, $ok, $why) {
+        if ($ok) { Write-Output "PASS $name $label" }
+        else { Write-Output "FAIL $name $label$(if ($why) { ": $why" })"; $result.code = 1 }
+    }
+    foreach ($step in $steps) {
         $name = $step.name
         $dir = Join-Path $root $name
         $run = Read-GateObject "$dir/run.json"
         $log = Read-GateFile "$dir/latest.log"
         Write-GateCheck 'no crash report' (($run.crashReports -is [int] -or $run.crashReports -is [long]) -and $run.crashReports -eq 0 -and
-            !(Get-ChildItem -LiteralPath "$dir/crash-reports" -File -ErrorAction SilentlyContinue))
+            !(Get-ChildItem -LiteralPath "$dir/crash-reports" -File -ErrorAction SilentlyContinue)) 'crash report present or count missing'
+        $mixin = [regex]::Match("$log", '(?im)^.*(mixin.*(error|fail|exception|fatal)|(error|fatal|exception|fail).*mixin).*$').Value.Trim()
         Write-GateCheck 'log' (![string]::IsNullOrWhiteSpace($log) -and
-            $log -notmatch 'mixin.*(error|fail|exception|fatal)|(error|fatal|exception|fail).*mixin')
+            $log -notmatch 'mixin.*(error|fail|exception|fatal)|(error|fatal|exception|fail).*mixin') $(if ($mixin) { $mixin } else { 'missing or empty' })
         if ($step.refusal) {
             Write-GateCheck 'clean refusal' ($run.booted -is [bool] -and !$run.booted -and
-                $run.refusal -ceq $step.refusal -and $run.cleanExit -is [bool] -and $run.cleanExit)
+                $run.refusal -ceq $step.refusal -and $run.cleanExit -is [bool] -and $run.cleanExit) "booted '$($run.booted)', refusal '$($run.refusal)', cleanExit '$($run.cleanExit)'"
             continue
         }
-        Write-GateCheck 'boot' ($run.booted -is [bool] -and $run.booted)
-        Write-GateCheck 'exit' (($run.exitCode -is [int] -or $run.exitCode -is [long]) -and $run.exitCode -eq 0)
+        Write-GateCheck 'boot' ($run.booted -is [bool] -and $run.booted) "booted '$($run.booted)'"
+        Write-GateCheck 'exit' (($run.exitCode -is [int] -or $run.exitCode -is [long]) -and $run.exitCode -eq 0) "exitCode '$($run.exitCode)'"
         # The driver must say it finished: a missing problem field is not the same as no problem.
         Write-GateCheck 'driver' ($run -and $run.psobject.Properties['problem'] -and $null -eq $run.problem -and
-            $run.worldReady -is [bool] -and $run.worldReady)
-        Write-GateCheck 'time' ($run.withinTime -is [bool] -and $run.withinTime -and $run.runner -ceq 'exited')
-        Write-GateCheck 'camera' ($run.origin -is [string] -and $run.origin -match '^-?\d+,-?\d+$' -and $run.origin -ceq $camera)
+            $run.worldReady -is [bool] -and $run.worldReady) "problem '$($run.problem)', worldReady '$($run.worldReady)'"
+        Write-GateCheck 'time' ($run.withinTime -is [bool] -and $run.withinTime -and $run.runner -ceq 'exited') "withinTime '$($run.withinTime)', runner '$($run.runner)'"
+        Write-GateCheck 'camera' ($run.origin -is [string] -and $run.origin -match '^-?\d+,-?\d+$' -and $run.origin -ceq $camera) "origin '$($run.origin)', $base '$camera'"
         $report = Read-GateObject "$dir/vesper-engine.json"
-        Write-GateCheck 'engine report' ($null -ne $report)
+        Write-GateCheck 'engine report' ($null -ne $report) 'missing or not JSON'
+        if ($report -and $report.psobject.Properties['finalReport']) {
+            Write-GateCheck 'final report' ($report.finalReport -is [bool] -and $report.finalReport) 'expected finalReport=true from shutdown'
+        }
         $envInfo = $report.environment
         Write-GateCheck 'profile' ($null -eq $envInfo.failure -and $envInfo.profile -is [string] -and $envInfo.profile -ceq $step.profile -and
-            ($name -ne 'boost-engine' -or ($envInfo.fpsBoost -is [bool] -and $envInfo.fpsBoost -and $envInfo.preset -ceq 'fps-boost')))
+            ($name -ne 'boost-engine' -or ($envInfo.fpsBoost -is [bool] -and $envInfo.fpsBoost -and $envInfo.preset -ceq 'fps-boost'))) "profile '$($envInfo.profile)', preset '$($envInfo.preset)', failure '$($envInfo.failure)'"
         # The engine as a whole: off in the controls, on at its defaults in the setup steps.
-        if ($step.engine) { Write-GateCheck 'engine' ($report.engine.state -ceq $step.engine) }
+        if ($step.engine) { Write-GateCheck 'engine' ($report.engine.state -ceq $step.engine) "'$($report.engine.state)', expected $($step.engine)" }
         $mods = $report.modules.psobject.Properties
-        $valid = $report.modules -is [pscustomobject] -and @($mods).Count -gt 0
+        $wrong = @()
+        if ($report.modules -isnot [pscustomobject] -or !@($mods).Count) { $wrong += 'no module list' }
         # A truncated report must not pass: every module of this build has to be listed.
         foreach ($id in $plan.modules) {
-            if (@($mods | ForEach-Object { $_.Name }) -cnotcontains $id) { $valid = $false }
+            if (@($mods | ForEach-Object { $_.Name }) -cnotcontains $id) { $wrong += "$id missing" }
         }
         foreach ($id in $step.on) {
-            if ($report.modules.$id.state -cne 'on') { $valid = $false }
+            if ($report.modules.$id.state -cne 'on') { $wrong += "$id not on" }
         }
         foreach ($mod in $mods) {
-            if ($mod.Name -cnotin $step.on -and $mod.Value.state -cne 'off') { $valid = $false }
+            if ($mod.Name -cnotin $step.on -and $mod.Value.state -cne 'off') { $wrong += "$($mod.Name) not off" }
         }
-        Write-GateCheck 'modules' $valid
+        Write-GateCheck 'modules' (!$wrong.Count) ($wrong -join ', ')
         $terrain = $report.modules.vesperterrain
         if ($step.reuse) {
             $first = Read-GateObject "$root/$($step.reuse)/run.json"
             Write-GateCheck 'persistence' ($first.savedSettings -match '^[a-f0-9]{64}$' -and
                 $run.loadedSettings -ceq $first.savedSettings -and $first.savedProfile -ceq $step.profile -and
-                $run.loadedProfile -ceq $first.savedProfile)
+                $run.loadedProfile -ceq $first.savedProfile) 'settings or profile differ from the saved ones'
             # The failure latch adds one to fallbacks. Require a frame fallback too.
             Write-GateCheck 'fallback' ($terrain.state -ceq 'off' -and
                 $terrain.failure -ceq $step.forceFailure -and !$terrain.translucentFailure -and
                 $terrain.reason -ceq "fell back to $($step.fallback): $($step.forceFailure)" -and
                 ($terrain.fallbacks -is [int] -or $terrain.fallbacks -is [long]) -and $terrain.fallbacks -ge 2 -and
-                $run.worldReady -is [bool] -and $run.worldReady)
+                $run.worldReady -is [bool] -and $run.worldReady) "vesperterrain '$($terrain.state)', reason '$($terrain.reason)', fallbacks '$($terrain.fallbacks)'"
+            # One view before the failure, in the failing frame and five seconds later: ground must not turn into sky.
+            $first = $step.pictures[0]
+            foreach ($picture in $step.pictures) {
+                $shot = $reference = $null
+                try {
+                    try { $shot = [Drawing.Bitmap]::new("$dir/$picture.png") } catch { throw 'picture missing or unreadable' }
+                    $problem = [GatePixels]::Problem($shot)
+                    if ($problem) { throw $problem }
+                    try { $reference = [Drawing.Bitmap]::new("$dir/$first.png") } catch { throw "$first picture missing or unreadable" }
+                    if ($shot.Size -ne $reference.Size) {
+                        throw "$($shot.Width)x$($shot.Height), $first has $($reference.Width)x$($reference.Height)"
+                    }
+                    $ground, $holes, $changed = [GatePixels]::Holes($reference,$shot,$plan.holes.skyTolerance,$plan.holes.groundDistance)
+                    $total = $shot.Width * $shot.Height
+                    # Without ground in the first picture nothing could be lost, so the comparison would prove nothing.
+                    if ($ground -lt $total * $plan.holes.minGround) { throw "only $ground/$total pixels of $first show ground" }
+                    if ($holes -gt $total * $plan.holes.maxHoles) { throw "$holes/$total pixels show sky where ground was" }
+                    if ($changed -gt $total * $plan.reviewFraction) {
+                        Write-Output "REVIEW $name $picture $changed/$total changed pixels, no holes to the sky"
+                        if (!$result.code) { $result.code = 2 }
+                    } else { Write-GateCheck "$picture $holes/$total pixels lost their ground" $true }
+                } catch { Write-GateCheck $picture $false $_.Exception.Message }
+                finally {
+                    if ($shot) { $shot.Dispose() }
+                    if ($reference) { $reference.Dispose() }
+                }
+            }
             continue
         }
         if ($step.renderer) {
             Write-GateCheck 'renderer' ($terrain.state -ceq 'on' -and !$terrain.failure -and
-                ($terrain.drawsSubmitted -is [int] -or $terrain.drawsSubmitted -is [long]) -and $terrain.drawsSubmitted -gt 0)
+                ($terrain.drawsSubmitted -is [int] -or $terrain.drawsSubmitted -is [long]) -and $terrain.drawsSubmitted -gt 0) "vesperterrain '$($terrain.state)', failure '$($terrain.failure)', drawsSubmitted '$($terrain.drawsSubmitted)'"
         }
         foreach ($scene in $plan.shots) {
             $shot = $reference = $null
             try {
-                $shot = [Drawing.Bitmap]::new("$dir/$scene.png")
-                if (![GatePixels]::HasContent($shot)) { throw 'Empty or invalid PNG' }
-                if ($name -ne 'vanilla') {
-                    $reference = [Drawing.Bitmap]::new("$root/vanilla/$scene.png")
-                    if ($shot.Size -ne $reference.Size) { throw 'Resolution mismatch' }
+                try { $shot = [Drawing.Bitmap]::new("$dir/$scene.png") } catch { throw 'picture missing or unreadable' }
+                $problem = [GatePixels]::Problem($shot)
+                if ($problem) { throw $problem }
+                if ($name -ne $base) {
+                    try { $reference = [Drawing.Bitmap]::new("$root/$base/$scene.png") } catch { throw "$base picture missing or unreadable" }
+                    if ($shot.Size -ne $reference.Size) {
+                        throw "$($shot.Width)x$($shot.Height), $base has $($reference.Width)x$($reference.Height)"
+                    }
                 }
-                if ($name -eq 'standalone') {
+                if ($name -eq 'standalone' -and !$partial) { # a partial run has no vanilla to compare with
                     $count = [GatePixels]::Count($shot,$reference)
                     $total = $shot.Width * $shot.Height
                     $label = "$scene $count/$total differing pixels"
@@ -139,13 +227,14 @@ function Invoke-GateEvaluation($root) {
                         if (!$result.code) { $result.code = 2 }
                     } else { Write-GateCheck $label $true }
                 } else { Write-GateCheck $scene $true }
-            } catch { Write-GateCheck $scene $false }
+            } catch { Write-GateCheck $scene $false $_.Exception.Message }
             finally {
                 if ($shot) { $shot.Dispose() }
                 if ($reference) { $reference.Dispose() }
             }
         }
     }
+    if ($partial -and !$result.code) { $result.code = 3 } # the judged steps are fine, the gate is still open
     $result.code
 }
 

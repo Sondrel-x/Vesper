@@ -4,6 +4,7 @@
   py collect.py                 check jars, hashes, setups, paths and disk space, print the plan
   py collect.py --fetch         the same, but first download missing (hash-checked) public files into the dev cache
   py collect.py --run           play the nine steps (needs permission for this machine), one after another
+  py collect.py --partial       only standalone and restart, with or without --run; can never pass the whole gate
 
 Every game step goes through tools/local-game/run_local.py: offline test user, copied world, own folder
 ~/.cache/vesper-dev/local-game/gate-<step>, shared GPU lock, and only the process it started is ever stopped.
@@ -37,6 +38,7 @@ MARKER = ".vesper-gate"
 SHUTDOWN = 25                     # seconds of each step kept for setup and closing the game
 SPARE = 3 << 30                   # free space to leave on the drive
 GAME = re.compile(r"net\.minecraft|net\.fabricmc|knotclient|--gamedir|minecraft|launchwrapper|modlauncher", re.I)
+PARTIAL = "PARTIAL run: only standalone and restart. Gate.ps1 never passes the whole gate on it (exit 3 at best)."
 # Same start for every step. Clouds drift and the tutorial pops up, so both are off.
 FIRST_OPTIONS = 'renderClouds:"false"\ntutorialStep:none\nbobView:true\nshowSubtitles:false\n'
 
@@ -52,6 +54,11 @@ def load_plan():
     if plan["rounds"] != 1 or count * plan["timeoutSeconds"] >= 1500:
         raise Refused("invalid gate budget")
     return plan
+
+
+def only_restart(plan):
+    """The restart and the step whose folder it reuses. Gate.ps1 learns from the manifest that this is no whole run."""
+    return {**plan, "providers": [s for s in plan["providers"] if s["name"] == plan["restart"]["reuse"]]}
 
 
 def steps(plan):
@@ -208,7 +215,7 @@ def build_driver(work):
             "mixins": ["gatedriver.mixins.json"]}))
         jar.writestr("gatedriver.mixins.json", json.dumps({
             "required": True, "package": "vesper.gatedriver.mixin", "compatibilityLevel": "JAVA_21",
-            "client": ["GateTick"], "injectors": {"defaultRequire": 1}}))
+            "client": ["GateTick", "GateFrame"], "injectors": {"defaultRequire": 1}}))
         for item in classes.rglob("*.class"):
             jar.write(item, item.relative_to(classes).as_posix())
     return path
@@ -282,9 +289,9 @@ def preflight(plan, world, hud, work):
         notes.append("in-game driver compiles")
     except (Refused, OSError, subprocess.SubprocessError) as exc:
         problems.append(f"in-game driver: {exc}")
-    if not missing:
+    step = next((s for s in plan["providers"] if s.get("refusal")), None)   # not in a partial run
+    if step and not missing:
         try:
-            step = next(s for s in plan["providers"] if s.get("refusal"))
             record, _ = probe_conflict(step, work)
             notes.append(f"launcher answer to Sodium + VulkanMod: {record['refusal'] or 'not refused'}")
             if record["refusal"] != step["refusal"]:
@@ -380,7 +387,7 @@ def play(step, plan, out, world, hud, driver):
     keep(run / "vesper-engine.json", out / "vesper-engine.json", started)
     crashes = [f for f in [*run.glob("crash-reports/*.txt"), *run.glob("hs_err_pid*.log")]
                if keep(f, out / "crash-reports" / f.name, started)]
-    for shot in ([] if step.get("reuse") else plan["shots"]):
+    for shot in step.get("pictures", plan["shots"]):
         keep(run / "screenshots" / f"gate-{shot}.png", out / f"{shot}.png", started)
     profile = (read_json(run / "vesper-engine.json", started).get("environment") or {}).get("profile")
     record = {"booted": state.get("joined") is True, "exitCode": int(ended.group(2)) if ended else None,
@@ -397,6 +404,7 @@ def collect(plan, out, world, hud, driver, work):
     # run_local calls this right before it starts the game. Refuse instead of waiting for another one to end.
     run_local.ensure_no_test_instance = refuse_if_playing
     done, trouble = {}, []
+    first = steps(plan)[0]["name"]       # vanilla, or standalone in a partial run
     for step in steps(plan):
         name = step["name"]
         target = out / name
@@ -417,8 +425,8 @@ def collect(plan, out, world, hud, driver, work):
             if (record["problem"] or not record["booted"] or not record["worldReady"] or record["exitCode"] != 0
                     or record["runner"] != "exited"):
                 trouble.append(f"{name}: {record['problem'] or 'did not finish and close cleanly, see runner.log'}")
-            elif not record["origin"] or record["origin"] != done.get("vanilla", record)["origin"]:
-                trouble.append(f"{name}: camera position differs from vanilla, its images are not comparable")
+            elif not record["origin"] or record["origin"] != done.get(first, record)["origin"]:
+                trouble.append(f"{name}: camera position differs from {first}, its images are not comparable")
         (target / "run.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
         done[name] = record
         if record.get("withinTime") is False:
@@ -431,13 +439,17 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--run", action="store_true", help="start the game for real; without it nothing is launched")
     ap.add_argument("--fetch", action="store_true", help="download missing public files into the dev cache first")
+    ap.add_argument("--partial", action="store_true",
+                    help="only the standalone and restart steps; the evidence is marked and cannot pass the whole gate")
     ap.add_argument("--world", type=Path, default=WORLDS / "seed-8675309")
     ap.add_argument("--hud", type=Path, default=BASE / "build" / "vesper-hud.jar")
     ap.add_argument("--out", type=Path, help="new evidence folder (default: dev cache, functional-gate/<time>)")
     a = ap.parse_args()
-    out = a.out or CACHE / "functional-gate" / time.strftime("%Y%m%d-%H%M%S")
+    out = a.out or CACHE / "functional-gate" / (time.strftime("%Y%m%d-%H%M%S") + ("-partial" if a.partial else ""))
     try:
         plan = load_plan()
+        if a.partial:
+            plan = only_restart(plan)
         if out.exists():
             raise Refused(f"evidence folder already exists: {out}")
         if a.fetch:
@@ -450,6 +462,8 @@ def main():
             problems, driver, notes = preflight(plan, a.world, a.hud, work)
             print(f"Plan: {len(steps(plan))} steps, one round, at most {plan['timeoutSeconds']} s each, evidence in {out}")
             describe(plan)
+            if a.partial:
+                print(PARTIAL)
             print("Checks:")
             for note in notes:
                 print("  ok  ", note)
@@ -467,13 +481,16 @@ def main():
                 out.mkdir(parents=True)
                 head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=HERE, capture_output=True, text=True).stdout.strip()
                 (out / "manifest.json").write_text(json.dumps(
-                    {"commit": head, "hud": sha256(a.hud), "world": a.world.name, "checks": notes}, indent=1), encoding="utf-8")
+                    {"commit": head, "partial": a.partial, "steps": [s["name"] for s in steps(plan)], "hud": sha256(a.hud),
+                     "world": a.world.name, "checks": notes}, indent=1), encoding="utf-8")
                 trouble = collect(plan, out, a.world, a.hud, driver, work)
     except (Refused, SystemExit) as exc:
         print("Refused:", exc)
         return 1
     for line in trouble:
         print("INCOMPLETE", line)
+    if a.partial:
+        print(PARTIAL)
     print(f"\nEvidence: {out}\nEvaluate: powershell -File \"{HERE / 'Gate.ps1'}\" \"{out}\"")
     return 1 if trouble else 0
 
