@@ -10,6 +10,7 @@ import java.util.zip.*;
  *
  * setup: the profiles, accounts, mods, packs and settings of a 2.1 player.
  * back:  the same folder opened by 2.1 again after 2.2 used it. Prints one "key TAB value" line per finding.
+ * hang:  keeps a file open and does not end, to test the time limit.
  */
 class OldLauncher {
     /** A small stand-in for a mod: the same bytes for the same name in both launchers. */
@@ -40,6 +41,7 @@ class OldLauncher {
     static String file(Engine e,String slug){return e.catalog.stream().filter(m->m.slug().equals(slug)).findFirst().orElseThrow().file();}
 
     public static void main(String[] a)throws Exception{
+        if(a[0].equals("hang"))try(var held=new FileOutputStream(new File(a[1],"held.txt"))){held.write(1);Thread.sleep(600_000);}
         var e=local(Path.of(a[1]));
         if(a[0].equals("setup"))setup(e);else back(e);
         System.exit(0);

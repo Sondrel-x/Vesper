@@ -59,10 +59,12 @@ def stage(platform, root):
     mods = payload / "mods"
     mods.mkdir(exist_ok=True)
     shared = MOBILE / "desktop-content"
-    shutil.copyfile(shared / "sonder-hud.jar", mods / "sonder-hud.jar")
+    sys.path.insert(0, str(MOBILE))
+    import shared_hud
+    shared_hud.check(shared / shared_hud.SOURCE)
+    shutil.copyfile(shared / shared_hud.SOURCE, mods / shared_hud.INSTALLED)
     shutil.copyfile(MOBILE / "options.txt", payload / "options.txt")
     # Both profile seeders copy mods/ and respect .disabled and .removed markers.
-    sys.path.insert(0, str(MOBILE))
     from defaults import DEFAULT_MODS, OPTIONAL_MODS
     enabled = DEFAULT_MODS
     optional = OPTIONAL_MODS
@@ -100,12 +102,6 @@ def stage(platform, root):
         shutil.copytree(shared / folder, payload / folder, dirs_exist_ok=True)
     shutil.copyfile(shared / "vesper-mobile-ui.jar", mods / "vesper-mobile-ui.jar")
     shutil.copyfile(shared / "vesper-mobile-menu.jar", mods / "vesper-mobile-menu.jar")
-    with ZipFile(mods / "sonder-hud.jar") as hud:
-        for asset in ("vesper/cosmetics/WardrobeScreen.class", "vesper/cosmetics/WorldTrails.class", "assets/vesper/models/solid/v132.bin",
-                      "assets/vesper/textures/gui/sprites/wardrobe/sin_wrath.png",
-                      "assets/vesper/textures/font/badge.png"):
-            if asset not in hud.namelist():
-                raise ValueError("Missing desktop wardrobe content: " + asset)
     subprocess.run(["git", "-C", root, "apply", HERE / (platform + ".patch")], check=True)
     manager = MOBILE / "profiles"
     # Fails when the pinned Sodium jar has no licence text. The tests get the staged jar, so none of them is skipped.

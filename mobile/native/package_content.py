@@ -8,6 +8,9 @@ import tempfile
 from urllib.request import urlopen
 from zipfile import ZipFile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import shared_hud
+
 ROOT = Path("runtime/app_pojavlauncher/src/main/assets/vesper")
 
 
@@ -30,10 +33,19 @@ def check_menu(path):
             raise ValueError("Missing standalone Vesper menu screen")
 
 
+def check_hud(mods, content):
+    """One HUD, byte for byte the desktop one, under the name that installed phones already have."""
+    if (mods / shared_hud.SOURCE).exists():
+        raise ValueError("This HUD would be installed beside the old one: " + shared_hud.SOURCE)
+    installed = mods / shared_hud.INSTALLED
+    if installed.read_bytes() != (content / shared_hud.SOURCE).read_bytes():
+        raise ValueError("The packaged HUD is not the desktop HUD")
+    shared_hud.check(installed)
+
+
 def check_mods(root):
     import csv, re, hashlib
     desktop = Path("source/1.9")
-    sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
     from defaults import DEFAULT_MODS, OPTIONAL_MODS
     required = DEFAULT_MODS | OPTIONAL_MODS
     assert len(required) >= 16
@@ -43,7 +55,7 @@ def check_mods(root):
                 assert hashlib.sha512((root / ("mods" if slug in DEFAULT_MODS else "vesper-library") / name).read_bytes()).hexdigest()==digest, slug
                 required.remove(slug)
     if required: raise ValueError("Missing default performance mods: "+str(required))
-    assert (root / "mods/sonder-hud.jar").read_bytes()==Path("mobile/desktop-content/sonder-hud.jar").read_bytes()
+    check_hud(root / "mods", Path("mobile/desktop-content"))
     print("Mobile defaults and optional choices and shared HUD verified in",root)
     import licences
     licences.check(root, licences.MOBILE / "profiles/content.html", root.parent / "vesper-content.html")
@@ -112,11 +124,11 @@ def verify(platform):
     root = ROOT if android else Path("runtime/Natives/resources/vesper")
     check_mods(root)
     with ZipFile(package) as archive:
-        suffix = "/vesper/mods/sonder-hud.jar"
+        suffix = "/vesper/mods/" + shared_hud.INSTALLED
         matches = [name for name in archive.namelist() if name.endswith(suffix)]
         if len(matches) != 1:
             raise ValueError("Expected one bundled Vesper HUD")
-        prefix = matches[0][:-len("mods/sonder-hud.jar")]
+        prefix = matches[0][:-len("mods/" + shared_hud.INSTALLED)]
         for path in root.rglob("*"):
             if path.is_file() and archive.read(prefix + path.relative_to(root).as_posix()) != path.read_bytes():
                 raise ValueError("Packaged content mismatch: " + str(path))

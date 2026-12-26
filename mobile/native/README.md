@@ -4,6 +4,12 @@ One shared game profile is staged into two native packages. The Android build us
 
 The GitHub Actions workflow builds preview packages on Linux and macOS. The device selector in mobile/download/index.html reads a mobile-preview GitHub release and offers the matching Vesper-Mobile.apk or Vesper-Mobile.ipa once published. Only publish a package after on-device testing. Android debug builds use the upstream development signing configuration.
 
+## Desktop HUD
+
+The apps carry the HUD of the desktop build, `source/1.9/resources/vesper-hud.jar`. Build it with its wardrobe first (source/1.9/tools/build-hud.sh, or the compile job of a workflow). mobile/shared_hud.py refuses an older one. Inside the apps it keeps the name `sonder-hud.jar`, which installed profiles already have. A new name would put a second HUD beside the old one.
+
+Test with `python3 mobile/native/test_mobile.py`. It uses made-up files and builds no app.
+
 ## Sodium licence notice
 
 Both apps bundle the unmodified Sodium jar pinned in source/1.9/resources/catalog.tsv. The jar is the only source of its licence text. licences.py checks its SHA-512 against the catalog before reading it, and no other file can supply or replace the text. prepare.py copies the jar's licence files byte for byte to vesper/vesper-licences, adds a file with the authors, licence name and links, and shows them all in the Open-source licences section at the bottom of the profile content screen. It stops if the pinned jar has no file with the PolyForm Shield 1.0.0 title and all its sections in order. package_content.py compares the staged files, and then the files in the finished app, with the pinned jar. Changed, missing or additional licence files are refused.

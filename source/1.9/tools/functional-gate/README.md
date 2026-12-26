@@ -110,10 +110,14 @@ every block is past the render distance and only the background is drawn.
 The restart holds time at tick 10000 for all four pictures. Looking west and
 down keeps the afternoon sun above the frame and the moon behind the camera.
 
-The saved run run-20261226-113018 still fails. A bright square with a halo
-in the noon background invalidates the reference, so background, before,
-failed and after all fail. A fresh restart capture is needed. The standalone
-particles comparison also remains open for visual review.
+The owner's run run-20261226-113018 is accepted (control/CONSOLIDATION-2.2.md,
+2026-12-26, 18:50 UTC). All checks of Vesper itself pass, and measuring its
+pictures directly found 0 holes. Gate.ps1 still prints FAIL for its restart
+pictures: the bright square with a halo in background.png is the moon, so that
+picture cannot serve as the reference. That is a fault of the test, not of
+Vesper, and no new capture is needed. Keep the rule: in any other run a
+background like this still needs an explanation. The standalone particles
+comparison stays open for visual review.
 
 Gate.ps1 compares each view with before.png, using `holes` in configs-gate.json:
 

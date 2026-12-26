@@ -1,0 +1,384 @@
+name: Vesper 2.2 private candidate
+# Builds and tests a 2.2 candidate for the owner. Runs only by hand and only uploads workflow artifacts:
+# it has read access to the repository and no step that publishes, tags or changes a release.
+# GitHub shows the "Run workflow" button only when this file is also on the default branch. Choose the
+# candidate branch there. See source/1.9/rc/README.md.
+#
+# "Private" depends on the repository: in a public one every signed-in GitHub user can download the
+# artifacts of a run. The first job stops there unless the owner accepts that for the run.
+on:
+  workflow_dispatch:
+    inputs:
+      mobile:
+        description: Also build the Android and iOS apps (open questions about Fzzy Config, see rc/README.md)
+        type: boolean
+        default: false
+      accept_public_artifacts:
+        description: The repository is public and I accept that signed-in GitHub users can download this build
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: candidate-22-${{ github.ref }}
+env:
+  VESPER_VERSION: '2.2'
+jobs:
+  start:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Who can download the artifacts?
+        env:
+          VISIBILITY: ${{ github.event.repository.visibility }}
+          ACCEPTED: ${{ inputs.accept_public_artifacts }}
+        run: |
+          echo "Repository: ${VISIBILITY:-unknown}"
+          case "$VISIBILITY" in private|internal) exit 0;; esac
+          if [ "$ACCEPTED" != true ]; then
+            echo "::error::This repository is not private, so signed-in GitHub users could download the candidate. Tick the second box to accept that, or run it in a private copy."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Launcher version
+        run: |
+          python3 source/1.9/tools/test_candidate_workflow.py
+          version=$(sed -n 's/.*String VERSION="\([^"]*\)".*/\1/p' source/1.9/src/ReleaseUpdates.java)
+          test -n "$version"
+          { echo "## Vesper 2.2 private candidate"; echo; echo "Commit \`$GITHUB_SHA\`, launcher version $version."; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$version" != "$VESPER_VERSION" ]; then
+            echo "::warning::The launcher still calls itself $version. source/1.9/rc/version-2.2.patch is not applied on this branch."
+          fi
+
+  compile:
+    needs: start
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4  # keeps its read-only token, a private repository needs it for the tag below
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/vesper-dev
+          key: candidate-dev-1.21.11-${{ hashFiles('source/1.9/resources/catalog.tsv') }}
+          restore-keys: candidate-dev-1.21.11-
+      - name: Check preset metadata against the pinned catalog jars
+        run: python3 source/1.9/tools/preset_metadata.py ~/.cache/vesper-dev/mods --check
+      - name: Bake wardrobe artwork
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-pil python3-numpy p7zip-full
+          /usr/bin/python3 source/1.9/art/collection.py
+      - name: Build the HUD and the split engine, run their checks
+        run: |
+          set -euo pipefail
+          bash source/1.9/tools/build-engine.sh
+          cp source/1.9/build/vesper-hud.jar source/1.9/resources/vesper-hud.jar
+      - name: Fetch the tag v2.1 for UpgradeTest
+        run: git fetch --no-tags --depth=1 origin refs/tags/v2.1:refs/tags/v2.1
+      - name: Launcher tests
+        run: |
+          set -euo pipefail
+          cd source/1.9
+          bash tools/test-launcher.sh
+          bash tools/test-launcher.sh ThemeTest ProfileDefaultsTest CrashRepairTest BenchmarkAdvisorTest PartyTest
+      - name: Mobile script tests
+        run: |
+          /usr/bin/python3 mobile/native/test_mobile.py
+          VESPER_SODIUM_JAR="$(ls ~/.cache/vesper-dev/mods/sodium-fabric-*.jar | head -1)" /usr/bin/python3 mobile/native/test_licences.py
+          node mobile/profiles/test-content.cjs
+      - run: node --test source/1.9/wardrobe-service/test.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-resources
+          path: source/1.9/resources/
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vesper-2.2-candidate-hud-and-engine
+          path: |
+            source/1.9/build/vesper-hud.jar
+            source/1.9/build/vesper-engine.jar
+            source/1.9/build/vesper-hud-noengine.jar
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/vesper-base
+          key: vesper-base-1.6-68afed71-inter41
+          restore-keys: vesper-base-1.6-68afed71
+      - name: Fetch the pinned 1.6 inputs
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.cache/vesper-base
+          f=~/.cache/vesper-base/base.exe
+          [ -s "$f" ] || curl -fLsS --retry 6 --retry-all-errors --retry-delay 10 https://github.com/Sondrel-x/Vesper/releases/download/v1.6/Vesper-Launcher-Setup-1.6-Windows-x64.exe -o "$f"
+          echo "68afed7107db052c3a216590e5d54828632b34da32e9c6c9c42d165d27e63a6d  $f" | sha256sum -c -
+          echo "VESPER_VENDOR_CACHE=$HOME/.cache/vesper-base" >> "$GITHUB_ENV"
+      - name: Assemble the launcher for macOS and the start test
+        run: |
+          set -euo pipefail
+          7z x -y ~/.cache/vesper-base/base.exe -obase >/dev/null
+          unzip -q base/Source.zip 'resources/*' 'vendor/*' -d legacy
+          mkdir -p resources vendor
+          (cd legacy/resources && find . -type f ! -name 'sonder*' -exec cp --parents {} ../../resources/ \;)
+          for f in legacy/vendor/*; do cp "$f" "vendor/$(basename "$f" | sed 's/^sonder-/vesper-/')"; done
+          bash source/1.9/tools/fetch-vendor.sh vendor
+          cp -r source/1.9/resources/. resources/
+          cp 'base/$PROFILE/.sonder-client/game/libraries/net/fabricmc/intermediary/1.21.11/intermediary-1.21.11.jar' resources/
+          mkdir -p stage/input stage/tests classes
+          cp vendor/* stage/input/
+          mv base/packs stage/
+          javac --release 21 -proc:none -encoding UTF-8 -cp 'vendor/*' -d classes source/1.9/src/*.java
+          jar cf stage/input/Vesper.jar -C classes . -C resources .
+          javac --release 21 -proc:none -cp 'stage/input/*' -d stage/tests source/1.9/macos/MacSmoke.java source/1.9/tests/GameJavaTest.java source/1.9/tests/PresetTest.java
+          java -ea -cp 'stage/tests:stage/input/*' GameJavaTest stage/input/Vesper.jar base/runtime/release
+          java -cp 'stage/input/*' source/1.9/tools/JavaCatalog.java source/1.9/resources/catalog.tsv ~/.cache/vesper-dev/mods
+          java -ea -Djava.awt.headless=true -cp 'stage/input/*:stage/tests' PresetTest ~/.cache/vesper-dev/mods all
+          tar cf stage.tar stage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-launcher
+          path: stage.tar
+          retention-days: 1
+
+  windows:
+    needs: compile
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.6'
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-resources
+          path: source/1.9/resources
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/vesper-base
+          key: vesper-base-1.6-68afed71-inter41
+          restore-keys: vesper-base-1.6-68afed71
+      # The full setup, as in a release. It also updates an existing installation.
+      - run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y nsis p7zip-full gcc-mingw-w64-x86-64-posix python3-pil
+          export VESPER_BASE_EXE="$HOME/.cache/vesper-base/base.exe" VESPER_VENDOR_CACHE="$HOME/.cache/vesper-base"
+          bash source/1.9/build-release.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vesper-2.2-candidate-Windows-x64
+          path: |
+            Vesper-Launcher-Setup-2.2-Windows-x64.exe
+            Vesper-2.2-Windows-x64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  macos:
+    needs: compile
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-launcher
+      - run: tar xf stage.tar -C "$RUNNER_TEMP"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: echo "JAVA25=$JAVA_HOME" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: bash source/1.9/macos/package.sh
+        env:
+          ARCH: ${{ matrix.arch }}
+          VERSION: '2.2'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vesper-2.2-candidate-macOS-${{ matrix.arch }}
+          path: Vesper-2.2-macOS-${{ matrix.arch }}.dmg
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+  # Starts the Minecraft demo with the preset's mods in a virtual display. No measurements.
+  game-boot:
+    needs: compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-launcher
+      - run: |
+          set -euo pipefail
+          tar xf stage.tar
+          mkdir -p "$RUNNER_TEMP/wardrobe"
+          unzip -qo stage/input/Vesper.jar -d resources
+          cp resources/game.json "$RUNNER_TEMP/wardrobe/"
+          curl -fsSL --retry 3 "$(jq -r .downloads.client.url resources/game.json)" -o "$RUNNER_TEMP/wardrobe/mc.jar"
+          echo "$(jq -r .downloads.client.sha1 resources/game.json)  $RUNNER_TEMP/wardrobe/mc.jar" | sha1sum -c -
+          javac -proc:none -cp 'stage/input/*' -d stage/tests source/1.9/tests/RenderTest.java
+          export LIBGL_ALWAYS_SOFTWARE=1 ALSOFT_DRIVERS=null
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 source/1.9/tests/boot.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-game-boot-log
+          path: |
+            demo/boot.log
+            demo/.minecraft/screenshots/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  mobile-content:
+    if: inputs.mobile
+    needs: compile
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.1'
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-resources
+          path: source/1.9/resources
+      - run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y p7zip-full python3-pil fonts-dejavu-core
+          /usr/bin/python3 mobile/native/desktop_content.py
+          gradle -p mobile/menu remapJar --no-daemon
+          cp mobile/menu/build/libs/vesper-mobile-menu-1.0.jar mobile/desktop-content/vesper-mobile-menu.jar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-mobile-content
+          path: mobile/desktop-content/
+          if-no-files-found: error
+          retention-days: 1
+
+  # Android is signed with the runtime's debug key, iOS is unsigned.
+  mobile:
+    if: inputs.mobile
+    needs: mobile-content
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [android, ios]
+    runs-on: ${{ matrix.platform == 'ios' && 'macos-15' || 'ubuntu-24.04' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # The same revisions as in mobile/native/prepare.py, which refuses any other.
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.platform == 'ios' && 'AngelAuraMC/Amethyst-iOS' || 'AngelAuraMC/Amethyst-Android' }}
+          ref: ${{ matrix.platform == 'ios' && 'f98c4133c72d39e06ceac42b57cc4477c52105fc' || '9423d6054115767b56de7ed0b83ed18fc1eba3c2' }}
+          path: runtime
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: ${{ matrix.platform == 'ios' && '8' || '21' }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-mobile-content
+          path: mobile/desktop-content
+      - run: python3 mobile/native/prepare.py ${{ matrix.platform }} runtime
+      - name: Check the staged mods
+        run: python3 mobile/native/package_content.py --mods ${{ matrix.platform == 'ios' && 'runtime/Natives/resources/vesper' || 'runtime/app_pojavlauncher/src/main/assets/vesper' }}
+      - if: matrix.platform == 'android'
+        working-directory: runtime
+        run: |
+          ./scripts/languagelist_updater.sh
+          bash gradlew :app_pojavlauncher:assembleDebug
+          cp app_pojavlauncher/build/outputs/apk/debug/*.apk ../Vesper-Mobile.apk
+      - if: matrix.platform == 'ios'
+        working-directory: runtime
+        run: |
+          xcode=$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' | sort | tail -1)
+          test -n "$xcode"
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install make ldid
+          gmake package PLATFORM=2 BOOTJDK="$JAVA_HOME/bin"
+          cp artifacts/*-ios.ipa ../Vesper-Mobile.ipa
+      - run: python3 mobile/native/package_content.py --verify ${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vesper-2.2-candidate-mobile-${{ matrix.platform }}
+          path: Vesper-Mobile.*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  # One list of commit, file sizes and SHA-256 for the owner's checks.
+  manifest:
+    needs: [windows, macos, game-boot, mobile]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && needs.macos.result == 'success' && needs.game-boot.result == 'success' && (needs.mobile.result == 'success' || !inputs.mobile) }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Vesper-2.2-candidate-*
+          merge-multiple: true
+          path: candidate
+      - run: |
+          set -euo pipefail
+          for f in Vesper-Launcher-Setup-2.2-Windows-x64.exe Vesper-2.2-Windows-x64.zip Vesper-2.2-macOS-arm64.dmg Vesper-2.2-macOS-x64.dmg vesper-hud.jar; do test -s "candidate/$f"; done
+          { echo "Vesper 2.2 private candidate"
+            echo "Commit: $GITHUB_SHA ($GITHUB_REF_NAME)"
+            echo "Run: $GITHUB_RUN_ID, attempt $GITHUB_RUN_ATTEMPT"
+            echo "Mobile apps: ${{ inputs.mobile }}"
+            echo "Signing: Windows none, macOS ad hoc, Android debug key, iOS none"
+            echo; echo "Size and SHA-256:"
+            cd candidate
+            for f in *; do printf '%12s  %s  %s\n' "$(stat -c %s "$f")" "$(sha256sum "$f" | cut -d' ' -f1)" "$f"; done; } > MANIFEST.txt
+          { echo '```'; cat MANIFEST.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vesper-2.2-candidate-manifest
+          path: MANIFEST.txt
+          if-no-files-found: error
+          retention-days: 30

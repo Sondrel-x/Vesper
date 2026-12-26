@@ -84,14 +84,26 @@ class UpgradeTest {
         check(names.containsAll(List.of("sonder/hud/Menu.class","vesper/cosmetics/WardrobeScreen.class","vesper-wardrobe.mixins.json")),"the 2.1 HUD has its classes");
         return out.toByteArray();
     }
-    static Map<String,String> old(String action,Path base)throws Exception{
+    static Map<String,String> old(String action,Path base)throws Exception{return old(action,base,180);}
+    static Map<String,String> old(String action,Path base,int seconds)throws Exception{
         Path said=work.resolve("old-"+action+".txt");
         var p=new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin","java").toString(),"-ea","-Djava.awt.headless=true","-Dfile.encoding=UTF-8","-Dstdout.encoding=UTF-8",
             "-cp",oldClasses+File.pathSeparator+libraries(),"OldLauncher",action,base.toString()).redirectErrorStream(true).redirectOutput(said.toFile()).start();
-        check(p.waitFor(180,TimeUnit.SECONDS),"2.1 "+action+" ends");
+        lastOld=p;
+        try{check(p.waitFor(seconds,TimeUnit.SECONDS),"2.1 "+action+" did not end within "+seconds+" seconds");}
+        // A process that still runs would write into the folder, or keep its files open, while it is deleted.
+        finally{if(p.isAlive()){p.descendants().forEach(ProcessHandle::destroyForcibly);p.destroyForcibly().waitFor();}}
         String text=Files.readString(said);check(p.exitValue()==0,"2.1 "+action+":\n"+text);
         var out=new TreeMap<String,String>();for(String line:text.split("\\R")){int at=line.indexOf('\t');if(at>0)out.put(line.substring(0,at),line.substring(at+1));}
         return out;
+    }
+    static Process lastOld;
+    static void timedOut()throws Exception{
+        Path dir=Files.createDirectories(work.resolve("hang"));String said="";
+        try{old("hang",dir,5);}catch(AssertionError ex){said=ex.getMessage();}
+        check(said.contains("did not end within"),"a 2.1 process that hangs fails the test: "+said);
+        check(!lastOld.isAlive(),"and is ended first");
+        Modpack.removeTree(dir);check(Files.notExists(dir),"so that its folder can be deleted");
     }
     static String libraryCache;
     static Map<String,String> bytes(Path dir)throws Exception{
@@ -125,6 +137,7 @@ class UpgradeTest {
         work=Files.createTempDirectory("vesper-upgrade").toRealPath();
         try{
             buildOld();
+            timedOut();
             Path base=Files.createDirectories(work.resolve("player/.vesper-client"));
             old("setup",base);
             from21(base);

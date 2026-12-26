@@ -4,7 +4,7 @@ State of 2026-12-26. Nothing in this folder is part of a build.
 
 ## Owner: decisions
 
-1. **Which platforms?** Recommended: Windows and macOS first, mobile later. No workflow builds the 2.2 mobile apps, and their scripts look broken (see below).
+1. **Which platforms?** Recommended: Windows and macOS first, mobile later. The candidate workflow builds the mobile apps only when you tick that box. Before they replace an installed 2.1 app, the update of the bundled mods must be checked (see below).
 2. **Fzzy Config.** Both mobile apps contain it by default. Its licence, section 2, prohibits distributing it or bundling it with code. Ask for written permission, or take it out together with Particle Core, the only catalog mod that lists it as required. Desktop only downloads it.
 3. **Notices.** Decide who completes them before anything is handed out. Open in [THIRD-PARTY.md](../../../THIRD-PARTY.md):
    * the desktop launcher's own notices, its vendor jars and the Java runtimes
@@ -14,6 +14,7 @@ State of 2026-12-26. Nothing in this folder is part of a build.
 4. **Benchmarks.** Is a private candidate fine before they are done? They are needed before the public release.
 5. **Version of the candidate.** With version 2.2 the candidate is not offered the final 2.2 by the updater. Everybody who tests it has to install the final version by hand. Recommended, because the candidate is then exactly what will be released.
 6. **Signing.** The macOS app is signed ad hoc only and the Android app with a debug key. Keep that for private testing, or get certificates first?
+7. **Where does the candidate workflow run?** In a public repository every signed-in GitHub user can download the artifacts of a run. That is not private, and it hands out the files of points 2 and 3. Recommended: run it in a private copy of the repository. In a repository that is not private the workflow stops unless you tick the box that accepts this.
 
 ## Owner: checks by hand
 
@@ -26,12 +27,22 @@ Use a test user or a copy of the data, never the only copy.
 5. macOS on Apple silicon and Intel: open the app, sign in, start the game.
 6. Look at the standalone particles pictures of the functional gate, which its README leaves open.
 
-## Work left before a build
+## Building the candidate
 
-* No 2.2 release workflow exists. `release-21.yml` still compiles `hud/src/sonder`, which is gone. A change to that file on main starts "Publish Vesper 2.1", so write a new one.
-* Mobile: `mobile/build.py` and `mobile/native/desktop_content.py` read `source/1.9/resources/sonder-hud.jar`. The file is now `vesper-hud.jar`. Found by reading, not by running a build.
-* UpgradeTest is in `tools/test-launcher.sh` but not in `preview-22.yml`. There it needs the tag v2.1 (`git fetch --tags`).
-* The functional gate README still says that run-20261226-113018 fails and a new capture is needed. Add the run that passed.
+`.github/workflows/candidate-22.yml` has never run. It has read access only and no step that publishes, tags or changes a release. `tools/test_candidate_workflow.py` checks that.
+
+1. Make the candidate branch and apply the version patch below. Without it the workflow only warns.
+2. GitHub shows the "Run workflow" button only when the file is also on the default branch. Adding just this new file there starts no other workflow, their path filters name other files. Never change `release-21.yml` on main: that starts "Publish Vesper 2.1".
+3. Actions > Vesper 2.2 private candidate > Run workflow, choose the candidate branch.
+4. The result is the full Windows setup and its zip, two DMGs, the HUD and engine jars, the mobile apps if chosen, and MANIFEST.txt with commit, sizes and SHA-256. They are deleted after 14 days, the manifest after 30.
+
+It also starts the Minecraft demo once on GitHub's computer to see that the mods load. It measures nothing.
+
+## Work left
+
+* **Mobile, update of an installed 2.1 app.** Both apps copy the bundled mods into the profile and only replace the HUD, the menu and two lists. Mods whose file name changed since 2.1 (fabric-api, immediatelyfast, entityculling, c2me-fabric, cloth-config, fabric-language-kotlin) would lie beside their old versions. Found by reading `native/android.patch`, `native/ios.patch` and `profiles/VesperProfileSeed.h`, not tried. New installations are not affected.
+* **Mobile, everything on a device.** The HUD brings the Vesper engine, which is on by default with Sodium. It was never started on a phone.
+* The HUD is still called `sonder-hud.jar` inside the apps, on purpose: installed profiles have it under that name and it is replaced in place.
 
 ## Version numbers
 

@@ -10,7 +10,7 @@ Draft of 2026-12-26 for the changes since stable v2.1. Nothing here is published
 | Benchmarks | Not done. There is no performance result for 2.2. |
 | Updating from 2.1 and from previews | Tested with made-up profiles, see below. Not tested with the installers. |
 | Vesper's own Vulkan renderer | Not part of 2.2. The code is experimental and off. |
-| Installers, macOS and mobile packages | No candidate has been built or checked. |
+| Installers, macOS and mobile packages | No candidate has been built or checked. The workflow for it is written but has never run. |
 
 ## Changelog since 2.1
 

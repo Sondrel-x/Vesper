@@ -8,7 +8,7 @@
     "vesper-mobile.mixins.json"
   ],
   "depends": {
-    "sonderhud": "*",
+    "vesperhud": "*",
     "minecraft": "1.21.11"
   }
 }
