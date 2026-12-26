@@ -230,8 +230,8 @@ def probe_conflict(step, work):
     javac([HERE / "driver" / "ConflictProbe.java", *sorted((BASE / "src").glob("*.java"))], classes, vendor)
     # Without the exclusions: they exist to keep these two lineups apart.
     jars = [str(jar) for name in step["setup"] for jar in run_local.mods(matrix.lineup(lineup(name)), [])]
-    done = subprocess.run([run_local.java25(), "-Djava.awt.headless=true", "-cp", os.pathsep.join([str(classes), vendor]),
-                           "ConflictProbe", str(work / "conflict-profile"), "25", *jars],
+    done = subprocess.run([run_local.game_java(), "-Djava.awt.headless=true", "-cp", os.pathsep.join([str(classes), vendor]),
+                           "ConflictProbe", str(work / "conflict-profile"), str(run_local.java_feature()), *jars],
                           capture_output=True, text=True, timeout=60)
     refused = re.search(r"^REFUSED (\S+)\s*$", done.stdout, re.M)
     return {"booted": False, "cleanExit": done.returncode == 0, "exitCode": done.returncode, "crashReports": 0,
@@ -246,7 +246,7 @@ def preflight(plan, world, hud, work):
     if (LOCAL / "NO-BENCHMARKS").exists():
         problems.append(f"{LOCAL / 'NO-BENCHMARKS'} marks this machine as not allowed to start the game")
     try:
-        notes.append(f"game Java: {run_local.java25()}")
+        notes.append(f"game Java: {run_local.runtime()[1]} ({run_local.game_java()})")
     except SystemExit as exc:
         problems.append(str(exc))
     for tool in ("java", "javac", "powershell"):
@@ -481,6 +481,7 @@ def collect(plan, out, world, hud, driver, work):
                 trouble.append(f"{name}: {record['problem'] or 'did not finish and close cleanly, see runner.log'}")
             elif not record["origin"] or record["origin"] != done.get(first, record)["origin"]:
                 trouble.append(f"{name}: camera position differs from {first}, its images are not comparable")
+        record["java"] = run_local.runtime()[1]
         (target / "run.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
         done[name] = record
         if record.get("withinTime") is False:
@@ -543,6 +544,7 @@ def main():
         elif out.exists():
             raise Refused(f"evidence folder already exists: {out}")
         if a.fetch:
+            run_local.runtime()
             run_local.classpath()
             for step in steps(plan):
                 for name in step["setup"] if step.get("refusal") else [step.get("setup")]:
@@ -570,11 +572,13 @@ def main():
                 names = [s["name"] for s in steps(plan)]
                 if a.into:
                     manifest = repeat_manifest(out, plan, a.hud, a.world)
+                    if manifest.get("java") != run_local.runtime()[1]:
+                        raise Refused("Java version changed or unknown. Start a fresh gate.")
                     archive_steps(out, manifest, names, a.reason, head)
                 else:
                     out.mkdir(parents=True)
                     (out / "manifest.json").write_text(json.dumps(
-                        {"commit": head, "partial": a.partial, "steps": names, "hud": sha256(a.hud),
+                        {"commit": head, "java": run_local.runtime()[1], "partial": a.partial, "steps": names, "hud": sha256(a.hud),
                          "world": a.world.name, "worldPath": str(a.world.resolve()), "checks": notes},
                         indent=1), encoding="utf-8")
                 trouble = collect(plan, out, a.world, a.hud, driver, work)

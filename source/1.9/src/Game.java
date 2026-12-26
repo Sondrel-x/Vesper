@@ -149,6 +149,7 @@ final class Game {
     }
     Path runtime(Consumer<String> status)throws Exception{
         int required=vanilla.getAsJsonObject("javaVersion").get("majorVersion").getAsInt();
+        GameJava.checkLwjgl(vanilla,required);
         if(required==Runtime.version().feature())return Path.of(System.getProperty("java.home"),"bin",os.equals("windows")?"javaw.exe":"java");
         if(Mac.active && required==25)return Mac.app().resolve("runtime25/bin/java");
         if(required!=25||System.getenv("VESPER_EXECUTABLE")==null)throw new IOException("This game version needs Java "+required+". Use Play via Minecraft Launcher on this device.");

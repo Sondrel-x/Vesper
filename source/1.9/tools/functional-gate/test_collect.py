@@ -16,6 +16,9 @@ import collect
 
 class CollectTest(unittest.TestCase):
     def setUp(self):
+        runtime = mock.patch.object(collect.run_local, "runtime", return_value=("java", "21.0.13.1", None))
+        runtime.start()
+        self.addCleanup(runtime.stop)
         self.plan = collect.load_plan()
         self.step = {s["name"]: s for s in collect.steps(self.plan)}
 
@@ -232,6 +235,7 @@ class CollectTest(unittest.TestCase):
                 self.assertEqual(collect.main(), 0)
                 manifest = json.loads((tmp / "out" / "manifest.json").read_text(encoding="utf-8"))
                 self.assertIs(manifest["partial"], partial)
+                self.assertEqual(manifest["java"], "21.0.13.1")
                 self.assertEqual(len(manifest["steps"]), 2 if partial else 9)
                 self.assertEqual(collect.steps(collected.call_args[0][0])[0]["name"], "standalone" if partial else "vanilla")
                 self.assertEqual(collect.PARTIAL in collect.sys.stdout.getvalue(), partial)
@@ -255,6 +259,7 @@ class CollectTest(unittest.TestCase):
         trouble, records = self.collected()
         self.assertEqual(trouble, [])
         self.assertEqual(set(records), set(self.step))
+        self.assertEqual({r["java"] for r in records.values()}, {"21.0.13.1"})
 
     def test_failures_are_reported_and_recorded(self):
         for change in ({"problem": "screenshot not saved"}, {"worldReady": False}, {"runner": "timeout"},

@@ -22,6 +22,9 @@ public class CrashDoctorTest {
     }
 
     public static void main(String[] args)throws Exception{
+        assert CrashDoctor.diagnose(List.of("[LWJGL] [ThreadLocalUtil] Unsupported JNI version detected, this may result in a crash."),List.of())
+            .stream().anyMatch(f->f.cause().equals("LWJGL_JAVA_MISMATCH")&&f.summary().contains("Java 21"));
+        assert CrashDoctor.diagnose(List.of("Unsupported JNI version"),List.of()).isEmpty();
         Path dir=fixtures();
         for(String row:Files.readAllLines(dir.resolve("expected.tsv"))){
             if(row.isBlank() || row.startsWith("#"))continue;
