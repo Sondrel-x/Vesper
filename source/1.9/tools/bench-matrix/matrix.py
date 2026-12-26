@@ -49,6 +49,7 @@ EXTRA = ("options.txt", "benchmark-scene.json", "vesper-startup.json", "vesper-r
 sys.path.insert(0, str(RUNNER.parent))
 import fixture
 import night_guard
+from batch_paths import refuse_links
 
 
 def runner_flags():
@@ -70,6 +71,7 @@ def load_state(batch):
 
 def save_state(batch, state):
     tmp = batch / "state.json.tmp"
+    refuse_links(tmp, batch / "state.json")
     tmp.write_text(json.dumps(state, indent=1)); tmp.replace(batch / "state.json")
 
 
@@ -775,6 +777,7 @@ def main():
             sys.exit("--validation-shot requires the HUD for every selected config")
         print("Validation only: vesper.bench.shot=true")
     batch = Path(args.batch) if args.batch else CACHE / "local-game" / "matrix" / time.strftime("%Y%m%d-%H%M%S")
+    refuse_links(batch, inside=True)
     state = load_state(batch)
     if not state["runs"]:
         state["balanced"] = True
@@ -836,6 +839,7 @@ def main():
     state["identity"] = inputs
     state["configs"] = list(saved.values())
     keep_awake()
+    refuse_links(batch, inside=True)
     batch.mkdir(parents=True, exist_ok=True)
     # Snapshot the HUD jar so a rebuild during the batch cannot change what is measured.
     if args.hud and Path(args.hud).exists() and not (batch / "hud.jar").exists():

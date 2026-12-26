@@ -149,6 +149,8 @@ def main():
     if not a.world: sys.exit("--world is required for run")
     out = Path(a.batch) if a.batch else None
     path = (out or HERE) / f"ablation-{a.setup}-{a.level}.json"
+    from batch_paths import refuse_links
+    refuse_links(out or path, inside=True)
     if out: out.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(cfg, indent=1))
     cmd = [sys.executable, str(HERE / "matrix.py"), "--configs", str(path), "--world", a.world, "--rounds", str(a.rounds), "--tag", "ab"]

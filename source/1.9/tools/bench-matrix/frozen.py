@@ -7,7 +7,13 @@ from pathlib import Path
 import matrix
 
 SCENES = ("normal", "fly", "combat-hud", "multiplayer", "far")
-RENDERERS = ("sodium", "vulkanmod")
+# Enable the third setup only after real starts, functional clearance and frozen templates.
+SETUPS = {
+    "sodium": ("Sodium + Vesper engine (OpenGL)", True),
+    "vulkanmod": ("VulkanMod + Vesper engine (Vulkan)", True),
+    "vesper-vulkan": ("Sodium + Lithium + Vesper engine (Vulkan)", False),
+}
+RENDERERS = tuple(key for key, (_, active) in SETUPS.items() if active)
 
 
 def pair(renderer, scene, report=None, omit=None):

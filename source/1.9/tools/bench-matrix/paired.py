@@ -106,6 +106,8 @@ def estimate(rows):
             verdict = "faster on " + ", ".join(LABEL[k] for k, v in speed.items() if v[2] < -3)
         elif all(lo >= -3 for lo, _, hi in bounds):
             verdict = "no relevant difference"
+    if verdict.startswith("faster") and any(lo > 0 for lo, _, hi in bounds):
+        verdict = "mixed"
     keys = sorted({k for pair in rows for arm in pair for k in arm})
     return dict(verdict=verdict, pairs=len(rows), harm_pct=intervals,
                 stutters=[sum(pair[i].get("stutter_flag", 0) for pair in rows) for i in (0, 1)],

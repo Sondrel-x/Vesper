@@ -1,5 +1,6 @@
 """Owner workflow for the isolated frozen campaign."""
 import argparse
+import http.client
 from contextlib import contextmanager
 import tempfile
 import threading
@@ -23,7 +24,7 @@ import paired
 import night_guard
 import run_local
 
-GAME = matrix.CACHE.resolve() / "local-game"
+GAME = matrix.CACHE.absolute() / "local-game"
 ROOT = GAME / "frozen-22"
 SHA = "acb9956f8c360726e84b15e65f46c19ad2f50b73f402c102787a13e694562c5f"
 CELLS = [(r, s) for s in ("normal", "combat-hud", "multiplayer", "fly", "far")
@@ -44,7 +45,8 @@ def world(scene):
 def preflight(args):
     if (GAME / "NO-BENCHMARKS").exists() and args.phase != "check":
         sys.exit("NO-BENCHMARKS is active. Wait for clearance.")
-    matrix.check_idle(ROOT)
+    if args.phase != "night":
+        matrix.check_idle(ROOT)
     if not args.jar or matrix.digest(args.jar) != SHA:
         sys.exit("Restore the frozen 7e24bd1 HUD and try again.")
     if shutil.disk_usage(ROOT).free < 21 * 2**30:
@@ -55,11 +57,15 @@ def preflight(args):
             raise ValueError()
     except (OSError, ValueError, subprocess.SubprocessError):
         sys.exit("Java development tools are missing. Install JDK 21 and reopen PowerShell.")
-    try:
-        with socket.create_connection(("piston-meta.mojang.com", 443), timeout=8):
-            pass
-    except OSError:
-        sys.exit("Minecraft downloads are unreachable. Check your internet connection and try again.")
+    for attempt in range(3):
+        try:
+            with socket.create_connection(("piston-meta.mojang.com", 443), timeout=8):
+                break
+        except OSError:
+            if attempt == 2:
+                sys.exit("Minecraft downloads are unreachable. Check your internet connection and try again.")
+            night_guard.check()
+            time.sleep(2)
     source = (matrix.BASE / "windows/main.go").read_text(encoding="utf8")
     name, sha = re.search(r'var java = .*?/([^/"]+\.zip)", "([a-f0-9]{64})"', source).groups()
     archive = matrix.CACHE / "java21" / name
@@ -132,7 +138,7 @@ def server(args):
         with zipfile.ZipFile(matrix.fixture.server_jar()) as jar:
             if b"\t1.21.11\t" in jar.read("META-INF/versions.list"):
                 return ""
-    except (SystemExit, OSError, zipfile.BadZipFile, KeyError, ValueError, StopIteration):
+    except (SystemExit, OSError, http.client.HTTPException, zipfile.BadZipFile, KeyError, ValueError, StopIteration):
         pass
     return "Local server missing or incompatible. Supply the vanilla 1.21.11 server with -Server."
 
@@ -190,17 +196,12 @@ def control():
     if machine not in ("desktop", "laptop"):
         raise ValueError("Unknown Vesper Control machine")
     state = home / "state/control/state"
-    paused = machine in json.loads((state / "control.json").read_bytes())["paused_machines"]
-    try:
-        if not paused:
-            subprocess.run([command, "pause", "--machine", machine], check=True)
+    from control_recovery import ownership
+    with ownership(home, machine, command, state / "control.json"):
         while any(json.loads(p.read_bytes()).get("current_task")
                   for p in (state / "workers").glob(machine + "-*.json")):
             night_guard.wait("Vesper Control tasks to finish")
         yield
-    finally:
-        if not paused:
-            subprocess.run([command, "resume", "--machine", machine], check=True)
 
 
 def guard():
@@ -225,11 +226,37 @@ def pilot(renderer, scene):
 
 def run(args, batch, plan, scene, n):
     path = batch.with_suffix(".json")
+    matrix.refuse_links(path, batch, inside=True)
     if path.exists() and json.loads(path.read_text()) != plan:
         sys.exit("Saved plan changed. Review before restarting.")
     if not path.exists():
         path.write_text(json.dumps(plan))
     while True:
+        guard()
+        # State survives a Q or deadline during the cooldown.
+        state = matrix.load_state(batch)
+        for row in state["runs"]:
+            if row.get("excluded") or row["status"] != "disturbed":
+                continue
+            count = state.get("replacements", {}).get(str(row["round"]), 0)
+            if count >= 2:
+                raise Exhausted("Replacement limit reached for " + row["config"])
+            minutes = (10, 40)[count]
+            remaining = (batch / "state.json").stat().st_mtime + minutes*60 - time.time()
+            if remaining > 0:
+                message = f"{batch.name} disturbed, waiting up to {minutes} minutes"
+                with (ROOT / "waits.log").open("a") as log:
+                    print(time.ctime(), message, file=log)
+                for _ in range(math.ceil(min(remaining, minutes*60)/30)):
+                    guard()
+                    if "VESPER_UNTIL" in os.environ:
+                        try:
+                            night_guard.wait(message)
+                        except SystemExit as exc:
+                            stop(exc.code)
+                            raise
+                    else:
+                        time.sleep(30)
         guard()
         rc = subprocess.run([sys.executable, "-B", str(matrix.HERE / "matrix.py"),
                              "--configs", str(path), "--world", world(scene), "--batch", str(batch),
@@ -418,6 +445,8 @@ def schedule(args, retry=None):
             lines.append(batch.parent.name + " in progress or unreadable")
     if (ROOT / "power.log").exists():
         lines.append("Power at last check: " + (ROOT / "power.log").read_text().splitlines()[-1])
+    if (ROOT / "waits.log").exists():
+        lines.extend((ROOT / "waits.log").read_text().splitlines())
     lines.extend("History: " + reason for reason in reasons)
     summary = "\n".join(lines)
     print(summary)
@@ -442,6 +471,7 @@ def main():
     if args.dry_run:
         print("Offline templates checked.")
         return
+    matrix.refuse_links(ROOT, inside=True)
     ROOT.mkdir(parents=True, exist_ok=True)
     os.environ["VESPER_BENCH_SERVER"] = str((args.server or GAME / "server-1.21.11.jar").resolve())
     try:
@@ -451,9 +481,11 @@ def main():
         args.consent_file = consent(args)
         if args.phase == "night":
             os.environ["VESPER_POWER_LOG"] = str(ROOT / "power.log")
+            matrix.keep_awake()
             night_guard.check()
+            preflight(args)
             with control():
-                preflight(args)
+                matrix.check_idle(ROOT)
                 retry = None
                 while True:
                     retry = schedule(args, retry)
@@ -463,11 +495,15 @@ def main():
                         break
                     night_guard.wait("another turn for open cells")
                     guard()
-                args.phase = "report"
-                schedule(args)
+            args.phase = "report"
+            schedule(args)
         else:
             preflight(args)
             schedule(args)
+    except subprocess.SubprocessError as exc:
+        args.phase = "report"
+        schedule(args)
+        sys.exit(f"Campaign command failed: {exc}")
     except (SystemExit, Pause) as exc:
         if isinstance(exc, SystemExit):
             if exc.code not in (20, 21, 23):

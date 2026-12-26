@@ -32,6 +32,65 @@ class Night(unittest.TestCase):
         self.assertEqual(result["stutters"], [12, 0])
         self.assertEqual(result["verdict"], "no relevant difference")
 
+    def test_cooldowns(self):
+        batch = c.ROOT / "cooldown"
+        batch.mkdir()
+        for count, waits in enumerate((20, 80, 0)):
+            c.matrix.save_state(batch, dict(runs=[dict(round=1, status="disturbed", config="on")],
+                                            replacements={"1": count}))
+            with patch.object(c.night_guard, "wait") as wait, patch.object(
+                    c.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as launch:
+                if count == 2:
+                    with self.assertRaises(c.Exhausted):
+                        c.run(self.args, batch, {}, "normal", 4)
+                    launch.assert_not_called()
+                else:
+                    c.run(self.args, batch, {}, "normal", 4)
+                self.assertEqual(wait.call_count, waits)
+
+    def test_small_loss(self):
+        rows = [(dict.fromkeys(c.paired.PRIMARY, 100),
+                 dict(average_fps=98+i%2*.1, low_1_percent=100+i%2*.1, p99_ms=90+i%2*.1))
+                for i in range(12)]
+        self.assertEqual(c.paired.estimate(rows)["verdict"], "mixed")
+        self.assertNotIn("vesper-vulkan", c.frozen.RENDERERS)
+
+    def test_batch_link(self):
+        batch = c.ROOT / "batch"
+        batch.mkdir()
+        target = c.ROOT / "outside"
+        target.write_text("safe")
+        (batch / "state.json.tmp").hardlink_to(target)
+        with self.assertRaisesRegex(SystemExit, "link"):
+            c.matrix.save_state(batch, {})
+        with self.assertRaisesRegex(SystemExit, "link"):
+            c.matrix.refuse_links(batch, inside=True)
+        self.assertEqual(target.read_text(), "safe")
+
+    def test_recovery(self):
+        import control_recovery as recovery
+        state = c.ROOT / "control.json"
+        state.write_text('{"paused_machines":["desktop"]}')
+        args = c.ROOT, "desktop", "fake", state
+        marker = c.ROOT / "bench-resume-desktop"
+        with patch.object(recovery, "arm") as arm, patch.object(recovery, "startup"), patch.object(
+                c.time, "sleep"), patch.object(c.subprocess, "run") as ctl:
+            with recovery.ownership(*args):
+                pass
+            arm.assert_not_called()
+            ctl.assert_not_called()
+            marker.touch()
+            ctl.side_effect = OSError("offline")
+            with recovery.ownership(*args):
+                pass
+            self.assertEqual(ctl.call_count, 3)
+            self.assertTrue(marker.exists())
+            ctl.side_effect = None
+            with recovery.ownership(*args, recovery=True):
+                pass
+            self.assertFalse(marker.exists())
+            self.assertEqual(ctl.call_args.args[0][1], "resume")
+
     def test_resume(self):
         with patch.object(c.subprocess, "run", side_effect=[
                 SimpleNamespace(returncode=i) for i in (22, 0, 20, 21)]) as fake:
@@ -164,7 +223,7 @@ class Night(unittest.TestCase):
         (home / "local.json").write_text('{"machine":"laptop"}')
         (workers.parent / "control.json").write_text('{"paused_machines":[]}')
         task = workers / "laptop-test.json"
-        with patch.dict(c.os.environ, LOCALAPPDATA=str(c.ROOT)), patch.object(
+        with patch("control_recovery.arm"), patch.dict(c.os.environ, LOCALAPPDATA=str(c.ROOT)), patch.object(
                 c.shutil, "which", return_value="fake"), patch.object(c.subprocess, "run") as ctl, \
                 patch.object(c.night_guard, "wait", side_effect=lambda _: task.write_text("{}")):
             for error in (SystemExit, RuntimeError, c.Pause):
