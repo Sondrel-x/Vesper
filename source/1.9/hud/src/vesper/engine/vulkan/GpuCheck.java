@@ -394,6 +394,27 @@ public final class GpuCheck{
             GpuScene.Shot on=over(noise,5,100);
             check(GpuScene.difference("",on,over(noise,6,100),null).same()&&!GpuScene.difference("",on,over(noise,7,100),null).same(),"lines on noise: one pixel beside, two");
             check(!GpuScene.difference("",on,over(noise,5,200),null).same()&&!GpuScene.difference("",on,new GpuScene.Shot(noise,16,lines,true,noise),null).same(),"lines on noise: another colour, none");
+            // The edge of a triangle cut at the near plane, which one API draws and the other does not: a line in row 5 at that depth
+            // (255: none), with as many lines behind it at depth 200, from row 8.
+            java.util.function.BiFunction<Integer,Integer,GpuScene.Shot> depth=(value,behind)->{
+                byte[] b=new byte[4*16*16];
+                java.util.Arrays.fill(b,(byte)255);
+                for(int x=2;x<14;x++){
+                    b[4*(5*16+x)]=(byte)(int)value;
+                    for(int row=8;row<8+behind;row++)b[4*(row*16+x)]=(byte)200;
+                }
+                return shot(b,lines);
+            };
+            GpuScene.Shot none=shot(flat,lines), edge=depth.apply(0,5), without=depth.apply(255,5);
+            boolean[] cut=GpuScene.cutEdges(edge,without);
+            int left=0;
+            for(boolean b:cut)if(b)left++;
+            check(left==12&&java.util.Arrays.equals(cut,GpuScene.cutEdges(without,edge)),"an edge at the near plane that one of two has: "+left+" pixels");
+            check(!GpuScene.difference("",line,none,null).same()&&GpuScene.difference("",GpuScene.without(cut,line,none),none,null).same(),"such an edge is left out");
+            // Farther away, in both, in both but at another depth, and too much of the picture.
+            for(boolean[] at:List.of(GpuScene.cutEdges(depth.apply(1,5),without),GpuScene.cutEdges(edge,edge),GpuScene.cutEdges(edge,depth.apply(100,5)),
+                    GpuScene.cutEdges(depth.apply(0,4),depth.apply(255,4))))
+                check(!GpuScene.difference("",GpuScene.without(at,line,none),none,null).same(),"any other missing line is not");
             byte[] few=flat.clone(), many=flat.clone();
             for(int i=0;i<GpuScene.FEW_PIXELS;i++)few[4*20*i]=90;
             for(int i=0;i<=GpuScene.FEW_PIXELS;i++)many[4*20*i]=90;

@@ -583,7 +583,7 @@ called. What is done depends on whether the call may have to do with the window:
   the hang it is meant to end. This was not seen here; it follows from how windows work. The calls in that row that have nothing to do with the
   window can be slow without a fault (compiling, making room), so they are not cut short either.
 - **Who is told is set before the first of these calls** (`VkProbe` and `VulkanGpu.open` take the listener), so a hang at the first question or while the
-  device is made is reported too. `VkGameCheck` injects a hang at the first two calls; `StartProbe hang` does it with the real driver (not run yet).
+  device is made is reported too. `VkGameCheck` injects a hang at the first two calls; `StartProbe hang` does it with the real driver.
 - **A question to the surface that fails** (`vkGetPhysicalDeviceSurfaceSupportKHR`) is a no, but a lost device or surface stays a loss (`VkLost.yes`).
 - **What a player can do:** end the process. The marker is still there, so the next start uses OpenGL.
 - **Deliberately not done:** ending the process automatically. The world's server runs on another thread and may still be saving. This would be a decision
@@ -602,7 +602,8 @@ Known differences to the game's OpenGL backend:
 
 - Anisotropic filtering takes other samples. Neither API prescribes them.
 - Thin lines and wireframes cover OpenGL's pixels if the driver has `VK_EXT_line_rasterization`. Without it they may lie a pixel
-  beside.
+  beside. A wireframe's triangle that is cut at the near plane has a new edge there: Intel's OpenGL driver draws it as a line, its Vulkan
+  driver does not.
 - The constant part of a depth bias has another unit in Vulkan's float depth than in the depth format the game asks OpenGL for.
   This follows from the specifications and was not measured. The pictures with a bias agree, but they show depth with 8 bits.
 - Shaders read uniform blocks that their pipeline does not declare: `Fog` in `crumbling` and `translucent_moving_block`, `Globals` in
@@ -788,6 +789,12 @@ acceptable has not been reviewed, and it should be before this is ever more than
   Passed again on 2026-12-26 on the same GPU, with a device lost (pretended) in `vkAllocateMemory`, `vkMapMemory`, `vkCreateGraphicsPipelines` and
   `vkCreateImageView` while a batch is recorded: nothing is sent off after it, whether the device is closed at once or used and closed later. Also a call that
   hangs while the device is made (pretended), which is reported while it does.
+  Every part runs, also after one has failed; what failed is listed at the end, and the exit code is then 1.
+  **Edges cut at the near plane:** where only one API draws one (see "Known differences") and the other shows nothing, the pixel is left out of the comparison of
+  thin lines, and the number is printed. Not left out: a line missing at any other depth, one at another depth, or more than a fifth of the lines (`GpuCheck`).
+  Lines taken away on purpose are noticed in every picture. The rule was made for an Intel Arc iGPU (laptop-claude, 1403a4d). Passed with it on 2026-12-26 on the
+  RTX 5060 (driver 621.47): 94 results, 87 pipelines and 6 post effects, 0 differ, 0 missing. `wireframe` is identical there and needs no pixel left out; drawn with
+  that driver's own lines, 2 pixels of 6 pictures are.
 - `WindowCheck` (part of `EngineCheck`, through `GpuCheck`) covers the window's decisions without a driver: every reason for OpenGL, the way
   back after each kind of failure, the marker, the search for shaders in folders and zip files, present modes and formats.
 - `vesper.engine.vulkan.GpuWindowProbe` opens small windows for a few seconds, one of them fullscreen for a moment. Class path as for
@@ -796,7 +803,7 @@ acceptable has not been reviewed, and it should be before this is ever more than
   of size with nothing left behind, minimised, fullscreen and back, timers, pretended results (out of date, suboptimal, timeout, lost surface,
   surface lost too often, lost device, a hang in showing, and showing that takes too long and is told meanwhile), a new device on the same window, a window for OpenGL after three kinds of refusal, and that `VkPresenter`
   still works. `mods=<folder>` lists the jars with shaders. Passed on 2026-12-25 on the RTX 5060 (Windows 11, one 1920x1080 screen
-  used, 180 Hz). The validation layer was not installed.
+  used, 180 Hz), and again on 2026-12-26 with the listener for hangs at the start. The validation layer was not installed.
 - `VkGameCheck` (part of `EngineCheck`) covers `vkgame` without a game: the switch, the refused mods, the start with its marker and every way back,
   the end, a lost device, the report. `WindowCheck` tries all 256 combinations of the eight reasons for OpenGL.
 - `tools/sodium-probe` (developer tools, in no jar): `SodiumLayerProbe` for the buffers (see "What the region code shows") and `SodiumTerrainProbe` for the drawn
@@ -808,12 +815,12 @@ acceptable has not been reviewed, and it should be before this is ever more than
   - `startprobe.StartProbe <start>` applies the real mixins with the real mixin library to the game's own classes and goes through the
     start in the game's order in a hidden window: window, device, frames through the game's render target and `flipFrame`, closing. The
     client object is empty: no menu, world, resources or sound. In `works` the game's shader loader also hands out the menu blur, and an effect with
-    an unknown shader is left out and named. The starts: `off`, `works`, `mod`, `pack`, `marker`, `hook`, `hang` (not run yet), `pipeline`, `lost`. Its class path is
+    an unknown shader is left out and named. The starts: `off`, `works`, `mod`, `pack`, `marker`, `hook`, `hang`, `pipeline`, `lost`. Its class path is
     in its header; besides `GpuDeviceProbe`'s it needs asm, commons-io, icu4j, oshi-core, netty-transport and lwjgl-tinyfd and -stb.
     With Sodium: `sodium`, `sodium-refused`, `sodium-pipeline`, `sodium-other`. Its real mixins (`sodium-common.mixins.json`) are applied together with
     Vesper's, and each hooked place is entered, on Vulkan and on OpenGL. For this the probe changes two things in Sodium: a number an estimate asks the world
     for, and the constructor of `RenderSectionManager` ends once it has its chunk renderer.
-    The other twelve passed on 2026-12-26 on the RTX 5060; all but `hook` on 2026-12-25 on an Intel Arc iGPU (driver 32.0.101.8991), before the two branches were
+    All thirteen passed on 2026-12-26 on the RTX 5060; all but `hook` and `hang` on 2026-12-25 on an Intel Arc iGPU (driver 32.0.101.8991), before the two branches were
     put together. There, seven variants of `VkSodiumHooks` that each only claim one change were all found, two of them by a crash of the process. In `hook` another mixin really takes the window call. In `lost` the loss is pretended, and the open
     world's server is an empty object that cannot save. The message box and the notice about a late pack were not shown, and no real world was open.
 - What a person has to look at in that window, or in step 5 in the game, because no check here can:
@@ -840,7 +847,7 @@ For a person, with the isolated test user `VesperLocalTest`: its own game folder
 world is touched. This is a test of the picture, not of speed; frame rates from it mean nothing.
 
 **The easy way is one line for PowerShell:** `tools/vulkan-start` (see its README) plays the same steps with OpenGL and with Vulkan, compares the pictures and
-puts a short result into the clipboard. Prepared and tested with made-up evidence only; not run with a real game yet. By hand, for what it does not
+puts a short result into the clipboard. Its exit code tells a fine start, differing pictures, no Vulkan, and a crash or hang (also while closing) apart. Prepared and tested with made-up evidence only; not run with a real game yet. By hand, for what it does not
 do (the Nether, rain, breaking blocks, minimising, F3+T):
 
 1. In Git Bash, in the repository, on this branch. The first line builds the jar and needs the cosmetic artwork, or take the jar the runner built

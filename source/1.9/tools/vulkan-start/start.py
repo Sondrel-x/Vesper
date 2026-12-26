@@ -44,7 +44,13 @@ FIRST_OPTIONS = 'renderClouds:"false"\ntutorialStep:none\n'
 # In the order of StartDriver.plan(); test_start.py compares the two.
 PICTURES = ["blocks", "water", "mobs", "landscape", "clouds", "night", "hud", "inventory", "chat", "settings", "back",
             "small-window", "fullscreen", "window-again"]
-MOVING = {"water", "clouds", "chat"}      # differ a little between any two starts: waves, drifting clouds, blinking cursor
+MOVING = {"water", "clouds", "chat"}      # can differ between any two starts: waves, drifting clouds, blinking cursor
+# Exit codes. 1 = no result: refused, not ready or broken off. 2 = wrong arguments (argparse).
+FINE, PICTURES_DIFFER, NOT_VULKAN, CRASH_OR_HANG = 0, 3, 4, 5
+VERDICT = {FINE: "started on Vulkan, all pictures are like OpenGL's within the limits",
+           PICTURES_DIFFER: "started on Vulkan, but pictures differ or could not be compared",
+           NOT_VULKAN: "no picture of the game on Vulkan was seen",
+           CRASH_OR_HANG: "the start with Vulkan crashed, hung, or did not close properly"}
 
 
 class Refused(Exception):
@@ -103,11 +109,25 @@ def exclusive(wait=5):
         release()
 
 
+def refuse_links(path, inside=False):
+    """Neither the path nor a folder above it may be a link, up to the user's own folder (or the drive, if it is not in there).
+    inside: nothing in it either."""
+    path = Path(os.path.abspath(path))
+    for place in (path, *path.parents):
+        if place == Path.home():
+            break
+        if run_local.linked(place):
+            raise Refused(f"{place} is a link, which could lead to other files")
+    if inside and (link := run_local.first_link(path)):
+        raise Refused(f"{link} is a link, which could lead to other files")
+
+
 def fresh_folder(name):
     """Empty one of this tool's own game folders. Anything without the marker, or behind a link, is left alone."""
     path = LOCAL / name
+    refuse_links(path)
     if path.exists():
-        if path.resolve() != LOCAL.resolve() / name or not (path / MARKER).is_file():
+        if not (path / MARKER).is_file():
             raise Refused(f"{path} was not made by this tool")
         shutil.rmtree(path)
     path.mkdir(parents=True)
@@ -147,7 +167,15 @@ def cached_only(missing):
     return get
 
 
+def sodium_classes():
+    """The classes of hud/sodium-vulkan, whatever their package: taken from the folder."""
+    return {p.relative_to(SODIUM_PART).with_suffix("").as_posix() for p in SODIUM_PART.rglob("*.java")}
+
+
 def check_hud(hud):
+    """By the names of the classes only: their content is not compared with the source."""
+    if not (part := sodium_classes()):
+        return [f"nothing in {SODIUM_PART}, so the Vesper jar cannot be checked for that part"]
     if not hud.is_file():
         return [f"no Vesper jar at {hud} (it is made by tools/build-hud.sh)"]
     want = {f"vesper/engine/{p.stem}.class" for p in (BASE / "hud/src/vesper/engine").glob("*.java") if not p.stem.endswith("Check")}
@@ -159,8 +187,9 @@ def check_hud(hud):
     out = []
     if want - names:
         out.append("the Vesper jar is not from this source, missing " + ", ".join(sorted(want - names)[:5]))
-    if any(n.startswith("vesper/engine/sodiumvk/") for n in names):
-        out.append("the Vesper jar contains the test part for Sodium, which must never be in it")
+    found = sorted(n for n in names if n.startswith("vesper/engine/sodiumvk/") or n.endswith(".class") and n[:-6].split("$")[0] in part)
+    if found:
+        out.append("the Vesper jar contains the test part for Sodium, which must never be in it: " + ", ".join(found[:5]))
     return out
 
 
@@ -242,11 +271,20 @@ def preflight(plan, world, hud, work):
     finally:
         run_local.get = download
     problems += dict.fromkeys(missing)
-    if WORLDS.resolve() not in world.resolve().parents or not (world / "level.dat").is_file():
-        problems.append(f"no test world at {world} (it has to be a template inside {WORLDS})")
-    else:
-        needed += 4 * size(world)
+    try:
+        for path in (WORLDS, CACHE / "vulkan-start", *(LOCAL / setup["name"] for _, setup, _ in plan)):
+            refuse_links(path)
+        if WORLDS.resolve() not in world.resolve().parents or not (world / "level.dat").is_file():
+            problems.append(f"no test world at {world} (it has to be a template inside {WORLDS})")
+        else:
+            refuse_links(world, inside=True)      # before anything looks into it
+            needed += 4 * size(world)
+            notes.append("no links in the test world or above the test folders")
+    except (Refused, OSError) as exc:
+        problems.append(str(exc))
     problems += (bad := check_hud(hud))
+    if not bad:
+        notes.append("the Vesper jar has this source's engine classes and none of the part for Sodium (by their names)")
     free = shutil.disk_usage(CACHE).free if CACHE.is_dir() else 0
     if free < needed + SPARE:
         problems.append("not enough free disk space")
@@ -295,6 +333,7 @@ def keep(source, target, since):
 
 
 def play(name, setup, props, extra, out, world, hud):
+    refuse_links(world, inside=True)     # again: the check before the first start can be minutes old
     run = fresh_folder(setup["name"])
     out.mkdir(parents=True)
     setup_file = out / "setup.json"
@@ -317,7 +356,7 @@ def play(name, setup, props, extra, out, world, hud):
             print("Runner stopped:", exc)     # also after the game ended, in its crash analysis: what was written is still kept
         finally:
             sys.argv, run_local.RESULTS = before, results
-    ended = re.search(r"^Status (.*), exit code (-?\d+) after", read_text(out / "runner.log"), re.M)
+    ended = re.search(r"^Status (.*), exit code (-?\d+) after (\d+) s", read_text(out / "runner.log"), re.M)
     for file in ("logs/latest.log", "local-run.log", "vesper-engine.json", "vesper-start.json", "options.txt"):
         keep(run / file, out / Path(file).name, started)
     for picture in PICTURES:
@@ -325,7 +364,8 @@ def play(name, setup, props, extra, out, world, hud):
     crashes = [f.name for f in [*run.glob("crash-reports/*.txt"), *run.glob("hs_err_pid*.log")]
                if keep(f, out / "crash-reports" / f.name, started)]
     config = read_text(run / "config" / "vesper-engine.properties")
-    record = {"exitCode": int(ended.group(2)) if ended else None, "ended": ended.group(1) if ended else None, "crashReports": crashes,
+    record = {"exitCode": int(ended.group(2)) if ended else None, "ended": ended.group(1) if ended else None,
+              "seconds": int(ended.group(3)) if ended else None, "crashReports": crashes,
               "crashMarkLeft": (run / CRASH_MARK).exists(),
               "switchStored": bool(re.search(r"^\s*vkgame\s*[=:]\s*on\s*$", config, re.M | re.I))}
     (out / "run.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
@@ -362,29 +402,41 @@ def renderer(folder):
     return "unknown", "the game ended before it chose"
 
 
-def crashed(record):
-    """What went wrong with the process itself, or None. Closed at the time limit is no crash."""
-    if record.get("crashReports"):
-        return "yes, report: " + record["crashReports"][0]
-    if record.get("ended") in ("timeout", "frozen"):
-        return None
-    if record.get("ended") is None:
-        return "not known, the game was not started or its end was not seen"
-    return None if record.get("exitCode") == 0 else f"yes, exit code {record.get('exitCode')}"
-
-
-def progress(folder, record):
-    """How far the driver came. (finished, words)"""
-    state = read_json(folder / "vesper-start.json")
-    if state.get("finished") is True:
-        return True, f"yes, all {len(state.get('steps', []))} steps"
+def place(folder):
     steps = re.findall(r"Vesper start: step (\S+)", read_text(folder / "local-run.log"))
-    where = f"at step {steps[-1]}" if steps else "before the test world was open"
-    if state.get("problem"):
-        return False, f"no, it stopped {where}: {state['problem']}"
+    return f"at step {steps[-1]}" if steps else "before the test world was open"
+
+
+def ending(folder, record):
+    """How the process itself ended: ("closed" | "crash" | "hang" | "unknown", words). The driver writes its file before the game
+    closes, so that file never counts as proof of a good end."""
+    asked = read_json(folder / "vesper-start.json")
+    closing = "allSteps" in asked                   # the driver had asked the game to close
+    where = "while closing" if closing else place(folder)
+    if record.get("crashReports"):
+        return "crash", f"CRASH {where}, report: {record['crashReports'][0]}"
     if record.get("ended") in ("timeout", "frozen"):
-        return False, f"no, it hung {where} and was closed after {SECONDS} seconds"
-    return False, f"no, it ended {where}"
+        words = f"HANG {where}: still running at the limit of {SECONDS} seconds, then stopped by this tool"
+        if closing and isinstance(record.get("seconds"), int) and isinstance(asked.get("askedToCloseAfter"), int):
+            words += f", {max(0, record['seconds'] - asked['askedToCloseAfter'])} seconds after it was asked to close"
+        return "hang", words
+    if record.get("ended") is None:
+        return "unknown", "not known, the game was not started or its end was not seen"
+    if record.get("exitCode") != 0:
+        return "crash", f"CRASH {where}, exit code {record.get('exitCode')}"
+    if record.get("crashMarkLeft"):
+        return "crash", f"NOT CLOSED PROPERLY: the process ended with code 0, but Vulkan's mark for a bad end ({CRASH_MARK}) was left behind"
+    return "closed", "closed by itself, exit code 0, no crash report"
+
+
+def progress(folder):
+    """How far the driver came. (all steps, words)"""
+    state = read_json(folder / "vesper-start.json")
+    if state.get("allSteps") is True:
+        return True, f"all {len(state.get('steps', []))} done"
+    if state.get("problem"):
+        return False, f"NOT all, stopped {place(folder)}: {state['problem']}"
+    return False, f"NOT all, it came to an end {place(folder)}"
 
 
 def pictures(out):
@@ -397,34 +449,47 @@ def pictures(out):
     return rows
 
 
+def alike(rows):
+    """Every picture was compared, and none differs by more than its limit: LITTLE for what moves by itself, SAME for all others."""
+    return [n for n, _, _ in rows] == PICTURES and all(not bad and share <= (LITTLE if n in MOVING else SAME) for n, bad, share in rows)
+
+
 def percent(share):
     return "0%" if share == 0 else "under 0.1%" if share < 0.001 else f"{share * 100:.1f}%"
 
 
 def result(out):
-    """(good, text) in plain words."""
+    """(exit code, text) in plain words. The text says only what was looked at."""
     folder, info = out / "vulkan", read_json(out / "manifest.json")
-    record, reference = read_json(folder / "run.json"), read_json(out / "opengl" / "run.json")
+    record = read_json(folder / "run.json")
     what, why = renderer(folder)
-    crash = crashed(record)
-    finished, how = progress(folder, record)
-    base_ok, base_how = progress(out / "opengl", reference)
+    end, end_words = ending(folder, record)
+    finished, how = progress(folder)
+    base_end, base_words = ending(out / "opengl", read_json(out / "opengl" / "run.json"))
+    base_ok, base_how = progress(out / "opengl")
     entry = (read_json(folder / "vesper-engine.json").get("modules") or {}).get("vkgame") or {}
+    rows = pictures(out)
+    trouble = what == "vulkan" and entry.get("state") == "off" and entry.get("reason")
+    if end in ("crash", "hang") or trouble or what == "vulkan" and end == "unknown":
+        code = CRASH_OR_HANG
+    elif what != "vulkan":
+        code = NOT_VULKAN
+    else:
+        code = FINE if finished and alike(rows) else PICTURES_DIFFER
     head = {"vulkan": "The game RAN ON VULKAN.", "opengl": "The game ran on OPENGL, not on Vulkan.",
             "none": "Vulkan was started, but NO PICTURE was shown.", "unknown": "It is NOT KNOWN what the game ran on."}[what]
-    lines = [f"VESPER VULKAN START  {info.get('time', '')}", head, f"{'Graphics card' if what == 'vulkan' else 'Why'}: {why or 'not named'}",
-             f"Crash: {crash or 'no'}", f"Finished: {how}"]
-    if what == "vulkan" and entry.get("state") == "off" and entry.get("reason"):
-        lines.append(f"Trouble on Vulkan: {entry['reason']}")
-    if entry.get("lastCallThatHung"):
-        lines.append(f"The graphics driver hung: {entry['lastCallThatHung']}")
+    lines = [f"VESPER VULKAN START  {info.get('time', '')}", f"Result {code}: {VERDICT[code]}", head,
+             f"{'Graphics card' if what == 'vulkan' else 'Why'}: {why or 'not named'}", f"Steps: {how}", f"End of the game: {end_words}"]
+    if trouble:
+        lines.append(f"Trouble on Vulkan: {trouble}")
+    if entry.get("lastCallThatHung"):          # kept in the report also if the call came back later
+        lines.append(f"The graphics driver kept the game waiting: {entry['lastCallThatHung']}")
     if entry.get("postEffectsLeftOut"):
         lines.append("Effects left out: " + "; ".join(map(str, entry["postEffectsLeftOut"])))
-    if not base_ok or crashed(reference):
-        lines.append(f"The OpenGL start for comparison had a problem too. Crash: {crashed(reference) or 'no'}. Finished: {base_how}")
+    if not base_ok or base_end != "closed":
+        lines.append(f"The OpenGL start for comparison had a problem. Steps: {base_how}. End: {base_words}")
     if info.get("sodium"):
-        lines.append("With Sodium and Lithium. The world has no terrain on Vulkan yet: that is expected here.")
-    rows = pictures(out)
+        lines.append("With Sodium and Lithium. The world has no terrain on Vulkan yet: pictures with terrain are expected to differ here.")
     lines.append("")
     if what == "opengl":
         lines.append("Pictures: both starts used OpenGL, so they say nothing about Vulkan.")
@@ -435,20 +500,26 @@ def result(out):
         little = [f"{n} {percent(s)}" for n, bad, s in rows if not bad and SAME < s <= LITTLE]
         much = [f"{n} {percent(s)}" for n, bad, s in rows if not bad and s > LITTLE]
         broken = [f"{n} ({bad})" for n, bad, _ in rows if bad]
-        lines.append(f"Pictures, and how much of each differs from OpenGL ({len(rows)}):")
-        for title, items in (("As OpenGL", same), ("A little different", little), ("CLEARLY DIFFERENT", much), ("NO COMPARISON", broken)):
+        lines.append(f"Pictures, and how much of each differs from OpenGL ({len(rows)} of {len(PICTURES)}):")
+        for title, items in ((f"As OpenGL (up to {SAME:.0%})", same), (f"A little different (up to {LITTLE:.0%})", little),
+                             ("CLEARLY DIFFERENT", much), ("NO COMPARISON", broken)):
             if items:
                 lines.append(f"  {title}: {', '.join(items)}")
         if any(n in MOVING and s > SAME for n, _, s in rows):
-            lines.append(f"  ({', '.join(sorted(MOVING))} move by themselves and differ a little in any two starts.)")
+            lines.append(f"  ({', '.join(sorted(MOVING))} move by themselves and can differ in any two starts.)")
     lines.append("")
-    if record.get("switchStored"):
-        lines.append("Next start: WARNING, the Vulkan switch was stored in the test folder.")
+    if "switchStored" not in record:
+        lines.append("Whether the Vulkan switch was stored in the test folder: not looked at.")
+    elif record["switchStored"]:
+        lines.append("WARNING: the Vulkan switch was stored in the test folder.")
     else:
-        lines.append("Next normal start: OpenGL. Vulkan was on for this one test only.")
-    lines += ["Your own profiles, accounts and worlds were not used.", f"Version: {str(info.get('commit') or 'not known')[:10]}", f"Details: {out}"]
-    good = what == "vulkan" and not crash and finished and entry.get("state") != "off"
-    return good, "\n".join(lines).encode("ascii", "replace").decode("ascii") + "\n"
+        lines.append("The Vulkan switch was given to this one start only. It was not stored in the test folder.")
+    if all(read_json(out / name / "vesper-start.json").get("joined") is True for name in ("opengl", "vulkan")):
+        lines.append("Both starts checked in the game: test folder, offline test user, copied test world.")
+    else:
+        lines.append("Not both starts came far enough to check in the game that it is the test folder, the offline test user and the copied test world.")
+    lines += [f"Test tool: {str(info.get('commit') or 'not known')[:10]}, Vesper jar: {str(info.get('hud') or 'not known')[:10]}", f"Details: {out}"]
+    return code, "\n".join(lines).encode("ascii", "replace").decode("ascii") + "\n"
 
 
 def clipboard(text):
@@ -475,6 +546,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     out = CACHE / "vulkan-start" / (time.strftime("%Y%m%d-%H%M%S") + ("-sodium" if a.sodium else ""))
     plan = starts(a.sodium)
+    begun = 0
     try:
         if a.run:
             print("Getting ready. This can take a moment.", flush=True)
@@ -491,7 +563,7 @@ def main(argv=None):
                     print("  ok  ", note)
                 for problem in problems:
                     print("  STOP", problem)
-                print("Not ready. No game was started." if problems else "Ready. Dry-run only, no game was started.")
+                print("Not ready. No game was started." if problems else "Ready, as far as the lines above go. Dry-run only, no game was started.")
                 return 1 if problems else 0
             if problems:
                 raise Refused("\n  ".join(problems))
@@ -505,16 +577,17 @@ def main(argv=None):
                                                                "hud": hashlib.sha256(a.hud.read_bytes()).hexdigest(), "world": a.world.name,
                                                                "checks": notes}, indent=1), encoding="utf-8")
                 print("Minecraft now starts twice, plays by itself and closes. Please do not touch mouse and keyboard.\n"
-                      f"This takes {2 * SECONDS // 60} minutes at most. If a message box appears, click OK.", flush=True)
+                      f"Each start is stopped after {SECONDS // 60} minutes at the latest. If a message box appears, click OK.", flush=True)
                 for number, (name, setup, props) in enumerate(plan, 1):
                     print(f"Start {number} of {len(plan)}: {'the new way (Vulkan)' if name == 'vulkan' else 'the usual way (OpenGL), to compare with'} ...", flush=True)
                     refuse_if_playing()
+                    begun = number
                     play(name, setup, props, extra[name], out / name, a.world, a.hud)
             print("Comparing the pictures ...", flush=True)
             compare(out, work)
     except (Refused, SystemExit, OSError, subprocess.SubprocessError) as exc:
         text = (f"VESPER VULKAN START\nIt did NOT finish. Reason:\n  {exc}\nUnless it asks you to close Minecraft, there is nothing for you to repair: just send this text.\n"
-                "Your own profiles, accounts and worlds were not used.\n")
+                + (f"It broke off at or after start {begun} of {len(plan)}.\n" if begun else "No game was started.\n"))
         if out.is_dir():
             text += f"Details: {out}\n"
         if a.run:
@@ -522,10 +595,10 @@ def main(argv=None):
         else:
             print(text)
         return 1
-    good, text = result(out)
+    code, text = result(out)
     (out / "result.txt").write_text(text, encoding="ascii")
     tell(text)
-    return 0 if good else 1
+    return code
 
 
 if __name__ == "__main__":

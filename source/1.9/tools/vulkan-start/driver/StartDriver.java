@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -277,15 +278,17 @@ public final class StartDriver {
                 &&game.resolve("saves").resolve(SAVE).equals(mc.method_1576().method_27050(class_5218.field_24188).toRealPath());
     }
 
+    /** Written before the game closes, so it says nothing about the closing: start.py takes that from the end of the process. */
     private static void stop(String problem) {
         over=true;
         result.addProperty("joined",joined);
-        result.addProperty("finished",problem==null);
+        result.addProperty("allSteps",problem==null);
+        result.addProperty("askedToCloseAfter",ManagementFactory.getRuntimeMXBean().getUptime()/1000);
         if (problem!=null) result.addProperty("problem",problem);
         if (at<steps.size()) result.addProperty("stoppedAt",steps.get(at).name());
         result.add("steps",done);
         result.add("pictures",pictures);
-        System.out.println("Vesper start: "+(problem==null?"finished":"stopped: "+problem));
+        System.out.println("Vesper start: "+(problem==null?"all steps done":"stopped: "+problem)+"; closing the game");
         try { Files.writeString(mc.field_1697.toPath().resolve("vesper-start.json"),result.toString()); }
         catch (IOException e) { System.out.println("Vesper start: result not written: "+e); }
         mc.method_1592();

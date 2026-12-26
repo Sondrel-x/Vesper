@@ -36,14 +36,29 @@ import org.lwjgl.opengl.GL11C;
  *   java -cp <engine classes>;<libs with the LWJGL natives>;<mapped game jar>;<game jar>;<game libraries> vesper.engine.vulkan.GpuDeviceProbe [validation]
  *
  * The game's jar is the source of the shaders its OpenGL backend compiles. Nothing of Minecraft is started.
+ * Every part runs, also after one has failed; what failed is listed again at the end.
  * Exit code 0 = every check passed, 2 = no usable Vulkan here (the reason is printed), 1 = a check failed.
  */
 public final class GpuDeviceProbe{
     private GpuDeviceProbe(){}
 
+    private static final List<String> failed=new ArrayList<>();
+    /** Notes a failure and goes on: the checks after it may say more. */
     private static void check(boolean ok,String what){
-        if(!ok)throw new AssertionError(what);
-        System.out.println("ok   "+what);
+        System.out.println((ok?"ok   ":"FAIL ")+what);
+        if(!ok)failed.add(what);
+    }
+    private interface Part{void run(VulkanGpu vulkan) throws Exception;}
+    /** False if it could not go on to its end. */
+    private static boolean part(String name,Try t){
+        try{
+            t.run();
+            return true;
+        }catch(Exception|AssertionError|LinkageError e){
+            check(false,name+" stopped: "+(e instanceof AssertionError?e.getMessage():e));
+            if(!(e instanceof AssertionError))e.printStackTrace(System.out);
+            return false;
+        }
     }
 
     public static void main(String[] args) throws Exception{
@@ -66,33 +81,18 @@ public final class GpuDeviceProbe{
             if(opened.device()==null){
                 System.out.println("no Vulkan device: "+opened.refusal());
                 exit=2;
-            }else try(VulkanGpu vulkan=opened.device()){
-                System.out.println("Vulkan: "+vulkan.getImplementationInformation()+", "+vulkan.describe());
-                compare(gl,vulkan);
-                offsetCopy(gl,vulkan);
-                refusals(gl,vulkan);
-                depth(vulkan);
-                asTheGamesDevice(gl,vulkan);
-                callbacksThatRecord(vulkan);
-                lineFormat();
-                pipelines(gl,vulkan);
-                driversOwnLines(gl,vulkan);
-                effects(gl,vulkan);
-                largeBlurs(gl,vulkan);
-                leftOut(gl,vulkan);
-                manyTextures(gl,vulkan);
-                check(vulkan.open()==0,"every object made on the Vulkan device was closed");
-                System.out.println("Vulkan: "+vulkan.describe());
-            }
-            if(exit==0){
-                forgotten(validation);
-                refusedByTheDriver(validation);
-                lostWhileRecording(validation);
-                hangsWhileOpening(validation);
-                hangs(validation);
-                withoutVulkan(gl);
+            }else{
+                onOneDevice(gl,opened.device(),validation);
+                part("objects left open",()->forgotten(validation));
+                part("a batch the driver refuses",()->refusedByTheDriver(validation));
+                part("a device lost while recording",()->lostWhileRecording(validation));
+                part("a hang while opening",()->hangsWhileOpening(validation));
+                part("hangs",()->hangs(validation));
+                part("without Vulkan",()->withoutVulkan(gl));
                 check(GL11C.glGetError()==GL11C.GL_NO_ERROR,"no OpenGL error left behind");
-                System.out.println("Vesper GpuDevice probe passed.");
+                System.out.println(failed.isEmpty()?"Vesper GpuDevice probe passed.":"Vesper GpuDevice probe FAILED, all parts were run. "+failed.size()+" failed:");
+                for(String f:failed)System.out.println("     "+f);
+                if(!failed.isEmpty())exit=1;
             }
         }catch(AssertionError|RuntimeException e){
             System.out.println("FAIL "+(e instanceof AssertionError?e.getMessage():e));
@@ -103,6 +103,39 @@ public final class GpuDeviceProbe{
             GLFW.glfwTerminate();
         }
         System.exit(exit);
+    }
+
+    /** The parts that share a device. One that stops half way may leave something open or a device that is lost, so the next gets a new one. */
+    private static void onOneDevice(GpuDevice gl,VulkanGpu vulkan,boolean validation) throws ReflectiveOperationException{
+        System.out.println("Vulkan: "+vulkan.getImplementationInformation()+", "+vulkan.describe());
+        Map<String,Part> parts=new java.util.LinkedHashMap<>();
+        parts.put("the scene",v->compare(gl,v));
+        parts.put("copies away from the corner",v->offsetCopy(gl,v));
+        parts.put("refusals",v->refusals(gl,v));
+        parts.put("depth",GpuDeviceProbe::depth);
+        parts.put("as the game's device",v->asTheGamesDevice(gl,v));
+        parts.put("callbacks that record",GpuDeviceProbe::callbacksThatRecord);
+        parts.put("the format of lines",v->lineFormat());
+        parts.put("pipelines",v->pipelines(gl,v));
+        parts.put("the driver's own lines",v->driversOwnLines(gl,v));
+        parts.put("post effects",v->effects(gl,v));
+        parts.put("large blurs",v->largeBlurs(gl,v));
+        parts.put("effects left out",v->leftOut(gl,v));
+        parts.put("many textures",v->manyTextures(gl,v));
+        for(var p:parts.entrySet()){
+            VulkanGpu now=vulkan;
+            if(part(p.getKey(),()->p.getValue().run(now)))continue;
+            use(gl);
+            part("closing the device after that",now::close);
+            vulkan=VulkanGpu.open(validation).device();
+            if(vulkan==null){
+                check(false,"no new Vulkan device after that: the parts after \""+p.getKey()+"\" that share one were not run");
+                return;
+            }
+        }
+        check(vulkan.open()==0,"every object made on the Vulkan device was closed");
+        System.out.println("Vulkan: "+vulkan.describe());
+        part("closing the device",vulkan::close);
     }
 
     /** What the game's device would be; there is no setter. */
@@ -203,9 +236,10 @@ public final class GpuDeviceProbe{
             System.out.println("ok   refused: "+what+" ("+e.getMessage()+")");
             return;
         }catch(Exception e){
-            throw new AssertionError(what+" failed with "+e);
+            check(false,what+" failed with "+e);
+            return;
         }
-        throw new AssertionError("not refused: "+what);
+        check(false,"not refused: "+what);
     }
 
     private static void refusals(GpuDevice gl,VulkanGpu vulkan){
@@ -341,18 +375,27 @@ public final class GpuDeviceProbe{
         vulkan.pipelines.clear();
         vulkan.gpu.bresenham=false;
         try{
-            int differs=0, pictures=0;
-            for(RenderPipeline p:all)if(PipelineScene.thinLines(p))for(GpuScene.Difference d:GpuScene.compare(PipelineScene.run(gl,p,all),PipelineScene.run(vulkan,p,all))){
-                pictures++;
-                if(d.differs()>0)differs++;
-                if(!d.same())throw new AssertionError("this driver's own lines: "+d);
+            int differs=0, pictures=0, wrong=0, cut=0;
+            for(RenderPipeline p:all)if(PipelineScene.thinLines(p)){
+                PipelineScene.Result r=PipelineScene.compare(p,PipelineScene.run(gl,p,all),PipelineScene.run(vulkan,p,all));
+                cut+=r.cut();
+                for(GpuScene.Difference d:r.differences()){
+                    pictures++;
+                    if(d.differs()>0)differs++;
+                    if(!d.same()){
+                        wrong++;
+                        System.out.println("DIFF this driver's own lines: "+d);
+                    }
+                }
             }
-            check(pictures>0,pictures+" pictures of thin lines drawn by this driver's own rule: "+differs+" are not OpenGL's, all pass as lines");
+            check(pictures>0&&wrong==0,pictures+" pictures of thin lines drawn by this driver's own rule: "+differs+" are not OpenGL's, "+wrong+" do not pass as lines"+cut(cut));
         }finally{
             vulkan.gpu.bresenham=true;
             vulkan.pipelines.clear();
         }
     }
+
+    private static String cut(int pixels){return pixels==0?"":", "+pixels+" pixels left out: edges cut at the near plane that only one API draws";}
 
     private static RenderPipeline other(String vertex,String fragment,String... flags){
         RenderPipeline.Builder b=RenderPipeline.builder().withLocation("vesper_probe/other").withVertexShader(vertex).withFragmentShader(fragment)
@@ -366,7 +409,7 @@ public final class GpuDeviceProbe{
     private static void pipelines(GpuDevice gl,VulkanGpu vulkan){
         List<RenderPipeline> all=class_10799.method_67886(), sorted=new ArrayList<>(all);
         sorted.sort(Comparator.comparing((RenderPipeline p)->p.getFragmentShader().toString()).thenComparing(p->p.getLocation().toString()));
-        int identical=0, near=0, lines=0, single=0, differ=0, missing=0;
+        int identical=0, near=0, lines=0, single=0, differ=0, missing=0, cut=0;
         List<String> silent=new ArrayList<>();
         for(RenderPipeline p:sorted){
             String name=p.getLocation().method_12832()+" ("+p.getFragmentShader().method_12832()+")", why=vulkan.problem(p);
@@ -382,15 +425,25 @@ public final class GpuDeviceProbe{
             int least=pictures.stream().mapToInt(s->PipelineScene.drawn(p,s)).min().orElse(0);
             if(least<150)silent.add(name+": OpenGL changed only "+least+" pixels");
             for(int i=0;i<pictures.size();i++)for(int j=0;j<i;j++)if(java.util.Arrays.equals(pictures.get(i).bytes(),pictures.get(j).bytes()))silent.add(name+": two sets of values, one picture");
-            Map<String,GpuScene.Shot> actual=PipelineScene.run(vulkan,p,all);
-            List<GpuScene.Difference> d=GpuScene.compare(expected,actual);
-            int largest=d.stream().mapToInt(GpuScene.Difference::largest).max().orElse(0);
-            boolean same=d.stream().allMatch(GpuScene.Difference::same);
-            int pixels=expected.keySet().stream().mapToInt(k->PipelineScene.pixels(expected.get(k),actual.get(k))).max().orElse(0);
-            boolean few=pixels<=PipelineScene.SINGLE, moved=same&&pixels>0;
-            if(largest==0)identical++;else if(moved)lines++;else if(same)near++;else if(few)single++;else differ++;
-            System.out.println((largest==0?"identical  ":moved?"as lines   ":same?"within "+GpuScene.TOLERANCE+"   ":few?pixels+" pixel(s) ":"DIFFERS    ")+name+", "+least+" pixels or more"+(same||few?"":", "+pixels+" differ"));
-            for(GpuScene.Difference x:d)if(!x.same())System.out.println("             "+x);
+            Map<String,GpuScene.Shot> actual;
+            try{
+                actual=PipelineScene.run(vulkan,p,all);
+            }catch(VkLost e){
+                throw e;
+            }catch(RuntimeException|LinkageError e){
+                differ++;
+                System.out.println("DIFFERS    "+name+": "+e);
+                continue;
+            }
+            PipelineScene.Result r=PipelineScene.compare(p,expected,actual);
+            int largest=r.largest(), pixels=r.pixels();
+            boolean same=r.same(), few=pixels<=PipelineScene.SINGLE, moved=same&&(pixels>0||r.cut()>0);
+            cut+=r.cut();
+            if(moved)lines++;else if(largest==0)identical++;else if(same)near++;else if(few)single++;else differ++;
+            System.out.println((moved?"as lines   ":largest==0?"identical  ":same?"within "+GpuScene.TOLERANCE+"   ":few?pixels+" pixel(s) ":"DIFFERS    ")+name+", "+least+" pixels or more"+(moved||!same&&!few?", "+pixels+" differ":"")+cut(r.cut()));
+            for(GpuScene.Difference x:r.differences())if(!x.same())System.out.println("             "+x);
+            if(PipelineScene.thinLines(p))
+                check(PipelineScene.compare(p,expected,PipelineScene.withLinesMissing(actual)).differences().stream().filter(x->!x.same()).count()==PipelineScene.VARIANTS,"lines missing from the middle of "+name+" are noticed in every picture");
             // Blocks a pipeline does not declare although its shader reads them: does OpenGL see them?
             for(GpuShaders.Block b:GpuPipelines.program(p).blocks())if(p.getUniforms().stream().noneMatch(u->u.name().equals(b.name()))){
                 boolean seen=GpuScene.compare(expected,PipelineScene.run(gl,p,all,b.name())).stream().anyMatch(x->x.largest()>0);
@@ -399,43 +452,49 @@ public final class GpuDeviceProbe{
         }
         check(silent.isEmpty(),"every OpenGL picture of a pipeline shows something of its own"+(silent.isEmpty()?"":", not: "+silent));
         check(differ==0&&missing==0,all.size()+" pipelines of the game: "+identical+" identical, "+near+" within "+GpuScene.TOLERANCE+" of 255, "
-                +lines+" with thin lines on other pixels, "+single+" with up to "+PipelineScene.SINGLE+" single pixels beyond that, "+differ+" differ, "+missing+" missing");
+                +lines+" with other thin lines, "+single+" with up to "+PipelineScene.SINGLE+" single pixels beyond that, "+differ+" differ, "+missing+" missing"+cut(cut));
     }
 
     /** Every post effect in the game's jar, run by the game's own code: with its shaders on OpenGL, with Vesper's on Vulkan. */
     private static void effects(GpuDevice gl,VulkanGpu vulkan) throws Exception{
         Set<String> names=EffectScene.names();
-        int identical=0, near=0, differ=0;
-        for(String name:names){
-            Map<String,GpuScene.Shot> untouched, expected, actual;
-            try(var host=new EffectScene.Host();var effect=EffectScene.load(name,EffectScene.file(name),host)){
-                untouched=EffectScene.run(gl,name,effect,host,true);
-                expected=EffectScene.run(gl,name,effect,host,false);
-            }
-            if(GL11C.glGetError()!=GL11C.GL_NO_ERROR)throw new AssertionError(name+": OpenGL error in the reference");
-            use(vulkan);
-            try(var host=new EffectScene.Host();var effect=EffectScene.load(name,EffectScene.file(name),host)){
-                String why=new PostEffects().problem(vulkan,effect);
-                if(why!=null)throw new AssertionError("the post effect "+name+" is left out: "+why);
-                actual=EffectScene.run(vulkan,name,effect,host,false);
-            }finally{
-                use(gl);
-            }
-            // An effect that changes nothing on OpenGL would prove nothing.
-            int least=Integer.MAX_VALUE;
-            for(int v=0;v<EffectScene.VARIANTS;v++){
-                String at=name+" "+v+": "+(name.equals("entity_outline")?"outline":"main");
-                least=Math.min(least,GpuScene.pixels(untouched.get(at).bytes(),expected.get(at).bytes(),GpuScene.TOLERANCE));
-            }
-            if(least<1000)throw new AssertionError(name+": OpenGL changed only "+least+" pixels");
-            List<GpuScene.Difference> d=GpuScene.compare(expected,actual);
-            int largest=d.stream().mapToInt(GpuScene.Difference::largest).max().orElseThrow();
-            boolean same=d.stream().allMatch(GpuScene.Difference::same);
-            if(largest==0)identical++;else if(same)near++;else differ++;
-            System.out.println((largest==0?"identical  ":same?"within "+GpuScene.TOLERANCE+"   ":"DIFFERS    ")+"post effect "+name+", "+least+" pixels or more changed");
-            for(GpuScene.Difference x:d)if(!x.same())System.out.println("             "+x+", "+GpuScene.pixels(expected.get(x.name()).bytes(),actual.get(x.name()).bytes(),GpuScene.TOLERANCE)+" pixels");
+        int[] found=new int[3];   // identical, within the tolerance, differ
+        int broken=0;
+        for(String name:names)if(!part("post effect "+name,()->found[effect(gl,vulkan,name)]++)){
+            broken++;
+            if(!vulkan.gpu.alive())throw new AssertionError("the Vulkan device was lost");
         }
-        check(differ==0&&names.size()>=6,names.size()+" post effects of the game: "+identical+" identical, "+near+" within "+GpuScene.TOLERANCE+" of 255, "+differ+" differ");
+        check(found[2]==0&&broken==0&&names.size()>=6,names.size()+" post effects of the game: "+found[0]+" identical, "+found[1]+" within "+GpuScene.TOLERANCE+" of 255, "+found[2]+" differ, "+broken+" could not be compared");
+    }
+    /** 0 = the same bytes, 1 = within the tolerance, 2 = differs. */
+    private static int effect(GpuDevice gl,VulkanGpu vulkan,String name) throws Exception{
+        Map<String,GpuScene.Shot> untouched, expected, actual;
+        try(var host=new EffectScene.Host();var effect=EffectScene.load(name,EffectScene.file(name),host)){
+            untouched=EffectScene.run(gl,name,effect,host,true);
+            expected=EffectScene.run(gl,name,effect,host,false);
+        }
+        if(GL11C.glGetError()!=GL11C.GL_NO_ERROR)throw new AssertionError("OpenGL error in the reference");
+        use(vulkan);
+        try(var host=new EffectScene.Host();var effect=EffectScene.load(name,EffectScene.file(name),host)){
+            String why=new PostEffects().problem(vulkan,effect);
+            if(why!=null)throw new AssertionError("it is left out: "+why);
+            actual=EffectScene.run(vulkan,name,effect,host,false);
+        }finally{
+            use(gl);
+        }
+        // An effect that changes nothing on OpenGL would prove nothing.
+        int least=Integer.MAX_VALUE;
+        for(int v=0;v<EffectScene.VARIANTS;v++){
+            String at=name+" "+v+": "+(name.equals("entity_outline")?"outline":"main");
+            least=Math.min(least,GpuScene.pixels(untouched.get(at).bytes(),expected.get(at).bytes(),GpuScene.TOLERANCE));
+        }
+        if(least<1000)throw new AssertionError("OpenGL changed only "+least+" pixels");
+        List<GpuScene.Difference> d=GpuScene.compare(expected,actual);
+        int largest=d.stream().mapToInt(GpuScene.Difference::largest).max().orElseThrow();
+        boolean same=d.stream().allMatch(GpuScene.Difference::same);
+        System.out.println((largest==0?"identical  ":same?"within "+GpuScene.TOLERANCE+"   ":"DIFFERS    ")+"post effect "+name+", "+least+" pixels or more changed");
+        for(GpuScene.Difference x:d)if(!x.same())System.out.println("             "+x+", "+GpuScene.pixels(expected.get(x.name()).bytes(),actual.get(x.name()).bytes(),GpuScene.TOLERANCE)+" pixels");
+        return largest==0?0:same?1:2;
     }
 
     /**

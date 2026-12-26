@@ -13,7 +13,7 @@ Setups (mods from resources/catalog.tsv, sha512-verified Modrinth downloads, cac
 The world folder is COPIED in (the original is never opened by the game).
 Prints the end of latest.log, Vesper lines, vesper-render.json and new benchmark rows.
 """
-import argparse, csv, hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request
+import argparse, csv, hashlib, json, os, re, shutil, stat, subprocess, sys, time, urllib.request
 from pathlib import Path
 from contextlib import contextmanager
 
@@ -517,6 +517,25 @@ def preset_props(setup, props):
     return props
 
 
+def linked(path):
+    """A symbolic link, a junction (any reparse point), or a file that has a second name elsewhere."""
+    try: s = os.lstat(path)
+    except FileNotFoundError: return False
+    return (stat.S_ISLNK(s.st_mode) or bool(getattr(s, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+            or stat.S_ISREG(s.st_mode) and s.st_nlink > 1)
+
+
+def first_link(folder):
+    """The first link in a folder, itself included, or None. No link is followed. What cannot be read raises OSError."""
+    todo = [str(folder)]
+    while todo:
+        path = todo.pop()
+        if linked(path): return path
+        if os.path.isdir(path):
+            with os.scandir(path) as entries: todo += [e.path for e in entries]
+    return None
+
+
 def install_timer(run, cp):
     """Test-only Fabric mixin. Both arms time exactly the same Sodium call."""
     import tempfile, zipfile
@@ -589,6 +608,8 @@ def _run_locked(a, spec, exclude):
         if dest.exists(): shutil.rmtree(dest)
         a.prop = list(a.prop) + [f"vesper.bench.create={a.make_world}"]
     elif a.world:
+        link = first_link(a.world)  # copytree would follow it and copy files from outside the world
+        if link: raise SystemExit(f"--world: not copied, there is a link in it: {link}")
         world = "vesper-local-test"
         dest = run / "saves" / world
         if dest.exists():

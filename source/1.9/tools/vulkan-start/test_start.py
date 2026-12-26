@@ -44,7 +44,7 @@ class Folder(unittest.TestCase):
         out = self.dir / "evidence"
         shutil.rmtree(out, ignore_errors=True)
         ok = {"exitCode": 0, "ended": "exited", "crashReports": [], "crashMarkLeft": False, "switchStored": False}
-        done = {"joined": True, "finished": True, "steps": ["prepare", "blocks"]}
+        done = {"joined": True, "allSteps": True, "askedToCloseAfter": 90, "steps": ["prepare", "blocks"]}
         for name in ("opengl", "vulkan", "compared"):
             (out / name).mkdir(parents=True)
         (out / "manifest.json").write_text(json.dumps({"commit": "a" * 40, "time": "2026-12-26 12:00", "sodium": sodium}))
@@ -64,18 +64,58 @@ class Result(Folder):
     ON = {"state": "on", "reason": "explicit on", "decided": True, "drawsTheGame": True, "device": "Vulkan, RTX", "framesShown": 900,
           "postEffectsLeftOut": []}
 
-    def test_vulkan_ran(self):
-        rows = "blocks\tok\t0\t1000\nwater\tok\t30\t1000\nnight\tok\t400\t1000\nhud\tno Vulkan picture\t0\t0\n"
-        good, text = start.result(self.evidence(self.ON, numbers=rows))
-        self.assertTrue(good)
-        for part in ("RAN ON VULKAN", "Vulkan, RTX", "Crash: no", "Finished: yes, all 2 steps", "As OpenGL: blocks 0%",
-                     "A little different: water 3.0%", "CLEARLY DIFFERENT: night 40.0%", "hud (no Vulkan picture)", "Next normal start: OpenGL"):
+    @staticmethod
+    def rows(**other):
+        """Every picture the same, but for these: name=(problem, pixels of 1000)."""
+        return "".join("{}\t{}\t{}\t1000\n".format(n, *other.get(n, ("ok", 0))) for n in start.PICTURES)
+
+    def test_vulkan_ran_but_pictures_differ(self):
+        code, text = start.result(self.evidence(self.ON, numbers=self.rows(water=("ok", 30), night=("ok", 400), hud=("no Vulkan picture", 0))))
+        self.assertEqual(start.PICTURES_DIFFER, code)
+        for part in ("Result 3: started on Vulkan, but pictures differ", "RAN ON VULKAN", "Vulkan, RTX", "End of the game: closed by itself", "Steps: all 2 done",
+                     "As OpenGL (up to 1%): blocks 0%", "A little different (up to 5%): water 3.0%", "CLEARLY DIFFERENT: night 40.0%",
+                     "hud (no Vulkan picture)", "not stored in the test folder", "Both starts checked in the game"):
             self.assertIn(part, text)
+
+    def test_only_a_full_set_of_like_pictures_is_fine(self):
+        def code(numbers):
+            return start.result(self.evidence(self.ON, numbers=numbers))[0]
+        self.assertEqual(0, code(self.rows()))
+        self.assertEqual(0, code(self.rows(water=("ok", 50), night=("ok", 10))))     # at the limits
+        for bad in (self.rows(water=("ok", 51)), self.rows(night=("ok", 11)), self.rows(hud=("one single colour on Vulkan", 0)),
+                    self.rows().split("\n", 1)[1], ""):
+            self.assertEqual(start.PICTURES_DIFFER, code(bad), bad)
+
+    def test_a_bad_end_after_the_last_step(self):
+        """The driver has written its file, and all pictures are fine: still no good start."""
+        late = {"exitCode": 1, "ended": "timeout", "seconds": 300}
+        code, text = start.result(self.evidence(self.ON, run=late, numbers=self.rows()))
+        self.assertEqual(start.CRASH_OR_HANG, code)
+        for part in ("Steps: all 2 done", "HANG while closing", "limit of 300 seconds", "210 seconds after it was asked to close"):
+            self.assertIn(part, text)
+        self.assertNotIn("closed by itself", text)
+        for run, words in (({"exitCode": 1, "ended": "failed (exit 1)"}, "CRASH while closing, exit code 1"),
+                           ({"crashMarkLeft": True}, "NOT CLOSED PROPERLY"), ({"exitCode": None, "ended": None}, "not known")):
+            code, text = start.result(self.evidence(self.ON, run=run, numbers=self.rows()))
+            self.assertEqual(start.CRASH_OR_HANG, code)
+            self.assertIn(words, text)
+        # In the OpenGL start: told, but it is not Vulkan's.
+        code, text = start.result(self.evidence(self.ON, reference=late, numbers=self.rows()))
+        self.assertEqual(start.FINE, code)
+        self.assertIn("comparison had a problem. Steps: all 2 done. End: HANG while closing", text)
+
+    def test_exit_codes_are_told_apart(self):
+        codes = [start.FINE, start.PICTURES_DIFFER, start.NOT_VULKAN, start.CRASH_OR_HANG]
+        self.assertEqual(sorted(start.VERDICT), codes)
+        self.assertEqual(6, len({1, 2, *codes}))                 # 1: no result, 2: argparse
+        readme = (start.HERE / "README.md").read_text(encoding="utf-8")
+        for code in (*codes, 1, 2):
+            self.assertRegex(readme, rf"(?m)^\| {code} \|")
 
     def test_opengl_gives_the_reasons(self):
         off = {"state": "off", "reason": "OpenGL is used: x", "decided": True, "drawsTheGame": False, "reasonsForOpenGl": ["no GPU", "a pack"]}
-        good, text = start.result(self.evidence(off, numbers="blocks\tok\t0\t1000\n"))
-        self.assertFalse(good)
+        code, text = start.result(self.evidence(off, numbers=self.rows()))
+        self.assertEqual(start.NOT_VULKAN, code)
         self.assertIn("ran on OPENGL", text)
         self.assertIn("Why: no GPU; a pack", text)
         self.assertIn("say nothing about Vulkan", text)
@@ -90,35 +130,37 @@ class Result(Folder):
 
     def test_window_without_a_picture(self):
         entry = {"state": "off", "reason": "no frame was shown yet", "drawsTheGame": True, "framesShown": 0}
-        good, text = start.result(self.evidence(entry, run={"exitCode": -1073741819, "ended": "failed (exit -1073741819)"}, state={}))
-        self.assertFalse(good)
+        code, text = start.result(self.evidence(entry, run={"exitCode": -1073741819, "ended": "failed (exit -1073741819)"}, state={}))
+        self.assertEqual(start.CRASH_OR_HANG, code)
         self.assertIn("NO PICTURE", text)
-        self.assertIn("Crash: yes, exit code -1073741819", text)
-        self.assertIn("before the test world was open", text)
+        self.assertIn("CRASH before the test world was open, exit code -1073741819", text)
+        self.assertIn("Not both starts came far enough", text)
+        self.assertEqual(start.NOT_VULKAN, start.result(self.evidence(entry))[0])
 
     def test_crash_and_lost_device(self):
         lost = {**self.ON, "state": "off", "reason": "the Vulkan device was lost: vkQueueSubmit"}
         log = "Vesper start: step blocks\nVesper start: step water\n"
-        good, text = start.result(self.evidence(lost, log, {"exitCode": 1, "ended": "failed (exit 1)", "crashReports": ["crash-1.txt"],
+        code, text = start.result(self.evidence(lost, log, {"exitCode": 1, "ended": "failed (exit 1)", "crashReports": ["crash-1.txt"],
                                                            "crashMarkLeft": True}, {}))
-        self.assertFalse(good)
-        for part in ("RAN ON VULKAN", "Crash: yes, report: crash-1.txt", "no, it ended at step water", "device was lost", "Next normal start: OpenGL"):
+        self.assertEqual(start.CRASH_OR_HANG, code)
+        for part in ("RAN ON VULKAN", "CRASH at step water, report: crash-1.txt", "NOT all, it came to an end at step water", "device was lost"):
             self.assertIn(part, text)
 
     def test_hang_is_not_called_a_crash(self):
         entry = {**self.ON, "lastCallThatHung": "vkQueuePresentKHR"}
-        good, text = start.result(self.evidence(entry, "Vesper start: step fullscreen\n", {"exitCode": 1, "ended": "timeout"}, {}))
-        self.assertFalse(good)
-        for part in ("Crash: no", "it hung at step fullscreen", "vkQueuePresentKHR"):
+        code, text = start.result(self.evidence(entry, "Vesper start: step fullscreen\n", {"exitCode": 1, "ended": "timeout"}, {}))
+        self.assertEqual(start.CRASH_OR_HANG, code)
+        for part in ("HANG at step fullscreen", "vkQueuePresentKHR"):
             self.assertIn(part, text)
+        self.assertNotIn("CRASH", text)
 
     def test_driver_problem_and_bad_reference(self):
-        out = self.evidence(self.ON, "Vesper start: step walk\n", state={"finished": False, "problem": "step walk did not finish"},
-                            reference={"ended": None, "exitCode": None})
-        good, text = start.result(out)
-        self.assertFalse(good)
+        out = self.evidence(self.ON, "Vesper start: step walk\n", state={"allSteps": False, "problem": "step walk did not finish"},
+                            reference={"ended": None, "exitCode": None}, numbers=self.rows())
+        code, text = start.result(out)
+        self.assertEqual(start.PICTURES_DIFFER, code)
         self.assertIn("stopped at step walk: step walk did not finish", text)
-        self.assertIn("OpenGL start for comparison had a problem too", text)
+        self.assertIn("OpenGL start for comparison had a problem", text)
 
     def test_stored_switch_warns_and_text_is_plain(self):
         entry = {**self.ON, "device": "Grafik\u00fc\u201c"}
@@ -128,9 +170,94 @@ class Result(Folder):
         text.encode("ascii")
 
     def test_nothing_at_all(self):
-        good, text = start.result(self.dir)
-        self.assertFalse(good)
+        code, text = start.result(self.dir)
+        self.assertEqual(start.NOT_VULKAN, code)
         self.assertIn("NOT KNOWN", text)
+        self.assertIn("not looked at", text)                     # nothing is promised about the switch
+        self.assertNotIn("Both starts checked", text)
+
+
+def link(at, target):
+    """A junction on Windows, which needs no special rights; a symbolic link elsewhere."""
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(str(target), str(at))
+    else:
+        at.symlink_to(target)
+
+
+class Links(Folder):
+    """Real links in a made-up cache."""
+    def setUp(self):
+        super().setUp()
+        self.outside = self.dir / "outside"
+        self.outside.mkdir()
+        (self.outside / "private.txt").write_text("x")
+        self.local = self.dir / "cache/local-game"
+        self.world = self.local / "worlds/seed-1"
+        (self.world / "region").mkdir(parents=True)
+        (self.world / "level.dat").write_text("x")
+
+    def refused(self, path, inside=False):
+        with self.assertRaisesRegex(start.Refused, "is a link"):
+            start.refuse_links(path, inside)
+
+    def test_a_world_without_links(self):
+        start.refuse_links(self.world, inside=True)
+        self.assertIsNone(start.run_local.first_link(self.world))
+
+    def test_a_link_deep_in_the_world(self):
+        link(self.world / "region/more", self.outside)
+        self.refused(self.world, inside=True)
+        start.refuse_links(self.world)                           # that one only looks upwards
+
+    def test_a_link_to_nothing(self):
+        link(self.world / "gone", self.outside)
+        (self.outside / "private.txt").unlink()
+        self.outside.rmdir()
+        self.refused(self.world, inside=True)
+
+    def test_a_file_with_a_second_name(self):
+        os.link(self.outside / "private.txt", self.world / "level2.dat")
+        self.refused(self.world, inside=True)
+
+    def test_the_world_or_a_folder_above_it(self):
+        for at, below in ((self.dir / "a", "worlds/seed-1"), (self.dir / "b", "local-game/worlds/seed-1")):
+            link(at, self.local if at.name == "a" else self.local.parent)
+            self.assertTrue((at / below / "level.dat").is_file())
+            self.refused(at / below, inside=True)
+        link(self.local / "worlds/seed-2", self.world)
+        self.refused(self.local / "worlds/seed-2")
+
+    def test_the_users_own_folder_may_be_one(self):
+        link(self.dir / "home", self.dir / "cache")
+        with mock.patch.object(start.Path, "home", return_value=self.dir / "home"):
+            start.refuse_links(self.dir / "home/local-game/worlds/seed-1", inside=True)
+
+    def test_a_game_folder_behind_a_link_is_not_emptied(self):
+        (self.outside / start.MARKER).write_text("x")
+        link(self.local / "vulkan-start-vulkan", self.outside)
+        link(self.dir / "other", self.local)
+        for local in (self.local, self.dir / "other"):
+            with mock.patch.object(start, "LOCAL", local), self.assertRaisesRegex(start.Refused, "is a link"):
+                start.fresh_folder("vulkan-start-vulkan" if local == self.local else "vulkan-start-opengl")
+        self.assertTrue((self.outside / "private.txt").is_file())
+        self.assertFalse((self.local / "vulkan-start-opengl").exists())
+
+    def test_the_launcher_does_not_copy_it(self):
+        link(self.world / "region/more", self.outside)
+        run = self.local / "x"
+        args = mock.Mock(setup="x", no_hud=True, mod_jar=[], make_world=None, world=str(self.world))
+        with mock.patch.object(start.run_local, "CACHE", self.dir / "cache"), mock.patch.object(start.run_local, "mods", return_value=[]), \
+                self.assertRaisesRegex(SystemExit, "there is a link in it"):
+            start.run_local._run_locked(args, {}, ())
+        self.assertFalse((run / "saves").exists())
+
+    def test_play_looks_again(self):
+        link(self.world / "region/more", self.outside)
+        with mock.patch.object(start, "LOCAL", self.local), mock.patch.object(start.run_local, "main") as main, self.assertRaises(start.Refused):
+            start.play("vulkan", *start.starts(False)[1][1:], [], self.dir / "out", self.world, Path("hud.jar"))
+        main.assert_not_called()
 
 
 class Safety(Folder):
@@ -189,7 +316,7 @@ class Safety(Folder):
             before = sys.argv
             record = start.play("vulkan", setup, props, [Path("driver.jar")], self.dir / "out", Path("world"), Path("hud.jar"))
             self.assertIs(before, sys.argv)
-        self.assertEqual({"exitCode": 1, "ended": "failed (exit 1)", "crashReports": ["crash-1.txt"], "crashMarkLeft": True, "switchStored": False}, record)
+        self.assertEqual({"exitCode": 1, "ended": "failed (exit 1)", "seconds": 9, "crashReports": ["crash-1.txt"], "crashMarkLeft": True, "switchStored": False}, record)
         self.assertTrue((self.dir / "out/blocks.png").is_file() and (self.dir / "out/latest.log").is_file())
         text = " ".join(seen["argv"])
         for part in (f"--seconds {start.SECONDS}", "--prop vesper.engine.vkgame=on", "--mod-jar driver.jar", "--collector legacy", "--world world"):
@@ -220,6 +347,8 @@ class Safety(Folder):
         elsewhere = self.dir / "saves/My World"
         elsewhere.mkdir(parents=True)
         (elsewhere / "level.dat").write_text("x")
+        link(world / "more", elsewhere)
+        self.assertIn("is a link", " | ".join(check(world)[0]))
         problems = " | ".join(check(elsewhere)[0])
         for part in ("not allowed to start the game", "was not made by this tool", "no test world at"):
             self.assertIn(part, problems)
@@ -269,6 +398,7 @@ class Safety(Folder):
             self.assertEqual(1, start.main(["--run"]))
         play.assert_not_called()
         self.assertIn("Minecraft is already running", clip.call_args[0][0])
+        self.assertIn("No game was started", clip.call_args[0][0])
 
     def test_a_full_run_with_a_made_up_game(self):
         order = []
@@ -276,7 +406,7 @@ class Safety(Folder):
             order.append(name)
             out.mkdir(parents=True)
             (out / "run.json").write_text(json.dumps({"exitCode": 0, "ended": "exited", "crashReports": []}))
-            (out / "vesper-start.json").write_text(json.dumps({"finished": True, "steps": ["a"]}))
+            (out / "vesper-start.json").write_text(json.dumps({"allSteps": True, "steps": ["a"]}))
             if name == "vulkan":
                 (out / "vesper-engine.json").write_text(json.dumps({"modules": {"vkgame": Result.ON}}))
         hud = self.dir / "hud.jar"
@@ -288,7 +418,7 @@ class Safety(Folder):
                 mock.patch.object(start.run_local, "ensure_no_test_instance"), mock.patch.object(start.run_local, "get"), \
                 mock.patch.object(start.run_local, "classpath"), mock.patch.object(start.run_local, "mods"), \
                 mock.patch.object(start, "clipboard", return_value=True) as clip, contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(0, start.main(["--run", "--hud", str(hud)]))
+            self.assertEqual(start.PICTURES_DIFFER, start.main(["--run", "--hud", str(hud)]))   # nothing was compared here
         self.assertEqual(["opengl", "vulkan"], order)
         self.assertIn("RAN ON VULKAN", clip.call_args[0][0])
         self.assertEqual(1, len(list(self.dir.glob("vulkan-start/*/result.txt"))))
@@ -313,10 +443,20 @@ class Jars(Folder):
             for p in (start.BASE / "hud/src/vesper/engine").glob("*.java"):
                 z.writestr(f"vesper/engine/{p.stem}.class", "")
         self.assertEqual([], start.check_hud(jar))
-        with zipfile.ZipFile(jar, "a") as z:
-            z.writestr("vesper/engine/sodiumvk/SodiumDevice.class", "")
-        self.assertEqual(1, len(start.check_hud(jar)))
+        self.assertIn("vesper/engine/vulkan/SodiumTerrainGpu", start.sodium_classes())
+        self.assertEqual(len(list(start.SODIUM_PART.rglob("*.java"))), len(start.sodium_classes()))
+        # Each class of the folder alone, whatever its package, one inside another class, and one the folder does not have any more.
+        for name in (*start.sodium_classes(), "vesper/engine/vulkan/SodiumTerrainGpu$1", "vesper/engine/sodiumvk/Old"):
+            bad = self.dir / "bad.jar"
+            shutil.copy2(jar, bad)
+            with zipfile.ZipFile(bad, "a") as z:
+                z.writestr(name + ".class", "")
+            problems = start.check_hud(bad)
+            self.assertEqual(1, len(problems), name)
+            self.assertIn(name, problems[0])
         self.assertEqual(1, len(start.check_hud(self.dir / "none.jar")))
+        with mock.patch.object(start, "SODIUM_PART", self.dir / "none"):
+            self.assertIn("cannot be checked", start.check_hud(jar)[0])    # no list is no permission
 
     @unittest.skipUnless(READY, "needs the game's classes in the dev cache")
     def test_driver_jar(self):

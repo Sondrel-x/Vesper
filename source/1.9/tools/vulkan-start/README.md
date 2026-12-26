@@ -14,13 +14,13 @@ worlds are not used or changed.
    $c=git -C "$HOME\Projects\Vesper" rev-parse --verify --quiet origin/claude/vesper-2.2-vulkan; $b="$HOME\Projects\worktrees\vc-build-"+"$c".PadRight(10).Substring(0,10).Trim()+"\source\1.9"; if((Test-Path "$b\build\vesper-hud.jar") -and (Test-Path "$b\tools\vulkan-start\start.py")){py "$b\tools\vulkan-start\start.py" --run}else{'The test version is not ready on this computer yet. Nothing was started. Please send this message back.'}
    ```
 
-3. Do not touch mouse and keyboard now. Minecraft opens by itself, plays by itself and closes, and then does the same a second time. This
-   takes 10 minutes at most. The second time its window may open, close and open again: that is normal. If a message box appears, click OK.
+3. Do not touch mouse and keyboard now. Minecraft opens by itself, plays by itself and closes, and then does the same a second time. Each
+   time it is stopped after 5 minutes at the latest; getting ready and comparing the pictures come on top. The second time its window may open, close and open again: that is normal. If a message box appears, click OK.
 4. At the end the window shows a result between two lines of `=====`. It is copied already: click into the chat and press Ctrl+V. That is all
    that has to be sent, also if it says that something went wrong. There is nothing to repair.
 
-To stop early, first close the PowerShell window, then Minecraft. If the computer does not react for more than 10 minutes, restart it: the next normal start of Minecraft is
-as always.
+To stop early, first close the PowerShell window, then Minecraft. If the computer does not react for more than 10 minutes, restart it. Vulkan is
+switched on for this one test start only, not in your own Minecraft.
 
 For developers: the line asks git for the last pushed commit of `claude/vesper-2.2-vulkan` and takes only the build folder with that commit in its
 name. If that build is missing nothing starts; an older or another branch's build is never taken. The build writes the jar before it runs
@@ -28,8 +28,12 @@ name. If that build is missing nothing starts; an older or another branch's buil
 
 ## What it does
 
-- `start.py` without `--run` is a dry-run: files and their checksums, Java 21, the Vesper jar, the world, disk space, running games, and
-  whether the driver compiles. It exits 0 when ready.
+- `start.py` without `--run` is a dry-run: files and their checksums, Java 21, the Vesper jar, the world, links, disk space, running games, and
+  whether the driver compiles. It exits 0 when none of these is in the way. The Vesper jar is checked by the names of its classes only: all of this
+  source's engine classes, and none of `hud/sodium-vulkan` (the list comes from that folder).
+- **Links are refused:** symbolic links, junctions and files with a second name anywhere in the world template, and links at or above the template,
+  the test folders and the evidence folder, up to the user's own folder. Looked at before anything starts and again before each start. `run_local.py`
+  itself also refuses a world with a link in it, for every tool that uses it.
 - With `--run` it first downloads public files that are missing (checksums as in the catalog), checks the same, and then plays two starts with
   the same setup, once without and once with `-Dvesper.engine.vkgame=on`. Limit: 300 seconds each.
 - Each start goes through `local-game/run_local.py`: user `VesperLocalTest`, offline, own folder
@@ -42,13 +46,25 @@ name. If that build is missing nothing starts; an older or another branch's buil
   different". These two limits are a first guess: how much two OpenGL starts differ from each other was not measured.
 
 Evidence: `~/.cache/vesper-dev/vulkan-start/<time>/` with `result.txt`, `opengl/` and `vulkan/` (logs, `vesper-engine.json`, pictures, crash
-reports) and `compared/` (OpenGL, Vulkan and the difference next to each other). Exit code 0 only if the game ran on Vulkan, did all steps
-and closed cleanly. Pictures that differ do not change the exit code: a person has to look at them.
+reports) and `compared/` (OpenGL, Vulkan and the difference next to each other).
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Started on Vulkan, all steps done, closed by itself, and all 14 pictures are like OpenGL's: up to 1% differs, up to 5% in `water`, `clouds` and `chat` |
+| 3 | Started on Vulkan and closed by itself, but a picture differs more, is missing, or not all steps were done |
+| 4 | No picture of the game on Vulkan was seen, and no crash or hang: it used OpenGL, or it is not known |
+| 5 | The start with Vulkan crashed, hung or did not close properly, or its end was not seen after it had run on Vulkan |
+| 1 | No result: refused, not ready, or broken off |
+| 2 | Wrong arguments |
+
+The driver writes `vesper-start.json` before the game closes, so `allSteps` in it says nothing about the closing. That is taken from the process: it has
+to end by itself within the limit, with code 0, without a crash report, and without Vulkan's mark for a bad end. A hang while closing is reported as one,
+with the seconds since the game was asked to close. What a person sees in the pictures counts more than the two limits.
 
 ## After a failure
 
-- The switch is given on the command line of the one start only. It is not stored, so every other start uses OpenGL. The result says so after
-  looking into the test folder.
+- The switch is given on the command line of the one start only. The result says whether it was stored in the test folder all the same. Other folders
+  are not looked at.
 - Inside the test folder a crash also leaves `vesper-vulkan-running` behind (`crashMarkLeft` in `run.json`). The next paste empties the
   folder, so it tries Vulkan again. That is intended: pasting asks for it.
 - If the graphics driver hangs, the game is closed at the limit. If it already hangs at the first question (which GPUs are there), the game goes on
