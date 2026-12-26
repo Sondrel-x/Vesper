@@ -178,7 +178,7 @@ class FrozenTests(unittest.TestCase):
                 for reason in ("no settings screen built", "settings failed", "no settings screen built "):
                     modules = dict(videosettings=dict(state="off", reason=reason),
                                    lightscan=dict(state="off" if cfg == off else "on"))
-                    if cfg == on:
+                    if cfg in (on, locked):
                         modules.update(defaults())
                     path.write_text(json.dumps(dict(finalReport=True, modules=modules)))
                     self.assertEqual(bool(matrix.check_modules(cfg, path)), reason != "no settings screen built")

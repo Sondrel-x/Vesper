@@ -13,14 +13,12 @@ public static class GatePixels {
     public static string Background(Bitmap image, int spread, int neighbour, int groundDistance) {
         if (image.RawFormat.Guid != System.Drawing.Imaging.ImageFormat.Png.Guid) return "not a PNG";
         int[] row = new int[image.Width], low = {255,255,255}, high = new int[3];
-
         int first = image.GetPixel(0,0).ToArgb() & 0xffffff;
         for (int y=0; y<image.Height; y++)
             for (int x=0; x<image.Width; x++) {
                 Color pixel = image.GetPixel(x,y);
                 if (pixel.A != 255) return "transparent at " + x + "," + y;
                 int rgb = pixel.ToArgb() & 0xffffff;
-
                 bool bad = (x>0 && Apart(rgb,row[x-1])>neighbour) || (y>0 && Apart(rgb,row[x])>neighbour);
                 row[x] = rgb;
                 for (int c=0;c<3;c++) {

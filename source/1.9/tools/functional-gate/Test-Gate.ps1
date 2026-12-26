@@ -133,7 +133,20 @@ try {
     Save-View $path @(@(0,0,100,100,'#b5d0ff'),@(0,0,50,100,'#805020'))
     $lines = @(Invoke-GateEvaluation $root)
     Assert-Gate ($lines -match '^FAIL restart background:') 'distinct sky colours'
-    foreach ($limit in 5,1,20,-1) {
+    Save-View $path @(@(0,0,100,100,'#b5d0ff'),@(45,75,10,10,'#ffffff'))
+    $lines = @(Invoke-GateEvaluation $root)
+    Assert-Gate (Test-Fail $lines 'restart background') 'bright square in sky'
+    foreach ($step in 2,3,5,20) {
+        $edge = '#b5{0:x2}ff' -f (208+$step)
+        Save-View $path @(@(0,0,100,100,'#b5d0ff'),@(50,0,50,100,$edge))
+        $lines = @(Invoke-GateEvaluation $root)
+        if ($step -eq 2) {
+            Assert-Gate ($lines[-1] -eq 0 -and $lines -contains 'PASS restart background') 'two-level sky edge'
+        } else {
+            Assert-Gate ($lines[-1] -eq 1 -and ($lines -match '^FAIL restart background:')) "$step-level sky edge"
+        }
+    }
+    foreach ($limit in 5,1,12,13,20,-1) {
         $gradient = [Drawing.Bitmap]::new(100,100)
         for ($y=0; $y -lt 100; $y++) {
             $v = [Math]::Min($limit,[Math]::Floor($y/4))
@@ -144,7 +157,7 @@ try {
         $gradient.Save($path,[Drawing.Imaging.ImageFormat]::Png)
         $gradient.Dispose()
         $lines = @(Invoke-GateEvaluation $root)
-        Assert-Gate (($lines[-1] -eq 0) -eq ($limit -in 1,5)) "gradient $limit"
+        Assert-Gate (($lines[-1] -eq 0) -eq ($limit -in 1,5,12)) "gradient $limit"
     }
     Save-Background $path
     # Other providers keep their legacy reports without the marker.

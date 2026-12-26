@@ -10,6 +10,7 @@ import analyze
 import matrix
 
 PRIMARY = ("average_fps", "low_1_percent", "p99_ms", "peak_ram_mib")
+LABEL = dict(zip(PRIMARY, ("FPS", "1% low", "p99 frame time", "Peak memory")))
 PILOT = 4
 ERROR = .05 / (2 * 360)
 
@@ -93,17 +94,19 @@ def estimate(rows):
         if x and st.stdev(x) > 0:
             h = critical(len(x))*st.stdev(x)/math.sqrt(len(x))
             intervals[key] = [100*math.expm1(st.mean(x)+d) for d in (-h, 0, h)]
-    bounds = list(intervals.values())
+    speed = {k: intervals[k] for k in PRIMARY[:3] if k in intervals}
+    bounds = list(speed.values())
     verdict = "undecided"
     if any(lo > 3 for lo, _, hi in bounds):
-        verdict = "slower"
-    elif len(bounds) == 4 and all(hi <= 3 for lo, _, hi in bounds):
+        verdict = "slower on " + ", ".join(LABEL[k] for k, v in speed.items() if v[0] > 3)
+    elif len(bounds) == 3 and all(hi <= 3 for lo, _, hi in bounds):
         if any(hi < -3 for lo, _, hi in bounds):
-            verdict = "faster"
+            verdict = "faster on " + ", ".join(LABEL[k] for k, v in speed.items() if v[2] < -3)
         elif all(lo >= -3 for lo, _, hi in bounds):
             verdict = "no relevant difference"
     keys = sorted({k for pair in rows for arm in pair for k in arm})
     return dict(verdict=verdict, pairs=len(rows), harm_pct=intervals,
+                stutters=[sum(pair[i].get("stutter_flag", 0) for pair in rows) for i in (0, 1)],
                 flagged_arms=sum(arm.get("stutter_flag", 0) for pair in rows for arm in pair),
                 unavailable=[k for k in PRIMARY if k not in intervals],
                 input_latency="not measured",

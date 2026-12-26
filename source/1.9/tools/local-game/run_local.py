@@ -543,6 +543,8 @@ def main():
 def run_once(a, spec, exclude):
     """Take the shared lock FIRST: preparing the folder deletes and copies mod jars, which must never happen while
     another run (same setup folder) is still playing."""
+    if "VESPER_UNTIL" in os.environ:
+        a.lock_wait = min(a.lock_wait, 15)
     take_lock(a.lock_wait)
     try:
         ensure_no_test_instance()  # an orphaned test game from a dead runner must not have its folder changed
@@ -671,6 +673,9 @@ def _run_locked(a, spec, exclude):
     status = "unknown"
     ensure_no_test_instance()
     import fixture
+    deadline = float(os.getenv("VESPER_UNTIL", "inf"))
+    if time.time() + a.seconds + (150 if a.fixture else 30) >= deadline:
+        sys.exit(21)
     with fixture.dedicated(a.fixture, run, cmd[0]) as server, sample_game(a, server):
         fixture_error = None
         client = fixture.LogTail(run / "local-run.log")
@@ -691,7 +696,7 @@ def _run_locked(a, spec, exclude):
                 now = time.time()
                 cur = (run / "local-run.log").stat().st_size
                 if cur != size: size, grew = cur, now
-                if now - start >= a.seconds: status = "timeout"; break
+                if now >= deadline - 20 or now - start >= a.seconds: status = "timeout"; break
                 if now - grew >= a.freeze: status = "frozen"; break
         finally:
             aborted = bool(fixture_error and child.poll() is None)
@@ -725,7 +730,9 @@ def _run_locked(a, spec, exclude):
         reasons.extend(line.split("Vesper benchmark invalid: ", 1)[1] for line in text.splitlines()
                        if "Vesper benchmark invalid: " in line)
         if reasons:
-            invalid = rows; status = "invalid: " + "; ".join(reasons)
+            invalid = rows
+            if status == "exited":
+                status = "invalid: " + "; ".join(reasons)
             if before: bench.write_text("\n".join(before) + "\n", encoding="utf-8")  # keep bad rows out of reports
             else: bench.unlink(missing_ok=True)  # it did not exist: the next run must write a fresh header
     for row in rows:

@@ -107,12 +107,20 @@ and saves three pictures of it: before.png, failed.png (the very frame the
 failure happened in) and after.png (at least five seconds later). Before that it
 saves background.png: the same direction from height 4000, as a spectator, where
 every block is past the render distance and only the background is drawn.
+The restart holds time at tick 10000 for all four pictures. Looking west and
+down keeps the afternoon sun above the frame and the moon behind the camera.
+
+The saved run run-20261226-113018 still fails. A bright square with a halo
+in the noon background invalidates the reference, so background, before,
+failed and after all fail. A fresh restart capture is needed. The standalone
+particles comparison also remains open for visual review.
+
 Gate.ps1 compares each view with before.png, using `holes` in configs-gate.json:
 
 - Background colours come only from background.png, never from the view, whose
   top edge may be terrain. Require opaque, nonblack sky, flat or gently graded.
   Each channel may vary by skyNeighbour between adjacent pixels and skySpread
-  overall. Two close colours follow the same limits. Black counts as background in the views too.
+  overall. Black counts as background in the views too.
 - before.png must confirm that colour: less than minBackground of it within
   skyTolerance fails, also when terrain fills the whole view.
 - Ground is what differs from all of them by more than groundDistance in a

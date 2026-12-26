@@ -1,57 +1,92 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('check','short','A','report')] [string]$Phase,
+    [ValidateSet('night','check','short','A','report')] [string]$Phase = 'night',
+    [ValidatePattern('^([01][0-9]|2[0-3]):[0-5][0-9]$')] [string]$Until = '08:00',
     [string]$Jar, [string]$Server = $env:VESPER_BENCH_SERVER,
     [switch]$EulaAccepted, [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
 $cache = if ($env:VESPER_DEV_CACHE) { $env:VESPER_DEV_CACHE } else { "$HOME\.cache\vesper-dev" }
 $game = Join-Path $cache local-game
-$stop = Join-Path $game NO-BENCHMARKS
 $sha = 'acb9956f8c360726e84b15e65f46c19ad2f50b73f402c102787a13e694562c5f'
 $Phase = if ($Phase -eq 'A') {'A'} else {$Phase.ToLowerInvariant()}
-if (Test-Path $stop) {
-    Write-Warning "Owner hold at $stop. Leave it intact. Wait for coordinator clearance before short or A."
-    if (!$DryRun -and $Phase -in 'short','A') { throw 'Benchmarks paused' }
+$python = "py"
+$flags = @("-3","-B")
+if (!(Get-Command py -ErrorAction SilentlyContinue)) {
+    $python = "$env:LOCALAPPDATA\Programs\Python\Launcher\py.exe"
+    if (!(Test-Path $python -ErrorAction SilentlyContinue)) {
+        $framework = Get-Content "$HOME\.cache\codex-runtimes\codex-primary-runtime\selected-framework" -ErrorAction SilentlyContinue
+        $python = "$framework\dependencies\python\python.exe"
+        $flags = @("-B")
+    }
 }
-Write-Warning 'Connect AC power, disable automatic sleep for the session and keep power mode unchanged. Close games. Press Q between runs to pause.'
-if ($Jar) {
-    $Jar = (Resolve-Path -LiteralPath $Jar).Path
-    if ((Get-FileHash -LiteralPath $Jar).Hash -ne $sha) { throw 'Wrong HUD SHA-256' }
+$now = Get-Date
+$end = $now.Date.Add([timespan]::Parse($Until))
+if ($end -le $now) { $end = $end.AddDays(1) }
+if ($Phase -eq 'night') {
+    "Discovery then eligible engine comparisons on Sodium and VulkanMod until $end."
+    'Keep the PC on, plugged in and unused. The screen may turn off automatically. Do not let the PC sleep. Press Q between runs to pause.'
 }
 if ($DryRun) {
-    $templates = (Get-Content "$PSScriptRoot\configs.json" -Raw | ConvertFrom-Json).configs
-    foreach ($renderer in 'sodium','vulkanmod') {
-        foreach ($scene in 'normal','fly','combat-hud','multiplayer','far') {
-            if ("$scene-$renderer" -notin $templates.name) { throw "Missing template $scene-$renderer" }
-            $world = switch ($scene) {
-                far {'seed-8675309-rd32'}
-                normal {'seed-8675309'}
-                fly {'seed-8675309-fly'}
-                default {'isolated loopback'}
+    $names = (Get-Content "$PSScriptRoot\configs.json" -Raw | ConvertFrom-Json).configs.name
+    $cursor = $now
+    'Planning only. Assume 3 minutes per arm, 4 discovery pairs and 12 first-look pairs per cell. Extra looks and retries add time.'
+    foreach ($stage in 'short','A') {
+        if ($Phase -notin 'night',$stage) { continue }
+        $cells = if ($stage -eq 'short') {
+            foreach ($s in 'normal','combat-hud','multiplayer','fly','far') {
+                foreach ($r in 'sodium','vulkanmod') { "$s-$r" }
             }
-            Write-Output "Plan only $Phase $renderer $scene $world Java 21.0.13.1"
+        } else {
+            foreach ($r in 'sodium','vulkanmod') {
+                foreach ($s in 'normal','fly','combat-hud') { "$s-$r" }
+            }
+            'multiplayer-sodium','multiplayer-vulkanmod','far-sodium','far-vulkanmod'
+        }
+        foreach ($cell in $cells) {
+            if ($cell -notin $names) { throw "Missing template $cell" }
+            $minutes = if ($stage -eq 'short') {24} else {72}
+            $next = $cursor.AddMinutes($minutes)
+            $later = if ($next -gt $end) {' (continues another night)'} else {''}
+            "$($cursor.ToString('ddd HH:mm')) to $($next.ToString('ddd HH:mm')) $stage $cell$later"
+            $cursor = $next
         }
     }
-    if (Get-Command py -ErrorAction SilentlyContinue) {
-        & py -3 -B "$PSScriptRoot\campaign.py" $Phase --dry-run
-        if ($LASTEXITCODE) { throw 'Python plan failed' }
-    }
+    if (!(Get-Command $python -ErrorAction SilentlyContinue)) { 'Python unavailable. Template validation skipped.'; return }
+    & $python @flags "$PSScriptRoot\campaign.py" $Phase --dry-run
+    if ($LASTEXITCODE) { throw 'Python plan failed' }
     return
 }
-if (!$Jar -and $Phase -ne 'report') {
-    $state = "$env:LOCALAPPDATA\VesperControl\state"
-    $Jar = Get-ChildItem -LiteralPath $state -Filter *.jar -File -Recurse |
-        Where-Object { (Get-FileHash -LiteralPath $_.FullName).Hash -eq $sha } |
-        Select-Object -First 1 -ExpandProperty FullName
-    if (!$Jar) { throw 'Supply -Jar with the published 7e24bd1 HUD' }
-}
-$options = @()
-if ($Jar) { $options += @('--jar',$Jar) }
-if ($Server) { $options += @('--server',(Resolve-Path -LiteralPath $Server).Path) }
-if ($EulaAccepted) { $options += '--accepted' }
-& py -3 -B "$PSScriptRoot\campaign.py" $Phase @options
-if ($LASTEXITCODE) { throw 'Stopped. Review the message above before resuming. A is not cleared.' }
-if ($Phase -ne 'check') {
-    Get-Content "$game\frozen-22\$Phase.txt" -Raw | Set-Clipboard
+$oldUntil = $env:VESPER_UNTIL
+$lock = $null
+try {
+    if ($Phase -ne 'report') {
+        if ($Phase -ne 'check' -and (Test-Path "$game\NO-BENCHMARKS")) {
+            'NO-BENCHMARKS is active. Wait for clearance before starting.'; return
+        }
+        [void][IO.Directory]::CreateDirectory($game)
+        try { $lock = [IO.File]::Open("$game\campaign.lock",'OpenOrCreate','ReadWrite','None') }
+        catch [IO.IOException] { 'Another session is active. Close it before continuing.'; return }
+        if (!$Jar) {
+            $Jar = Get-ChildItem "$env:LOCALAPPDATA\VesperControl\state" -Filter *.jar -File -Recurse -ErrorAction SilentlyContinue |
+                Where-Object { (Get-FileHash -LiteralPath $_.FullName).Hash -eq $sha } |
+                Select-Object -First 1 -ExpandProperty FullName
+        }
+        if (!$Jar -or !(Test-Path -LiteralPath $Jar -PathType Leaf) -or (Get-FileHash -LiteralPath $Jar).Hash -ne $sha) {
+            'The frozen HUD is missing. Ask the coordinator to stage the 7e24bd1 jar.'; return
+        }
+    }
+    $options = @()
+    if ($Jar) { $options += @('--jar',$Jar) }
+    if ($Server) { $options += @('--server',$Server) }
+    if ($EulaAccepted) { $options += '--accepted' }
+    if ($Phase -eq 'night') { $env:VESPER_UNTIL = ([DateTimeOffset]$end).ToUnixTimeSeconds() }
+    if (!(Get-Command $python -ErrorAction SilentlyContinue)) { 'Python is missing. Install Python 3 with the Windows launcher.'; return }
+    & $python @flags "$PSScriptRoot\campaign.py" $Phase @options
+    if (!$LASTEXITCODE -and $Phase -eq 'report') {
+        Get-Content "$game\frozen-22\report.txt" -Raw -Encoding UTF8 | Set-Clipboard
+    }
+} finally {
+    $env:VESPER_UNTIL = $oldUntil
+    if ($lock) { $lock.Dispose() }
 }

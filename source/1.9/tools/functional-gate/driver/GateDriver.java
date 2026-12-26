@@ -193,7 +193,8 @@ public final class GateDriver {
                 // First the background alone, in the direction of the view below: Gate.ps1 must not guess its colour from
                 // a view whose top edge may be terrain. A spectator floats, so nothing has to be built up there.
                 mc.field_1690.field_1842=true;
-                run(mc,"gamemode spectator "+PLAYER,"tp "+PLAYER+" "+at(-SPACING,ABOVE_ALL,0)+" 90 55");
+                // Keep the moon behind the west-facing camera for all four pictures.
+                run(mc,"time set 10000","gamemode spectator "+PLAYER,"tp "+PLAYER+" "+at(-SPACING,ABOVE_ALL,0)+" 90 55");
                 aim=new GateAim(x-SPACING+0.5,ABOVE_ALL,z+0.5,90,55);
                 next(Phase.BACKGROUND);
             }

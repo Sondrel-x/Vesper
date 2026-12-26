@@ -374,6 +374,10 @@ def native_failure(out, output):
     return marker[0] if marker else None
 
 
+def clean_exit(output):
+    return re.findall(r"^Status (.+?), exit code (-?\d+)(?: |$)", output, re.M) == [("exited", "0")]
+
+
 def stutter_flags(out):
     path = out / "status.txt"
     if not path.exists():
@@ -438,7 +442,9 @@ def run_one(cfg, rnd, batch, args, flags):
     status = {0: "valid", 3: "invalid"}.get(proc.returncode, f"failed (exit {proc.returncode})")
     res = {"status": status, "exit": proc.returncode, "dir": str(saved) if saved else None, "out": str(out),
            "seconds": round(time.time() - t0), "engine": engine_summary(out / "vesper-engine.json")}
-    if cfg.get("frozen_mode") and proc.returncode == 3 and (flags := stutter_flags(out)):
+    if (cfg.get("frozen_mode") and proc.returncode == 3
+            and clean_exit(proc.stdout)
+            and (flags := stutter_flags(out))):
         status = "valid"
         res.update(status=status, stutter=flags)
     version = re.search(r"^Game Java (\S+) ", proc.stdout, re.M)
@@ -700,7 +706,7 @@ def check_idle(batch):
     except (OSError, ValueError, subprocess.SubprocessError):
         sys.exit("Cannot verify process inventory")
     if any(re.search(r"^(javaw?|minecraft.*|.*-win64-shipping|.*game|robloxplayerbeta|cs2|gta5|overwatch)$", n, re.I) for n in names):
-        sys.exit("Game or Java process active. Resume later.")
+        sys.exit("Close the open game or Java application and paste the same line again.")
 
 
 def main():
@@ -873,7 +879,11 @@ def main():
                 if os.name == "nt" and sys.stdin.isatty():
                     import msvcrt
                     if msvcrt.kbhit() and msvcrt.getwch().lower() == "q":
-                        sys.exit("Paused. Repeat the command to resume.")
+                        sys.exit(20)
+                if "VESPER_UNTIL" in os.environ and time.time() + 420 >= float(os.getenv("VESPER_UNTIL", "inf")):
+                    sys.exit(21)
+                if (CACHE / "local-game" / "NO-BENCHMARKS").exists():
+                    sys.exit("Benchmarks are on hold. Wait for clearance.")
                 check_idle(batch)
             res = run_one(cfg, rnd, batch, args, flags)
             if cfg.get("frozen_mode") == "discover" and res["status"] == "valid":
@@ -895,7 +905,7 @@ def main():
             if res["status"] in ("failed (native crash)", "failed (Java)"):
                 sys.exit(f"Stopped batch at {res['out']}: {res['status']}")
             if frozen and (rejected_slots or res["status"] not in ("valid", "validated")):
-                sys.exit("Review failed pair before resuming.")
+                sys.exit(22 if res["status"] == "disturbed" else "Review failed pair before resuming.")
             if res["status"] == "disturbed": disturbed[key] = True
             time.sleep(args.gap)  # the GPU lock is not FIFO: give other sessions' waiting runs a chance
             if res["status"] in ("valid", "validated") or res["status"].startswith("skipped"):
