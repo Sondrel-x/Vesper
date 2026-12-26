@@ -160,6 +160,29 @@ public final class GpuScene{
         }
         return true;
     }
+    /**
+     * Wireframes only. A triangle that reaches in front of the near plane is cut there, and the cut is a new edge at depth 0. Whether a
+     * driver draws it as a line can differ between its two APIs (Intel Arc: OpenGL does, Vulkan does not). True where one of two depth
+     * pictures has such a line and the other nothing at all (depth 1). A line missing at any other depth is not among them, nor one that
+     * is there at another depth. More than a fifth of the lines is no such edge but a mistake: then it is true nowhere.
+     */
+    static boolean[] cutEdges(Shot depth,Shot other){
+        boolean[] at=new boolean[depth.bytes().length/4];
+        int cut=0, lines=0, others=0;
+        for(int i=0;i<at.length;i++){
+            int a=depth.bytes()[4*i]&255, b=other.bytes()[4*i]&255;
+            if(a<255)lines++;
+            if(b<255)others++;
+            if(at[i]=a==0&&b==255||a==255&&b==0)cut++;
+        }
+        return cut*5<=Math.min(lines,others)?at:new boolean[at.length];
+    }
+    /** The same shot, but with the other's pixels at those places: they are then left out of a comparison with it. */
+    static Shot without(boolean[] at,Shot s,Shot other){
+        byte[] b=s.bytes().clone();
+        for(int i=0;i<at.length;i++)if(at[i])System.arraycopy(other.bytes(),4*i,b,4*i,4);
+        return new Shot(b,s.width(),s.rule(),s.picture(),s.before());
+    }
     /** Shots that should show something and are one flat colour: comparing them would prove nothing. */
     public static List<String> empty(Map<String,Shot> shots){
         List<String> out=new ArrayList<>();

@@ -89,7 +89,7 @@ No test window opens instead.
 
 **Refused with Intel's OpenGL driver**, `replace` included (`SharedImages.driverProblem`, asked by `GlShare.problem`): an outside test on an Arc GPU
 found that OpenGL reads wrong depth and wrong pixels from the shared images there, although the driver has the extensions. This is not repaired:
-sharing is the old way, and `vkgame` shares nothing. The refusal goes by the driver's name; it has not been run on an Intel GPU.
+sharing is the old way, and `vkgame` shares nothing. The refusal goes by the driver's name. On an Arc iGPU (2026-12-26, driver 32.0.101.8991) all four parts of `SharedProbe` end with it.
 
 ### Replacing the game's terrain draw
 
@@ -283,6 +283,7 @@ not been reviewed. It has to be before step 7 ships.
 
 In `hud/sodium-vulkan` (package `vesper.engine.sodiumvk`): Sodium's `RenderDevice` and `CommandList` on `VulkanGpu`. It needs Sodium's jar
 to compile, so **no build script compiles or packs it**. In every build that is shipped `vkgame` therefore stays off next to Sodium, as before.
+Only `tools/vulkan-start --sodium` makes a separate jar of it, for its own test folder.
 `SodiumDevice.open` refuses every version but 0.8.12+mc1.21.11. Buffers, copies, mapping and fences work. Drawing through Sodium's `CommandList`
 throws: Vesper's own chunk renderer draws past it (see "Drawing Sodium's terrain").
 
@@ -428,12 +429,12 @@ Not shown by either:
 In this order. The switch stays off, and other versions of Sodium stay refused.
 
 1. **The owner's decision about Sodium's licence** (Polyform Shield), before anything with this part is given to anyone else. A test on one's own machine comes first either way.
-2. **A test jar.** No build script compiles or packs `hud/sodium-vulkan`, on purpose. What is needed is a separate script, for tests only, that compiles that folder against the
-   built `vesper-hud.jar`, the mapped game and the pinned Sodium jar, and writes a second jar with both. The released jar stays as it is.
-3. **A setup with only Fabric API, Sodium and Lithium.** The runner's own `sodium` setup does not do: it takes the whole `core` group, and Entity Culling in it calls OpenGL, so
-   `vkgame` would use OpenGL. A file for `--setup-file` does: `{"name":"sodium-lithium","slugs":["fabric-api","sodium","lithium"]}`.
+2. **A test jar:** there is one. `tools/vulkan-start --sodium` compiles `hud/sodium-vulkan` against the built `vesper-hud.jar`, the mapped game and the pinned Sodium jar into a
+   second jar, for its own test folder only. No build script does, on purpose, and the released jar stays as it is.
+3. **A setup with only Fabric API, Sodium and Lithium:** the same tool uses one. The runner's own `sodium` setup does not do: it takes the whole `core` group, and Entity Culling
+   in it calls OpenGL, so `vkgame` would use OpenGL.
 4. **The first real start without Sodium** (see "The first real start"). It has not happened. If something is wrong there, it cannot be told apart from Sodium's part.
-5. **Then the start itself**, by a person, as described there, with the jar from 2 (`--hud`) and the setup from 3. To look at besides: terrain appears and fades in, water is
+5. **Then the start itself**, by a person, with `tools/vulkan-start/start.py --run --sodium`. To look at besides: terrain appears and fades in, water is
    sorted, breaking and placing blocks, moving far enough that regions come and go, F3+A, F3+T, changing the texture filtering, anisotropy, chunk fade and graphics options, Sodium's
    settings screen, leaving a world and opening another.
 
@@ -589,7 +590,7 @@ game uses OpenGL, and the reason says that the hook is missing or was never call
 | | State |
 | --- | --- |
 | Windows, NVIDIA | The device and the window were run on an RTX 5060 (driver 621.47). |
-| Windows, AMD and Intel | AMD: not run. Intel: an outside test of an earlier state on an Arc GPU led to several of the fixes here; the start and the parts for Sodium were run on an Arc iGPU (2026-12-26, driver 32.0.101.8991), `GpuDeviceProbe` and `GpuWindowProbe` not in the present state. The device needs only Vulkan 1.0 and checks what is optional: logic operations, wireframe, anisotropy, large points, texel buffers, blending of depth values, and two extensions (`VK_EXT_provoking_vertex`, `VK_EXT_line_rasterization`). Without the first, `leash` is refused. GPUs that share memory with the CPU are covered by the memory choice (see "Memory and waiting"), checked with made-up layouts only. |
+| Windows, AMD and Intel | AMD: not run. Intel: an outside test of an earlier state on an Arc GPU led to several of the fixes here; the device, the window, the start and the parts for Sodium were run on an Arc iGPU (2026-12-26, driver 32.0.101.8991; see "Checking it"). The device needs only Vulkan 1.0 and checks what is optional: logic operations, wireframe, anisotropy, large points, texel buffers, blending of depth values, and two extensions (`VK_EXT_provoking_vertex`, `VK_EXT_line_rasterization`). Without the first, `leash` is refused. GPUs that share memory with the CPU are covered by the memory choice (see "Memory and waiting"), checked with made-up layouts only. |
 | Linux | Not run. The loader is found by name. X11 and Wayland surfaces come from GLFW. |
 | macOS | Not planned. It would need MoltenVK, which was not looked at. |
 
@@ -657,7 +658,8 @@ Known differences to the game's OpenGL backend:
 
 - Anisotropic filtering takes other samples. Neither API prescribes them.
 - Thin lines and wireframes cover OpenGL's pixels if the driver has `VK_EXT_line_rasterization`. Without it they may lie a pixel
-  beside.
+  beside. A wireframe's triangle that is cut at the near plane has a new edge there: Intel's OpenGL driver draws it as a line, its Vulkan
+  driver does not.
 - The constant part of a depth bias has another unit in Vulkan's float depth than in the depth format the game asks OpenGL for.
   This follows from the specifications and was not measured. The pictures with a bias agree, but they show depth with 8 bits.
 - Shaders read uniform blocks that their pipeline does not declare: `Fog` in `crumbling` and `translucent_moving_block`, `Globals` in
@@ -739,12 +741,12 @@ Each can be tested alone. The game stays on OpenGL unless `vkgame` (step 5) is s
 
 | | Step | Tested by | Size | Risk |
 | --- | --- | --- | --- | --- |
-| 1 | The device, offline | `GpuDeviceProbe`: done on one GPU | L | done; AMD, Intel and the validation layer open |
+| 1 | The device, offline | `GpuDeviceProbe`: done on two GPUs (NVIDIA, Intel) | L | done; AMD and the validation layer open |
 | 2 | `vkgpu` in a real game | One launch, and the report entry | S | low |
-| 3 | All of the game's shaders, texel buffers, points | The probe draws with each of the 87 pipelines on both devices: done on one GPU, 0 differ, 0 missing | L | done with choice 2; AMD, Intel and the validation layer open |
-| 3b | Post effects (blur, entity outline, Fabulous graphics and others, not in the list of 87); refusing packs and mods with shaders of their own, or choice 1 for them | The probe runs the game's 6 effects on both devices: done on one GPU, 0 differ. Packs and mods with shaders are refused | M | done but for the owner's decision about choice 1; AMD, Intel and the validation layer open |
-| 4 | A window without OpenGL: surface, swapchain, vsync, resizing, timer, the decision and the way back | `GpuWindowProbe`: done on one GPU, losses only pretended. Open: the list for a person (see "Checking it") | M | medium: drivers differ most here; AMD, Intel, Linux and the validation layer open |
-| 5 | The game on Vulkan without Sodium: device swapped in `initRenderer`, checks before the window, falling back | Written; `StartProbe` runs the start without the game: done on one GPU. Open: the first real start (see "The first real start"), then pictures compared with OpenGL's at the same place | M | high: first time everything meets |
+| 3 | All of the game's shaders, texel buffers, points | The probe draws with each of the 87 pipelines on both devices: done on two GPUs, 0 differ, 0 missing | L | done with choice 2; AMD and the validation layer open |
+| 3b | Post effects (blur, entity outline, Fabulous graphics and others, not in the list of 87); refusing packs and mods with shaders of their own, or choice 1 for them | The probe runs the game's 6 effects on both devices: done on two GPUs, 0 differ. Packs and mods with shaders are refused | M | done but for the owner's decision about choice 1; AMD and the validation layer open |
+| 4 | A window without OpenGL: surface, swapchain, vsync, resizing, timer, the decision and the way back | `GpuWindowProbe`: done on two GPUs, losses only pretended. Open: the list for a person (see "Checking it") | M | medium: drivers differ most here; AMD, Linux and the validation layer open |
+| 5 | The game on Vulkan without Sodium: device swapped in `initRenderer`, checks before the window, falling back | Written; `StartProbe` runs the start without the game: done on two GPUs. Open: the first real start (see "The first real start"), then pictures compared with OpenGL's at the same place | M | high: first time everything meets |
 | 6 | Barriers, layouts, uploads and memory made fast | The probe still agrees; measurements against step 5 | M | medium: mistakes show on other GPUs only; needs the validation layer |
 | 7 | Sodium on Vulkan: `RenderDevice`, `ChunkRenderer`, terrain shader | Sodium's region code runs offline on both devices, buffers compared: done on two GPUs (`SodiumLayerProbe`). The hooks: written, the start with Sodium runs offline on two GPUs (`StartProbe sodium`). Chunk renderer and shader: made-up terrain compared with Sodium's own renderer on two GPUs (`SodiumTerrainProbe`). Connected to the game's targets, textures and options: compared offline on one GPU (`GameTerrain`). Open: the real start (see "What is missing for a first real start with Sodium and Lithium") | L | high: licence question, one Sodium version, shader has to match Sodium's look |
 | 8 | Real use: other mods, AMD and Intel, Linux, long sessions | The game | L | high |
@@ -843,6 +845,13 @@ acceptable has not been reviewed, and it should be before this is ever more than
   Passed again on 2026-12-26 on the same GPU, with a device lost (pretended) in `vkAllocateMemory`, `vkMapMemory`, `vkCreateGraphicsPipelines` and
   `vkCreateImageView` while a batch is recorded: nothing is sent off after it, whether the device is closed at once or used and closed later. Also a call that
   hangs while the device is made (pretended), which is reported while it does.
+  Every part runs, also after one has failed; what failed is listed at the end, and the exit code is then 1.
+  Passed on 2026-12-26 on an Intel Arc iGPU (driver 32.0.101.8991), post effects, losses and hangs included: 94 results, 0 differ (`lines` as lines, `600 draws` with a few
+  pixels). Of the 87 pipelines 78 are identical, 5 within 1 of 255 (`vignette` and four of terrain; in another run `vignette` had a single pixel 2 away), 3 have a single pixel
+  beyond that in a picture (`flat_clouds`, `end_gateway`, `end_portal`), and `wireframe` agrees as lines. The 6 post effects are identical.
+  **`wireframe` there:** 66 pixels that only OpenGL draws, the edges cut at the near plane (see "Known differences"). Where Vulkan shows nothing at such a pixel (59) it is left out
+  of the comparison, and the number is printed; the other 7, where another line lies behind, go through the line rule. Not left out: a line missing at any other depth, one at
+  another depth, or more than a fifth of the lines (`GpuCheck`). Lines taken away on purpose are noticed in every picture. This rule has not been run on the RTX 5060.
 - `WindowCheck` (part of `EngineCheck`, through `GpuCheck`) covers the window's decisions without a driver: every reason for OpenGL, the way
   back after each kind of failure, the marker, the search for shaders in folders and zip files, present modes and formats.
 - `vesper.engine.vulkan.GpuWindowProbe` opens small windows for a few seconds, one of them fullscreen for a moment. Class path as for
@@ -870,7 +879,7 @@ acceptable has not been reviewed, and it should be before this is ever more than
     Vesper's, and each hooked place is entered, on Vulkan and on OpenGL. For this the probe changes two things in Sodium: a number an estimate asks the world
     for, and the constructor of `RenderSectionManager` ends once it has its chunk renderer.
     After the fixes to index checks, fences, ages and devices, both `tools/sodium-probe` probes, `HookCheck`, `GpuWindowProbe` and these thirteen passed again on the Arc on 2026-12-26;
-    none of it was run again on the RTX 5060. `GpuDeviceProbe` fails on the Arc, before and after them alike: `wireframe` differs from OpenGL at 66 pixels, so its post effects do not run there.
+    none of it was run again on the RTX 5060.
     All thirteen passed on 2026-12-26 on an Intel Arc iGPU (driver 32.0.101.8991); on the RTX 5060 the twelve from before terrain was connected. On the Arc, in an
     earlier state, seven variants of `VkSodiumHooks` that each only claim one change were all found, two of them by a crash of the process. In `hook` another mixin really takes the window call. In `lost` the loss is pretended, and the open
     world's server is an empty object that cannot save. The message box and the notice about a late pack were not shown, and no real world was open.
@@ -896,6 +905,10 @@ acceptable has not been reviewed, and it should be before this is ever more than
 
 For a person, with the isolated test user `VesperLocalTest`: its own game folder, offline, only Fabric API and Vesper. No Vesper profile, account or
 world is touched. This is a test of the picture, not of speed; frame rates from it mean nothing.
+
+**The easy way is one line for PowerShell:** `tools/vulkan-start` (see its README) plays the same steps with OpenGL and with Vulkan, compares the pictures and
+puts a short result into the clipboard. Prepared and tested with made-up evidence only; not run with a real game yet. By hand, for what it does not
+do (the Nether, rain, breaking blocks, minimising, F3+T):
 
 1. In Git Bash, in the repository, on this branch. The first line builds the jar and needs the cosmetic artwork, or take the jar the runner built
    from the same commit and add `--hud <path to vesper-hud.jar>` to the second:

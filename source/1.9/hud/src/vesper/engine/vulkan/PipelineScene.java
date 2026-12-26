@@ -71,6 +71,34 @@ final class PipelineScene{
     static boolean thinLines(RenderPipeline p){
         return p.getPolygonMode()!=PolygonMode.FILL||p.getVertexFormatMode()==VertexFormat.class_5596.field_29344||p.getVertexFormatMode()==VertexFormat.class_5596.field_29345;
     }
+    /** pixels = the most in one picture that differ by more than the tolerance; cut = pixels of all pictures left out by GpuScene.cutEdges. */
+    record Result(List<GpuScene.Difference> differences,int pixels,int cut){
+        boolean same(){return differences.stream().allMatch(GpuScene.Difference::same);}
+        int largest(){return differences.stream().mapToInt(GpuScene.Difference::largest).max().orElse(0);}
+    }
+    /** Two runs of the same pipeline. Thin lines are compared by their rule, without the edges only one API makes at the near plane. */
+    static Result compare(RenderPipeline p,Map<String,Shot> expected,Map<String,Shot> actual){
+        Map<String,Shot> e=new LinkedHashMap<>(expected);
+        int cut=0;
+        if(thinLines(p))for(String depth:expected.keySet())if(depth.endsWith(": depth")){
+            boolean[] at=GpuScene.cutEdges(expected.get(depth),actual.get(depth));
+            for(boolean one:at)if(one)cut++;
+            for(String name:List.of(depth,depth.replace(": depth",": colour")))e.put(name,GpuScene.without(at,expected.get(name),actual.get(name)));
+        }
+        int pixels=e.keySet().stream().mapToInt(k->pixels(e.get(k),actual.get(k))).max().orElse(0);
+        return new Result(GpuScene.compare(e,actual),pixels,cut);
+    }
+    /** The same pictures with every line gone from the rows in the middle, which compare() has to notice. */
+    static Map<String,Shot> withLinesMissing(Map<String,Shot> shots){
+        Map<String,Shot> out=new LinkedHashMap<>(shots);
+        out.replaceAll((name,s)->{
+            if(!name.endsWith(": colour"))return s;
+            byte[] b=s.bytes().clone();
+            System.arraycopy(s.before(),4*W*H/3,b,4*W*H/3,4*W*H/3);
+            return new Shot(b,s.width(),s.rule(),s.picture(),s.before());
+        });
+        return out;
+    }
     /** So many pixels of a picture may differ: where alpha is at the very limit of a cut, or a position between two texels. */
     static final int SINGLE=4;
 
