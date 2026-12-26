@@ -328,6 +328,20 @@ def balanced_order(configs, rnd):
     # Reverse the entire lineup so every pair swaps precedence, even in large matrices.
     return configs if rnd % 2 else configs[::-1]
 
+PLAYER_JAVA = "21.0.13.1"
+
+
+def native_failure(out, output):
+    fatal = next(out.glob("hs_err_pid*.log"), None)
+    if fatal:
+        return fatal.name
+    match = re.search(r"exit code (-?\d+)", output)
+    if match and (int(match[1]) & 0xffffffff) in range(0xc0000000, 0xc0010000):
+        return "Windows exception " + match[1]
+    marker = re.search(r"EXCEPTION_ACCESS_VIOLATION|SIGSEGV|SIGBUS|A fatal error has been detected by the Java Runtime Environment", output)
+    return marker[0] if marker else None
+
+
 def run_one(cfg, rnd, batch, args, flags):
     label = f"{args.tag}-{cfg['name']}"
     if args.validation_shot or wants_shot(cfg):
@@ -344,7 +358,10 @@ def run_one(cfg, rnd, batch, args, flags):
     if args.validation_shot:
         cmd = ["vesper.bench.shot=true" if x == "vesper.bench.shot=false" else x for x in cmd]
     t0 = time.time()
-    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    env = os.environ.copy()
+    if cfg.get("frozen_mode"):
+        env.pop("VESPER_TEST_JAVA", None)
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
     (out / "runner.txt").write_text(proc.stdout + proc.stderr, encoding="utf-8")
     m = re.search(r"Saved results to (.+)", proc.stdout)
     saved = Path(m.group(1).strip()) if m else None
@@ -362,7 +379,7 @@ def run_one(cfg, rnd, batch, args, flags):
         if src.exists() and src.stat().st_mtime >= t0:  # only reports written during this attempt
             shutil.copy2(src, out / name)
     if saved and saved.exists():
-        if proc.returncode:
+        if proc.returncode or any(saved.glob("hs_err_pid*.log")):
             for pattern in ("diagnosis.json", "latest.log", "crash-*.txt", "hs_err_pid*.log"):
                 for src in saved.glob(pattern):
                     if src.is_file(): shutil.copy2(src, out / src.name)
@@ -377,6 +394,17 @@ def run_one(cfg, rnd, batch, args, flags):
     status = {0: "valid", 3: "invalid"}.get(proc.returncode, f"failed (exit {proc.returncode})")
     res = {"status": status, "exit": proc.returncode, "dir": str(saved) if saved else None, "out": str(out),
            "seconds": round(time.time() - t0), "engine": engine_summary(out / "vesper-engine.json")}
+    version = re.search(r"^Game Java (\S+) ", proc.stdout, re.M)
+    res["javaVersion"] = version[1] if version else "unknown"
+    failure = native_failure(out, proc.stdout + proc.stderr)
+    if failure:
+        res.update(status="failed (native crash)", reasons=[failure])
+        return res
+    if cfg.get("frozen_mode") and not version and proc.returncode:
+        return res  # Launcher failed before identifying a runtime.
+    if cfg.get("frozen_mode") and res["javaVersion"] != PLAYER_JAVA:
+        res.update(status="failed (Java)", reasons=["expected player Java " + PLAYER_JAVA])
+        return res
     if wants_shot(cfg):
         res["screenshot"] = archive_shot(run_dir, out, label, t0)
         if not res["screenshot"]:
@@ -453,6 +481,8 @@ def validate_config(cfg):
     if fixture.DRIVERS.get(cfg.get("scenario")) != cfg.get("requires_driver"):
         return ["scenario driver mismatch"]
     errors = renderer_errors(cfg)
+    if cfg.get("frozen_mode") and cfg.get("javaVersion") != PLAYER_JAVA:
+        errors.append("regenerate frozen plan for Java " + PLAYER_JAVA)
     if errors or cfg.get("no_hud"): return errors
     toggled = toggled_modules(cfg)
     expect_on, allow_off = set(cfg.get("expect_on", [])), cfg.get("allow_off", {})
@@ -490,21 +520,28 @@ def check_modules(cfg, report_path, since=None):
     toggled = toggled_modules(cfg)
     expect_on, allow_off = list(cfg.get("expect_on", [])), cfg.get("allow_off", {})
     frozen = cfg.get("frozen_mode")
-    if not frozen and not toggled and not expect_on: return []
+    if not frozen and not toggled and not expect_on and not report_path.exists(): return []
     try:
         # 1 s slack for timestamp rounding in copy2; an earlier attempt's report is older by the gap plus a whole run.
         if since is not None and report_path.stat().st_mtime < since - 1:
             return [f"engine report ({report_path.name}) predates this run"]
-        modules = json.loads(report_path.read_text(encoding="utf-8")).get("modules") or {}
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        if frozen and report.get("finalReport") is not True:
+            return ["missing final engine report"]
+        if not frozen and not toggled and not expect_on:
+            return []
+        modules = report.get("modules") or {}
     except (OSError, ValueError, AttributeError): return [f"no engine report ({report_path.name}) from this run"]
     if frozen:
         if not isinstance(modules, dict) or not modules or any(
                 not isinstance(e, dict) or e.get("state") not in ("on", "off")
                 for e in modules.values()):
             return ["missing or malformed frozen module evidence"]
+        if frozen == "off" and "videosettings" in modules:
+            expect_on = ["videosettings"]  # The settings screen survives the master switch.
         if frozen == "discover":
             expect_on = [m for m, e in modules.items() if e["state"] == "on"]
-        if frozen != "off" and not expect_on and not toggled:
+        if frozen != "off" and not (set(expect_on) - {"videosettings"}) and not toggled:
             return ["no active engine defaults"]
     problems = validate_config(cfg)
     problems += [f"{m}: not registered in this engine build" for m in sorted(set(toggled) | set(expect_on)) if m not in modules]
@@ -630,12 +667,20 @@ def main():
     if spec.get("real_terrain") and not drivers and not args.dry_run:
         require_terrain(args.world)
     if args.dry_run:
+        if any(c.get("frozen_mode") for c in configs):
+            print("Required player Java", PLAYER_JAVA)
         print(f"{len(configs) * args.rounds} planned runs ({args.rounds} rounds)")
         if drivers: print(fixture.SCOPE, *drivers)
         for rnd in range(1, args.rounds + 1):
             for cfg in round_order(configs, rnd, state):
                 print(cfg["name"], cfg.get("setup_file") or cfg.get("setup", ""), rnd, "shot", wants_shot(cfg))
         return
+    if any(r["status"] == "failed (native crash)" for r in state["runs"]):
+        sys.exit("Native crash recorded. Diagnose before starting a new batch.")
+    if any(c.get("frozen_mode") for c in configs) and any(
+            r.get("javaVersion") != PLAYER_JAVA for r in state["runs"]
+            if not (r["status"].startswith("failed (exit ") and r.get("javaVersion") == "unknown")):
+        sys.exit("Missing or mismatched player Java in batch.")
     saved = {c["name"]: c for c in state.get("configs", [])} if state["runs"] else {}
     for cfg in configs:
         if saved.setdefault(cfg["name"], cfg) != cfg:
@@ -693,6 +738,8 @@ def main():
             print(f"  round {rnd} {cfg['name']}: {res['status']} ({res.get('seconds', 0)} s)"
                   + (f" engaged={engaged_label(res.get('engine'))}" if "engine" in res else "")
                   + (f" - {'; '.join(res['reasons'])}" if res.get("reasons") else ""), flush=True)
+            if res["status"] in ("failed (native crash)", "failed (Java)"):
+                sys.exit(f"Stopped batch at {res['out']}: {res['status']}")
             if res["status"] == "disturbed": disturbed[key] = True
             time.sleep(args.gap)  # the GPU lock is not FIFO: give other sessions' waiting runs a chance
             if res["status"] in ("valid", "validated") or res["status"].startswith("skipped"):

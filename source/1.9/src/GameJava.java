@@ -15,6 +15,6 @@ final class GameJava {
     static void checkOfficial(String version,JsonObject profile)throws IOException{
         var path=profile.get("javaDir");
         if(!"1.21.11".equals(version)||path==null||path.isJsonNull()||path.getAsString().isBlank())return;
-        throw new IOException("Vesper cannot verify this installation's custom Java. Reset Java Executable to the default in Minecraft Launcher. LWJGL 3.3.3 may crash on Java 25. Use Java 21.");
+        throw new IOException("This installation uses a custom Java. In Minecraft Launcher, edit it and reset Java Executable to the default, then try again.");
     }
 }

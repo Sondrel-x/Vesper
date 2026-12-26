@@ -567,7 +567,7 @@ def install_timer(run, cp):
         if not compiler.is_file():  # The cached Zulu runtime can be a JRE.
             compiler = shutil.which("javac")
             if not compiler:
-                sys.exit("--cpu-scene needs a JDK via VESPER_TEST_JAVA or javac 21+ on PATH")
+                sys.exit("--cpu-scene needs javac 21+ on PATH (install a JDK)")
         subprocess.run([str(compiler), "-proc:none", "--release", "21", "-cp", os.pathsep.join(jars),
                         "-d", tmp, str(source)], check=True)
         with zipfile.ZipFile(run / "mods/vesper-bench-timer.jar", "w") as jar:

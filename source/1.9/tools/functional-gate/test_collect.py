@@ -86,12 +86,23 @@ class CollectTest(unittest.TestCase):
                     repeat(names)
             marker = collect.fresh_folder("gate-standalone") / collect.MARKER
             for token, saved in [("wrong", "a"*64), (marker.read_text(), None)]:
-                record.write_text(json.dumps(dict(runId=token, savedSettings=saved)))
+                record.write_text(json.dumps(dict(runId=token, savedSettings=saved, exitCode=0)))
                 with self.assertRaises(collect.Refused):
                     repeat(pair)
             record.write_text(json.dumps(dict(runId=marker.read_text(), savedSettings="a"*64)))
             self.assertEqual(repeat(pair), manifest)
             self.assertFalse(list(tmp.glob("previous-*")))
+            record.write_text(json.dumps(dict(runId=marker.read_text(), exitCode=None)))
+            history = repeat(pair)
+            collect.archive_steps(tmp, history, pair, "crash", "head")
+            archived = tmp / history["repeats"][-1]["archive"]
+            self.assertIsNone(json.loads((archived / "standalone/run.json").read_text())["exitCode"])
+
+    def test_wrong_java_override(self):
+        with mock.patch.dict(os.environ, VESPER_TEST_JAVA="custom-java"):
+            collect.run_local.runtime.return_value = ("custom-java", "25.0.5", None)
+            with self.assertRaisesRegex(collect.Refused, "Java 21"):
+                collect.gate_java()
 
     def test_native_crash(self):
         with self.sandbox() as tmp:

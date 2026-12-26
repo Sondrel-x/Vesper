@@ -14,6 +14,7 @@ def pair(renderer, scene, report=None, omit=None):
     templates = json.loads(Path(__file__).with_name("configs.json").read_text())["configs"]
     name = f"{scene}-{renderer}"
     base = next(c for c in templates if c["name"] == name)
+    base["javaVersion"] = matrix.PLAYER_JAVA
     base.pop("baseline", None)
     base.pop("expect_on", None)
     if renderer == "vulkanmod":
@@ -39,12 +40,13 @@ def pair(renderer, scene, report=None, omit=None):
         if not any(c["name"] == on["name"] and c.get("scenario") == scene
                    and c.get("frozen_mode") == "discover" for c in batch["configs"]) or not any(
                 r["config"] == on["name"] and r["status"] == "valid"
+                and r.get("javaVersion") == matrix.PLAYER_JAVA
                 and Path(r["out"]).resolve() == report.parent for r in batch["runs"]):
             raise ValueError("report must belong to a valid discovery run for this scene")
         active = matrix.engine_summary(report)["engaged"]
         on.update(frozen_mode="locked", expect_on=active)
         if omit is not None:
-            if omit not in active or not re.fullmatch("[a-zA-Z0-9_-]+", omit):
+            if omit == "videosettings" or omit not in active or not re.fullmatch("[a-zA-Z0-9_-]+", omit):
                 raise ValueError("only an active default may be removed")
             control = dict(on, name=name+"-without-"+omit,
                            props={**on["props"], "vesper.engine."+omit: "off"},

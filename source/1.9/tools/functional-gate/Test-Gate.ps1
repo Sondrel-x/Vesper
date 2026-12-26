@@ -63,7 +63,7 @@ try {
     foreach ($step in ($plan.providers + $plan.restart)) {
         $dir = (New-Item -ItemType Directory -Path "$root/$($step.name)" -Force).FullName
         'normal' | Set-Content "$dir/latest.log"
-        @{booted=!$step.refusal;cleanExit=$true;refusal=$step.refusal;exitCode=0;crashReports=0
+        @{java='21.0.13.1';booted=!$step.refusal;cleanExit=$true;refusal=$step.refusal;exitCode=0;crashReports=0
           savedSettings='a'*64;loadedSettings='a'*64;savedProfile='standalone';loadedProfile='standalone'
           renderer=if ($step.reuse) {'vanilla'} else {'GL'}
           failedRenderer='GL';worldReady=$true
@@ -87,18 +87,32 @@ try {
         else { foreach ($scene in $plan.shots) { $img.Save("$dir/$scene.png",[Drawing.Imaging.ImageFormat]::Png) } }
     }
     $img.SetPixel(0,0,[Drawing.Color]::Red)
+    '{"java":"21.0.13.1","partial":false}' | Set-Content "$root/manifest.json"
     $img.Save("$root/standalone/hud.png",[Drawing.Imaging.ImageFormat]::Png)
     $lines = @(Invoke-GateEvaluation $root)
     Assert-Gate ($lines[-1] -eq 0 -and $lines -contains 'PASS standalone hud 1/100 differing pixels' -and !($lines -match 'fps')) "threshold $($lines -match '^FAIL')"
     Assert-ExitCode 0
-    '{"partial":false,"repeats":[{"steps":["vanilla"],"reason":"native crash","archive":"previous-1"}]}' | Set-Content "$root/manifest.json"
+    foreach ($file in 'manifest.json','vanilla/run.json','conflict/run.json') {
+        $original = Get-Content -Raw "$root/$file"
+        foreach ($bad in '25.0.5','') {
+            $original.Replace('21.0.13.1',$bad) | Set-Content "$root/$file"
+            $lines = @(Invoke-GateEvaluation $root)
+            Assert-Gate ($lines[-1] -eq 1 -and ($lines -match '^FAIL .* Java 21')) "Java $file"
+        }
+        $original | Set-Content "$root/$file"
+    }
+    '{"java":"21.0.13.1","partial":false,"repeats":[{"steps":["vanilla"],"reason":"native crash","archive":"previous-1"}]}' | Set-Content "$root/manifest.json"
+    New-Item -ItemType Directory "$root/previous-1/vanilla" -Force | Out-Null
+    '{}' | Set-Content "$root/previous-1/vanilla/run.json"
+    $lines = @(Invoke-GateEvaluation $root)
+    Assert-Gate ($lines[-1] -eq 4) 'missing exit code'
+    '{"exitCode":0}' | Set-Content "$root/previous-1/vanilla/run.json"
     $lines = @(Invoke-GateEvaluation $root)
     Assert-Gate ($lines[-1] -eq 0 -and $lines -contains 'repeated steps: vanilla (native crash, archive previous-1)') 'repeat history'
-    New-Item -ItemType Directory "$root/previous-1/vanilla" -Force | Out-Null
     '{"exitCode":3221225477,"exitHex":"0xC0000005"}' | Set-Content "$root/previous-1/vanilla/run.json"
     $lines = @(Invoke-GateEvaluation $root)
     Assert-Gate ($lines[-1] -eq 4 -and ($lines -match 'repeated crash vanilla .*0xC0000005')) 'crash review'
-    Remove-Item -LiteralPath "$root/manifest.json"
+    '{"java":"21.0.13.1","partial":false}' | Set-Content "$root/manifest.json"
     foreach ($stepName in 'standalone','restart') {
         $path = "$root/$stepName/vesper-engine.json"
         $original = Get-Content -Raw $path
@@ -227,22 +241,22 @@ try {
     $root = "$whole/partial"
     New-Item -ItemType Directory -Path $root | Out-Null
     Copy-Item -Recurse "$whole/standalone","$whole/restart" $root
-    '{"partial":false}' | Set-Content "$root/manifest.json"
+    '{"java":"21.0.13.1","partial":false}' | Set-Content "$root/manifest.json"
     Assert-ExitCode 1
-    '{"partial":true}' | Set-Content "$root/manifest.json"
+    '{"java":"21.0.13.1","partial":true}' | Set-Content "$root/manifest.json"
     $lines = @(Invoke-GateEvaluation $root)
     Assert-Gate ($lines[-1] -eq 3 -and $lines[0] -match '^PARTIAL run: only standalone and restart .*cannot pass the whole gate' -and
         !($lines -match '^(FAIL|REVIEW)') -and $lines -contains 'PASS standalone hud' -and
         $lines -contains 'PASS restart after 0/10000 pixels lost their ground' -and
-        !($lines -match '^PASS (?!standalone |restart )')) "partial $($lines -match '^FAIL')"
+        !($lines -match '^PASS (?!standalone |restart |manifest Java 21$)')) "partial $($lines -match '^FAIL')"
     Assert-ExitCode 3
     Save-View "$root/restart/after.png" @(,@(30,60,16,16,'#b5d0ff'))
     Assert-ExitCode 1
     # All nine steps do not help while the manifest says partial.
     $root = $whole
-    '{"partial":true}' | Set-Content "$root/manifest.json"
+    '{"java":"21.0.13.1","partial":true}' | Set-Content "$root/manifest.json"
     Assert-ExitCode 3
-    '{"partial":false}' | Set-Content "$root/manifest.json"
+    '{"java":"21.0.13.1","partial":false}' | Set-Content "$root/manifest.json"
     Assert-ExitCode 0
     # One opaque colour is no picture. The first real run had VulkanMod's flat sky, a dead renderer gives black.
     $path = "$root/vulkanmod/opaque.png"

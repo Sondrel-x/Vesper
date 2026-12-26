@@ -131,7 +131,7 @@ function Invoke-GateEvaluation($root) {
         foreach ($prior in $repeat.steps) {
             $oldDir = "$root/$($repeat.archive)/$prior"
             $old = Read-GateObject "$oldDir/run.json"
-            if ($old.crashReports -gt 0 -or ($null -ne $old.exitCode -and $old.exitCode -ne 0) -or
+            if ($old.crashReports -gt 0 -or $null -eq $old.exitCode -or $old.exitCode -ne 0 -or
                 (Get-ChildItem -LiteralPath "$oldDir/crash-reports" -File -ErrorAction SilentlyContinue)) {
                 $recovered = $true
                 Write-Output "REVIEW repeated crash $prior exit $($old.exitCode) $($old.exitHex) in $($repeat.archive)"
@@ -150,11 +150,15 @@ function Invoke-GateEvaluation($root) {
         if ($ok) { Write-Output "PASS $name $label" }
         else { Write-Output "FAIL $name $label$(if ($why) { ": $why" })"; $result.code = 1 }
     }
+    $java21 = '^21(?:\.\d+)*(?:[-+][\w.+-]+)?\z'
+    $name = 'manifest'
+    Write-GateCheck 'Java 21' ($manifest.java -is [string] -and $manifest.java -match $java21) "got '$($manifest.java)'"
     foreach ($step in $steps) {
         $name = $step.name
         $dir = Join-Path $root $name
         $run = Read-GateObject "$dir/run.json"
         $log = Read-GateFile "$dir/latest.log"
+        Write-GateCheck 'Java 21' ($run.java -is [string] -and $run.java -match $java21) "got '$($run.java)'"
         Write-GateCheck 'no crash report' (($run.crashReports -is [int] -or $run.crashReports -is [long]) -and $run.crashReports -eq 0 -and
             !(Get-ChildItem -LiteralPath "$dir/crash-reports" -File -ErrorAction SilentlyContinue)) 'crash report present or count missing'
         $mixin = [regex]::Match("$log", '(?im)^.*(mixin.*(error|fail|exception|fatal)|(error|fatal|exception|fail).*mixin).*$').Value.Trim()

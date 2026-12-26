@@ -28,6 +28,6 @@ public class GameJavaTest {
         profile.addProperty("javaDir","custom");
         GameJava.checkOfficial("other",profile);
         try{GameJava.checkOfficial("1.21.11",profile);throw new AssertionError();}
-        catch(IOException e){assert e.getMessage().contains("Java 21");}
+        catch(IOException e){assert e.getMessage().equals("This installation uses a custom Java. In Minecraft Launcher, edit it and reset Java Executable to the default, then try again.");}
     }
 }

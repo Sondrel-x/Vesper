@@ -239,6 +239,13 @@ def probe_conflict(step, work):
             "refusal": refused.group(1) if refused else None}, done.stdout + done.stderr
 
 
+def gate_java():
+    version = run_local.runtime()[1]
+    if not re.fullmatch(r"21(?:\.\d+)*(?:[-+][\w.+-]+)?", version):
+        raise Refused(f"Functional gate requires Java 21, got {version}")
+    return version
+
+
 def preflight(plan, world, hud, work):
     """Everything that can be checked without the game. Returns (problems, driver jar, notes)."""
     problems, notes, driver = [], [], None
@@ -247,7 +254,7 @@ def preflight(plan, world, hud, work):
     if (LOCAL / "NO-BENCHMARKS").exists():
         problems.append(f"{LOCAL / 'NO-BENCHMARKS'} marks this machine as not allowed to start the game")
     try:
-        notes.append(f"game Java: {run_local.runtime()[1]} ({run_local.game_java()})")
+        notes.append(f"game Java: {gate_java()} ({run_local.game_java()})")
     except SystemExit as exc:
         problems.append(str(exc))
     for tool in ("java", "javac", "powershell"):
@@ -488,7 +495,7 @@ def collect(plan, out, world, hud, driver, work):
                 trouble.append(f"{name}: camera position differs from {first}, its images are not comparable")
         for key in ("hud", "world", "worldPath"):
             record[key] = identity.get(key)
-        record["java"] = run_local.runtime()[1]
+        record["java"] = gate_java()
         (target / "run.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
         done[name] = record
         if record.get("withinTime") is False:
@@ -501,10 +508,13 @@ def check_pair(out, restart):
     prior = read_json(out / restart["reuse"] / "run.json", 0)
     sandbox = LOCAL / folder(restart)
     marker = sandbox / MARKER
+    # A failed first launch may never save settings. Both steps are archived and replaced.
+    crashed = prior.get("exitCode") != 0 or prior.get("crashReports", 0) > 0
     if (sandbox.resolve() != LOCAL.resolve() / folder(restart) or marker.is_symlink()
             or not marker.is_file() or not re.fullmatch("[0-9a-f]{32}", str(prior.get("runId")))
             or marker.read_text(encoding="utf-8") != prior["runId"]
-            or not re.fullmatch("[0-9a-f]{64}", str(prior.get("savedSettings")))):
+            or not (crashed and not prior.get("savedSettings")
+                    or re.fullmatch("[0-9a-f]{64}", str(prior.get("savedSettings"))))):
         raise Refused("standalone sandbox, run ID or savedSettings invalid. A full run is needed.")
 
 
@@ -512,7 +522,7 @@ def repeat_manifest(out, plan, hud, world):
     manifest = read_json(out / "manifest.json", 0)
     if not manifest or manifest.get("partial") is not False:
         raise Refused("need a full evidence manifest")
-    java = run_local.runtime()[1]
+    java = gate_java()
     if manifest.get("java") != java:
         raise Refused(f"Evidence Java {manifest.get('java')} differs from Java {java}. A full run is needed.")
     if manifest.get("hud") != sha256(hud) or manifest.get("world") != world.name:
@@ -612,7 +622,7 @@ def main():
                 else:
                     out.mkdir(parents=True)
                     (out / "manifest.json").write_text(json.dumps(
-                        {"commit": head, "java": run_local.runtime()[1], "partial": a.partial, "steps": names, "hud": sha256(a.hud),
+                        {"commit": head, "java": gate_java(), "partial": a.partial, "steps": names, "hud": sha256(a.hud),
                          "world": a.world.name, "worldPath": str(a.world.resolve()), "checks": notes},
                         indent=1), encoding="utf-8")
                 trouble = collect(plan, out, a.world, a.hud, driver, work)

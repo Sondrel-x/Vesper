@@ -156,7 +156,7 @@ class Profiles(unittest.TestCase):
         modules["vesperterrain"]["mdi"] = {"state": "engaged", "mdiCalls": 5000, **(mdi or {})}
         modules["vesperhiz"].update({"regionsTested": 900, "regionsHizCulled": 40, **(hiz or {})})
         path = self.out / "vesper-engine.json"
-        path.write_text(json.dumps(dict(modules=modules)))
+        path.write_text(json.dumps(dict(finalReport=True, modules=modules)))
         return matrix.check_modules(cfg, path)
 
     def test_candidate3_mdi_fallback_fails(self):

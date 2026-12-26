@@ -20,7 +20,7 @@ def report(states, **counters):
     mods = {m: {"state": s[0], "reason": s[1]} for m, s in states.items()}
     for m, c in counters.items(): mods[m].update(c)
     d = Path(tempfile.mkdtemp()); p = d / "vesper-engine.json"
-    p.write_text(json.dumps({"modules": mods})); return p
+    p.write_text(json.dumps({"finalReport": True, "modules": mods})); return p
 
 def all_on():
     s = {m: ("on", "explicit on") for m in IDS}
@@ -397,7 +397,7 @@ class Archive(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp()); saved = tmp / "results" / "r1"; saved.mkdir(parents=True)
         old_cache, old_run = matrix.CACHE, matrix.subprocess.run
         matrix.CACHE = tmp / "cache"; game = matrix.CACHE / "local-game" / "sodium"; game.mkdir(parents=True)
-        doc = json.dumps({"modules": {m: {"state": "off", "reason": "explicit off"} for m in IDS}})
+        doc = json.dumps({"finalReport": True, "modules": {m: {"state": "off", "reason": "explicit off"} for m in IDS}})
         def fake_run(cmd, **kw):
             self.assertEqual("vesper.bench.shot=true" in cmd, shot)
             if shot:
