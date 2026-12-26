@@ -31,6 +31,7 @@ final class VkGameCheck{
         Path dir=Files.createTempDirectory("vesper-vkgame");
         try{
             starts(dir);
+            unhooked(dir);
             ends(dir);
         }finally{
             Files.deleteIfExists(dir.resolve(VkGame.MARKER));
@@ -146,6 +147,27 @@ final class VkGameCheck{
         check(new VkGame().start(()->facts(nowhere,null),()->null,nowhere,host).device()==null&&host.log.equals(List.of("opengl")),"no marker, no Vulkan");
     }
 
+    /** The window hook never runs: the report must not wait for it for ever, but say why. */
+    private static void unhooked(Path dir){
+        // Which hooks are in a class is HookCheck's part: it needs a library this check does not have.
+        var taken=new VkGame();
+        taken.windowLoaded();
+        String why=taken.snapshot(new JsonObject(),ON).reason();
+        check(why.startsWith("OpenGL is used: ")&&why.contains("not in the game's window")&&entry(taken).getAsJsonArray("reasonsForOpenGl").size()==1&&!entry(taken).get("decided").getAsBoolean(),
+                "a taken window hook is named as soon as the window's class is there: "+why);
+        check(taken.past("later")&&taken.snapshot(new JsonObject(),ON).reason().equals(why),"and stays the reason");
+
+        var never=new VkGame();
+        check(never.past("when the game ended"),"no mixin of the window at all");
+        why=never.snapshot(new JsonObject(),ON).reason();
+        check(why.contains("never put into the game")&&why.endsWith("when the game ended"),"that is said: "+why);
+
+        var decided=new VkGame();
+        decided.start(()->facts(VkGame.marker(dir),"Sodium"),()->null,VkGame.marker(dir),new Fake("works"));
+        String reason=decided.snapshot(new JsonObject(),ON).reason();
+        check(!decided.past("later")&&decided.snapshot(new JsonObject(),ON).reason().equals(reason),"a decision is not touched");
+    }
+
     private static VkGame started(WindowPlan.Marker marker){
         var g=new VkGame();
         var o=g.start(()->facts(marker,null),()->null,marker,new Fake("works"));
@@ -166,10 +188,11 @@ final class VkGameCheck{
 
         // A lost device: told in words the message box takes, the marker stays, and the next start uses OpenGL.
         Throwable cause=new RuntimeException("Rendering",new IllegalStateException(lost()));
-        for(Boolean saved:new Boolean[]{null,true,false}){
-            String text=g.crashed(cause,saved);
-            check(text!=null&&!text.matches("(?s).*[\"'`].*")&&text.contains("OpenGL")&&text.contains("was saved")==Boolean.TRUE.equals(saved)
-                    &&text.contains("could not")==Boolean.FALSE.equals(saved),"what the player is told, saved "+saved+": "+text);
+        for(boolean world:new boolean[]{false,true}){
+            String text=g.crashed(cause,world);
+            // Nothing proves that the world was saved, so it is not said; without a world nothing is said about one.
+            check(text!=null&&!text.matches("(?s).*[\"'`].*")&&text.contains("OpenGL")&&text.contains("It is not known whether")==world
+                    &&text.contains("world")==world&&!text.contains("was saved")&&!text.contains("autosave"),"what the player is told, world "+world+": "+text);
         }
         check(g.snapshot(new JsonObject(),ON).reason().startsWith("the Vulkan device was lost: "),"a loss is reported");
         check(marker.left()!=null,"the marker stays after a loss");
@@ -189,7 +212,7 @@ final class VkGameCheck{
         // Any other crash: the game's own report is enough, but Vulkan may have been the reason.
         g=started(marker);
         g.frame(true);
-        check(g.crashed(new NullPointerException("x"),null)==null&&g.snapshot(new JsonObject(),ON).reason().contains("NullPointerException")&&marker.left()!=null,"another crash");
+        check(g.crashed(new NullPointerException("x"),true)==null&&g.snapshot(new JsonObject(),ON).reason().contains("NullPointerException")&&marker.left()!=null,"another crash");
         marker.end();
 
         g=started(marker);

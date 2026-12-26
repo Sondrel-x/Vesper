@@ -82,6 +82,8 @@ public final class GpuDeviceProbe{
             }
             if(exit==0){
                 forgotten(validation);
+                refusedByTheDriver(validation);
+                hangs(validation);
                 withoutVulkan(gl);
                 check(GL11C.glGetError()==GL11C.GL_NO_ERROR,"no OpenGL error left behind");
                 System.out.println("Vesper GpuDevice probe passed.");
@@ -214,6 +216,24 @@ public final class GpuDeviceProbe{
             refused("a texture larger than the GPU allows",()->vulkan.createTexture("x",1,TextureFormat.RGBA8,vulkan.getMaxTextureSize()+1,8,1,1));
             refused("a cube map with one layer",()->vulkan.createTexture("x",1|GpuTexture.USAGE_CUBEMAP_COMPATIBLE,TextureFormat.RGBA8,8,8,1,1));
             refused("showing a picture without a window",()->e.presentTexture(v));
+            // Each of these would read memory that is not the caller's, or end the process.
+            var rgba=net.minecraft.class_1011.class_1012.field_4997;
+            var heap=java.nio.ByteBuffer.allocate(256);
+            refused("a new buffer from the Java heap",()->vulkan.createBuffer(()->"x",GpuBuffer.USAGE_COPY_SRC,heap));
+            try(GpuBuffer to=vulkan.createBuffer(()->"to",GpuBuffer.USAGE_COPY_DST,256);GpuTexture into=vulkan.createTexture("into",GpuTexture.USAGE_COPY_DST,TextureFormat.RGBA8,8,8,1,1);
+                var image=new net.minecraft.class_1011(8,8,true)){
+                refused("writing to a buffer from the Java heap",()->e.writeToBuffer(to.slice(),heap));
+                refused("writing to a texture from the Java heap",()->e.writeToTexture(into,heap,rgba,0,0,0,0,8,8));
+                refused("too few bytes for a texture",()->e.writeToTexture(into,GpuScene.noise(255,1),rgba,0,0,0,0,8,8));
+                refused("a size whose bytes overflow",()->e.writeToTexture(into,GpuScene.noise(256,1),rgba,0,0,0,0,Integer.MAX_VALUE,Integer.MAX_VALUE));
+                refused("an image's columns whose end overflows",()->e.writeToTexture(into,image,0,0,0,0,8,8,Integer.MAX_VALUE,0));
+                refused("an image's rows whose end overflows",()->e.writeToTexture(into,image,0,0,0,0,8,8,0,Integer.MAX_VALUE));
+                refused("a place in a texture whose end overflows",()->e.writeToTexture(into,image,0,0,Integer.MAX_VALUE,0,8,8,0,0));
+                e.writeToTexture(into,image);   // the whole of it is fine
+                image.close();
+                refused("a closed image",()->e.writeToTexture(into,image));
+            }
+            refused("mip levels whose end overflows",()->vulkan.createTextureView(t,1,Integer.MAX_VALUE));
             try(GpuTexture own=vulkan.createTexture("own",GpuTexture.USAGE_COPY_SRC|GpuTexture.USAGE_COPY_DST,TextureFormat.RGBA8,8,8,1,1)){
                 refused("a copy onto itself within a texture",()->e.copyTextureToTexture(own,own,0,2,0,0,0,4,4));
                 e.copyTextureToTexture(own,own,0,4,0,0,0,4,4);   // beside each other is fine
@@ -394,5 +414,49 @@ public final class GpuDeviceProbe{
         d.close();
         d.close();
         check(d.open()==0&&t.isClosed(),"closing the device closes them");
+    }
+
+    private static VkLost loss(Runnable r){
+        try{r.run();}catch(VkLost e){return e;}
+        return null;
+    }
+    /** A batch that cannot be ended or sent off (pretended): the device says so from then on, never tries again, and still closes. */
+    private static void refusedByTheDriver(boolean validation){
+        for(String what:List.of("vkEndCommandBuffer","vkQueueSubmit")){
+            VulkanGpu d=VulkanGpu.open(validation).device();
+            GpuContext gpu=d.gpu;
+            CommandEncoder e=d.createCommandEncoder();
+            GpuTexture t=d.createTexture("t",GpuTexture.USAGE_RENDER_ATTACHMENT,TextureFormat.RGBA8,512,512,1,1);
+            for(int i=0;i<200;i++)e.clearColorTexture(t,i);
+            gpu.submit();   // a good one, probably still at the GPU when the next one fails
+            e.clearColorTexture(t,-1);
+            if(what.equals("vkQueueSubmit"))gpu.pretendSubmit=VkStructs.ERROR_DEVICE_LOST;else gpu.pretendEnd=-1;
+            VkLost first=loss(gpu::submit);
+            check(first!=null&&first.getMessage().startsWith(what+" returned "),"a batch that fails goes to the caller ("+(first==null?"":first.getMessage())+")");
+            // From here on the driver would take anything: whoever tries again is found out.
+            gpu.pretendSubmit=gpu.pretendEnd=0;
+            long given=gpu.attempts;
+            List<VkLost> later=java.util.Arrays.asList(loss(gpu::submit),loss(gpu::idle),loss(()->e.clearColorTexture(t,0)),loss(e::createFence),loss(()->d.createTexture("u",1,TextureFormat.RGBA8,8,8,1,1)));
+            check(later.stream().allMatch(l->l!=null&&l.getMessage().contains(first.getMessage())),"after that nothing is recorded, sent off or made, always with the first reason");
+            d.close();
+            check(gpu.attempts==given&&d.open()==0&&t.isClosed()&&gpu.device==0,"closing sends nothing off again and destroys everything");
+        }
+    }
+    /** The device never gets idle (pretended): noticed after the time limit, and nothing is destroyed. Both devices stay until the process ends. */
+    private static void hangs(boolean validation){
+        for(boolean before:new boolean[]{true,false}){
+            VulkanGpu d=VulkanGpu.open(validation).device();
+            GpuTexture t=d.createTexture("t",GpuTexture.USAGE_RENDER_ATTACHMENT,TextureFormat.RGBA8,8,8,1,1);
+            d.createCommandEncoder().clearColorTexture(t,-1);
+            d.gpu.patience=300_000_000L;
+            d.gpu.pretendHang=true;
+            long from=System.nanoTime();
+            if(before){
+                VkLost e=loss(d.gpu::idle);
+                check(e!=null&&d.gpu.stuck()&&loss(d.gpu::submit)!=null,"a device that never gets idle counts as hung ("+(e==null?"":e.getMessage())+")");
+            }
+            d.close();
+            check(System.nanoTime()-from<5_000_000_000L&&d.gpu.stuck()&&d.gpu.device!=0&&!t.isClosed(),"closing it "+(before?"after that":"without having noticed before")+" comes back in time and destroys nothing");
+        }
     }
 }

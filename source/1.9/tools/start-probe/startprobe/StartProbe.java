@@ -26,6 +26,7 @@ import org.spongepowered.asm.mixin.Mixins;
  *   mod       a mod that calls OpenGL: OpenGL, with the reason in vesper-engine.json
  *   pack      a resource pack with a shader in options.txt: the same
  *   marker    the last start did not end properly: the same
+ *   hook      another mod has taken the call that makes the window: OpenGL, and that is the reason in vesper-engine.json
  *   pipeline  Vulkan opens but cannot make one of the pipelines: a new window for OpenGL
  *   lost      the device is lost while frames are shown: the game's own crash path, and what is left for the next start
  * Class path: this folder; its classes and the engine's; source/1.9/hud/resources; asm (all five); then as for GpuDeviceProbe,
@@ -54,6 +55,7 @@ public final class StartProbe{
         Thread.currentThread().setContextClassLoader(loader);
         MixinBootstrap.init();
         Mixins.addConfiguration("vesper-engine.mixins.json");
+        if(how.equals("hook"))Mixins.addConfiguration("taken.mixins.json");
         var phase=MixinEnvironment.class.getDeclaredMethod("gotoPhase",MixinEnvironment.Phase.class);
         phase.setAccessible(true);
         phase.invoke(null,MixinEnvironment.Phase.INIT);

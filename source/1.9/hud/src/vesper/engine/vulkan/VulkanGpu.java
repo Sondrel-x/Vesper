@@ -136,7 +136,7 @@ public final class VulkanGpu implements GpuDevice,AutoCloseable{
     @Override public GpuTextureView createTextureView(GpuTexture texture){return createTextureView(texture,0,texture.getMipLevels());}
     @Override public GpuTextureView createTextureView(GpuTexture texture,int baseMip,int mips){
         require(!texture.isClosed(),"the texture is closed");
-        require(baseMip>=0&&mips>=1&&baseMip+mips<=texture.getMipLevels(),mips+" mip levels from "+baseMip+" of "+texture.getMipLevels());
+        require(baseMip>=0&&mips>=1&&VulkanEncoder.fits(baseMip,mips,texture.getMipLevels()),mips+" mip levels from "+baseMip+" of "+texture.getMipLevels());
         return new VulkanObjects.View(VulkanEncoder.texture(texture),baseMip,mips);
     }
 
@@ -146,8 +146,8 @@ public final class VulkanGpu implements GpuDevice,AutoCloseable{
     }
     @Override public GpuBuffer createBuffer(Supplier<String> label,int usage,ByteBuffer data){
         require(data.hasRemaining(),"a buffer without contents");
+        long from=VulkanEncoder.address(data);
         VulkanObjects.Buffer b=new VulkanObjects.Buffer(gpu,usage,data.remaining());
-        long from=MemoryUtil.memAddress(data);
         // New, so nothing recorded can be reading it.
         if(b.vk.span().mapped()!=0)MemoryUtil.memCopy(from,b.vk.span().mapped(),data.remaining());
         else gpu.fill(b.vk,from,data.remaining());

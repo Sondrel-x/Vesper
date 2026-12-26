@@ -44,8 +44,10 @@ public final class VkGame{
 
     /** A handler of ours, and the method of the game that has to call it. */
     record Hook(String mixin,String method,String handler){}
+    /** The one that decides everything: without it start() is never called. */
+    static final Hook WINDOW=new Hook("WindowMixin","<init>","vesperWindow");
     static final List<Hook> HOOKS=List.of(
-        new Hook("WindowMixin","<init>","vesperWindow"),
+        WINDOW,
         new Hook("WindowMixin","method_4497","vesperVsync"),
         new Hook("DeviceMixin","initRenderer","vesperDevice"),
         new Hook("DeviceMixin","flipFrame","vesperFlip"),
@@ -71,7 +73,23 @@ public final class VkGame{
     /** After a mixin was applied: which of its handlers the game really calls. Another mod may have taken the place. */
     void applied(String mixin,ClassNode target){
         if(!mixin.startsWith(PACKAGE)||target==null)return;
-        for(Hook h:HOOKS)if(h.mixin().equals(mixin.substring(PACKAGE.length()))&&calls(target,h))landed.add(h);
+        String name=mixin.substring(PACKAGE.length());
+        for(Hook h:HOOKS)if(h.mixin().equals(name)&&calls(target,h))landed.add(h);
+        if(name.equals(WINDOW.mixin()))windowLoaded();
+    }
+    /** The window's class is as it will be. Without the hook that decides, the decision is OpenGL already. */
+    void windowLoaded(){
+        if(!landed.contains(WINDOW)&&!decided)
+            reasons=List.of("vkgame's window hook is not in the game's window: another mod has taken its place, or the game is another version");
+    }
+    /**
+     * The game is past the place where the window hook decides. If it did not, nothing will any more: the report then gives the
+     * reason instead of waiting. True if it did not.
+     */
+    boolean past(String when){
+        if(decided)return false;
+        if(reasons.isEmpty())reasons=List.of("vkgame's window hook "+(landed.contains(WINDOW)?"is there but had not been called ":"was never put into the game and had not been called ")+when);
+        return true;
     }
     static boolean calls(ClassNode target,Hook h){
         for(MethodNode m:target.methods){
@@ -146,8 +164,11 @@ public final class VkGame{
     /** True the first time an effect is left out. */
     boolean skipped(String effect){return effects.add(effect);}
 
-    /** The game ended with this. Null = Vulkan had nothing to do with it, else what the player is told. saved: null = no world of this computer was open. */
-    String crashed(Throwable cause,Boolean saved){
+    /**
+     * The game ended with this. Null = Vulkan had nothing to do with it, else what the player is told. world: one of this computer was
+     * open. Nothing in the game proves that it was saved (VkGameHost.crashed), so that is never said.
+     */
+    String crashed(Throwable cause,boolean world){
         if(!drawing)return null;
         VkLost v=VkLost.in(cause);
         if(v==null){
@@ -157,7 +178,7 @@ public final class VkGame{
         lost=v.getMessage()!=null?v.getMessage():v.toString();
         // Plain words without quotes: the message box refuses them.
         return "The graphics device stopped working, so Minecraft has to close.\n\n"
-                +(saved==null?"":saved?"Your world was saved.\n":"Your world could not be closed in the normal way. The last autosave is there.\n")
+                +(world?"It is not known whether your latest changes to the world were saved. Please check the world after the next start.\n":"")
                 +"The next start uses OpenGL. To try Vulkan again, switch vkgame off and on in the Vesper settings.";
     }
     /** The game has closed everything in the normal way. */
@@ -189,8 +210,7 @@ public final class VkGame{
 
     /** What keeps "on" from being true, or null. */
     private String problem(){
-        if(!decided)return "awaiting the game's window";
-        if(!drawing)return "OpenGL is used: "+reasons.getFirst();
+        if(!drawing)return reasons.isEmpty()?"awaiting the game's window":"OpenGL is used: "+reasons.getFirst();
         if(lost!=null)return "the Vulkan device was lost: "+lost;
         if(trouble!=null)return trouble;
         return shown==0?"no frame was shown yet":null;

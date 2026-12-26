@@ -1,5 +1,11 @@
 package vesper.engine.vulkan;
 
+import java.util.OptionalInt;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.IntSupplier;
 import java.util.function.LongSupplier;
 
 /** How long GpuContext waits for its batches, and when the GPU counts as hung. No Vulkan, so that GpuCheck can let time pass. */
@@ -26,5 +32,33 @@ final class GpuWait{
         while(q.done()<n&&!q.empty())
             if(!q.finishOldest(patient?stuck:Math.max(0,limit-(clock.getAsLong()-start))))return patient?End.HUNG:End.NOT_YET;
         return q.done()>=n?End.DONE:End.NOT_YET;
+    }
+
+    /**
+     * The result of a native call that knows no time limit; empty if it did not come back within `ns`. It runs on a thread of its
+     * own, which is then left behind: a daemon, so it does not keep the process alive. The caller waits here, so nothing else uses
+     * the device meanwhile; after an empty result nothing may use it at all. An interrupt does not cut the wait short.
+     */
+    static OptionalInt within(long ns,IntSupplier call){
+        var task=new FutureTask<Integer>(call::getAsInt);
+        Thread t=new Thread(task,"Vesper Vulkan wait");
+        t.setDaemon(true);
+        t.start();
+        long end=System.nanoTime()+ns;
+        boolean interrupted=false;
+        try{
+            for(;;)try{
+                return OptionalInt.of(task.get(Math.max(0,end-System.nanoTime()),TimeUnit.NANOSECONDS));
+            }catch(TimeoutException e){
+                return OptionalInt.empty();
+            }catch(InterruptedException e){
+                interrupted=true;
+            }catch(ExecutionException e){
+                if(e.getCause() instanceof Error error)throw error;
+                throw (RuntimeException)e.getCause();   // an IntSupplier throws nothing else
+            }
+        }finally{
+            if(interrupted)Thread.currentThread().interrupt();
+        }
     }
 }

@@ -53,6 +53,7 @@ public final class StartRun{
             case "mod"->openGl(window,"calls OpenGL itself: The mod draws [draws] (CallsOpenGl: GL11C.glEnable)",false);
             case "pack"->openGl(window,"brings shaders of its own, which need OpenGL: resource pack bright (assets/minecraft/shaders/core/terrain.fsh)",false);
             case "marker"->openGl(window,"the last start with Vulkan did not end properly",true);
+            case "hook"->openGl(window,"vkgame's window hook is not in the game's window: another mod has taken its place",false);
             case "pipeline"->openGl(window,"vesper_probe:unknown",false);
             default->throw new IllegalArgumentException(how);
         }
@@ -242,11 +243,17 @@ public final class StartRun{
         VkLost lost=null;
         try{frame(window,target,0xFF3060C0);}catch(VkLost e){lost=e;}
         check(lost!=null,"the loss comes out of RenderSystem.flipFrame: "+lost);
+        // A world's server that says it has stopped but cannot save anything: it was never constructed. The game swallows that.
+        class_1132 server=(class_1132)blank(class_1132.class);
+        put(net.minecraft.server.MinecraftServer.class.getDeclaredField("field_4561"),server,true);
+        for(Field f:class_310.class.getDeclaredFields())if(f.getType()==class_1132.class)put(f,game,server);
+        check(game.method_1576()==server&&server.method_3750(),"a world is open whose server cannot save");
         // From here on the game's own crash path, which ends the process; the rest is looked at when it does.
         Runtime.getRuntime().addShutdownHook(new Thread(()->{
             int code=0;
             try{
                 check(told.size()==1&&told.getFirst().contains("The next start uses OpenGL"),"the player is told once: "+told.toString().replace('\n',' '));
+                check(told.getFirst().contains("It is not known whether")&&!told.getFirst().contains("was saved"),"and not that the world was saved");
                 check(entry().get("reason").getAsString().startsWith("the Vulkan device was lost: "),"vesper-engine.json: "+entry().get("reason").getAsString());
                 check(marker(),"the marker stays, so the next start uses OpenGL");
                 try(var all=Files.list(dir.resolve("crash-reports"))){check(all.count()==1,"the game has written its crash report");}

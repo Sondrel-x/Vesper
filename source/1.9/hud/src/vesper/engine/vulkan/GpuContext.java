@@ -8,7 +8,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.OptionalInt;
 import java.util.Set;
+import java.util.function.Consumer;
 import org.lwjgl.system.MemoryUtil;
 
 /**
@@ -88,6 +90,16 @@ final class GpuContext implements AutoCloseable{
     private final Batch[] batches=new Batch[BATCHES];
     private int current;
     private boolean recording, dirty, earlyUsed, stuck;
+    /**
+     * Why nothing is recorded or sent off any more, null while all is well: a batch could not be begun, ended or sent off, or the
+     * device is lost. That batch is gone, and what comes later builds on it, so nothing is tried again. What was sent off before is
+     * still waited for.
+     */
+    private String failed;
+    /** Only for the probes: results the next calls are to pretend (a pretended call is not made), a wait for the device that never ends, and the patience. */
+    int pretendEnd, pretendSubmit;
+    boolean pretendHang;
+    long patience=STUCK_NS;
     /** The batch being recorded (or the next one), and the last one known to be done. */
     private long number=1, done;
     /** Objects not closed by their owner; close() does it. */
@@ -95,6 +107,8 @@ final class GpuContext implements AutoCloseable{
     private boolean closed;
     // Counters for the report.
     long submits, waits;
+    /** Batches given to the queue, also those it refused: for the probes. */
+    long attempts;
 
     /** loader: the address of vkGetInstanceProcAddr, 0 if there is no Vulkan on this machine. */
     GpuContext(boolean validation,java.util.function.LongSupplier loader,Window window){
@@ -457,14 +471,38 @@ final class GpuContext implements AutoCloseable{
 
     // ---------------------------------------------------------------- batches
 
+    /** Throws if nothing may be recorded or sent off any more. */
+    private void usable(){
+        if(stuck)throw hung();
+        if(failed!=null)throw new VkLost("the Vulkan device is not used any more since "+failed);
+    }
+    /** For calls without which the batch being made is worth nothing. */
+    private void must(int result,String what){
+        if(result==SUCCESS)return;
+        String why=what+" returned "+SwapchainPlan.result(result);
+        fail(why);
+        throw new VkLost(why);
+    }
+    /** As check(), and remembers a lost device. */
+    private void noticed(int result,String what){
+        if(result==ERROR_DEVICE_LOST)must(result,what);
+        check(result,what);
+    }
+    /** Nothing is sent off after this; what is being recorded is given up. */
+    void fail(String why){
+        if(failed==null)failed=why;
+        recording=false;
+    }
+
     private Batch batch(){
         // A loop, because what runs when a batch is done (a readback's callback) may itself record something: that batch is then the one.
         while(!recording){
+            usable();
             Batch b=batches[current];
             if(b.pending){finishUpTo(b.number);continue;}
             for(long cb:new long[]{b.early,b.main}){
-                check(c.pii(cb,0,fnReset),"vkResetCommandBuffer");
-                check(c.ppi(cb,beginInfo,fnBegin),"vkBeginCommandBuffer");
+                must(c.pii(cb,0,fnReset),"vkResetCommandBuffer");
+                must(c.ppi(cb,beginInfo,fnBegin),"vkBeginCommandBuffer");
             }
             b.number=number;
             b.chunk=b.pool=b.sets=0;
@@ -500,8 +538,12 @@ final class GpuContext implements AutoCloseable{
 
     /** Sends off what is recorded; returns the number to wait for. */
     long submit(){return submit(0,0);}
-    /** Its transfers wait for the semaphore `wait`, and `signal` is set when it is done (0 = neither): for a window's image. */
+    /**
+     * Its transfers wait for the semaphore `wait`, and `signal` is set when it is done (0 = neither): for a window's image. If it
+     * cannot be sent off, that is the end of this device (VkLost, `failed`).
+     */
     long submit(long wait,long signal){
+        usable();
         if(!recording)return number-1;
         Batch b=batches[current];
         if(earlyUsed)barrier(b.early,STAGE_ALL_COMMANDS,STAGE_ALL_COMMANDS,ACCESS_MEMORY_WRITE,ACCESS_MEMORY_READ|ACCESS_MEMORY_WRITE);
@@ -509,15 +551,16 @@ final class GpuContext implements AutoCloseable{
         barrier(b.main,STAGE_ALL_COMMANDS,STAGE_HOST,ACCESS_MEMORY_WRITE,ACCESS_HOST_READ);
         // The next batch starts after all of this one.
         barrier(b.main,STAGE_ALL_COMMANDS,STAGE_ALL_COMMANDS,ACCESS_MEMORY_WRITE,ACCESS_MEMORY_READ|ACCESS_MEMORY_WRITE);
-        check(c.pi(b.early,fnEnd),"vkEndCommandBuffer");
-        check(c.pi(b.main,fnEnd),"vkEndCommandBuffer");
+        must(c.pi(b.early,fnEnd),"vkEndCommandBuffer");
+        must(pretendEnd!=0?pretendEnd:c.pi(b.main,fnEnd),"vkEndCommandBuffer");
         MemoryUtil.memPutAddress(commandSlots,b.early);
         MemoryUtil.memPutAddress(commandSlots+8,b.main);
         MemoryUtil.memPutLong(semaphoreSlots,wait);
         MemoryUtil.memPutLong(semaphoreSlots+8,signal);
         MemoryUtil.memPutInt(submit+SUBMIT_WAIT_COUNT,wait!=0?1:0);
         MemoryUtil.memPutInt(submit+SUBMIT_SIGNAL_COUNT,signal!=0?1:0);
-        check(c.pipji(queue,1,submit,b.fence,fnSubmit),"vkQueueSubmit");
+        attempts++;
+        must(pretendSubmit!=0?pretendSubmit:c.pipji(queue,1,submit,b.fence,fnSubmit),"vkQueueSubmit");
         b.pending=true;
         recording=false;
         submits++;
@@ -526,14 +569,14 @@ final class GpuContext implements AutoCloseable{
     }
 
     /**
-     * True once every batch up to n is done; false if it is not within `ns`. From STUCK_NS on there is no false: a GPU that takes
+     * True once every batch up to n is done; false if it is not within `ns`. From `patience` on there is no false: a GPU that takes
      * that long for one batch hangs (VkLost, stuck()).
      */
     boolean await(long n,long ns){
         if(n<=done)return true;
         if(stuck)throw hung();   // it had its time
         if(n>=number)submit();
-        return switch(GpuWait.upTo(n,ns,STUCK_NS,queued,System::nanoTime)){
+        return switch(GpuWait.upTo(n,ns,patience,queued,System::nanoTime)){
             case DONE->true;
             case NOT_YET->false;
             case HUNG->{
@@ -542,10 +585,10 @@ final class GpuContext implements AutoCloseable{
             }
         };
     }
-    private static VkLost hung(){return new VkLost("the GPU did not finish within "+STUCK_NS/1_000_000_000L+" s");}
+    private VkLost hung(){return new VkLost("the GPU did not finish within "+patience/1_000_000L+" ms");}
     /** Every batch up to n is done after this, or it throws: for whoever goes on to use what they used. */
     void finishUpTo(long n){
-        if(!await(n,STUCK_NS))throw new IllegalStateException("batch "+n+" was never sent off");
+        if(!await(n,patience))throw new IllegalStateException("batch "+n+" was never sent off");
     }
     private final GpuWait.Queue queued=new GpuWait.Queue(){
         @Override public long done(){return done;}
@@ -563,7 +606,32 @@ final class GpuContext implements AutoCloseable{
     /** Sends off what is recorded and waits until the GPU has nothing left to do, showing pictures included. */
     void idle(){
         finishUpTo(submit());
-        check(c.pi(device,fnWaitIdle),"vkDeviceWaitIdle");   // has no time limit, so only after the batches
+        waitIdle();
+    }
+    /** vkDeviceWaitIdle also waits for showing, which no fence covers, and has no time limit of its own: here it hangs like a batch. */
+    private void waitIdle(){
+        if(fnWaitIdle==0)return;
+        long on=device, fn=fnWaitIdle;
+        OptionalInt r=GpuWait.within(patience,pretendHang?GpuContext::never:()->c.pi(on,fn));
+        if(r.isEmpty()){
+            stuck=true;
+            throw hung();
+        }
+        noticed(r.getAsInt(),"vkDeviceWaitIdle");
+    }
+    private static int never(){
+        for(;;)java.util.concurrent.locks.LockSupport.park();
+    }
+    /**
+     * Before anything is destroyed: sends off what is recorded, unless sending has failed before, and waits, each wait with a limit.
+     * False = the GPU hangs and may use everything still, so nothing may be destroyed. `trouble` hears of errors on the way; a lost
+     * device is none, because its objects may be destroyed.
+     */
+    boolean settle(Consumer<RuntimeException> trouble){
+        if(recording&&!stuck)try{submit();}catch(RuntimeException e){trouble.accept(e);}
+        if(!stuck)try{await(number-1,patience);}catch(VkLost ignored){}catch(RuntimeException e){trouble.accept(e);}
+        if(!stuck)try{waitIdle();}catch(RuntimeException ignored){}
+        return !stuck;
     }
 
     private boolean finish(Batch b,long ns){
@@ -571,18 +639,26 @@ final class GpuContext implements AutoCloseable{
         MemoryUtil.memPutLong(fenceSlot,b.fence);
         int r=c.pipiji(device,1,fenceSlot,VK_TRUE,ns,fnWaitFences);
         if(r==TIMEOUT)return false;
-        check(r,"vkWaitForFences");
-        check(c.pipi(device,1,fenceSlot,fnResetFences),"vkResetFences");
+        noticed(r,"vkWaitForFences");
+        noticed(c.pipi(device,1,fenceSlot,fnResetFences),"vkResetFences");
         b.pending=false;
         done=b.number;
-        List<Runnable> after=List.copyOf(b.after);
-        b.after.clear();
-        after.forEach(Runnable::run);
+        RuntimeException e=after(b);
+        if(e!=null)throw e;
         return true;
     }
+    /** Runs what waits for this batch, all of it; returns the first error. */
+    private static RuntimeException after(Batch b){
+        List<Runnable> all=List.copyOf(b.after);
+        b.after.clear();
+        RuntimeException first=null;
+        for(Runnable r:all)try{r.run();}catch(RuntimeException e){if(first==null)first=e;}
+        return first;
+    }
 
-    /** Runs once the GPU can no longer use anything recorded so far. */
+    /** Runs once the GPU can no longer use anything recorded so far: never, if it hangs. */
     void later(Runnable r){
+        if(stuck)return;
         if(recording)batches[current].after.add(r);
         else if(done>=number-1)r.run();
         else batches[(current+BATCHES-1)%BATCHES].after.add(r);   // the last one sent off
@@ -823,24 +899,16 @@ final class GpuContext implements AutoCloseable{
     @Override public void close(){
         if(closed)return;
         closed=true;
-        if(stuck)return;   // destroying what a hung GPU uses is undefined: left to the end of the process
         RuntimeException first=null;
         if(device!=0){
-            try{
-                if(recording)submit();
-            }catch(RuntimeException e){first=e;}
-            // The wait after this one has no time limit: a hung GPU has to be noticed here. A lost device has nothing to wait for.
-            try{
-                await(number-1,STUCK_NS);
-            }catch(VkLost ignored){
-            }catch(RuntimeException e){if(first==null)first=e;}
-            if(stuck)return;
-            if(fnWaitIdle!=0)c.pi(device,fnWaitIdle);   // a lost device answers at once, and may be torn down
+            List<RuntimeException> troubles=new ArrayList<>();
+            if(!settle(troubles::add))return;   // destroying what a hung GPU uses is undefined: left to the end of the process
+            if(!troubles.isEmpty())first=troubles.getFirst();
             for(AutoCloseable o:List.copyOf(live))try{o.close();}catch(Exception e){if(first==null)first=new IllegalStateException(e);}
             for(Batch b:batches)if(b!=null){
-                List<Runnable> after=List.copyOf(b.after);
-                b.after.clear();
-                after.forEach(Runnable::run);
+                RuntimeException e=after(b);
+                // A readback's callback that wants to record on a device that has failed: that was reported when it failed.
+                if(first==null&&!(e instanceof VkLost))first=e;
             }
             for(Batch b:batches)if(b!=null){
                 b.staging.forEach(this::destroy);

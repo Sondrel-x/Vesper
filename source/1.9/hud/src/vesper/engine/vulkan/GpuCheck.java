@@ -270,6 +270,27 @@ public final class GpuCheck{
         check(later.upTo(3,50)==GpuWait.End.NOT_YET&&later.now==50&&later.done==1,"a short limit is for all batches together, and no hang");
         check(later.upTo(3,0)==GpuWait.End.NOT_YET&&later.now==50&&later.upTo(1,0)==GpuWait.End.DONE,"0 only asks");
         check(later.upTo(2,50)==GpuWait.End.DONE&&later.done==2,"no longer than for the batch asked for");
+
+        // A call without a time limit: its result, its error, or nothing in time; never a wait without end.
+        long minute=60_000_000_000L;
+        check(GpuWait.within(minute,()->-4).getAsInt()==-4,"the result of a call that comes back");
+        try{
+            GpuWait.within(minute,()->{throw new IllegalStateException("boom");});
+            throw new AssertionError("vkgpu: the error of a call is swallowed");
+        }catch(IllegalStateException e){check(e.getMessage().equals("boom"),"the error of a call: "+e);}
+        var end=new java.util.concurrent.CountDownLatch(1);
+        var thread=new java.util.concurrent.atomic.AtomicReference<Thread>();
+        java.util.function.IntSupplier hanging=()->{
+            thread.set(Thread.currentThread());
+            for(;;)try{end.await();return 0;}catch(InterruptedException ignored){}
+        };
+        long from=System.nanoTime();
+        check(GpuWait.within(50_000_000L,hanging).isEmpty()&&System.nanoTime()-from<minute/2,"a call that hangs is left behind");
+        check(thread.get()!=null&&thread.get().isDaemon()&&thread.get()!=Thread.currentThread(),"on a thread that does not keep the process alive");
+        Thread.currentThread().interrupt();
+        boolean waited=GpuWait.within(50_000_000L,hanging).isEmpty()&&GpuWait.within(minute,()->7).getAsInt()==7;
+        check(Thread.interrupted()&&waited,"an interrupt neither ends the wait nor is lost");
+        end.countDown();
     }
 
     /** Apart, so that the rest runs without the game's classes. */
@@ -281,7 +302,20 @@ public final class GpuCheck{
             check(GpuPipelines.factor(SourceFactor.ZERO)==0&&GpuPipelines.factor(SourceFactor.SRC_ALPHA)==6&&GpuPipelines.factor(DestFactor.ONE_MINUS_SRC_ALPHA)==7,"factor values");
             comparison();
             vertices();
+            sources();
             check(VulkanObjects.Timer.nanos(100,350,64,2f)==500&&VulkanObjects.Timer.nanos((1L<<36)-10,20,36,1f)==30&&VulkanObjects.Timer.nanos(-10,20,64,1f)==30,"timestamps that start again at 0");
+        }
+        /** Where uploads read from: only native memory, and only inside what was given. */
+        private static void sources(){
+            check(VulkanEncoder.fits(0,8,8)&&VulkanEncoder.fits(8,0,8)&&VulkanEncoder.fits(3,5,8)&&!VulkanEncoder.fits(4,5,8)&&!VulkanEncoder.fits(9,0,8)
+                    &&!VulkanEncoder.fits(-1,2,8)&&!VulkanEncoder.fits(1,-1,8),"a part inside, and outside");
+            check(!VulkanEncoder.fits(Integer.MAX_VALUE,8,8)&&!VulkanEncoder.fits(8,Integer.MAX_VALUE,8)&&!VulkanEncoder.fits(Long.MAX_VALUE,8,8)&&!VulkanEncoder.fits(8,Long.MAX_VALUE,8),"sums that overflow");
+            java.nio.ByteBuffer heap=java.nio.ByteBuffer.allocate(16);
+            for(java.nio.ByteBuffer b:List.of(heap,heap.slice(4,8),heap.asReadOnlyBuffer()))
+                try{
+                    VulkanEncoder.address(b);
+                    throw new AssertionError("vkgpu: a buffer on the Java heap was given an address");
+                }catch(IllegalArgumentException e){check(e.getMessage().contains("Java heap"),"refused for that reason: "+e.getMessage());}
         }
         private static void comparison(){
             GpuScene.Rule equal=GpuScene.Rule.EQUAL, lines=GpuScene.Rule.LINES;

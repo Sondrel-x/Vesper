@@ -25,6 +25,7 @@ final class GameLoader extends ClassLoader{
                 byte[] b=Service.bytes(name);
                 if(b==null)throw new ClassNotFoundException(name);
                 if(name.equals("net.minecraft.class_1041"))b=hidden(b);
+                if(name.equals("net.minecraft.server.MinecraftServer"))b=lifeless(b);
                 if(mixins!=null)b=mixins.transformClassBytes(name,name,b);
                 c=defineClass(name,b,0,b.length);
             }catch(IOException e){
@@ -35,7 +36,22 @@ final class GameLoader extends ClassLoader{
         }
     }
 
-    /** The one change that is not Vesper's: the game's window is never shown. After glfwDefaultWindowHints: GLFW_VISIBLE = 0. */
+    /** For the start "lost", which needs a world's server that cannot save: without its static fields, which need the game's registries. */
+    private static byte[] lifeless(byte[] b){
+        ClassNode c=new ClassNode();
+        new ClassReader(b).accept(c,0);
+        for(MethodNode m:c.methods)if(m.name.equals("<clinit>")){
+            m.instructions.clear();
+            m.tryCatchBlocks.clear();
+            if(m.localVariables!=null)m.localVariables.clear();
+            m.instructions.add(new InsnNode(Opcodes.RETURN));
+        }
+        ClassWriter w=new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        c.accept(w);
+        return w.toByteArray();
+    }
+
+    /** Beside that the one change that is not Vesper's: the game's window is never shown. After glfwDefaultWindowHints: GLFW_VISIBLE = 0. */
     private static byte[] hidden(byte[] b){
         ClassNode c=new ClassNode();
         new ClassReader(b).accept(c,0);

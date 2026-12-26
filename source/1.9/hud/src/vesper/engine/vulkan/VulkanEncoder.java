@@ -69,11 +69,21 @@ final class VulkanEncoder implements CommandEncoder{
     }
     private static void inside(GpuTexture t,int mip,int x,int y,int w,int h){
         require(mip>=0&&mip<t.getMipLevels(),"mip level "+mip+" of "+t.getMipLevels());
-        require(x>=0&&y>=0&&w>=0&&h>=0&&x+w<=t.getWidth(mip)&&y+h<=t.getHeight(mip),
+        require(fits(x,w,t.getWidth(mip))&&fits(y,h,t.getHeight(mip)),
                 w+"x"+h+" at "+x+","+y+" is outside "+t.getWidth(mip)+"x"+t.getHeight(mip)+" ("+t.getLabel()+", mip level "+mip+")");
     }
+    /** Whether `length` from `at` lies within 0 to `size`. A sum of the two could overflow and look small. */
+    static boolean fits(long at,long length,long size){return at>=0&&length>=0&&at<=size&&length<=size-at;}
+    /**
+     * Where the bytes from the buffer's position on are. Of a buffer on the Java heap LWJGL would give a number that is no address,
+     * and copying from it ends the process.
+     */
+    static long address(ByteBuffer data){
+        require(data.isDirect(),"the data is on the Java heap: a direct buffer is needed");
+        return MemoryUtil.memAddress(data);
+    }
     private static void inside(GpuBufferSlice s){
-        require(s.offset()>=0&&s.length()>=0&&s.offset()+s.length()<=s.buffer().size(),s.length()+" bytes at "+s.offset()+" are outside a buffer of "+s.buffer().size());
+        require(fits(s.offset(),s.length(),s.buffer().size()),s.length()+" bytes at "+s.offset()+" are outside a buffer of "+s.buffer().size());
     }
 
     // ---------------------------------------------------------------- render passes
@@ -233,10 +243,11 @@ final class VulkanEncoder implements CommandEncoder{
         int bytes=data.remaining();
         require(bytes<=to.length(),bytes+" bytes do not fit into "+to.length());
         if(bytes==0)return;
+        long from=address(data);
         gpu.relieve();
         // Staged, not written directly: draws recorded before this must still see the old contents.
         GpuContext.Stage s=gpu.stage(bytes);
-        MemoryUtil.memCopy(MemoryUtil.memAddress(data),s.address(),bytes);
+        MemoryUtil.memCopy(from,s.address(),bytes);
         gpu.copy(gpu.next(),s.buffer(),s.offset(),b.vk.handle(),to.offset(),bytes);
         b.written=gpu.number();
     }
@@ -276,13 +287,16 @@ final class VulkanEncoder implements CommandEncoder{
     }
     @Override public void writeToTexture(GpuTexture t,class_1011 image,int mip,int layer,int x,int y,int w,int h,int skipX,int skipY){
         int channels=image.method_4318().method_4335(), row=image.method_4307();
-        require(skipX>=0&&skipY>=0&&skipX+w<=row&&skipY+h<=image.method_4323(),w+"x"+h+" at "+skipX+","+skipY+" is outside the image");
-        write(t,image.method_67769()+((long)skipY*row+skipX)*channels,row,channels,mip,layer,x,y,w,h);
+        require(fits(skipX,w,row)&&fits(skipY,h,image.method_4323()),w+"x"+h+" at "+skipX+","+skipY+" is outside the image");
+        long pixels=image.method_67769();
+        require(pixels!=0,"the image is closed");
+        write(t,pixels+((long)skipY*row+skipX)*channels,row,channels,mip,layer,x,y,w,h);
     }
     @Override public void writeToTexture(GpuTexture t,ByteBuffer data,class_1011.class_1012 format,int mip,int layer,int x,int y,int w,int h){
         int channels=format.method_4335();
-        require((long)w*h*channels<=data.remaining(),data.remaining()+" bytes are too few for "+w+"x"+h+" "+format);
-        write(t,MemoryUtil.memAddress(data),w,channels,mip,layer,x,y,w,h);
+        // Divided, not multiplied: three factors could overflow a long.
+        require(w>=0&&h>=0&&(long)w*h<=data.remaining()/channels,data.remaining()+" bytes are too few for "+w+"x"+h+" "+format);
+        write(t,address(data),w,channels,mip,layer,x,y,w,h);
     }
 
     private void write(GpuTexture texture,long from,int row,int channels,int mip,int layer,int x,int y,int w,int h){

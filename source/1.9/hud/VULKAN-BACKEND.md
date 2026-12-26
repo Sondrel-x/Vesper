@@ -355,9 +355,11 @@ The decisions are made in `WindowPlan`. The game reaches it through `vkgame` (`V
    with OpenGL. Nothing has been loaded at that point. The player may see a window appear twice.
 3. **Later:** a lost surface gets a new one on the same device, at most 3 times a minute, by `RecoveringPresenter`'s rule; frames in
    between are left out. A lost device cannot become OpenGL in a running game: every texture and buffer is gone with it, and
-   nothing found in the game makes them all again. So the loss goes the way of every crash: the game stops its own server, which saves the
-   world, then `vkgame` tells the player in a message box what happened and whether the world was saved, then the crash report is written. The
-   marker stays, so the next start uses OpenGL.
+   nothing found in the game makes them all again. So the loss goes the way of every crash: the game stops its own server, which tries to save the
+   world, then `vkgame` tells the player in a message box what happened, then the crash report is written. The marker stays, so the next start
+   uses OpenGL. If a world was open, the message says that **it is not known whether the latest changes were saved**. The game gives no
+   proof: it marks its server as stopped before it saves, the result of its save method only says that there was a world to
+   save, and what goes wrong while saving a player, closing a world or stopping the server is only written to the log.
 4. **The marker** (`vesper-vulkan-running` in the game folder, `WindowPlan.Marker`) is written before the driver is asked for its GPUs and removed
    after a clean exit. So a crash, a hang, a lost device, and also a game killed by hand, lead to OpenGL at the next start. That holds for all later
    starts until the file is deleted, by hand or by setting `vkgame` to on in the Vesper settings. If it cannot be written: OpenGL.
@@ -418,7 +420,8 @@ call gets it, and `vkgame` then uses OpenGL.
 
 The `vkgame` entry of `vesper-engine.json` is `on` only after a frame of the game was shown with Vulkan, and off again after a loss or crash. It has
 `reasonsForOpenGl`, `device`, `frames`, `framesShown`, `packsWithShadersSwitchedOnLater`, `postEffectsLeftOut` and `closedProperly`. It is written
-before the window, after it, at the first frame, after a crash and at the end.
+before the window, after it, at the first frame, after a crash and at the end. If the window hook is missing, nothing is decided there (`decided` is false), the
+game uses OpenGL, and the reason says that the hook is missing or was never called.
 
 ### Platforms
 
@@ -452,6 +455,12 @@ It is refused next to VulkanMod. It has never run in a real game.
 - `GpuWait`: a batch that is not done after 10 seconds means the GPU hangs, and that is an error (`VkLost`) wherever the result is needed. The time
   is counted for each batch, so several slow ones are not a hang. Shorter waits (the game's fences) just say "not yet". After a hang nothing
   is destroyed: that could wait forever.
+- `vkDeviceWaitIdle`, which also waits for showing, has no time limit of its own. It runs on a helper thread and counts as a hang after the same 10
+  seconds; the thread is then left behind. **Still without a limit:** the other calls into the driver, `vkQueuePresentKHR` among them. A driver
+  that never returns from one of those stops the render thread.
+- A batch that cannot be begun, ended or sent off, or a lost device, is the end of the device (`GpuContext.failed`, `VkLost`): nothing is recorded or sent off
+  any more, also not while closing. What was sent off before is still waited for, then everything is destroyed.
+- Uploads read native memory only. A buffer on the Java heap is refused, because it has no address that could be copied from.
 - A readback's callback may record new work, also while the next batch is waited for.
 
 **Vertices of lines.** The game packs them into 23 bytes: position at 0, colour at 12, normal at 16, line width at 19. Vulkan allows real numbers only at
@@ -609,8 +618,8 @@ acceptable has not been reviewed, and it should be before this is ever more than
   reading the game's numbers (from made-up files), the memory allocator and which type it takes, waiting and hanging, and the refusal of Intel's
   driver. With the mapped game jar on the classpath also the hooked method, the comparison rules and the vertices of lines.
 - `vesper.engine.vulkan.GpuDeviceProbe` runs the self-test's 94 jobs without the game, on its own OpenGL backend in a hidden
-  window and on `VulkanGpu`, and compares every byte. It also checks refusals, a readback through `RenderSystem`, a missing Vulkan
-  loader and that nothing is left open. Then it draws with each of the game's 87 pipelines on both (`PipelineScene`, see "The
+  window and on `VulkanGpu`, and compares every byte. It also checks refusals (data on the Java heap and overflowing sizes among them), a readback through `RenderSystem`, a missing Vulkan
+  loader, that nothing is left open, a batch that cannot be ended or sent off, and a device that never gets idle (both pretended). Then it draws with each of the game's 87 pipelines on both (`PipelineScene`, see "The
   game's pipelines") and fails if one differs or is missing. Class path as for
   `SharedProbe`, plus these libraries of the game: jtracy, logging, datafixerupper, brigadier (Mojang), commons-lang3, slf4j-api, log4j
   (api, core, slf4j2-impl), fastutil, guava, netty (common, buffer, codec-base). The game's log settings make it leave a `logs` folder where it is
@@ -625,7 +634,7 @@ acceptable has not been reviewed, and it should be before this is ever more than
   `GpuDeviceProbe`. It reads the window's image back and compares every pixel with what the game's OpenGL backend puts into a window, and looks
   once at its own rectangle on the screen for the right way up. Also: all 87 pipelines on that device, vsync on and off, the game's frame limit, 36 changes
   of size with nothing left behind, minimised, fullscreen and back, timers, pretended results (out of date, suboptimal, timeout, lost surface,
-  surface lost too often, lost device), a new device on the same window, a window for OpenGL after three kinds of refusal, and that `VkPresenter`
+  surface lost too often, lost device, a hang in showing), a new device on the same window, a window for OpenGL after three kinds of refusal, and that `VkPresenter`
   still works. `mods=<folder>` lists the jars with shaders. Passed on 2026-12-25 on the RTX 5060 (Windows 11, one 1920x1080 screen
   used, 180 Hz). The validation layer was not installed.
 - `VkGameCheck` (part of `EngineCheck`) covers `vkgame` without a game: the switch, the refused mods, the start with its marker and every way back,
@@ -635,10 +644,10 @@ acceptable has not been reviewed, and it should be before this is ever more than
     that OpenGL is used nowhere else outside its backend, and that each of Vesper's own classes with OpenGL belongs to a module `vkgame` refuses.
   - `startprobe.StartProbe <start>` applies the real mixins with the real mixin library to the game's own classes and goes through the
     start in the game's order in a hidden window: window, device, frames through the game's render target and `flipFrame`, closing. The
-    client object is empty: no menu, world, resources or sound. The starts: `off`, `works`, `mod`, `pack`, `marker`, `pipeline`, `lost`. Its class path is
+    client object is empty: no menu, world, resources or sound. The starts: `off`, `works`, `mod`, `pack`, `marker`, `hook`, `pipeline`, `lost`. Its class path is
     in its header; besides `GpuDeviceProbe`'s it needs asm, commons-io, icu4j, oshi-core, netty-transport and lwjgl-tinyfd and -stb.
-    All seven passed on 2026-12-25 on the RTX 5060. The loss is pretended, the message box and the notice about a late pack were not
-    shown, and no world was open to be saved.
+    All eight passed on 2026-12-25 on the RTX 5060. In `hook` another mixin really takes the window call. In `lost` the loss is pretended, and the open
+    world's server is an empty object that cannot save. The message box and the notice about a late pack were not shown, and no real world was open.
 - What a person has to look at in that window, or in step 5 in the game, because no check here can:
   - dragging the window's edge and moving it slowly: no wrong or stretched picture, no long freeze;
   - moving pictures with vsync on (no tearing) and off (tearing is allowed, as with OpenGL), and with G-Sync or FreeSync;

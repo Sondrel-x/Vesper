@@ -170,7 +170,8 @@ final class GpuSwapchain implements AutoCloseable{
         release();
         swapchain=made;
         // Anything but a lost device (a window just changing to fullscreen, say) may work again with a new surface.
-        if(r!=SUCCESS)throw new VkLost("vkCreateSwapchainKHR returned "+SwapchainPlan.result(r),r==ERROR_DEVICE_LOST?r:ERROR_SURFACE_LOST);
+        if(r==ERROR_DEVICE_LOST)throw failed(r,"vkCreateSwapchainKHR");
+        if(r!=SUCCESS)throw new VkLost("vkCreateSwapchainKHR returned "+SwapchainPlan.result(r),ERROR_SURFACE_LOST);
         images=SurfaceQuery.images(c,gpu.device,swapchain,fnImages);
         finished=new long[images.length];
         for(int i=0;i<finished.length;i++)finished[i]=semaphore();
@@ -238,8 +239,9 @@ final class GpuSwapchain implements AutoCloseable{
         }
         return false;
     }
-    private static RuntimeException failed(int result,String what){
+    private RuntimeException failed(int result,String what){
         String why=what+" returned "+SwapchainPlan.result(result);
+        if(result==ERROR_DEVICE_LOST)gpu.fail(why);
         return VkLost.lost(result)?new VkLost(why,result):new IllegalStateException(why);
     }
 
@@ -303,8 +305,7 @@ final class GpuSwapchain implements AutoCloseable{
     @Override public void close(){
         if(closed)return;
         closed=true;
-        try{gpu.idle();}catch(RuntimeException ignored){}   // a lost device may be torn down
-        if(gpu.stuck())return;                               // a hung one may not
+        if(!gpu.settle(e->{}))return;   // a lost device may be torn down, a hung one may not
         release();
         for(long m:List.of(caps,pHandle,waitSlot,swapchainSlot,indexSlot,present,blit,range,black))c.release(m);
     }
