@@ -152,7 +152,7 @@ public final class EngineReport implements ClientModInitializer{
             LightBudget lightCounters=light;
             // The local harness archives this file after process exit. No per-frame file I/O.
             try{
-                Runtime.getRuntime().addShutdownHook(new Thread(()->write(path,states,counters,lightCounters),"Vesper engine report"));
+                ExitDiagnostics.register("Vesper engine report",()->write(path,states,counters,lightCounters));
             }catch(IllegalStateException|SecurityException e){
                 System.err.println("Vesper engine: cannot register final report: "+e);
             }
