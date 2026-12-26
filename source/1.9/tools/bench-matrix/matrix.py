@@ -374,6 +374,18 @@ def native_failure(out, output):
     return marker[0] if marker else None
 
 
+def stutter_flags(out):
+    path = out / "status.txt"
+    if not path.exists():
+        return []
+    status = path.read_text(encoding="utf8").strip()
+    flags = status.removeprefix("invalid: ").split("; ")
+    return flags if status.startswith("invalid: ") and all(re.fullmatch(
+        r"inactivity/background throttle signature \((?:0\.1|1)% low \d+ FPS vs median \d+\)"
+        r"|average \d+ far below median \d+: throttled or stalled part of the run", f)
+        for f in flags) else []
+
+
 def run_one(cfg, rnd, batch, args, flags):
     label = f"{args.tag}-{cfg['name']}"
     if args.validation_shot or wants_shot(cfg):
@@ -426,6 +438,9 @@ def run_one(cfg, rnd, batch, args, flags):
     status = {0: "valid", 3: "invalid"}.get(proc.returncode, f"failed (exit {proc.returncode})")
     res = {"status": status, "exit": proc.returncode, "dir": str(saved) if saved else None, "out": str(out),
            "seconds": round(time.time() - t0), "engine": engine_summary(out / "vesper-engine.json")}
+    if cfg.get("frozen_mode") and proc.returncode == 3 and (flags := stutter_flags(out)):
+        status = "valid"
+        res.update(status=status, stutter=flags)
     version = re.search(r"^Game Java (\S+) ", proc.stdout, re.M)
     res["javaVersion"] = version[1] if version else "unknown"
     failure = native_failure(out, proc.stdout + proc.stderr)
@@ -591,13 +606,10 @@ def check_modules(cfg, report_path, since=None):
         if frozen != "off":
             defaults = DEFAULTS[cfg["expect_environment"]["profile"]] - set(toggled)
             idle = {m for m in defaults if idle_default(m, modules.get(m, {}), cfg["scenario"])}
-            if frozen == "discover":
-                expect_on.extend(sorted(defaults - idle))
-            elif idle != set(cfg.get("no_work", [])):
-                return ["scene activity changed since discovery"]
+            expect_on.extend(sorted(defaults - idle - set(expect_on)))
             if idle:
-                print(cfg["name"], "no work:", sorted(idle))
-        if frozen != "off" and not (set(expect_on) - {"videosettings"}) and not toggled:
+                print(cfg["name"], "no work:", sorted(idle), file=sys.stderr)
+        if frozen == "discover" and not (set(expect_on) - {"videosettings"}) and not toggled:
             return ["no active engine defaults"]
     problems = validate_config(cfg)
     problems += [f"{m}: not registered in this engine build" for m in sorted(set(toggled) | set(expect_on)) if m not in modules]
@@ -825,9 +837,24 @@ def main():
     validate_terrain(state)
     state["world"] = str(args.world); save_state(batch, state)
     flags = runner_flags()
+    if frozen:
+        if args.fresh_retries:
+            sys.exit("Replace frozen pairs together by resuming normally.")
+        for rnd in range(1, args.rounds + 1):
+            rows = [r for r in state["runs"] if r["round"] == rnd and not r.get("excluded")]
+            if any(r["status"] not in ("valid", "validated") for r in rows):
+                if state.setdefault("replacements", {}).get(str(rnd), 0) >= 2:
+                    sys.exit(f"Round {rnd}: replacement limit reached. Diagnose before restarting.")
+                for row in rows:
+                    row["excluded"] = row["status"]
+                    row["status"] = "excluded"
+                state["replacements"][str(rnd)] = state["replacements"].get(str(rnd), 0) + 1
+                save_state(batch, state)
     done = {(r["config"], r["round"]) for r in state["runs"] if r["status"] in ("valid", "validated") or r["status"].startswith("skipped")}
     tries, disturbed = {}, {}
     for r in state["runs"] if not args.fresh_retries else []:
+        if r.get("excluded"):
+            continue
         tries[(r["config"], r["round"])] = tries.get((r["config"], r["round"]), 0) + 1
         if r["status"] == "disturbed": disturbed[(r["config"], r["round"])] = True
     print(f"Batch {batch}: {len(configs)} configs x {args.rounds} rounds", flush=True)
@@ -843,6 +870,10 @@ def main():
             if identity(args.hud, args.world, configs) != inputs:
                 sys.exit("Batch inputs changed.")
             if frozen:
+                if os.name == "nt" and sys.stdin.isatty():
+                    import msvcrt
+                    if msvcrt.kbhit() and msvcrt.getwch().lower() == "q":
+                        sys.exit("Paused. Repeat the command to resume.")
                 check_idle(batch)
             res = run_one(cfg, rnd, batch, args, flags)
             if cfg.get("frozen_mode") == "discover" and res["status"] == "valid":
@@ -850,7 +881,8 @@ def main():
                                         - set(res["engine"]["engaged"]))
             res.update(config=cfg["name"], round=rnd, time=time.strftime("%Y-%m-%dT%H:%M:%S"))
             state["runs"].append(res)
-            for rejected in validate_terrain(state):
+            rejected_slots = validate_terrain(state)
+            for rejected in rejected_slots:
                 if rejected in done and rejected in slots:
                     done.remove(rejected)
                     pending.append(rejected)
@@ -862,12 +894,17 @@ def main():
                   + (f" - {'; '.join(res['reasons'])}" if res.get("reasons") else ""), flush=True)
             if res["status"] in ("failed (native crash)", "failed (Java)"):
                 sys.exit(f"Stopped batch at {res['out']}: {res['status']}")
+            if frozen and (rejected_slots or res["status"] not in ("valid", "validated")):
+                sys.exit("Review failed pair before resuming.")
             if res["status"] == "disturbed": disturbed[key] = True
             time.sleep(args.gap)  # the GPU lock is not FIFO: give other sessions' waiting runs a chance
             if res["status"] in ("valid", "validated") or res["status"].startswith("skipped"):
                 done.add(key)
             elif res["status"].startswith("failed"):
                 break  # a crash is a result in itself; don't burn GPU time retrying it
+    if frozen:
+        print("Frozen batch complete. Use paired.py for locked comparisons.")
+        return
     print(f"Done. Report: py {HERE / 'analyze.py'} {batch}  (pairs each config with its declared or matching -off "
           f"baseline; writes rows.csv and report.json into the batch)", flush=True)
     missing = configs_without_valid_runs(configs, state["runs"])

@@ -389,6 +389,8 @@ def main():
     ap.add_argument("--recommend", action="store_true")
     a = ap.parse_args()
     batch = Path(a.batch)
+    if a.recommend and any(c.get("frozen_mode") for c in load_state(batch).get("configs", [])):
+        ap.error("Frozen batches require paired.py")
     state, data = collect(batch)
     summ = {k: summarize(v) for k, v in data.items()}
     names = [c["name"] for c in state.get("configs", [])] or sorted(summ)

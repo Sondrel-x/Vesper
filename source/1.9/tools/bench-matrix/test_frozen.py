@@ -248,6 +248,33 @@ class FrozenTests(unittest.TestCase):
                 self.assertEqual(run.call_count, 1)
 
 class FreezeGuards(unittest.TestCase):
+    def test_idle_cli(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            report = root / "runs" / "pilot" / "vesper-engine.json"
+            report.parent.mkdir(parents=True)
+            modules = defaults()
+            modules["lightscan"] = dict(state="off", reason="awaiting light chunks")
+            evidence = dict(finalReport=True, modules=modules, environment=dict(profile="sodium"),
+                            config=dict(overrides={"engine": "on"}, values={}))
+            report.write_text(json.dumps(evidence))
+            configs = frozen.pair("sodium", "normal")["configs"]
+            row = dict(config=configs[1]["name"], status="valid", out=str(report.parent),
+                       javaVersion=matrix.PLAYER_JAVA)
+            (root / "state.json").write_text(json.dumps(dict(configs=configs, runs=[row], **pilot(root, configs))))
+            proc = subprocess.run([sys.executable, "-B", frozen.__file__, "sodium", "normal",
+                                   "--report", str(report)], capture_output=True, text=True, check=True)
+            locked = json.loads(proc.stdout)["configs"][1]
+            self.assertIn("no work", proc.stderr)
+            modules["lightscan"] = dict(state="on")
+            report.write_text(json.dumps(evidence))
+            self.assertFalse(matrix.check_modules(locked, report))
+            modules["lightscan"] = dict(state="off", reason="failed")
+            report.write_text(json.dumps(evidence))
+            self.assertTrue(matrix.check_modules(locked, report))
+            with self.assertRaisesRegex(SystemExit, "2"), patch("sys.argv", ["analyze", tmp, "--recommend"]):
+                analyze.main()
+
     def test_discovery(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "report.json"

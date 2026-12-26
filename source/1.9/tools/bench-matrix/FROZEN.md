@@ -9,53 +9,18 @@ Copy this record into each machine's evidence folder and fill every pending item
 | Input | Frozen value or evidence required |
 |---|---|
 | Engine and HUD source | 7e24bd19c3206a79ea8e91dcea79714c3177db2e |
-| Tools commit | Pending runner commit of Integration 15 on codex/vesper-2.2-integrated after 7f1fce6. Record git rev-parse HEAD on both machines and require equality with state.toolsCommit |
+| Tools commit | Pending final tools commit based on 8a2ad0d. Record git rev-parse HEAD on both machines and require equality with state.toolsCommit |
 | vesper-hud.jar | hud-7e24bd19c3-82ab, SHA-256 acb9956f8c360726e84b15e65f46c19ad2f50b73f402c102787a13e694562c5f |
 | Player Java | 21.0.13.1 |
 | World | Pending state.identity.worldSha256 per fixture, including loopback descriptor |
 | Runtime | Minecraft 1.21.11 client, server where applicable, Fabric Loader, Fabric API, Sodium or VulkanMod. Record exact versions and each file SHA-256 with Get-FileHash before clearance. Pending archived manifest |
 | Gate evidence folder | Pending absolute path to owner's archived gate results and retained jar. Record its raw hash and comparison output |
 
-From this directory in PowerShell, point the paths at isolated test inputs. Compare the retained gate jar using the command below. ZIP timestamps, compression and order can differ. Require every entry name and payload to match. This never relaxes the raw SHA-256 check on either computer. Keep the jar immutable. The legacy identity.sourceCommit tracks the tools checkout.
-
-```powershell
-$jar = 'C:\VesperTest\vesper-hud.jar'
-$sha = 'acb9956f8c360726e84b15e65f46c19ad2f50b73f402c102787a13e694562c5f'
-py -3 -B compare_jars.py $jar 'C:\VesperTest\gate\vesper-hud.jar'
-py -3 -B -m unittest discover
-$world = 'C:\VesperTest\world'
-$renderer = 'sodium'
-$scene = 'normal'
-function Invoke-FrozenPair($machine, $phase, $report, $omit) {
-    $dir = "C:\VesperTest\$machine-$renderer-$scene-$phase-$omit"
-    $plan = "$dir.json"
-    $options = @()
-    $flags = @()
-    if ($phase -eq 'dry') { $flags += '--dry-run' }
-    if ($phase -in 'A','B') { $options += @('--report',$report) }
-    if ($phase -eq 'B') { $options += @('--omit',$omit) }
-    py -3 -B frozen.py $renderer $scene @options | Set-Content -Encoding ascii $plan
-    if ($LASTEXITCODE) { throw 'Invalid pair' }
-    py -3 -B matrix.py --configs $plan --world $world --batch $dir --hud $jar --expect-hud-sha256 $sha @flags
-    if ($LASTEXITCODE) { throw 'Matrix stopped' }
-}
-```
-
-Run only the row for the current machine and approved step. Repeat per renderer and scene. Short means one discovery pair. Set $report to that cell's absolute valid on report and $module to one engaged ID for isolation.
-
-| Step | Desktop | Laptop |
-|---|---|---|
-| Dry-run | `Invoke-FrozenPair desktop dry` | `Invoke-FrozenPair laptop dry` |
-| Short after clearance | `Invoke-FrozenPair desktop short` | `Invoke-FrozenPair laptop short` |
-| A after discovery review | `Invoke-FrozenPair desktop A $report` | `Invoke-FrozenPair laptop A $report` |
-| B if indicated | `Invoke-FrozenPair desktop B $report $module` | `Invoke-FrozenPair laptop B $report $module` |
-
-To pause, run `New-Item -ItemType File "$batch\STOP"` in another shell with $batch set to the absolute batch directory. The current arm finishes. Remove that marker and repeat the same command to resume saved slots. Before each arm matrix rejects failed process inventories, Java, Minecraft and recognized game names or installation paths. Process detection cannot identify every executable or prevent a later launch. Keep coordinator exclusivity and verify the machine is unused.
 
 AutoRules.java requires lightscan and entityvis on both setups plus entityglow, regionscan and renderstack on Sodium. Require all five discovery scenes before A. Fly must prove lightscan and combat-hud must prove entityvis and applicable renderstack. Elsewhere only exact "awaiting light chunks" or explicit all-zero entityvis/renderstack counters while on qualify as no work. Review each named scene and no_work list in state.json. Missing defaults, failed modules and pending hooks invalidate discovery. No-work modules cannot be isolated there.
 
 
-Frozen runs use the player Java 21 build (21.0.13.1). Matrix removes VESPER_TEST_JAVA from the runner environment so run_local uses its verified player archive. The far scene requires javac 21+ on PATH to compile its helper. Check the required build in dry-run output. Each state.json attempt and rows.csv row carries javaVersion from the runner banner. Missing evidence or another build including Java 25 disqualifies a row. Keep legacy batches separate. Only accept fresh engine reports with boolean finalReport=true.
+Frozen runs use the player Java 21 build (21.0.13.1). Matrix removes VESPER_TEST_JAVA from the runner environment so run_local uses its verified player archive. The far scene requires javac 21+ on PATH to compile its helper. Check the required build in dry-run output. Each state.json attempt carries javaVersion from the runner banner. Missing evidence or another build including Java 25 disqualifies a row. Keep legacy batches separate. Only accept fresh engine reports with boolean finalReport=true.
 
 ### After owner clearance and freeze only
 
@@ -63,35 +28,39 @@ Keep the same Git HEAD, HUD jar and original template. state.json records source
 
 Run independently on RTX 5060 desktop and Core Ultra 9 185H / Arc laptop. For each of sodium (OpenGL default) and vulkanmod (Vulkan), use only Fabric API and that renderer alongside identical frozen combined HUD jars. No native Vulkan or mesh bridge. Compare within a renderer. Hash all jars, module settings, template, options and Java arguments. Record OS, driver, resolution, heap, AC power mode, initial temperature band and background load. Hold these fixed, including uncapped foreground rendering, warmup, cache preparation and cosmetics. Restore isolated creative tester snapshots before each arm. Never access owner profiles.
 
-Use normal for spin, fly for streaming, far for RD32 terrain traversal, combat-hud for entities, particles and GUI, multiplayer for loopback chunk churn and join (connection start to first playable frame, outside steady state). Use the fixtures in CAMPAIGN.md. Require visual parity screenshots and proof of creative survival, renderer, path and scenario activity. Before live use verify combat actions still work with master off and instrument both arms identically outside the engine for input and join timing. Never enable latencyprobe to rescue a control. Missing coverage stays undecided.
+Use normal for spin, fly for streaming, far for RD32 terrain traversal, combat-hud for entities, particles and GUI, multiplayer for loopback chunk churn and join (connection start to first playable frame, outside steady state). Use the fixtures in CAMPAIGN.md. Require visual parity screenshots and proof of creative survival, renderer, path and scenario activity. Before live use verify combat actions still work with master off. Never enable latencyprobe to rescue a control. Missing coverage stays undecided.
+## Start from this directory on each machine
 
-Require coordinator exclusivity and a successful process inventory before every arm, including before server startup. Defer on any owner game, competing test, unknown process state or active lock. Stop scheduling if the owner returns. Never terminate owner processes.
+During integration use only the first line. The other lines are for separate approved steps after the hold ends.
 
-1. **Phase A discovery.** Start with one discovery pair per machine, renderer and scene. Only vesper.engine changes. Exclude pilots from inference. Archive both fresh vesper-engine.json files and verify all registered IDs match, every engine module is off in the control and on has reviewed defaults with engagement evidence. In either arm videosettings may be on or off with exactly `no settings screen built`. Check positive entityvis counters on both renderers and renderstack on Sodium in combat-hud. Check lightscan during chunk loading, regionscan during Sodium section cleanup and entityglow during Sodium world rendering. Review every refusal and flag failures. Reject overrides, stale evidence or unexplained differences.
-2. **Phase A on/off.** Supply that exact untouched on report via --report PATH to frozen.py with the same renderer and scene. Freeze the resulting expected set before collecting 12 complete pairs in alternating AB/BA order. Use one matrix batch per comparison. Finish A across both setups before B. Complete the prescribed second look for undecided A cells with usable evidence first.
+```powershell
+.\bench.ps1 -Phase check -DryRun
+.\bench.ps1 -Phase check -EulaAccepted
+.\bench.ps1 -Phase short -EulaAccepted
+.\bench.ps1 -Phase A -EulaAccepted
+.\bench.ps1 -Phase report
+```
 
-3. **Phase B isolation.** Only for a machine, renderer and scene where A is slower or still undecided, repair missing instrumentation before proceeding. Exclude videosettings because opening the screen is optional in both arms. For each remaining ID in the generated on arm's expect_on, regenerate with --report PATH --omit ID for another 12 pairs against full on. Only that switch changes. Reject cascades or fallback changes. Report inactive modules and reasons separately.
-4. Resume with identical config, hashes and --batch directory using state.json. Retain raw logs, reports, screenshots, telemetry and failed attempts. Exclude interrupted pairs together and replace in the original order in a separate batch if necessary. Repeat for lost focus, thermal throttling, fixture drift or missing proof. Stop after two invalid replacements per slot for diagnosis. Crashes, disconnects and visual defects trigger review immediately and remain in the report. A native crash (JVM fatal log, fatal banner or Windows exception) stops the entire paired batch, including resume with fresh retries. Preserve the failed row and diagnose before a new batch. Restart affected comparisons on any build change.
+Use -EulaAccepted only to confirm existing acceptance of the server EULA. Alternatively set VESPER_BENCH_EULA=accepted in the calling environment. Supply -Server or stage server-1.21.11.jar under the isolated cache local-game directory. The fixture binds loopback only and the runner uses VesperLocalTest. Stage seed-8675309, seed-8675309-fly and seed-8675309-rd32 under local-game/worlds. Far requires the runner's RD32 marker. Supply -Jar or stage the published copy under %LOCALAPPDATA%\VesperControl\state. Compare against retained gate evidence with py -3 -B compare_jars.py PUBLISHED GATE before clearance. The dry run checks templates only. Check performs live input checks without launching. Leave NO-BENCHMARKS intact and wait for clearance.
 
-### Preregistered analysis
+Press Q in the console to pause at an arm boundary. Repeat the same line to continue. Inspect local-game/frozen-22 for state, archived attempts and summaries. Check screenshots, no_work, active defaults, combat with engine off, server logs, thermal stability and focus before approving A. Short uses four balanced pairs per cell to estimate noise. Keep these independent of A. The first valid on report locks the default roster. Permitted idle counters may change on later arms. The low-tail and average-stall heuristics remain in state as stutter flags. Independent disturbance and integrity checks still apply.
 
-Record mean and median FPS, 1% and 0.1% lows, frame time variance and p50/p95/p99/p99.9, stalls, GC, CPU/GPU load, peak RAM and VRAM (identify shared memory), software input-to-render p95, join duration and client processing jitter separately from RTT. Missing counters are unavailable. Report every adverse estimate by machine, scene, renderer and module, including uncertain signals.
+On a failure or disturbance inspect the cause before repeating the same line. Resume excludes both arms of the affected round, keeps the old evidence and original status in excluded, and repeats that round in its original order. Two replacements maximum. A native crash stops the batch permanently. Diagnose crashes, disconnects, visual defects and wrong Java before restarting. Archive the whole campaign and restart fresh after any input or tools change. Never edit evidence in place.
 
-Primary endpoints are mean FPS, both lows, p99 frame time, p95 input delay, peak RAM/VRAM and multiplayer join and jitter where applicable. Use one log ratio per complete round, control/full for throughput and full/control for costs. Positive means harm from enabling. Use paired Student t intervals on mean log ratios, exponentiate and subtract one. Reserve 5% family error across all planned primary contrasts including ablations on both machines and two looks (two-sided interval error 0.05 / (2 x contrast count), fixed after discovery). Zero or missing denominators and unreliable distribution assumptions stay undecided. Do not use exploratory analyzer labels for release decisions.
+## Analysis and time budget
 
-Slower if any lower bound exceeds +3%. Neutral only if every applicable interval lies within +/-3%. Beneficial if any upper bound is below -3% and all exclude material harm. Otherwise undecided. For undecided comparisons with usable telemetry add exactly 12 fresh balanced pairs once and recompute on all 24. No further looks. Never average away hardware-specific regressions. Send slower parts for isolation and disable/redesign review.
+Four primary endpoints determine each computer, renderer and scene verdict. Use control/full for mean FPS and 1% low and full/control for p99 ms and peak sampled working set MiB. Positive means harm. paired.json gives lower, estimate and upper percentages from exponentiated paired mean log Student t intervals. Reserve two looks and 360 contrasts (two machines times four endpoints times ten A and up to 35 B cells). Two-sided error per interval is 0.05 / 720. Review log-ratio assumptions before accepting results. Treat unreliable comparisons as undecided.
 
-### Planning estimates, per computer
+Choose the first even n from 12 through 48 whose approximate 80% detectable increase is at most 3%, capped at 48. Use exp((corrected t critical + 0.842) times largest pilot log SD / sqrt(n)) minus one. Four pairs give uncertain noise estimates. Report the actual planning threshold even when above 3%. Slower if any lower bound exceeds 3%. Faster if any upper bound is below -3% and all exclude material harm. No relevant difference requires all four intervals inside +/-3%. Otherwise undecided. Missing, zero or constant ratios cannot establish equivalence. For an undecided complete first look add exactly n balanced pairs once and recompute on 2n. Run py -3 -B paired.py BATCH --planned N to inspect a locked cell. Review slower or persistently undecided cells for subsequent isolation using frozen.py --report PATH --omit ID, excluding videosettings and inactive modules.
 
-These are scheduling assumptions, pending authorized pilots. Allow 25 s warmup, 45 s capture, 12 s gap and 68 s desktop or 98 s laptop for launch, world restore, fixture setup, shutdown and cooling. That gives 150 or 180 s per attempt. The 200 s runner timeout is not capture time. Budget 100 MiB per attempt across both archives for logs, screenshots, reports and sampling, plus 20 GiB working space and room for world copies and crash dumps. Recalculate from discovery wall time and disk growth before expanding.
+Secondary control/full medians include 0.1% low, p99.9, GC, CPU, GPU, estimated VRAM, stalls and join time where supplied. Null means unavailable. The frozen HUD may lack stalls and joinMs. A stutter flag is separate from a stall count. Input latency is not measured. Keep latencyprobe off.
 
-| Phase | Attempts | Desktop hours | Laptop hours | Retained GiB each | Question |
-|---|---:|---:|---:|---:|---|
-| Optional night | 80 | 3.3 | 4.0 | 7.8 | Can both setups complete all scenes? |
-| A | 260 | 10.8 | 13.0 | 25.4 | Does enabling the engine hurt each setup? |
-| B per part in one flagged cell | 24 | 1.0 | 1.2 | 2.34 | Does removing that part change the result? |
-| B if all 35 comparisons qualify | 840 | 35 | 42 | 82.0 | Which parts warrant investigation? |
+Planning only, per machine. Allow 25 s warmup, 45 s capture, 12 s gap and 68/98 s overhead for desktop/laptop. Short updates A estimates from local elapsed arm times.
 
-One night covers discovery plus three exploratory pairs per cell (use --rounds 3 on the locked plan). Screen for obvious failures and estimate noise only. No release verdict, equivalence, attribution or B selection. Reuse unchanged discovery only, exclude the exploratory pairs from inference.
+| Stage | Arms | Desktop | Laptop |
+|---|---:|---:|---:|
+| Short | 80 | 3 h 20 min | 4 h |
+| A first look | 240-960 | 10-40 h | 12-48 h |
+| One additional look per undecided cell | 24-96 | 1-4 h | 1.2-4.8 h |
 
-A covers two renderers x five scenes x (one discovery + 12 measured pairs). For capacity only, five Sodium and two VulkanMod defaults across five scenes imply 35 possible B comparisons. Use the actual discovered counts. One flagged Sodium scene would cost 5 desktop or 6 laptop hours and 11.7 GiB at five parts. B costs zero if A clears every cell. Each second look adds 24 attempts per undecided comparison at the per-part rate above. If every comparison needs a second look add 45 desktop or 54 laptop hours and 105.5 GiB per machine. Failed replacements, separate validation runs and the optional exploratory pairs are extra.
+Reserve 100 MiB per arm plus 20 GiB working space and world copies. Replacements cost extra. For one night complete short across both setups. Defer far and fly first if A time is limited, retaining normal, combat and multiplayer as priorities. Resume omitted work before any full-suite decision.
