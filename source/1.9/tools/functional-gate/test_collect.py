@@ -142,8 +142,10 @@ class CollectTest(unittest.TestCase):
         self.assertGreaterEqual(int(seen[seen.index("--freeze") + 1]), int(stop))
 
     def test_restart_pictures(self):
-        """The driver's three pictures around the failure reach the evidence, an old one of the same name does not."""
+        """The driver's background and three pictures around the failure reach the evidence, an old one of the same name
+        does not."""
         pictures = self.plan["restart"]["pictures"]
+        self.assertEqual(pictures, ["background", "before", "failed", "after"])
         driver = (collect.HERE / "driver" / "GateDriver.java").read_text(encoding="utf-8")
         for name in pictures:
             self.assertIn(f'capture(mc,"{name}")', driver)
@@ -154,13 +156,13 @@ class CollectTest(unittest.TestCase):
             os.utime(shots / "gate-after.png", (1, 1))
 
             def runner():
-                for name in ("before", "failed", "opaque"):
+                for name in ("background", "before", "failed", "opaque"):
                     (shots / f"gate-{name}.png").write_bytes(b"new")
             out = tmp / "evidence"
             out.mkdir()
             with mock.patch.object(collect.run_local, "main", runner):
                 collect.play(self.step["restart"], self.plan, out, tmp / "world", tmp / "hud.jar", tmp / "driver.jar")
-            self.assertEqual({p.name for p in out.glob("*.png")}, {"before.png", "failed.png"})
+            self.assertEqual({p.name for p in out.glob("*.png")}, {"background.png", "before.png", "failed.png"})
 
     def test_partial_plan(self):
         plan = collect.only_restart(self.plan)

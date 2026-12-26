@@ -36,14 +36,14 @@ foreach ($setup in 'sodium','vulkanmod') {
 }
 $root = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 $img = [Drawing.Bitmap]::new(10,10)
-# The restart view: a sky that fades towards the horizon in the upper 40 rows, ground in the lower 60. Then rectangles: x, y, width, height, colour.
+$views = 'before','failed','after'
+# The restart view: background in the upper 40 rows, ground in the lower 60. Then rectangles: x, y, width, height, colour.
 function Save-View($path, $rectangles) {
     $view = [Drawing.Bitmap]::new(100,100)
     $brush = [Drawing.SolidBrush]::new([Drawing.Color]::Black)
     $canvas = [Drawing.Graphics]::FromImage($view)
     try {
-        $sky = @(0..39 | ForEach-Object { ,@(0,$_,100,1,('#{0:x2}d0ff' -f [Math]::Min(181,160+$_))) })
-        foreach ($r in $sky + @(,@(0,40,100,60,'#4a7a30')) + @($rectangles)) {
+        foreach ($r in @(@(0,0,100,40,'#b5d0ff'),@(0,40,100,60,'#4a7a30')) + @($rectangles)) {
             if (!$r) { continue }
             $brush.Color = [Drawing.ColorTranslator]::FromHtml($r[4])
             $canvas.FillRectangle($brush,[int]$r[0],[int]$r[1],[int]$r[2],[int]$r[3])
@@ -51,6 +51,8 @@ function Save-View($path, $rectangles) {
         $view.Save($path,[Drawing.Imaging.ImageFormat]::Png)
     } finally { $canvas.Dispose(); $brush.Dispose(); $view.Dispose() }
 }
+# The background picture: one colour everywhere.
+function Save-Background($path, $colour = '#b5d0ff') { Save-View $path @(,@(0,0,100,100,$colour)) }
 function Assert-ExitCode($expected) {
     $output = & "$PSHOME/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot/Gate.ps1" $root
     Assert-Gate ($LASTEXITCODE -eq $expected -and $output -match '^PASS ') "entry point $expected"
@@ -78,7 +80,10 @@ try {
         @{engine=@{state=if ($step.engine) {$step.engine} else {'off'}}
           environment=@{profile=$step.profile;fpsBoost=$true;preset='fps-boost'}
           modules=$modules} | ConvertTo-Json -Depth 5 | Set-Content "$dir/vesper-engine.json"
-        if ($step.reuse) { foreach ($picture in $step.pictures) { Save-View "$dir/$picture.png" } }
+        if ($step.reuse) {
+            Save-Background "$dir/background.png"
+            foreach ($picture in $views) { Save-View "$dir/$picture.png" }
+        }
         else { foreach ($scene in $plan.shots) { $img.Save("$dir/$scene.png",[Drawing.Imaging.ImageFormat]::Png) } }
     }
     $img.SetPixel(0,0,[Drawing.Color]::Red)
@@ -87,14 +92,15 @@ try {
     Assert-Gate ($lines[-1] -eq 0 -and $lines -contains 'PASS standalone hud 1/100 differing pixels' -and !($lines -match 'fps')) "threshold $($lines -match '^FAIL')"
     Assert-ExitCode 0
     # The pictures around the simulated failure. Identical ones pass.
-    foreach ($picture in 'before','failed','after') {
+    Assert-Gate ($lines -contains 'PASS restart background') 'background'
+    foreach ($picture in $views) {
         Assert-Gate ($lines -contains "PASS restart $picture 0/10000 pixels lost their ground") "identical $picture"
     }
     # Exit code, line, rectangles over the ground. 5 of 10000 pixels are allowed to turn into sky, 100 to change.
     foreach ($picture in 'failed','after') {
         foreach ($case in @(1,"FAIL restart ${picture}: 256/10000 pixels show sky where ground was",@(,@(30,60,16,16,'#b5d0ff'))),
-            @(1,"FAIL restart ${picture}: 6000/10000 pixels show sky where ground was",@(,@(0,40,100,60,'#b5d0ff'))),
-            @(1,"FAIL restart ${picture}: 64/10000 pixels show sky where ground was",@(,@(0,40,8,8,'#a2d0ff'))),
+            @(1,"FAIL restart ${picture}: 5900/10000 pixels show sky where ground was",@(,@(0,41,100,59,'#b5d0ff'))),
+            @(1,"FAIL restart ${picture}: 64/10000 pixels show sky where ground was",@(,@(0,40,8,8,'#b2d0ff'))),
             @(1,"FAIL restart ${picture}: 100/10000 pixels show sky where ground was",@(,@(90,90,10,10,'#000000'))),
             @(1,"FAIL restart ${picture}: 6/10000 pixels show sky where ground was",@(,@(50,50,6,1,'#b5d0ff'))),
             @(0,"PASS restart $picture 5/10000 pixels lost their ground",@(,@(50,50,5,1,'#b5d0ff'))),
@@ -123,11 +129,46 @@ try {
     $lines = @(Invoke-GateEvaluation $root)
     Assert-Gate ($lines[-1] -eq 1 -and @($lines -match '^FAIL').Count -eq 3 -and
         $lines -contains 'FAIL restart after: before picture missing or unreadable') 'missing before'
-    foreach ($picture in $plan.restart.pictures) { Save-View "$root/restart/$picture.png" @(,@(0,40,100,45,'#b5d0ff')) }
+    foreach ($picture in $views) { Save-View "$root/restart/$picture.png" @(,@(0,40,100,45,'#b5d0ff')) }
     $lines = @(Invoke-GateEvaluation $root)
     Assert-Gate ($lines[-1] -eq 1 -and @($lines -match '^FAIL').Count -eq 3 -and
         $lines -contains 'FAIL restart before: only 1500/10000 pixels of before show ground') 'no ground before'
-    foreach ($picture in $plan.restart.pictures) { Save-View "$root/restart/$picture.png" }
+    # Terrain across the whole top edge is ground too: its colours must not be taken for sky, and a hole there counts.
+    $mountain = @(0,0,100,30,'#7a6a58')
+    foreach ($picture in $views) { Save-View "$root/restart/$picture.png" @(,$mountain) }
+    $lines = @(Invoke-GateEvaluation $root)
+    Assert-Gate ($lines[-1] -eq 0 -and $lines -contains 'PASS restart after 0/10000 pixels lost their ground') 'terrain at the top edge'
+    foreach ($picture in 'failed','after') {
+        Save-View "$root/restart/$picture.png" @($mountain,@(20,0,16,16,'#b5d0ff'))
+        $lines = @(Invoke-GateEvaluation $root)
+        Assert-Gate ($lines[-1] -eq 1 -and @($lines -match '^(FAIL|REVIEW)').Count -eq 1 -and
+            $lines -contains "FAIL restart ${picture}: 256/10000 pixels show sky where ground was") "hole at the top edge $picture"
+        Save-View "$root/restart/$picture.png" @(,$mountain)
+    }
+    # Terrain everywhere: nothing confirms the background colour, so the comparison proves nothing.
+    foreach ($picture in $views) { Save-View "$root/restart/$picture.png" @(,@(0,0,100,40,'#7a6a58')) }
+    $lines = @(Invoke-GateEvaluation $root)
+    Assert-Gate ($lines[-1] -eq 1 -and @($lines -match '^FAIL').Count -eq 3 -and
+        $lines -contains 'FAIL restart after: only 0/10000 pixels of before show the background, its colour is not confirmed') 'terrain only'
+    foreach ($picture in $views) { Save-View "$root/restart/$picture.png" }
+    # Another colour than the view's background, black, terrain in the picture, or no picture at all: nothing is compared.
+    $path = "$root/restart/background.png"
+    Save-Background $path '#7a6a58'
+    $lines = @(Invoke-GateEvaluation $root)
+    Assert-Gate ($lines[-1] -eq 1 -and @($lines -match '^FAIL').Count -eq 3 -and
+        $lines -contains 'FAIL restart before: only 0/10000 pixels of before show the background, its colour is not confirmed') 'wrong background'
+    foreach ($case in 'black, nothing was drawn','not only background: #4a7a30 at 0,40, #b5d0ff at 0,0','picture missing or unreadable') {
+        if ($case -like 'black*') { Save-Background $path '#000000' }
+        elseif ($case -like 'not*') { Save-View $path }
+        else { Remove-Item -LiteralPath $path }
+        $lines = @(Invoke-GateEvaluation $root)
+        Assert-Gate ($lines[-1] -eq 1 -and @($lines -match '^FAIL').Count -eq 4 -and $lines -contains "FAIL restart background: $case" -and
+            $lines -contains 'FAIL restart after: no valid background picture to compare with') "background $case"
+    }
+    $img.Save($path,[Drawing.Imaging.ImageFormat]::Png)
+    $lines = @(Invoke-GateEvaluation $root)
+    Assert-Gate ($lines[-1] -eq 1 -and @($lines -match '^FAIL restart background: ').Count -eq 1) 'background of another scene'
+    Save-Background $path
     # A partial run judges its two steps and can never pass. Without the mark in the manifest it is a broken whole run.
     $whole = $root
     $root = "$whole/partial"
