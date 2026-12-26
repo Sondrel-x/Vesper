@@ -56,23 +56,23 @@ public final class VkGameHost{
             @Override public WindowPlan.Attempt<VulkanGpu> device(long window){return open(window);}
         });
         gpu=o.device();
-        if(gpu!=null){
-            describe();
-            gpu.whenCallsHang(what->{
-                VkGame.LIVE.waiting(what);
-                System.err.println("Vesper engine: vkgame: "+(what==null?"the graphics driver has come back":what));
-                EngineReport.refresh();
-            });
-        }
+        if(gpu!=null)describe();
         EngineReport.refresh();
         return o.window();
+    }
+    /** From the first call of the device on, so also while it is made. On the watching thread; null = it has come back. */
+    private static void hanging(String what){
+        VkGame.LIVE.waiting(what);
+        System.err.println("Vesper engine: vkgame: "+(what==null?"the graphics driver has come back":what));
+        EngineReport.refresh();
     }
 
     /** Everything known before the window but the GPU. Throws when something cannot be found out, which means OpenGL. */
     private static WindowPlan.Facts facts(Path dir){
-        // Mixins are applied when a class loads; this one would only load after the window.
+        // Mixins are applied when a class loads; these would only load after the window. They are not initialized here.
         try{
             Class.forName("net.minecraft.class_10151",false,VkGameHost.class.getClassLoader());
+            if(VkSodium.here())for(String c:VkSodium.CLASSES)Class.forName(c,false,VkGameHost.class.getClassLoader());
         }catch(ClassNotFoundException e){
             throw new IllegalStateException(e);
         }
@@ -81,6 +81,8 @@ public final class VkGameHost{
             var meta=mod.getMetadata();
             // The game and Java are "builtin". Vesper has OpenGL parts of its own, which are asked for by name below.
             if(meta.getType().equals("builtin")||VkGame.NOT_SCANNED.contains(meta.getId()))continue;
+            // Where this one Sodium calls OpenGL is known place by place, and its shaders are not used.
+            if(meta.getId().equals(VkSodium.MOD)&&VkSodium.here())continue;
             mods.put(meta.getName()+" ["+meta.getId()+"]",mod.getRootPaths());
         }
         Map<String,List<Path>> packs=new LinkedHashMap<>(mods);
@@ -91,7 +93,7 @@ public final class VkGameHost{
         }
         List<String> own=new java.util.ArrayList<>(VkGame.NEED_OPENGL.stream().filter(id->Modules.STARTUP.get(id).on()).toList());
         if(vesper.render.VesperRender.ON)own.add("vesper.render");
-        return new WindowPlan.Facts(true,VkGame.marker(dir).left(),VkGame.LIVE.missingHooks(),null,own,GlScan.find(mods),ShaderScan.find(packs),null);
+        return new WindowPlan.Facts(true,VkGame.marker(dir).left(),VkGame.LIVE.missingHooks(),VkSodium.unready(),own,GlScan.find(mods),ShaderScan.find(packs),null);
     }
     private static String gpus(){
         VkProbe probe=new VkProbe(3000);
@@ -102,7 +104,7 @@ public final class VkGameHost{
     private static WindowPlan.Attempt<VulkanGpu> open(long window){
         int[] size=framebuffer(window);
         // The game says what its vsync option is a moment after it has made the device.
-        var o=VulkanGpu.open(Boolean.getBoolean("vesper.vkgame.validation"),new VulkanGpu.Window(window,size[0],size[1],true));
+        var o=VulkanGpu.open(Boolean.getBoolean("vesper.vkgame.validation"),new VulkanGpu.Window(window,size[0],size[1],true),VkGameHost::hanging);
         if(o.device()==null)return new WindowPlan.Attempt<>(null,o.refusal());
         String why;
         try{
@@ -110,6 +112,7 @@ public final class VkGameHost{
         }catch(RuntimeException|LinkageError e){
             why="the game's pipelines cannot be made: "+e;
         }
+        if(why==null)why=VkSodium.open(o.device());
         if(why==null)return new WindowPlan.Attempt<>(o.device(),null);
         o.device().close();
         return new WindowPlan.Attempt<>(null,why);

@@ -15,6 +15,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import net.minecraft.class_12137;
 import net.minecraft.class_12289;
@@ -55,8 +56,14 @@ public final class VulkanGpu implements GpuDevice,AutoCloseable{
     /** Never throws: without Vulkan, a GPU or something it needs, the caller stays with the OpenGL device it has. */
     public static Opened open(boolean validation){return open(validation,VkPresenter::loader,null);}
     /** With a window to show pictures in. Everything the window needs is made here; destroy it only after close(). */
-    public static Opened open(boolean validation,Window window){return open(validation,VkPresenter::loader,window);}
-    static Opened open(boolean validation,java.util.function.LongSupplier loader,Window window){
+    public static Opened open(boolean validation,Window window){return open(validation,window,null);}
+    /**
+     * hanging: hears which driver call does not come back (on a thread of its own, while the render thread is in it), and null should it
+     * come back after all. From the first call on: making the device can hang too.
+     */
+    public static Opened open(boolean validation,Window window,Consumer<String> hanging){return open(validation,VkPresenter::loader,window,hanging);}
+    static Opened open(boolean validation,java.util.function.LongSupplier loader,Window window){return open(validation,loader,window,null);}
+    static Opened open(boolean validation,java.util.function.LongSupplier loader,Window window,Consumer<String> hanging){
         GpuContext gpu=null;
         try{
             GpuContext.Window on=null;
@@ -64,7 +71,7 @@ public final class VulkanGpu implements GpuDevice,AutoCloseable{
                 GlfwHost glfw=new GlfwHost();
                 on=new GpuContext.Window(window.handle(),glfw.function("glfwGetRequiredInstanceExtensions"),glfw.function("glfwCreateWindowSurface"));
             }
-            gpu=new GpuContext(validation,loader,on);
+            gpu=new GpuContext(validation,loader,on,hanging);
             return new Opened(new VulkanGpu(gpu,window),null);
         }catch(RuntimeException|LinkageError e){
             if(gpu!=null)try{gpu.close();}catch(RuntimeException ignored){}
@@ -96,11 +103,8 @@ public final class VulkanGpu implements GpuDevice,AutoCloseable{
         }
         return swapchain.show(v.texture.vk.handle(),v.baseMipLevel(),v.getWidth(0),v.getHeight(0),width,height);
     }
-    /**
-     * Hears which driver call does not come back (on a thread of its own, while the render thread is in it), and null should it come
-     * back after all.
-     */
-    public void whenCallsHang(java.util.function.Consumer<String> listener){gpu.watch.listener(listener);}
+    /** Another listener than the one of open(), for the probes. */
+    void whenCallsHang(Consumer<String> listener){gpu.watch.listener(listener);}
     /** The place of glfwSwapInterval. */
     public void vsync(boolean on){if(swapchain!=null)swapchain.vsync(on);}
 

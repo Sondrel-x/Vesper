@@ -6,7 +6,8 @@ import org.lwjgl.system.MemoryUtil;
 
 /**
  * What a window's surface offers, and making a swapchain from it: the native half of SwapchainPlan's rules, shared by the
- * test window's presenter (VkPresenter) and the game's device (GpuSwapchain). Failures throw as GpuContext.check does.
+ * test window's presenter (VkPresenter) and the game's device (GpuSwapchain). Failures throw as VkLost.check does,
+ * so GpuSwapchain calls these through GpuContext.watched, which remembers a lost device.
  */
 final class SurfaceQuery{
     private SurfaceQuery(){}
@@ -38,13 +39,13 @@ final class SurfaceQuery{
     private static int[] list(VkCalls c,long owner,long of,long fn,int ints,int max,String what){
         long n=c.alloc(4), values=0;
         try{
-            GpuContext.check(c.pjppi(owner,of,n,0,fn),what+" (count)");
+            VkLost.check(c.pjppi(owner,of,n,0,fn),what+" (count)");
             int count=Math.clamp(MemoryUtil.memGetInt(n),0,max);
             if(count==0)return new int[0];
             values=c.alloc(4L*ints*count);
             MemoryUtil.memPutInt(n,count);
             int r=c.pjppi(owner,of,n,values,fn);
-            if(r!=INCOMPLETE)GpuContext.check(r,what);
+            if(r!=INCOMPLETE)VkLost.check(r,what);
             int[] out=new int[ints*Math.clamp(MemoryUtil.memGetInt(n),0,count)];
             for(int i=0;i<out.length;i++)out[i]=MemoryUtil.memGetInt(values+4L*i);
             return out;

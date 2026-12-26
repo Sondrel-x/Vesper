@@ -334,7 +334,7 @@ final class GpuPipelines implements AutoCloseable{
             // Fits every pass with the same formats, whether that clears or not.
             MemoryUtil.memPutLong(info+GPCI_RENDER_PASS,pass(color,false,depth,false));
             MemoryUtil.memPutInt(info+GPCI_BASE_INDEX,-1);
-            GpuContext.check(gpu.watch.call("vkCreateGraphicsPipelines",()->gpu.t.pjipppi(gpu.device,0,1,info,0,out,fnPipelines)),"vkCreateGraphicsPipelines ("+p.getLocation()+")");
+            gpu.check(gpu.result("vkCreateGraphicsPipelines",()->gpu.t.pjipppi(gpu.device,0,1,info,0,out,fnPipelines)),"vkCreateGraphicsPipelines ("+p.getLocation()+")");
             return MemoryUtil.memGetLong(out);
         }finally{
             for(long m:new long[]{lines,provoking,out,info,dynamic,states,cb,blend,ds,ms,rs,vp,ia,vi,attrs,binding,stages})gpu.c.release(m);

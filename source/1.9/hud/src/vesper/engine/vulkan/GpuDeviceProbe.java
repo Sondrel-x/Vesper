@@ -87,6 +87,8 @@ public final class GpuDeviceProbe{
             if(exit==0){
                 forgotten(validation);
                 refusedByTheDriver(validation);
+                lostWhileRecording(validation);
+                hangsWhileOpening(validation);
                 hangs(validation);
                 withoutVulkan(gl);
                 check(GL11C.glGetError()==GL11C.GL_NO_ERROR,"no OpenGL error left behind");
@@ -542,6 +544,72 @@ public final class GpuDeviceProbe{
             check(later.stream().allMatch(l->l!=null&&l.getMessage().contains(first.getMessage())),"after that nothing is recorded, sent off or made, always with the first reason");
             d.close();
             check(gpu.attempts==given&&d.open()==0&&t.isClosed()&&gpu.device==0,"closing sends nothing off again and destroys everything");
+        }
+    }
+    /**
+     * The device is lost in a call that only makes an object, while a batch is being recorded (pretended): that batch must not be sent
+     * off any more, whether something else is tried first or the device is closed at once, and with a render pass open as well.
+     */
+    private static void lostWhileRecording(boolean validation){
+        RenderPipeline any=class_10799.method_67886().iterator().next();
+        for(String what:List.of("vkAllocateMemory","vkMapMemory","vkCreateGraphicsPipelines","vkCreateImageView"))for(boolean atOnce:new boolean[]{true,false}){
+            VulkanGpu d=VulkanGpu.open(validation).device();
+            GpuContext gpu=d.gpu;
+            CommandEncoder e=d.createCommandEncoder();
+            GpuTexture t=d.createTexture("t",GpuTexture.USAGE_RENDER_ATTACHMENT,TextureFormat.RGBA8,512,512,1,1);
+            GpuTextureView v=d.createTextureView(t);
+            for(int i=0;i<200;i++)e.clearColorTexture(t,i);
+            gpu.submit();   // a good one, probably still at the GPU
+            e.clearColorTexture(t,-1);
+            RenderPass pass=what.equals("vkCreateGraphicsPipelines")?e.createRenderPass(()->"open",v,OptionalInt.empty()):null;
+            long given=gpu.attempts, recording=gpu.number();
+            check(gpu.last()==recording,"a batch is being recorded when "+what+" fails"+(pass==null?"":", with a render pass open"));
+            gpu.pretendResult=VkStructs.ERROR_DEVICE_LOST;
+            gpu.pretendCall=what;
+            VkLost first=loss(()->{
+                switch(what){
+                    // Too large for a shared block, so that the driver is really asked for memory; the CPU sees it, so it is mapped too.
+                    case "vkAllocateMemory","vkMapMemory"->d.createBuffer(()->"large",GpuBuffer.USAGE_MAP_WRITE|GpuBuffer.USAGE_COPY_SRC,GpuMemory.OWN+1);
+                    case "vkCreateGraphicsPipelines"->pass.setPipeline(any);
+                    default->d.createTextureView(t);
+                }
+            });
+            check(gpu.pretendCall==null&&first!=null&&first.getMessage().startsWith(what+" ")&&!gpu.alive()&&gpu.last()==recording-1,
+                    "a device lost in "+what+" is remembered and the batch given up ("+(first==null?"no loss":first.getMessage())+")");
+            if(!atOnce){
+                if(pass!=null){
+                    check(loss(()->pass.setPipeline(any))!=null,"nothing more goes into the open render pass");
+                    pass.close();
+                }
+                List<VkLost> later=java.util.Arrays.asList(loss(gpu::submit),loss(gpu::idle),loss(()->e.clearColorTexture(t,0)),loss(e::createFence));
+                check(later.stream().allMatch(l->l!=null&&l.getMessage().contains(first.getMessage())),"after that nothing is recorded or sent off, always with the first reason");
+            }
+            d.close();
+            check(gpu.attempts==given&&d.open()==0&&t.isClosed()&&gpu.device==0,"closing "+(atOnce?"at once":"later")+" sends nothing off again and destroys everything");
+        }
+    }
+    /** The driver hangs while the device is made: heard while it does, and also that it came back. */
+    private static void hangsWhileOpening(boolean validation){
+        List<String> told=java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        var heard=new java.util.concurrent.CountDownLatch(1);
+        long usual=GpuContext.startPatience;
+        GpuContext.startPatience=50_000_000L;
+        VulkanGpu.Opened o;
+        try{
+            o=VulkanGpu.open(validation,()->{
+                // Comes back only once the listener has heard of it, or the test has failed.
+                try{heard.await(10,java.util.concurrent.TimeUnit.SECONDS);}catch(InterruptedException e){throw new IllegalStateException(e);}
+                return VkPresenter.loader();
+            },null,what->{
+                told.add(String.valueOf(what));
+                heard.countDown();
+            });
+        }finally{
+            GpuContext.startPatience=usual;
+        }
+        try(VulkanGpu d=o.device()){
+            check(d!=null&&told.size()>=2&&told.get(0).startsWith("loading the Vulkan library has not come back")&&told.get(1).equals("null"),
+                    "a call that hangs while the device is made is told while it does, and that it came back: "+told);
         }
     }
     /** The device never gets idle, or never takes a batch (pretended): noticed after the time limit, and nothing is destroyed. These devices stay until the process ends. */

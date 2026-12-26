@@ -31,7 +31,7 @@ public final class VkGame{
     static final String PACKAGE="vesper.engine.mixin.vkgame.";
     /**
      * Mods next to which no hook is applied at all. The first group draws the game or its terrain itself. The second was never
-     * looked into, so whether it calls OpenGL is not known.
+     * looked into, so whether it calls OpenGL is not known. Sodium: unless VkSodium says otherwise, which it does in no released build.
      */
     static final Set<String> CONFLICTS=Set.of("sodium","vulkanmod","iris","nvidium","canvas","optifabric",
             "essential","essential-container","polydium","hotwire");
@@ -59,7 +59,13 @@ public final class VkGame{
         new Hook("ClientMixin","method_54580","vesperCrash"),
         new Hook("ClientMixin","method_1565","vesperCrashed"));
 
-    static final VkGame LIVE=new VkGame();
+    static final VkGame LIVE=new VkGame(VkSodium.here());
+
+    /** Next to Sodium the places in VkSodiumHooks have to be changed as well. */
+    private final boolean sodium;
+    private final Set<VkSodiumHooks.Place> changed=ConcurrentHashMap.newKeySet();
+    VkGame(){this(false);}
+    VkGame(boolean sodium){this.sodium=sodium;}
 
     private final Set<Hook> landed=ConcurrentHashMap.newKeySet();
     private volatile boolean decided, drawing, ended;
@@ -78,11 +84,14 @@ public final class VkGame{
         if(!mixin.startsWith(PACKAGE)||target==null)return;
         String name=mixin.substring(PACKAGE.length());
         for(Hook h:HOOKS)if(h.mixin().equals(name)&&calls(target,h))landed.add(h);
+        if(sodium)changed.addAll(VkSodiumHooks.edit(name,target));   // before windowLoaded(): one of the places is the window's
         if(name.equals(WINDOW.mixin()))windowLoaded();
     }
+    /** Sodium takes the call that makes the window. Then the same is done inside of what Sodium put there. */
+    private boolean there(Hook h){return landed.contains(h)||h==WINDOW&&changed.contains(VkSodiumHooks.Place.WINDOW);}
     /** The window's class is as it will be. Without the hook that decides, the decision is OpenGL already. */
     void windowLoaded(){
-        if(!landed.contains(WINDOW)&&!decided)
+        if(!there(WINDOW)&&!decided)
             reasons=List.of("vkgame's window hook is not in the game's window: another mod has taken its place, or the game is another version");
     }
     /**
@@ -91,7 +100,7 @@ public final class VkGame{
      */
     boolean past(String when){
         if(decided)return false;
-        if(reasons.isEmpty())reasons=List.of("vkgame's window hook "+(landed.contains(WINDOW)?"is there but had not been called ":"was never put into the game and had not been called ")+when);
+        if(reasons.isEmpty())reasons=List.of("vkgame's window hook "+(there(WINDOW)?"is there but had not been called ":"was never put into the game and had not been called ")+when);
         return true;
     }
     static boolean calls(ClassNode target,Hook h){
@@ -105,7 +114,8 @@ public final class VkGame{
     /** Null when the game calls every hook. */
     String missingHooks(){
         List<String> out=new ArrayList<>();
-        for(Hook h:HOOKS)if(!landed.contains(h))out.add(h.mixin()+"."+h.handler());
+        for(Hook h:HOOKS)if(!there(h))out.add(h.mixin()+"."+h.handler());
+        if(sodium)for(var p:VkSodiumHooks.Place.values())if(!changed.contains(p))out.add("Sodium's "+p.name().toLowerCase(java.util.Locale.ROOT));
         return out.isEmpty()?null:String.join(", ",out);
     }
 
@@ -150,6 +160,8 @@ public final class VkGame{
 
     /** The game runs on Vulkan. False as long as nothing is decided, and always without the module. */
     public static boolean drawing(){return LIVE.drawing;}
+    /** The game has its window, whichever it is. */
+    static boolean decided(){return LIVE.decided;}
     /** Vulkan has put a frame of the game on the screen. */
     static boolean presents(){return LIVE.drawing&&LIVE.shown>0;}
 
@@ -162,7 +174,7 @@ public final class VkGame{
 
     /**
      * A driver call that does not come back, null when it did. The game stands still in it; if the player ends the process, the marker
-     * is still there and the next start uses OpenGL.
+     * is still there and the next start uses OpenGL. This may also come while the window is being made, before anything is decided.
      */
     void waiting(String call){
         waiting=call;
@@ -222,10 +234,10 @@ public final class VkGame{
 
     /** What keeps "on" from being true, or null. */
     private String problem(){
-        if(!drawing)return reasons.isEmpty()?"awaiting the game's window":"OpenGL is used: "+reasons.getFirst();
         if(lost!=null)return "the Vulkan device was lost: "+lost;
         if(trouble!=null)return trouble;
         if(waiting!=null)return "the graphics driver hangs: "+waiting;
+        if(!drawing)return reasons.isEmpty()?"awaiting the game's window":"OpenGL is used: "+reasons.getFirst();
         return shown==0?"no frame was shown yet":null;
     }
     /** Engaged only when the game's own frames were shown with Vulkan and nothing went wrong up to now. */
@@ -240,9 +252,10 @@ public final class VkGame{
             // Their shaders are not used: Vulkan has Vesper's version of the game's own.
             e.add("packsWithShadersSwitchedOnLater",list(latePacks));
             e.add("postEffectsLeftOut",list(effects.entrySet().stream().map(x->x.getKey()+": "+x.getValue()).sorted().toList()));
-            if(slow!=null)e.addProperty("lastCallThatHung",slow);
             e.addProperty("closedProperly",ended);
         }
+        // Also with OpenGL: the call may have been one of those that make the device.
+        if(slow!=null)e.addProperty("lastCallThatHung",slow);
         String p=problem();
         return !state.on()||p==null?state:new Modules.State(false,p);
     }

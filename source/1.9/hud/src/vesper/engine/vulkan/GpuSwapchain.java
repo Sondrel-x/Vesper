@@ -156,16 +156,16 @@ final class GpuSwapchain implements AutoCloseable{
     /** False (and nothing changed) while the window has no area. */
     private boolean rebuild(int windowW,int windowH){
         gpu.idle();
-        GpuContext.check(gpu.watch.call("vkGetPhysicalDeviceSurfaceCapabilitiesKHR",()->c.pjpi(gpu.physical(),gpu.surface(),caps,fnCaps)),"vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
+        gpu.check(gpu.result("vkGetPhysicalDeviceSurfaceCapabilitiesKHR",()->c.pjpi(gpu.physical(),gpu.surface(),caps,fnCaps)),"vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
         int[] extent=SurfaceQuery.extent(caps,windowW,windowH);
         if(extent[0]<=0||extent[1]<=0)return false;
-        int[] f=gpu.watch.call("vkGetPhysicalDeviceSurfaceFormatsKHR",()->SurfaceQuery.format(c,gpu.physical(),gpu.surface(),fnFormats));
+        int[] f=gpu.watched("vkGetPhysicalDeviceSurfaceFormatsKHR",()->SurfaceQuery.format(c,gpu.physical(),gpu.surface(),fnFormats));
         int offered=MemoryUtil.memGetInt(caps+CAPS_USAGE);
         String problem=SwapchainPlan.gameProblem(f,MemoryUtil.memGetInt(caps+CAPS_COMPOSITE),offered);
         // Later on (a window moved to another screen, say) it is tried again like a lost surface.
         if(problem!=null)throw builtW<0?new GpuContext.Refused(problem):surfaceLost(problem);
         if(reading&&(offered&IMAGE_USAGE_TRANSFER_SRC)==0)throw new GpuContext.Refused("the window's images cannot be read back");
-        modes=gpu.watch.call("vkGetPhysicalDeviceSurfacePresentModesKHR",()->SurfaceQuery.modes(c,gpu.physical(),gpu.surface(),fnModes));
+        modes=gpu.watched("vkGetPhysicalDeviceSurfacePresentModesKHR",()->SurfaceQuery.modes(c,gpu.physical(),gpu.surface(),fnModes));
         mode=SwapchainPlan.gameMode(modes,vsync);
         long old=swapchain;
         int r=gpu.watch.call("vkCreateSwapchainKHR",()->SurfaceQuery.create(c,gpu.device,gpu.surface(),caps,f,extent,USAGE|(reading?IMAGE_USAGE_TRANSFER_SRC:0),mode,old,pHandle,fnCreate));
@@ -175,7 +175,7 @@ final class GpuSwapchain implements AutoCloseable{
         // Anything but a lost device (a window just changing to fullscreen, say) may work again with a new surface.
         if(r==ERROR_DEVICE_LOST)throw failed(r,"vkCreateSwapchainKHR");
         if(r!=SUCCESS)throw new VkLost("vkCreateSwapchainKHR returned "+SwapchainPlan.result(r),ERROR_SURFACE_LOST);
-        images=gpu.watch.call("vkGetSwapchainImagesKHR",()->SurfaceQuery.images(c,gpu.device,swapchain,fnImages));
+        images=gpu.watched("vkGetSwapchainImagesKHR",()->SurfaceQuery.images(c,gpu.device,swapchain,fnImages));
         finished=new long[images.length];
         for(int i=0;i<finished.length;i++)finished[i]=semaphore();
         for(int i=0;i<acquired.length;i++)acquired[i]=semaphore();

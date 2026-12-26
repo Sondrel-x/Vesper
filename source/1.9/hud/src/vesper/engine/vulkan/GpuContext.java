@@ -12,6 +12,7 @@ import java.util.OptionalInt;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 import org.lwjgl.system.MemoryUtil;
 
 /**
@@ -102,7 +103,12 @@ final class GpuContext implements AutoCloseable{
     /** Only for the probes: results the next calls are to pretend (a pretended call is not made), a wait for the device that never ends, and the patience. */
     int pretendEnd, pretendSubmit;
     boolean pretendHang, pretendSubmitHang;
-    volatile long patience=STUCK_NS;
+    /** Only for the probes: the next call of this name (result(), create()) is not made and returns pretendResult; null = none. */
+    String pretendCall;
+    int pretendResult;
+    /** Only for the probes: the patience a new device starts with, for what hangs while it is made. */
+    static volatile long startPatience=STUCK_NS;
+    volatile long patience=startPatience;
     /** What the first call did that did not come back in time, as part of a sentence. */
     private String stuckIn="the GPU did not finish";
     private final GpuWait.Helper helper=new GpuWait.Helper();
@@ -118,10 +124,14 @@ final class GpuContext implements AutoCloseable{
     /** Batches given to the queue, also those it refused: for the probes. */
     long attempts;
 
-    /** loader: the address of vkGetInstanceProcAddr, 0 if there is no Vulkan on this machine. */
-    GpuContext(boolean validation,java.util.function.LongSupplier loader,Window window){
+    /**
+     * loader: the address of vkGetInstanceProcAddr, 0 if there is no Vulkan on this machine. hanging: hears from the first call on which
+     * driver call does not come back (on a thread of its own), and null should it come back after all; null = nobody listens.
+     */
+    GpuContext(boolean validation,java.util.function.LongSupplier loader,Window window,Consumer<String> hanging){
         this.validation=validation;
         this.window=window;
+        if(hanging!=null)watch.listener(hanging);
         try{
             c=new VkCalls();
             t=new TerrainCalls();
@@ -130,7 +140,7 @@ final class GpuContext implements AutoCloseable{
             throw new Refused("LWJGL lacks a native call: "+e);
         }
         try{
-            gipa=loader.getAsLong();
+            gipa=watch.call("loading the Vulkan library",loader::getAsLong);
             setup();
         }catch(RuntimeException|LinkageError e){
             close();
@@ -138,10 +148,29 @@ final class GpuContext implements AutoCloseable{
         }
     }
 
-    static void check(int result,String what){
-        if(result==SUCCESS)return;
-        String why=what+" returned "+SwapchainPlan.result(result);
-        throw VkLost.lost(result)?new VkLost(why,result):new IllegalStateException(why);
+    /**
+     * For the result of every call on this device. A lost device is remembered here, wherever it is noticed first: nothing is recorded
+     * or sent off any more, also not while closing. Only VkLost.check, for code that does not belong to a GpuContext, does not.
+     */
+    void check(int result,String what){
+        if(result==ERROR_DEVICE_LOST)must(result,what);
+        VkLost.check(result,what);
+    }
+    /** A watched call that checks its results itself, with VkLost.check. */
+    <T> T watched(String name,Supplier<T> call){
+        try{
+            return watch.call(name,call);
+        }catch(VkLost e){
+            if(!e.surfaceOnly)fail(e.getMessage());
+            throw e;
+        }
+    }
+    /** A watched call that returns its result. */
+    int result(String name,IntSupplier call){return watch.call(name,()->pretended(name,call));}
+    private int pretended(String name,IntSupplier call){
+        if(!name.equals(pretendCall))return call.getAsInt();
+        pretendCall=null;
+        return pretendResult;
     }
     long physical(){return physical;}
     long queue(){return queue;}
@@ -260,7 +289,7 @@ final class GpuContext implements AutoCloseable{
         }
         long create=proc(0,"vkCreateInstance");
         if(create==0)throw new Refused("the Vulkan loader has no vkCreateInstance");
-        int r=c.pppi(info,0,pHandle,create);
+        int r=result("vkCreateInstance",()->c.pppi(info,0,pHandle,create));
         if(r!=SUCCESS)throw new Refused("vkCreateInstance returned "+SwapchainPlan.result(r));
         instance=MemoryUtil.memGetAddress(pHandle);
         fnDestroyInstance=need("vkDestroyInstance");
@@ -292,6 +321,7 @@ final class GpuContext implements AutoCloseable{
     /** Makes the surface; null, or why it cannot be. */
     String createSurface(){
         int r=watch.call("glfwCreateWindowSurface",()->c.ppppi(instance,window.handle(),0,pHandle,window.fnSurface()));
+        if(r==ERROR_DEVICE_LOST)check(r,"glfwCreateWindowSurface");
         if(r!=SUCCESS)return "no Vulkan surface on this window: "+SwapchainPlan.result(r);
         surface=MemoryUtil.memGetLong(pHandle);
         // A second surface of the same window; Vulkan wants to be asked again.
@@ -411,7 +441,8 @@ final class GpuContext implements AutoCloseable{
             last=provoking;
         }
         if(bresenham)MemoryUtil.memPutAddress(last+NEXT,lines);
-        int r=c.ppppi(physical,info,0,pHandle,need("vkCreateDevice"));
+        long create=need("vkCreateDevice");
+        int r=result("vkCreateDevice",()->c.ppppi(physical,info,0,pHandle,create));
         if(r!=SUCCESS)throw new Refused("vkCreateDevice returned "+SwapchainPlan.result(r));
         device=MemoryUtil.memGetAddress(pHandle);
         fnDestroyDevice=fn("vkDestroyDevice"); fnWaitIdle=fn("vkDeviceWaitIdle");
@@ -479,8 +510,10 @@ final class GpuContext implements AutoCloseable{
 
     // ---------------------------------------------------------------- batches
 
+    /** False: nothing may be recorded or sent off any more. */
+    boolean alive(){return !stuck&&failed==null;}
     /** Throws if nothing may be recorded or sent off any more. */
-    private void usable(){
+    void usable(){
         if(stuck)throw hung();
         if(failed!=null)throw new VkLost("the Vulkan device is not used any more since "+failed);
     }
@@ -490,11 +523,6 @@ final class GpuContext implements AutoCloseable{
         String why=what+" returned "+SwapchainPlan.result(result);
         fail(why);
         throw new VkLost(why);
-    }
-    /** As check(), and remembers a lost device. */
-    private void noticed(int result,String what){
-        if(result==ERROR_DEVICE_LOST)must(result,what);
-        check(result,what);
     }
     /** Nothing is sent off after this; what is being recorded is given up. */
     void fail(String why){
@@ -543,6 +571,8 @@ final class GpuContext implements AutoCloseable{
 
     /** The number of the batch that anything recorded now belongs to. */
     long number(){return number;}
+    /** The last batch that has anything in it: the one being recorded, else the last one sent off (0 = none yet). */
+    long last(){return recording?number:number-1;}
 
     /** Sends off what is recorded; returns the number to wait for. */
     long submit(){return submit(0,0);}
@@ -627,7 +657,7 @@ final class GpuContext implements AutoCloseable{
     }
     /** vkDeviceWaitIdle also waits for showing, which no fence covers. */
     private void waitIdle(){
-        if(fnWaitIdle!=0)noticed(limited(pretendHang,()->c.pi(device,fnWaitIdle),"the GPU did not finish"),"vkDeviceWaitIdle");
+        if(fnWaitIdle!=0)check(limited(pretendHang,()->c.pi(device,fnWaitIdle),"the GPU did not finish"),"vkDeviceWaitIdle");
     }
     private static int never(){
         for(;;)java.util.concurrent.locks.LockSupport.park();
@@ -649,8 +679,8 @@ final class GpuContext implements AutoCloseable{
         MemoryUtil.memPutLong(fenceSlot,b.fence);
         int r=c.pipiji(device,1,fenceSlot,VK_TRUE,ns,fnWaitFences);
         if(r==TIMEOUT)return false;
-        noticed(r,"vkWaitForFences");
-        noticed(c.pipi(device,1,fenceSlot,fnResetFences),"vkResetFences");
+        check(r,"vkWaitForFences");
+        check(c.pipi(device,1,fenceSlot,fnResetFences),"vkResetFences");
         b.pending=false;
         done=b.number;
         RuntimeException e=after(b);
@@ -682,14 +712,18 @@ final class GpuContext implements AutoCloseable{
             try{
                 MemoryUtil.memPutLong(info+MAI_BYTES,bytes);
                 MemoryUtil.memPutInt(info+MAI_TYPE,type);
-                int r=watch.call("vkAllocateMemory",()->c.ppppi(device,info,0,pHandle,fnAllocate));
-                if(VkLost.lost(r))check(r,"vkAllocateMemory");
+                int r=result("vkAllocateMemory",()->c.ppppi(device,info,0,pHandle,fnAllocate));
+                if(r==ERROR_DEVICE_LOST)check(r,"vkAllocateMemory");
                 return r==SUCCESS?MemoryUtil.memGetLong(pHandle):0;
             }finally{
                 c.release(info);
             }
         }
-        @Override public long map(long of){return t.pjjjipi(device,of,0,WHOLE_SIZE,0,pHandle,fnMap)==SUCCESS?MemoryUtil.memGetAddress(pHandle):0;}
+        @Override public long map(long of){
+            int r=pretended("vkMapMemory",()->t.pjjjipi(device,of,0,WHOLE_SIZE,0,pHandle,fnMap));
+            if(r==ERROR_DEVICE_LOST)check(r,"vkMapMemory");
+            return r==SUCCESS?MemoryUtil.memGetAddress(pHandle):0;
+        }
         @Override public void free(long of){c.pjpv(device,of,0,fnFree);}
     }
     /** For the object whose requirements are in `req`. */
@@ -753,12 +787,13 @@ final class GpuContext implements AutoCloseable{
             c.pjpv(device,handle,req,fnImageReq);
             span=allocate(true,GpuMemory.Use.GPU);
             check(t.pjjji(device,handle,span.block().memory,span.offset(),fnBindImage),"vkBindImageMemory");
+            // early() throws if the device is lost: the image goes then, too.
+            imageBarrier(early(),handle,aspect,mips,layers,STAGE_ALL_COMMANDS,0,LAYOUT_UNDEFINED,STAGE_ALL_COMMANDS,ACCESS_MEMORY_READ|ACCESS_MEMORY_WRITE,LAYOUT_GENERAL);
         }catch(RuntimeException e){
             c.pjpv(device,handle,0,fnDestroyImage);
             if(span!=null)memory.give(span);
             throw e;
         }
-        imageBarrier(early(),handle,aspect,mips,layers,STAGE_ALL_COMMANDS,0,LAYOUT_UNDEFINED,STAGE_ALL_COMMANDS,ACCESS_MEMORY_READ|ACCESS_MEMORY_WRITE,LAYOUT_GENERAL);
         return new Image(handle,span);
     }
     /** For a window's image: one colour level. */
@@ -795,8 +830,7 @@ final class GpuContext implements AutoCloseable{
             MemoryUtil.memPutInt(info+IVCI_BASE_MIP,baseMip);
             MemoryUtil.memPutInt(info+IVCI_LEVELS,mips);
             MemoryUtil.memPutInt(info+IVCI_LAYER_COUNT,layers);
-            check(c.ppppi(device,info,0,pHandle,fnCreateView),"vkCreateImageView");
-            return MemoryUtil.memGetLong(pHandle);
+            return create(info,fnCreateView,"vkCreateImageView");
         }finally{
             c.release(info);
         }
@@ -908,7 +942,7 @@ final class GpuContext implements AutoCloseable{
 
     /** Creates an object from a filled struct with the usual (device, info, allocator, out) call. */
     long create(long info,long fn,String what){
-        check(c.ppppi(device,info,0,pHandle,fn),what);
+        check(pretended(what,()->c.ppppi(device,info,0,pHandle,fn)),what);
         return MemoryUtil.memGetLong(pHandle);
     }
 

@@ -19,7 +19,9 @@ import vesper.engine.vulkan.GameUse;
  * the two things in the game they count on: a post effect may be null, and nothing outside the OpenGL backend uses OpenGL except
  * at the hooked places. Reads class files; loads nothing of the game. Needs asm, asm-tree and the mapped game jar.
  *
- *   java -cp <engine classes>;<this>;<asm>;<libs>;<mapped.jar> vesper.engine.HookCheck
+ * With the pinned Sodium jar on the class path also the places in Sodium (SodiumHookCheck).
+ *
+ *   java -cp <engine classes>;<this>;<asm>;<libs>;<mapped.jar>[;<sodium.jar>] vesper.engine.HookCheck
  */
 public final class HookCheck{
     private HookCheck(){}
@@ -31,6 +33,7 @@ public final class HookCheck{
         for(String mixin:new TreeSet<>(VkGame.HOOKS.stream().map(VkGame.Hook::mixin).toList()))mixin(mixin,found);
         check(found.equals(Set.copyOf(VkGame.HOOKS)),"hooks in the mixins "+found);
         System.out.println(VkGame.HOOKS.size()+" hooks fit the game's classes");
+        SodiumHookCheck.run();
         rest();
         own();
     }

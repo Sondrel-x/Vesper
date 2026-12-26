@@ -11,5 +11,6 @@
 "sodiumbridge.UploadMixin","sodiumbridge.SectionMixin",
 "vkgpu.DeviceMixin",
 "vkgame.WindowMixin","vkgame.DeviceMixin","vkgame.ShaderMixin","vkgame.ClientMixin",
+"vkgame.SodiumDeviceMixin","vkgame.SodiumChunksMixin","vkgame.SodiumSettingsMixin",
 "entityocclusion.WorldRendererMixin","entityocclusion.EntityRendererMixin",
 "latencyprobe.KeyMixin","latencyprobe.MouseMixin","latencyprobe.FrameMixin","latencyprobe.ArrivalMixin","latencyprobe.EntryMixin"],"injectors":{"defaultRequire":0}}

@@ -27,6 +27,8 @@ final class VulkanObjects{
         final GpuContext.Buffer vk;
         /** The last batch that writes it on the GPU: a readback waits for that one. */
         long written;
+        /** The last batch that reads or writes it on the GPU, 0 if none: before writing to its memory unfenced, wait for that one. */
+        long used;
         private boolean closed;
         Buffer(GpuContext gpu,int usage,long size){
             super(usage,size);
@@ -244,7 +246,7 @@ final class VulkanObjects{
             try{
                 int r=gpu.g.queryResults(gpu.device,pool,0,2,16,out,8,QUERY_RESULT_64,gpu.fn("vkGetQueryPoolResults"));
                 if(r==NOT_READY)return value;
-                GpuContext.check(r,"vkGetQueryPoolResults");
+                gpu.check(r,"vkGetQueryPoolResults");
                 value=OptionalLong.of(nanos(MemoryUtil.memGetLong(out),MemoryUtil.memGetLong(out+8),gpu.timestampBits,gpu.timestampPeriod));
             }finally{
                 gpu.c.release(out);

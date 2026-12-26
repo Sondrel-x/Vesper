@@ -60,16 +60,40 @@ final class VkGameCheck{
                 if(e.getAsString().startsWith("vkgame."))listed.add(e.getAsString().substring("vkgame.".length()));
         }
         VkGame.HOOKS.forEach(h->used.add(h.mixin()));
+        var anchors=VkSodiumHooks.Place.ANCHORS;
+        check(anchors.size()==3&&Collections.disjoint(used,anchors),"mixins for Sodium's classes "+anchors);
+        for(String mixin:anchors){
+            check(listed.remove(mixin),mixin+" is not listed");
+            check(!plugin.applies(VkGame.PACKAGE+mixin,Map.of(VkGame.ID,ON)),mixin+" without Vesper's part for Sodium");
+        }
         check(listed.equals(used),"mixins listed "+listed+", hooks in "+used);
+        for(var p:VkSodiumHooks.Place.values())check(used.contains(p.by)||anchors.contains(p.by),"nothing brings "+p);
+        sodium();
         for(String mixin:listed)
             check(plugin.applies(VkGame.PACKAGE+mixin,Map.of(VkGame.ID,ON))&&!plugin.applies(VkGame.PACKAGE+mixin,Map.of(VkGame.ID,OFF)),mixin+" follows the switch");
         check(!VkGame.drawing()&&!VkGame.presents(),"nothing draws here");
     }
 
+    /** The build that is shipped has no part for Sodium, so vkgame stays off next to every Sodium (above). With the part: next to one. */
+    private static void sodium(){
+        check(!VkSodium.PACKED,"Vesper's part for Sodium is not to be packed");
+        check(VkSodium.unready()==null&&VkSodium.device()==null&&VkSodium.chunkRenderer()==null,"without the part Sodium gets nothing from here");
+        check(VkSodium.conflict(id->false,"",true)==null&&VkSodium.conflict(id->false,"",false)==null,"no Sodium, no conflict");
+        java.util.function.Predicate<String> there=VkSodium.MOD::equals;
+        check("conflicts with sodium".equals(VkSodium.conflict(there,VkSodium.VERSION,false)),"no part");
+        check(VkSodium.conflict(there,VkSodium.VERSION,true)==null,"the one Sodium");
+        for(String other:List.of("","0.8.12","0.8.12+mc1.21.10","0.8.13+mc1.21.11","0.8.12+mc1.21.11-local"))
+            check(String.valueOf(VkSodium.conflict(there,other,true)).startsWith("requires Sodium "+VkSodium.VERSION),"another Sodium: "+other);
+        // Next to Sodium each place that was not changed keeps Vulkan off.
+        String missing=new VkGame(true).missingHooks();
+        for(var p:VkSodiumHooks.Place.values())check(missing.contains("Sodium's "+p.name().toLowerCase(Locale.ROOT)),p+" in "+missing);
+        check(!new VkGame().missingHooks().contains("Sodium"),"without Sodium none is asked for");
+    }
+
     // ---------------------------------------------------------------- the start and the end
 
     /** Windows are 1, 2...; `what` says how the Vulkan one goes. */
-    private static final class Fake implements WindowPlan.Host<String>{
+    private static class Fake implements WindowPlan.Host<String>{
         final String what;
         final List<String> log=new ArrayList<>();
         int windows;
@@ -134,6 +158,19 @@ final class VkGameCheck{
             o=g.start(()->facts(marker,null),()->null,marker,host);
             check(o.device()==null&&o.window()==host.windows&&host.log.equals(way.getValue())&&marker.left()==null&&!g.snapshot(new JsonObject(),ON).on(),way.getKey()+": "+host.log);
         }
+        // The device hangs while it is made: said while it does, before anything is decided, and still known with OpenGL.
+        var slow=new VkGame();
+        o=slow.start(()->facts(marker,null),()->null,marker,new Fake("refuses"){
+            @Override public WindowPlan.Attempt<String> device(long window){
+                slow.waiting("vkCreateDevice has not come back");
+                var now=slow.snapshot(new JsonObject(),ON);
+                check(!now.on()&&now.reason().equals("the graphics driver hangs: vkCreateDevice has not come back")&&marker.left()!=null,"a hang while the device is made: "+now);
+                slow.waiting(null);
+                check(slow.snapshot(new JsonObject(),ON).reason().contains("awaiting"),"and its end");
+                return super.device(window);
+            }
+        });
+        check(o.device()==null&&slow.snapshot(new JsonObject(),ON).reason().startsWith("OpenGL is used: ")&&entry(slow).get("lastCallThatHung").getAsString().startsWith("vkCreateDevice"),"remembered with OpenGL");
         // No window at all is the game's own error; it must not look like a crash of Vulkan next time.
         try{
             new VkGame().start(()->facts(marker,null),()->"no GPU",marker,new Fake("nothing opens"));

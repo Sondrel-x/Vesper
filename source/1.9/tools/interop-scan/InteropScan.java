@@ -11,9 +11,11 @@ import org.objectweb.asm.tree.*;
  *                           (O = @Overwrite, R = @Redirect, I = other injector), with the O/O collisions first.
  *   members X.jar regex     fields and method descriptors of matching classes.
  *   calls X.jar class method   the invocations made by one method (names and descriptors only).
- *   uses regex X.jar...     per jar, the classes whose code calls a method of, reads a field of, casts to or creates a class
+ *   trace X.jar regex regex    the same for every method whose class and name match, with the mixin annotations on it.
+ *   uses regex X.jar...    per jar, the classes whose code calls a method of, reads a field of, casts to or creates a class
  *                           that matches, with how often and which. Jars inside a jar are not opened, only named.
- * Needs asm and asm-tree on the classpath. Metadata is printed as text.
+ * Needs asm and asm-tree on the classpath. Metadata is printed as text. On Windows, java replaces an argument like .* by file
+ * names, also in quotes: write [^ ]+ instead.
  */
 public final class InteropScan{
     private InteropScan(){}
@@ -22,8 +24,9 @@ public final class InteropScan{
             case "pair"->pair(a[1],a[2]);
             case "members"->members(a[1],a[2]);
             case "calls"->calls(a[1],a[2],a[3]);
+            case "trace"->trace(a[1],a[2],a[3]);
             case "uses"->uses(a[1],Arrays.asList(a).subList(2,a.length));
-            default->throw new IllegalArgumentException("pair A B | members JAR REGEX | calls JAR CLASS METHOD | uses REGEX JAR...");
+            default->throw new IllegalArgumentException("pair A B | members JAR REGEX | calls JAR CLASS METHOD | trace JAR REGEX REGEX | uses REGEX JAR...");
         }
     }
 
@@ -140,6 +143,23 @@ public final class InteropScan{
                 String all=v.toString();
                 System.out.println("  "+k+" "+(all.length()>160?all.substring(0,160)+"...":all));
             });
+        }
+    }
+
+    private static String text(Object v){
+        if(v instanceof AnnotationNode n)return "@"+n.desc.substring(n.desc.lastIndexOf('/')+1,n.desc.length()-1)+text(n.values);
+        if(v instanceof List<?> l)return l.stream().map(InteropScan::text).toList().toString();
+        return String.valueOf(v);
+    }
+    static void trace(String jar,String cls,String method) throws Exception{
+        for(ClassNode c:classes(jar,ClassReader.SKIP_DEBUG,cls)){
+            System.out.println("== "+c.name+all(c.visibleAnnotations,c.invisibleAnnotations).stream().map(n->" "+text(n)).reduce("",String::concat));
+            for(MethodNode m:c.methods){
+                if(!m.name.matches(method))continue;
+                System.out.println(" "+m.name+m.desc);
+                for(AnnotationNode n:all(m.visibleAnnotations,m.invisibleAnnotations))System.out.println("   "+text(n));
+                for(AbstractInsnNode i:m.instructions)if(i instanceof MethodInsnNode n)System.out.println("   "+n.owner.substring(n.owner.lastIndexOf('/')+1)+"."+n.name+n.desc);
+            }
         }
     }
 
