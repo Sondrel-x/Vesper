@@ -37,6 +37,8 @@ ICON
 (cd "$src/windows" && x86_64-w64-mingw32-windres -i vesper.rc -O coff -o rsrc_windows_amd64.syso)
 javac -encoding UTF-8 --release 21 -proc:none -cp "$src/vendor/*" -d "$out/classes" "$src"/src/*.java
 python3 "$here/tools/pack_launcher.py" "$src/windows/Vesper.jar" "$out/classes" "$src/resources" "$src/vendor"
+javac --release 21 -proc:none -cp "$src/windows/Vesper.jar" -d "$out/tests" "$here/tests/GameJavaTest.java"
+java -ea -cp "$out/tests:$src/windows/Vesper.jar" GameJavaTest "$src/windows/Vesper.jar" "$out/base/runtime/release"
 (cd "$src/windows" && GO111MODULE=off GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w -H windowsgui' -o ../VesperLauncher.exe .)
 mkdir -p "$out/pack/upload"
 cp -r "$out/base/packs/." "$out/pack/upload/"

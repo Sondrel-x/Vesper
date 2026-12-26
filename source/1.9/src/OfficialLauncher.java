@@ -51,6 +51,7 @@ final class OfficialLauncher {
         var profiles=root.getAsJsonObject("profiles");
         String key="vesper-"+UUID.nameUUIDFromBytes(p.dir().toAbsolutePath().normalize().toString().getBytes(StandardCharsets.UTF_8));
         JsonObject previous=profiles.has(key)?profiles.getAsJsonObject(key):new JsonObject();
+        GameJava.checkOfficial(p.version(),previous);
         var entry=previous.deepCopy();entry.addProperty("type","custom");entry.addProperty("name",p.name());entry.addProperty("gameDir",p.game().toAbsolutePath().toString());entry.addProperty("lastVersionId",version);
         boolean changed=!entry.equals(previous);
         boolean installManifest=modded&&!Files.exists(manifest);

@@ -94,6 +94,10 @@ try {
     '{"partial":false,"repeats":[{"steps":["vanilla"],"reason":"native crash","archive":"previous-1"}]}' | Set-Content "$root/manifest.json"
     $lines = @(Invoke-GateEvaluation $root)
     Assert-Gate ($lines[-1] -eq 0 -and $lines -contains 'repeated steps: vanilla (native crash, archive previous-1)') 'repeat history'
+    New-Item -ItemType Directory "$root/previous-1/vanilla" -Force | Out-Null
+    '{"exitCode":3221225477,"exitHex":"0xC0000005"}' | Set-Content "$root/previous-1/vanilla/run.json"
+    $lines = @(Invoke-GateEvaluation $root)
+    Assert-Gate ($lines[-1] -eq 4 -and ($lines -match 'repeated crash vanilla .*0xC0000005')) 'crash review'
     Remove-Item -LiteralPath "$root/manifest.json"
     foreach ($stepName in 'standalone','restart') {
         $path = "$root/$stepName/vesper-engine.json"
@@ -104,11 +108,15 @@ try {
             $report.modules.taskbudget = @{state='off';reason=$why}
             $report | ConvertTo-Json -Depth 8 | Set-Content $path
             $lines = @(Invoke-GateEvaluation $root)
+            if ($why -eq $reason) { Assert-Gate ($lines -contains "NOTE $stepName taskbudget off: $reason") 'wait note' }
             Assert-Gate (($lines[-1] -eq 0) -eq ($why -eq $reason)) "$stepName $why"
         }
         $original | Set-Content $path
     }
     $path = "$root/restart/background.png"
+    Save-View $path @(@(0,0,100,100,'#b5d0ff'),@(0,0,50,100,'#805020'))
+    $lines = @(Invoke-GateEvaluation $root)
+    Assert-Gate ($lines -match '^FAIL restart background:') 'distinct sky colours'
     foreach ($limit in 5,1,20,-1) {
         $gradient = [Drawing.Bitmap]::new(100,100)
         for ($y=0; $y -lt 100; $y++) {
@@ -120,7 +128,7 @@ try {
         $gradient.Save($path,[Drawing.Imaging.ImageFormat]::Png)
         $gradient.Dispose()
         $lines = @(Invoke-GateEvaluation $root)
-        Assert-Gate (($lines[-1] -eq 0) -eq ($limit -eq 5)) "gradient $limit"
+        Assert-Gate (($lines[-1] -eq 0) -eq ($limit -in 1,5)) "gradient $limit"
     }
     Save-Background $path
     # Other providers keep their legacy reports without the marker.

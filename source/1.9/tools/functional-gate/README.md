@@ -24,9 +24,10 @@ exits 0 when ready and 1 with the reasons otherwise.
 
 This previews the selection. Adding `--run` when authorised archives the selected
 folders and old manifest under a dated previous-* directory before collection.
-The HUD hash and world name must match. New manifests also check the world
-path. Use the unchanged original template. Restart alone requires the retained
-standalone sandbox and saved settings. Include standalone if either is missing.
+Kept steps must match the Java version, HUD hash and world name and path.
+Use the unchanged original template. Repeat standalone and restart together.
+The sandbox ID must match standalone/run.json and savedSettings must be present.
+Missing or incompatible evidence requires a full run.
 Gate.ps1 prints the repeat history and evaluates the full current evidence.
 
 Crashes fail without automatic retries. See run.json for exitHex, *-tail.log
@@ -111,7 +112,7 @@ Gate.ps1 compares each view with before.png, using `holes` in configs-gate.json:
 - Background colours come only from background.png, never from the view, whose
   top edge may be terrain. Require opaque, nonblack sky, flat or gently graded.
   Each channel may vary by skyNeighbour between adjacent pixels and skySpread
-  overall. Two-colour images fail. Black counts as background in the views too.
+  overall. Two close colours follow the same limits. Black counts as background in the views too.
 - before.png must confirm that colour: less than minBackground of it within
   skyTolerance fails, also when terrain fills the whole view.
 - Ground is what differs from all of them by more than groundDistance in a
@@ -143,7 +144,8 @@ savedSettings/savedProfile and loadedSettings/loadedProfile. Restart has no
 scenes, but background.png, before.png, failed.png and after.png.
 
 Gate.ps1 exits 0 when automatic checks passed, 1 on failure, 2 when a person has
-to look, 3 when a partial run is fine as far as it goes. REVIEW above 1% different ARGB pixels stays pending even alongside
+to look, 3 when a partial run is fine as far as it goes, and 4 when a repeated
+crash needs human approval after all other checks pass. REVIEW above 1% different ARGB pixels stays pending even alongside
 other failures. Every FAIL line ends with its reason.
 
 ## Evaluate existing evidence again

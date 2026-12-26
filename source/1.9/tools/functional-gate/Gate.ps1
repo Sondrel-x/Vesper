@@ -13,14 +13,14 @@ public static class GatePixels {
     public static string Background(Bitmap image, int spread, int neighbour, int groundDistance) {
         if (image.RawFormat.Guid != System.Drawing.Imaging.ImageFormat.Png.Guid) return "not a PNG";
         int[] row = new int[image.Width], low = {255,255,255}, high = new int[3];
-        HashSet<int> colours = new HashSet<int>();
+
         int first = image.GetPixel(0,0).ToArgb() & 0xffffff;
         for (int y=0; y<image.Height; y++)
             for (int x=0; x<image.Width; x++) {
                 Color pixel = image.GetPixel(x,y);
                 if (pixel.A != 255) return "transparent at " + x + "," + y;
                 int rgb = pixel.ToArgb() & 0xffffff;
-                colours.Add(rgb);
+
                 bool bad = (x>0 && Apart(rgb,row[x-1])>neighbour) || (y>0 && Apart(rgb,row[x])>neighbour);
                 row[x] = rgb;
                 for (int c=0;c<3;c++) {
@@ -32,7 +32,7 @@ public static class GatePixels {
                 if (bad)
                     return "not only background: #" + rgb.ToString("x6") + " at " + x + "," + y + ", #" + first.ToString("x6") + " at 0,0";
             }
-        if (colours.Count == 2) return "two-colour background";
+
         return Apart(first,0) <= groundDistance ? "black, nothing was drawn" : null;
     }
     // Same view twice: {ground pixels before, of those now sky, pixels that changed clearly, background pixels before}.
@@ -126,7 +126,17 @@ function Invoke-GateEvaluation($root) {
     $steps = @($plan.providers) + $plan.restart
     # collect.py --partial says so in the manifest. Only this one pair may be judged alone, and never with exit 0.
     $manifest = Read-GateObject "$root/manifest.json"
+    $recovered = $false
     foreach ($repeat in $manifest.repeats) {
+        foreach ($prior in $repeat.steps) {
+            $oldDir = "$root/$($repeat.archive)/$prior"
+            $old = Read-GateObject "$oldDir/run.json"
+            if ($old.crashReports -gt 0 -or ($null -ne $old.exitCode -and $old.exitCode -ne 0) -or
+                (Get-ChildItem -LiteralPath "$oldDir/crash-reports" -File -ErrorAction SilentlyContinue)) {
+                $recovered = $true
+                Write-Output "REVIEW repeated crash $prior exit $($old.exitCode) $($old.exitHex) in $($repeat.archive)"
+            }
+        }
         Write-Output "repeated steps: $($repeat.steps -join ', ') ($($repeat.reason), archive $($repeat.archive))"
     }
     $partial = $manifest -and $manifest.psobject.Properties['partial'] -and $manifest.partial -ne $false
@@ -184,7 +194,10 @@ function Invoke-GateEvaluation($root) {
             if ($id -ceq 'taskbudget' -and $name -cin 'standalone','restart' -and $entry.state -ceq 'off' -and
                 $entry.reason -is [string] -and
                 $entry.reason -cmatch '\Afailed, off for this session: a deferred packet waited ([0-9]+\.[0-9]+(?:E[0-9]+)?) ms, over the 20 ms limit\z' -and
-                [double]$Matches[1] -gt 20) { continue }
+                [double]$Matches[1] -gt 20) {
+                Write-Output "NOTE $name taskbudget off: $($entry.reason)"
+                continue
+            }
             if ($report.modules.$id.state -cne 'on') { $wrong += "$id not on" }
         }
         foreach ($mod in $mods) {
@@ -283,6 +296,10 @@ function Invoke-GateEvaluation($root) {
         }
     }
     if ($partial -and !$result.code) { $result.code = 3 } # the judged steps are fine, the gate is still open
+    if ($recovered -and !$result.code) {
+        Write-Output 'Passed after repeating a crashed step. A person decides.'
+        $result.code = 4
+    }
     $result.code
 }
 

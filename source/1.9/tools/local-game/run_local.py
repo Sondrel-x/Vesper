@@ -14,6 +14,7 @@ The world folder is COPIED in (the original is never opened by the game).
 Prints the end of latest.log, Vesper lines, vesper-render.json and new benchmark rows.
 """
 import argparse, csv, hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request
+from functools import lru_cache
 from pathlib import Path
 from contextlib import contextmanager
 
@@ -27,15 +28,53 @@ def _engine(name, default):
     return m.group(1) if m else default
 MC, LOADER = _engine("MC", "1.21.11"), _engine("LOADER", "0.20.1")
 
-def java25():
-    """Java 25 like the launcher (Mojang's 1.21.11 manifest asks for 21, but catalog mods such as C2ME natives
-    and zfastnoise-ocl need 25). Uses the Zulu 25 JRE in the dev cache, or $VESPER_TEST_JAVA."""
-    env = os.environ.get("VESPER_TEST_JAVA")
-    if env: return env
-    for d in sorted((CACHE / "java25").glob("zulu25*"), reverse=True):
-        exe = d / "bin" / "java.exe"
-        if exe.exists(): return str(exe)
-    sys.exit("No Java 25 found: put a JRE in ~/.cache/vesper-dev/java25/zulu25*/ or set VESPER_TEST_JAVA")
+def pinned_java():
+    """Re-extract from the verified archive so an old cache cannot silently select another JRE."""
+    import tempfile, zipfile
+    source = (BASE / "windows/main.go").read_text(encoding="utf-8")
+    url, digest = re.search(r'var java = component\{"Java", "[^"]+", "([^"]+)", "([a-f0-9]{64})"', source).groups()
+    folder = CACHE / "java21"
+    folder.mkdir(parents=True, exist_ok=True)
+    archive = folder / url.split("/")[-1]
+    if not archive.exists():
+        get(url, archive, digest, "sha256")
+    if not archive.exists():
+        sys.exit(f"Cache {url} at {archive} before running offline checks")
+    with archive.open("rb") as stream:
+        if hashlib.sha256(stream.read()).hexdigest() != digest:
+            sys.exit(f"Java archive SHA-256 mismatch: {archive}")
+        stream.seek(0)
+        with zipfile.ZipFile(stream) as package:
+            home = tempfile.TemporaryDirectory(dir=folder)
+            package.extractall(home.name)
+    return home, str(Path(home.name) / archive.stem / "bin/java.exe")
+
+
+@lru_cache(maxsize=1)
+def runtime():
+    override = os.environ.get("VESPER_TEST_JAVA")
+    home, exe = (None, override) if override else pinned_java()
+    try:
+        probe = subprocess.run([exe, "-version"], capture_output=True, text=True, timeout=15, check=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        sys.exit(f"Cannot verify game Java: {exc}")
+    match = re.search(r'version "([^"]+)"', probe.stderr + probe.stdout)
+    version = match.group(1) if match else "unknown"
+    if version.split(".")[0] not in ("21", "25") or (not override and version != "21.0.13.1"):
+        sys.exit(f"Unexpected game Java: {version}")
+    if version.startswith("25."):
+        print("Warning: LWJGL 3.3.3 does not recognize Java 25 JNI. Startup may crash.")
+    return exe, version, home  # keep the extracted JRE alive until process exit
+
+
+def game_java():
+    return runtime()[0]
+
+
+def java_feature():
+    return int(runtime()[1].split(".")[0])
+
+
 # Setups mirror the launcher's preset logic (Engine.chosen): groups = profile extras + core + OS group
 # (+ qol for "FPS + QoL"); "fps-defaults" adds PerformanceChoices.FPS_MODS; catalog dependencies are added.
 OS = ["os-windows"]
@@ -313,7 +352,7 @@ def mods(spec, exclude=()):
     picked -= {r[2] for r in rows if r[1] in exclude or r[2] in exclude or r[3] in exclude}
     return [get(byid[s][5], CACHE / "mods" / byid[s][3], byid[s][4]) for s in sorted(picked) if s in byid]
 
-def tuning_args(mode, memory_gb, java_feature=25):
+def tuning_args(mode, memory_gb, java_feature=21):
     """The JVM flags real players get: the launcher's own Tuning.jvm(memoryGb, javaFeature, mode), compiled into the
     dev cache and asked directly, so benchmark rows match the launcher and never drift from it."""
     out = CACHE / "tuning"
@@ -523,7 +562,7 @@ def install_timer(run, cp):
     source = Path(__file__).with_name("TraversalTimer.java")
     with tempfile.TemporaryDirectory(dir=run) as tmp:
         jars = [str(j) for j in cp if "mixin" in Path(j).name] + [str(run / "mods/Vesper-HUD.jar")]
-        java = java25()
+        java = game_java()
         compiler = Path(shutil.which(java) or java).with_name("javac.exe" if os.name == "nt" else "javac")
         if not compiler.is_file():  # The cached Zulu runtime can be a JRE.
             compiler = shutil.which("javac")
@@ -616,10 +655,11 @@ def _run_locked(a, spec, exclude):
         props.append("-XX:StartFlightRecording=settings=profile,filename=profile.jfr,dumponexit=true")
     gb = int(re.sub(r"[^0-9]", "", a.xmx) or 4) if a.xmx.upper().endswith("G") else 4
     jvm = ([f"-Xmx{a.xmx}", "-XX:+UseG1GC"] if a.collector == "legacy" else
-           tuning_args({"plain": "plain", "balanced": "balanced", "low-latency": "low-latency"}[a.collector], gb))
+           tuning_args({"plain": "plain", "balanced": "balanced", "low-latency": "low-latency"}[a.collector], gb, java_feature()))
     jvm += a.jvm_arg
-    (run / "runner.txt").write_text(f"collector={a.collector}\njvm={' '.join(jvm)}\njava={java25()}\nloader={LOADER}\n", encoding="utf-8")
-    cmd = [java25(), *jvm, *props, "-cp", os.pathsep.join(str(j) for j in cp), main_class,
+    print(f"Game Java {runtime()[1]} ({game_java()})")
+    (run / "runner.txt").write_text(f"collector={a.collector}\njvm={' '.join(jvm)}\njava={game_java()}\njavaVersion={runtime()[1]}\nloader={LOADER}\n", encoding="utf-8")
+    cmd = [game_java(), *jvm, *props, "-cp", os.pathsep.join(str(j) for j in cp), main_class,
            "--username", "VesperLocalTest", "--accessToken", "0", "--version", MC, "--gameDir", ".",
            "--assetsDir", "assets", "--assetIndex", "local", "--width", "1600", "--height", "900"]
     if world and a.quickplay:
