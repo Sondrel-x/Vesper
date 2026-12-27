@@ -60,7 +60,11 @@ class PlayMenuTest {
         check(session.any()&&!session.saved()&&!session.exists(),"session only");
         var keys=new HashSet<String>();
         for(var s:Surface.values())check(keys.add(s.key)&&s.key.matches("[a-z]+"),"key "+s.key);
-        check(keys.equals(Set.of("main","settings","worlds","connecting","realms","pause","loading")),"the keys profiles already have");
+        check(keys.equals(Set.of("main","settings","worlds","connecting","realms","pause","loading","servers")),"the keys profiles already have");
+        var independent=MenuChoices.at(root.resolve("per-screen"));
+        independent.set(Surface.SERVERS,Look.VESPER);independent.save();
+        var restored=MenuChoices.at(root.resolve("per-screen"));
+        for(var surface:Surface.values())check(restored.vesper(surface)==(surface==Surface.SERVERS),"isolated multiplayer");
     }
 
     static void automated(){
