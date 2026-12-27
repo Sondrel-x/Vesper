@@ -62,6 +62,8 @@ javac -proc:none --release 21 -nowarn -cp "$out$sep$cache/libs/*" -d "$work/test
 java -cp "$work/tests$sep$out$sep$cache/libs/*" vesper.cosmetics.WardrobePrefsCheck
 for t in "$base"/hud/tests/*Test.java; do
   n=$(basename "$t" .java)
+  pkg=$(sed -nE 's/^[[:space:]]*package[[:space:]]+([A-Za-z0-9_.]+)[[:space:]]*;.*/\1/p' "$t" | head -n 1)
+  if [[ -n "$pkg" ]]; then n="$pkg.$n"; fi
   javac -proc:none --release 21 -nowarn -cp "$out$sep$cache/libs/*" -d "$work/tests" "$t"
   java -ea -cp "$work/tests$sep$out$sep$cache/libs/*" "$n"
 done
