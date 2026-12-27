@@ -1,0 +1,75 @@
+From fc3e7020d8aa0113d5c34bdf673b00ccb58fe12d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 13:00:00 -0600
+Subject: [PATCH] Version 2.2 for the release candidate
+
+Launcher 2.2, mobile 2.2.0 (Android versionCode 10000004, iOS build 220).
+Apply only on the release candidate branch, see source/1.9/rc/README.md.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ mobile/build.py                    | 2 +-
+ mobile/native/android.patch        | 4 ++--
+ mobile/native/prepare.py           | 2 +-
+ source/1.9/src/ReleaseUpdates.java | 4 ++--
+ 4 files changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/mobile/build.py b/mobile/build.py
+index 1e0c9b1..cb9e928 100644
+--- a/mobile/build.py
++++ b/mobile/build.py
+@@ -14,7 +14,7 @@ ASSETS = ROOT / "source/1.9/resources"
+ from defaults import DEFAULT_MODS as SELECTED
+ sys.path.insert(0, str(ROOT / "mobile/native"))
+ from licences import sodium_pin, summary
+-VERSION = "2.1.0"
++VERSION = "2.2.0"
+
+
+ def mods(catalog):
+diff --git a/mobile/native/android.patch b/mobile/native/android.patch
+index a48738c..08204c6 100644
+--- a/mobile/native/android.patch
++++ b/mobile/native/android.patch
+@@ -11,9 +11,9 @@ index 11a696b..5921a91 100644
+          minSdkVersion 21
+          targetSdkVersion 34
+ -        versionCode 10000000
+-+        versionCode 10000003
+++        versionCode 10000004
+ -        versionName getVersionName()
+-+        versionName "2.1.0"
+++        versionName "2.2.0"
+          multiDexEnabled true //important
+          resValue 'string', 'curseforge_api_key', getCFApiKey()
+          externalNativeBuild {
+diff --git a/mobile/native/prepare.py b/mobile/native/prepare.py
+index e26b7d5..12fc950 100644
+--- a/mobile/native/prepare.py
++++ b/mobile/native/prepare.py
+@@ -120,7 +120,7 @@ def stage(platform, root):
+         import plistlib
+         info = root / "Natives/Info.plist"
+         props = plistlib.loads(info.read_bytes())
+-        props.update(CFBundleShortVersionString="2.1.0", CFBundleVersion="210")
++        props.update(CFBundleShortVersionString="2.2.0", CFBundleVersion="220")
+         info.write_bytes(plistlib.dumps(props))
+         for name in ("VesperContent.h", "VesperProfileSeed.h"):
+             shutil.copyfile(manager / name, root / "Natives" / name)
+diff --git a/source/1.9/src/ReleaseUpdates.java b/source/1.9/src/ReleaseUpdates.java
+index 054a420..25e7473 100644
+--- a/source/1.9/src/ReleaseUpdates.java
++++ b/source/1.9/src/ReleaseUpdates.java
+@@ -5,8 +5,8 @@ import java.nio.file.*;
+ import java.time.Duration;
+
+ final class ReleaseUpdates {
+-    // Below 2.2 on purpose, so preview installs are offered the final 2.2 release.
+-    static final String VERSION="2.1.99", LABEL="2.2 Preview", REPO="Sondrel-x/Vesper";
++    // Previews had 2.1.99, so that they are offered the final 2.2 release. A 2.2 candidate is not: install the final by hand.
++    static final String VERSION="2.2", LABEL="2.2", REPO="Sondrel-x/Vesper";
+     record Release(String version,String name,String url,String hash){}
+     static long numeric(String version){
+         String[] parts=version.split("[.]");
+--
+2.50.0

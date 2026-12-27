@@ -11,6 +11,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "source/1.9/resources"
+import shared_hud
 from defaults import DEFAULT_MODS as SELECTED
 sys.path.insert(0, str(ROOT / "mobile/native"))
 from licences import sodium_pin, summary
@@ -43,9 +44,8 @@ def mods(catalog):
 
 
 def build(output):
-    with ZipFile(ASSETS / "sonder-hud.jar") as hud:
-        if "assets/vesper/models/solid/v132.bin" not in hud.namelist():
-            raise ValueError("Build the shared wardrobe before packaging mobile profiles.")
+    hud = ASSETS / shared_hud.SOURCE
+    shared_hud.check(hud)
     with (ASSETS / "catalog.tsv").open() as catalog:
         files, notice = mods(csv.reader(catalog, delimiter="\t"))
     index = {"formatVersion": 1, "game": "minecraft", "name": "Vesper Mobile",
@@ -53,7 +53,7 @@ def build(output):
              "files": files}
     entries = {"modrinth.index.json": json.dumps(index, indent=2).encode(),
                "overrides/options.txt": Path(__file__).with_name("options.txt").read_bytes(),
-               "overrides/mods/sonder-hud.jar": (ASSETS / "sonder-hud.jar").read_bytes()}
+               "overrides/mods/" + shared_hud.INSTALLED: hud.read_bytes()}
     if notice:
         entries["overrides/vesper-licences/sodium-link.txt"] = notice.encode("utf-8")
     output.parent.mkdir(parents=True, exist_ok=True)

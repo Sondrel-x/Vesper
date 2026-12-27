@@ -356,6 +356,8 @@ final class PerformanceChoices {
         var chooser=chooser(app.e,profile,installed(app.e,profile),profile.hud()?PresetCheck.read(app.e,profile).active:Set.of(),Hardware.now());
         var render=new JCheckBox(GpuRenderer.RENDER_LABEL,GpuRenderer.renderOn(profile));
         String last=GpuRenderer.lastCheck(profile);
+        String renderer=RenderBackend.lastRenderer(profile);
+        if(renderer!=null)last=(last==null?"":last+" ")+"Last reported renderer: "+renderer;
         render.setToolTipText("Off by default. Checks what your GPU supports; if a launch with it fails, Vesper turns it off."+(last==null?"":" "+last));
         // Vesper Render's individual optimizations: each maps to a switch the companion mod reads at startup.
         var f3=new JComboBox<String>(new String[]{"Every 250 ms (default)","Every 100 ms","Every 500 ms","Every second","Off (every frame)"});

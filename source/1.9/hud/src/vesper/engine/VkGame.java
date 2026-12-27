@@ -29,6 +29,10 @@ import vesper.engine.vulkan.WindowPlan;
  * vesper-engine.json.
  */
 public final class VkGame{
+    static void filterShaders(Set<String> found,boolean supportedSodium){
+        found.remove("vanilla");
+        if(supportedSodium)found.remove(VkSodium.MOD);
+    }
     public static final String ID="vkgame", MARKER="vesper-vulkan-running";
     static final String PACKAGE="vesper.engine.mixin.vkgame.";
     /**

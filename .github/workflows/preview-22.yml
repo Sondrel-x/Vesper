@@ -110,6 +110,11 @@ jobs:
           javac -proc:none --release 21 -cp "$hud" -d tests "$base/hud/tests/ExitDiagnosticsTest.java"
           java -ea -cp "tests:$hud" ExitDiagnosticsTest
       - run: node --test source/1.9/wardrobe-service/test.mjs
+      - name: Update from 2.1 and back, on throwaway data
+        run: |
+          # The test compiles the released 2.1 launcher from its tag. The checkout has no tags.
+          git fetch --no-tags --depth=1 origin refs/tags/v2.1:refs/tags/v2.1
+          bash source/1.9/tools/test-launcher.sh UpgradeTest
       - uses: actions/upload-artifact@v4
         with:
           name: shared-wardrobe

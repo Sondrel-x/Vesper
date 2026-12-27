@@ -5,15 +5,28 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "mobile"))
+import shared_hud
+
 OUTPUT = ROOT / "mobile/desktop-content"
 INSTALLER = "Vesper-Launcher-Setup-1.9-Windows-x64.exe"
 HASH = "d509a3505ade71180e3acb5ae1855b9d12e72f6b9c446d1d924b46a336ba1471"
+
+
+def stage_shared():
+    """The HUD and catalog of this build. Checked first, before the large download."""
+    shared = ROOT / "source/1.9/resources"
+    shared_hud.check(shared / shared_hud.SOURCE)
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    for asset in (shared_hud.SOURCE, "catalog.tsv"):
+        shutil.copyfile(shared / asset, OUTPUT / asset)
 
 
 def stage_packs(work):
@@ -27,9 +40,6 @@ def stage_packs(work):
     OUTPUT.mkdir(parents=True, exist_ok=True)
     with ZipFile(work / "Source.zip") as release:
         setup = release.read("installer/setup.nsi").decode()
-    shared = ROOT / "source/1.9/resources"
-    for asset in ("sonder-hud.jar", "catalog.tsv"):
-        shutil.copyfile(shared / asset, OUTPUT / asset)
     names = re.findall(r'^\s*File "../../upload/([^"]+\.zip)"', setup, re.MULTILINE)
     if not names:
         raise ValueError("Desktop pack inventory is empty")
@@ -79,6 +89,7 @@ def stage_title(work):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
+        stage_shared()
         stage_packs(Path(temp))
         stage_title(Path(temp))
         stage_icons()

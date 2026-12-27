@@ -13,8 +13,8 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.packs.PackSelectionScreen;
 import net.minecraft.network.chat.Component;
-import sonder.hud.Menu;
 import vesper.cosmetics.WardrobeScreen;
+import vesper.hud.Menu;
 
 public final class MobileMenu extends Screen {
     private final Screen parent;

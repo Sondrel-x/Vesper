@@ -1,6 +1,7 @@
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
+import java.util.function.Predicate;
 
 /**
  * Vesper 2.2 mod management, part 1: the entry points the UI calls. A run point scans the profile
@@ -174,15 +175,35 @@ final class ModManager {
     }
 
     /**
+     * The preset files of 2.1 and the earlier 2.2 previews that have another name now, by catalog id. Those versions kept
+     * no presetFile record, so without this list the first launch after an update switches these mods back on.
+     */
+    static final Map<String,String> EARLIER_FILES=Map.ofEntries(
+        Map.entry("P7dR8mSH","fabric-api-0.141.6+1.21.11.jar"),
+        Map.entry("AANobbMI","sodium-fabric-0.8.15+mc1.21.11.jar"),
+        Map.entry("5ZwdcRci","ImmediatelyFast-Fabric-1.14.3+1.21.11.jar"),
+        Map.entry("NNAgCjsB","entityculling-fabric-1.12.1-mc1.21.11.jar"),
+        Map.entry("9eGKb6K1","voicechat-fabric-1.21.11-2.6.22.jar"),
+        Map.entry("VSNURh3q","c2me-fabric-mc1.21.11-0.3.6.0.0.jar"),
+        Map.entry("9s6osm5g","cloth-config-21.11.153-fabric.jar"),
+        Map.entry("Ha28R6CL","fabric-language-kotlin-1.14.2+kotlin.2.4.21.jar"),
+        Map.entry("7MoE34WK","Gnetum-4.6.5+1.21.11-fabric.jar"),
+        Map.entry("p8RJPJIC","Ixeris-4.7.0+1.21.11-fabric.jar"),
+        Map.entry("PtjYWJkn","sodium-extra-fabric-0.9.6+mc1.21.11.jar"),
+        Map.entry("codAaoxh","midnightlib-fabric-1.10.0+1.21.11.jar"));
+    /**
      * Keeps a player's "off" when a preset update renames a mod's file: "mods/&lt;old file&gt;=disabled" in content.properties
      * would not match the new file and the preset would install it again. Called from Engine.prepare before it picks
      * the files to install. Pure: returns true when controls changed; choices records the files for next time.
+     *
+     * installed: the files this profile already has under their new name. Switching a mod on only removes its entry, so
+     * such a file without an entry is one that is on, and that is newer than the "off" of the earlier file.
      */
-    static boolean carryPresetOffs(Properties controls,Properties choices,List<Engine.Mod> chosen){
+    static boolean carryPresetOffs(Properties controls,Properties choices,List<Engine.Mod> chosen,Predicate<String> installed){
         boolean changed=false;
         for(var m:chosen){
-            String key="presetFile."+m.id(),old=choices.getProperty(key);
-            if(old!=null&&!old.equals(m.file())&&!controls.containsKey("mods/"+m.file())){
+            String key="presetFile."+m.id(),old=choices.getProperty(key,EARLIER_FILES.get(m.id()));
+            if(old!=null&&!old.equals(m.file())&&!controls.containsKey("mods/"+m.file())&&!installed.test(m.file())){
                 String mode=controls.getProperty("mods/"+old);
                 if("disabled".equals(mode)||"removed".equals(mode)){controls.setProperty("mods/"+m.file(),mode);changed=true;}
             }
@@ -195,7 +216,9 @@ final class ModManager {
     }
     static boolean carryPresetOffs(Engine.Profile p,Properties controls,List<Engine.Mod> chosen,ModActions.Probe probe)throws IOException{
         var choices=Engine.read(choicesFile(p));var before=(Properties)choices.clone();
-        boolean changed=carryPresetOffs(controls,choices,chosen);
+        // The record of the last launch, or the file itself if it was added or switched on after that.
+        var verified=Engine.read(p.dir().resolve("verified-mods.properties"));Path mods=p.game().resolve("mods");
+        boolean changed=carryPresetOffs(controls,choices,chosen,file->verified.containsKey(file)||Files.isRegularFile(mods.resolve(file)));
         if(changed){
             Engine.save(Content.stateFile(p),controls);
             probe.at("controls",0);

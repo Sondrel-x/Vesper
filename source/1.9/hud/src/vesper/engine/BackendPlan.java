@@ -107,7 +107,10 @@ final class BackendPlan{
      */
     static JsonObject json(String request,Row row,JsonObject modules){
         JsonObject o=new JsonObject();
-        if(VkGame.drawing()){
+        JsonObject game=modules==null?null:modules.getAsJsonObject(VkGame.ID);
+        boolean drawing=game!=null&&game.has("drawsTheGame")?game.get("drawsTheGame").getAsBoolean():VkGame.drawing();
+        if(drawing){
+            o.addProperty("activeRenderer","engine_vulkan");
             o.addProperty("requested",VULKAN);
             o.addProperty("provider",VkGame.ID);
             o.addProperty("support","experimental");
@@ -115,6 +118,12 @@ final class BackendPlan{
             o.addProperty("screenSubmitter",VkGame.ID);
             o.addProperty("vesperVulkanPresentsGameFrames",VkGame.presents());
             return o;
+        }
+        if(row.provider()==Provider.VULKANMOD)o.addProperty("activeRenderer","vulkanmod");
+        else if(!row.submitter().equals("undefined")&&!row.submitter().equals("unknown")){
+            o.addProperty("activeRenderer","opengl");
+            JsonArray reasons=game==null?null:game.getAsJsonArray("reasonsForOpenGl");
+            if(reasons!=null&&reasons.size()>0)o.add("fallbackReason",reasons.get(0));
         }
         o.addProperty("requested",request);
         o.addProperty("provider",row.provider().id);

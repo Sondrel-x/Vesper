@@ -95,6 +95,8 @@ final class BackendTrial {
         try{return Content.active(Engine.read(Content.stateFile(p)),p.hudName());}catch(IOException e){return false;}
     }
     static boolean available(Vesper app,Engine.Profile p){
+        // Benchmark.csv currently distinguishes only VulkanMod and OpenGL. Never score an engine run as OpenGL.
+        try{if(p!=null&&RenderBackend.requested(p))return false;}catch(IOException unreadable){return false;}
         return p!=null&&p.hud()&&!p.kind().equals("Custom")&&hudActive(p)&&app.e.catalog.stream().anyMatch(m->m.slug().equals("vulkanmod"));
     }
     static String worldName(String id){return PREFIX+id;}
@@ -364,5 +366,5 @@ final class BackendTrial {
         }
         private static String esc(String s){return s.replace("&","&amp;").replace("<","&lt;");}
     }
-    static String name(RenderBackend b){return b==RenderBackend.VULKAN?"VulkanMod":"OpenGL (Sodium)";}
+    static String name(RenderBackend b){return b==RenderBackend.ENGINE_VULKAN?b.setup:b==RenderBackend.VULKAN?"VulkanMod":"OpenGL (Sodium)";}
 }

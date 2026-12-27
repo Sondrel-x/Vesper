@@ -114,6 +114,19 @@ final class BackendCheck{
         vk.addProperty("state","off");
         vk.addProperty("reason","VK_ERROR_DEVICE_LOST");
         modules.add(VkTerrain.ID,vk);
+        JsonObject game=new JsonObject();
+        modules.add(VkGame.ID,game);
+        game.addProperty("drawsTheGame",true);
+        check(BackendPlan.json("auto",row,modules).get("activeRenderer").getAsString().equals("engine_vulkan"),"engine Vulkan");
+        game.addProperty("drawsTheGame",false);
+        var reasons=new com.google.gson.JsonArray();
+        reasons.add("driver refused");
+        game.add("reasonsForOpenGl",reasons);
+        var fallback=BackendPlan.json("auto",row,modules);
+        check(fallback.get("activeRenderer").getAsString().equals("opengl")&&fallback.get("fallbackReason").getAsString().equals("driver refused"),"OpenGL recovery");
+        modules.remove(VkGame.ID);
+        var mod=BackendPlan.row("auto",Environment.profiles(mods("vulkanmod"),config(),false),mods("vulkanmod"));
+        check(BackendPlan.json("auto",mod,modules).get("activeRenderer").getAsString().equals("vulkanmod"),"VulkanMod");
         JsonObject down=BackendPlan.json("vulkan",row,modules);
         check(down.get("vulkanTestWindow").getAsString().contains("DEVICE_LOST")&&down.get("fallback").getAsString().contains("sodium")
                 &&down.get("screenSubmitter").getAsString().equals("sodium"),"fallback reported "+down);

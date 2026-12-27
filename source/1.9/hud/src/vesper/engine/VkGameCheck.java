@@ -81,9 +81,9 @@ final class VkGameCheck{
 
     private static void sodium(){
         Set<String> packs=new TreeSet<>(List.of("vanilla","sodium","other"));
-        VkGameHost.filterShaders(packs,false);
+        VkGame.filterShaders(packs,false);
         check(packs.equals(Set.of("sodium","other")),"unsupported shaders");
-        VkGameHost.filterShaders(packs,true);
+        VkGame.filterShaders(packs,true);
         check(packs.equals(Set.of("other")),"only supported Sodium is replaced");
         Map<String,Modules.State> states=new HashMap<>();
         for(String id:Modules.INCOMPATIBLE)states.put(id,ON);
