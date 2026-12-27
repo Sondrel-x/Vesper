@@ -115,7 +115,10 @@ enum RenderBackend {
             }
             return List.copyOf(off);
         }
+        boolean maps(){return all.stream().anyMatch(e->exact(e.mod(),"xaerolib","1.8.5"))
+            &&vulkan.stream().anyMatch(e->exact(e.mod(),"vulkanmod","0.6.8+1.21.11"));}
         String text(){
+            if(maps())return MAP_CONFLICT+"\n\nSwitch to OpenGL and turn off "+names(off(OPENGL))+"?\n\n"+KEPT;
             return "This profile contains both Sodium ("+names(sodium)+") and VulkanMod ("+names(vulkan)+").\n"+NEVER_BOTH+" Choose a setup:\n\n"
                 +OPENGL.setup+": "+OPENGL.about+"\nTurns off "+names(off(OPENGL))+".\n\n"
                 +VULKAN.setup+": "+VULKAN.about+"\nTurns off "+names(off(VULKAN))+".\n\n"+KEPT;
@@ -124,6 +127,11 @@ enum RenderBackend {
     private static String names(List<ModScanner.Entry> list){return String.join(", ",list.stream().map(ModScanner.Entry::file).toList());}
     private static boolean carries(ModScanner.ModInfo m,String id){
         return m.clientSide()&&(id.equals(m.id())||m.provides().contains(id)||m.nested().stream().anyMatch(n->carries(n,id)));
+    }
+    static final String MAP_CONFLICT="XaeroLib 1.8.5 and VulkanMod 0.6.8 both change the same Minecraft rendering method. Use OpenGL to keep your maps.";
+    private static boolean exact(ModScanner.ModInfo m,String id,String version){
+        return m!=null&&m.clientSide()&&((id.equals(m.id())&&version.equals(m.version()))||
+            m.nested().stream().anyMatch(child->exact(child,id,version)));
     }
     /** The jars Fabric loads. official: started by the official launcher, where the switches under Content do not count. */
     private static List<ModScanner.Entry> loads(Engine.Profile p,boolean official)throws IOException{
@@ -139,7 +147,9 @@ enum RenderBackend {
         var all=loads.stream().filter(e->e.mod()!=null).toList();
         var sodium=all.stream().filter(e->carries(e.mod(),"sodium")).toList();
         var vulkan=all.stream().filter(e->carries(e.mod(),"vulkanmod")).toList();
-        return sodium.isEmpty()||vulkan.isEmpty()?null:new Clash(sodium,vulkan,all);
+        if(vulkan.isEmpty())return null;
+        var result=new Clash(sodium,vulkan,all);
+        return sodium.isEmpty()&&!result.maps()?null:result;
     }
     /**
      * Before every launch, also through the official launcher: if both renderers would load, the player chooses one.
@@ -149,6 +159,12 @@ enum RenderBackend {
     static boolean settle(Engine e,Engine.Profile p,Function<Clash,RenderBackend> ask)throws IOException{
         var clash=clash(p);
         if(clash==null)return false;
+        if(clash.maps()){
+            if(Bisect.running(p)||Engine.read(ProfileUpgrade.settings(p.dir(),"vesper.properties")).containsKey(BackendTrial.REC_ORIGINAL))
+                throw new IOException(MAP_CONFLICT+" End the active test first.");
+            if(clash.off(OPENGL).stream().anyMatch(x->exact(x.mod(),"xaerolib","1.8.5")))
+                throw new IOException(MAP_CONFLICT+" Separate the bundled mods before switching.");
+        }
         for(var both:clash.sodium())if(clash.vulkan().contains(both))
             throw new IOException(both.file()+" contains both Sodium and VulkanMod. "+NEVER_BOTH+" Remove it under Content, then launch again.");
         if(Bisect.running(p))throw new IOException("Both Sodium and VulkanMod are on. "+NEVER_BOTH+" Stop \"Find a broken mod\" in Settings first, then launch again.");
@@ -157,6 +173,7 @@ enum RenderBackend {
             throw new IOException("Both Sodium and VulkanMod are on. "+NEVER_BOTH+" Turn one of them off under Content before testing for the fastest setup.");
         var before=read(p);
         var pick=ask.apply(clash);
+        if(clash.maps()&&pick!=OPENGL)throw new IOException("Launch cancelled. "+MAP_CONFLICT);
         if(pick==null)throw new IOException("Launch cancelled. "+NEVER_BOTH+" Turn one of them off under Content.");
         boolean preset=p.hud()&&!p.kind().equals("Custom");
         // The preset's own OpenGL files follow the setup by themselves and come back with it.
@@ -280,7 +297,9 @@ enum RenderBackend {
     static void neverBoth(Engine.Profile p)throws IOException{neverBoth(p,false);}
     static void neverBoth(Engine.Profile p,boolean official)throws IOException{
         var loads=loads(p,official);var unknown=unknown(loads);
-        if(clash(loads)!=null)throw new IOException("Minecraft was not started. Both Sodium and VulkanMod are on. "+NEVER_BOTH+" Launch again to choose one.");
+        var collision=clash(loads);
+        if(collision!=null&&collision.maps())throw new IOException(MAP_CONFLICT+" Launch again to switch or disable VulkanMod under Content.");
+        if(collision!=null)throw new IOException("Minecraft was not started. Both Sodium and VulkanMod are on. "+NEVER_BOTH+" Launch again to choose one.");
         if(internalVulkan&&read(p)==ENGINE_VULKAN){
             for(var jar:loads)if(reason(jar.mod())!=null)throw new IOException(jar.file()+" cannot load with Vulkan: "+reason(jar.mod()));
             for(String id:List.of("sodium","lithium","fabric-api"))
@@ -300,6 +319,12 @@ enum RenderBackend {
             SwingUtilities.invokeAndWait(()->{
                 var text=new JTextArea(clash.text(),14,56);text.setEditable(false);text.setLineWrap(true);text.setWrapStyleWord(true);
                 text.setFont(Look.font(13,false));text.setCaretPosition(0);
+                if(clash.maps()){
+                    String[] actions={"Switch to OpenGL","Cancel launch"};
+                    if(JOptionPane.showOptionDialog(null,new JScrollPane(text),"Xaero map compatibility",JOptionPane.DEFAULT_OPTION,
+                        JOptionPane.WARNING_MESSAGE,null,actions,actions[1])==0)pick[0]=OPENGL;
+                    return;
+                }
                 String[] choices={OPENGL.setup,VULKAN.setup,"Cancel launch"};
                 int n=JOptionPane.showOptionDialog(null,new JScrollPane(text),"Choose a setup",JOptionPane.DEFAULT_OPTION,JOptionPane.WARNING_MESSAGE,null,choices,choices[2]);
                 if(n==0||n==1)pick[0]=values()[n];
@@ -383,3 +408,4 @@ enum RenderBackend {
         return changed;
     }
 }
+
