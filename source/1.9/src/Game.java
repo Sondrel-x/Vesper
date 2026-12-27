@@ -10,6 +10,9 @@ import java.util.function.Consumer;
 final class Game {
     static volatile String quickPlayWorld;
 
+    static List<String> normalWindowFlags(Engine.Profile p){
+        return p.hud()?List.of("-Dvesper.engine.vkdevice=off","-Dvesper.engine.vkterrain=off"):List.of();
+    }
     static List<String> branding(Engine.Profile profile)throws IOException{
         if(!profile.hud()||!Content.active(Engine.read(Content.stateFile(profile)),profile.hudName()))return List.of();
         var flags=new ArrayList<String>();
@@ -237,6 +240,7 @@ final class Game {
         try{
         args(cmd,vanilla.getAsJsonObject("arguments").getAsJsonArray("jvm"),vars,this,user.demo());
         args(cmd,fabric.getAsJsonObject("arguments").getAsJsonArray("jvm"),vars,this,user.demo());
+        cmd.addAll(normalWindowFlags(profile));
         cmd.add(Net.str(log,"argument").replace("${path}",logAsset.path.toString()));
         cmd.add(Net.str(fabric,"mainClass"));args(cmd,vanilla.getAsJsonObject("arguments").getAsJsonArray("game"),vars,this,user.demo());args(cmd,fabric.getAsJsonObject("arguments").getAsJsonArray("game"),vars,this,user.demo());
         String world=takeQuickPlayWorld(!bench.isEmpty());

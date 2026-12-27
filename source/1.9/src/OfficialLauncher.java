@@ -42,9 +42,9 @@ final class OfficialLauncher {
     static void profileArgs(JsonObject entry,Engine.Profile p)throws IOException{
         RenderBackend.officialArgs(entry,p);
         String old=entry.has("javaArgs")&&!entry.get("javaArgs").isJsonNull()?entry.get("javaArgs").getAsString():"";
-        String clean=old.replaceAll("(?<!\\S)-Dvesper\\.(?:clientVersion|gameVersion|loading)=\\S+\\s*","").strip();
+        String clean=old.replaceAll("(?<!\\S)-Dvesper\\.(?:clientVersion|gameVersion|loading|engine\\.(?:vkdevice|vkterrain))=\\S+\\s*","").strip();
         // The launcher splits javaArgs on whitespace. Encode spaces only for this handoff.
-        String flags=String.join(" ",Game.branding(p).stream().map(s->s.replace(" ","%20")).toList());
+        String flags=String.join(" ",java.util.stream.Stream.concat(Game.branding(p).stream(),Game.normalWindowFlags(p).stream()).map(s->s.replace(" ","%20")).toList());
         if(!flags.isEmpty()||!clean.equals(old.strip()))entry.addProperty("javaArgs",(clean+" "+flags).strip());
     }
     static void configure(Path minecraft,Engine.Profile p,boolean store,boolean launcherRunning)throws Exception{
