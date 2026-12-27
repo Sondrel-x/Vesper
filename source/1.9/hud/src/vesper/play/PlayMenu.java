@@ -165,7 +165,7 @@ public final class PlayMenu {
                 play=addToPanel(new PlayButton(plan.play(),"Create world",()->class_525.method_31130(mc,()->mc.method_1507(screen))));
             else play=addToPanel(new PlayButton(plan.play(),"Play selected",this::start));
             play.primary=true;
-            var all=addToPanel(new PlayButton(plan.all(),worlds?"All worlds":"All servers",()->press(worlds?singleplayer:multiplayer)));
+            var all=addToPanel(new PlayButton(plan.all(),worlds?"All worlds":"All servers",()->{if(worlds)press(singleplayer);else browse();}));
             if(!worlds){
                 all.field_22763=multiplayer.field_22763;
                 var why=host.vesperNoMultiplayer();
@@ -179,6 +179,15 @@ public final class PlayMenu {
             var why=host.vesperNoMultiplayer();
             if(why!=null)r.tip(why.getString());
         }
+    }
+    private void browse(){
+        if(!multiplayer.field_22763||host.vesperNoMultiplayer()!=null)return;
+        if(!mc.field_1690.field_21840||MenuLook.broken||!MenuLook.choices().vesper(Surface.SERVERS)){
+            press(multiplayer);
+            return;
+        }
+        var access=realms;
+        mc.method_1507(new ServerBrowser(screen,host,access!=null&&access.field_22763?()->press(access):null));
     }
     private PlayLists.Entry chosen(){return tab==Tab.WORLDS?world:tab==Tab.SERVERS?server:null;}
     private void choose(PlayLists.Entry e){
@@ -209,6 +218,7 @@ public final class PlayMenu {
         if(!mc.field_1690.field_21840){press(multiplayer);return;}
         var now=lists.current(e);
         if(now==null){gone("Server changed or removed.");return;}
+        ServerIndex.remember(now.field_3761);
         class_412.method_36877(screen,mc,class_639.method_2950(now.field_3761),now,false,null);
     }
     private void gone(String why){

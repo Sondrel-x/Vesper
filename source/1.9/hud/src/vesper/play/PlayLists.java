@@ -124,7 +124,7 @@ final class PlayLists {
         return list;
     }
 
-    private static class_8573 texture(class_8573 t,byte[] png){
+    static class_8573 texture(class_8573 t,byte[] png){
         try{t.method_52199(class_1011.method_49277(png));return t;}
         catch(IOException|RuntimeException e){t.close();return null;} // not a 64x64 PNG
     }
