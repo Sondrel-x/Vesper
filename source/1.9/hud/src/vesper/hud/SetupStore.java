@@ -8,7 +8,20 @@ import java.util.*;
 record SetupStore(Path profile) {
     static final String FILE="vesper-setup.properties";
     static final List<String> KEYS=List.of("light","style","sensitivity","raw","jump","sprint",
-        "fov","scale","fps","vsync","distance","master","music","background");
+        "fov","scale","fps","vsync","distance","master","music","background","alphabetical","editorShortcut","watermark","fireHeight","fireFade",
+        "shieldHeight","fullbright","brightness","brightFade","brightKey");
+    static int percent(Properties p,String key,int fallback){
+        try{
+            int n=Integer.parseInt(p.getProperty(key));
+            if(n>=0&&n<=100&&n%10==0)return n;
+        }catch(NumberFormatException ignored){}
+        return fallback;
+    }
+    static float approach(float current,float target,long elapsedMs,int fade){
+        if(fade==0)return target;
+        float step=Math.max(0,elapsedMs)/(fade*10f);
+        return current+Math.clamp(target-current,-step,step);
+    }
     static int width(int screen){return Math.min(screen-16,Math.clamp(Math.round(screen*.62f),232,470));}
     boolean managed(){
         return profile.getParent()!=null && profile.getParent().endsWith("instances")

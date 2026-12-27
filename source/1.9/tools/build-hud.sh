@@ -69,3 +69,8 @@ for t in "$base"/hud/tests/*Test.java; do
 done
 java -ea -cp "$out$sep$cache/loader.jar$sep$cache/libs/*" vesper.engine.EngineCheck
 echo "HUD unit checks passed."
+# Reject stale UI bundles before publishing a desktop preview.
+jar tf "$out" > "$work/preview.entries"
+for entry in vesper/play/PlayMenu.class vesper/play/MenuLookScreen.class vesper/play/mixin/TitleMixin.class vesper/hud/Setup.class vesper/hud/mixin/FireMixin.class vesper/hud/mixin/ShieldMixin.class vesper-branding.mixins.json vesper-play.mixins.json; do
+  grep -Fxq "$entry" "$work/preview.entries" || { echo "Missing $entry" >&2; exit 1; }
+done
