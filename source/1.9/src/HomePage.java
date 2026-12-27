@@ -16,7 +16,67 @@ import javax.swing.border.EmptyBorder;
 final class HomePage {
     private HomePage(){}
 
+    static boolean dashboard;
+    static List<Engine.Profile> recent(List<Engine.Profile> all,Engine.Profile active,PlayHistory history){
+        var sorted=new ArrayList<>(all);
+        var times=new HashMap<Engine.Profile,Long>();
+        for(var q:all)times.put(q,history.last(q));
+        sorted.sort(Comparator.<Engine.Profile>comparingLong(times::get).reversed());
+        var visible=new ArrayList<>(sorted.subList(0,Math.min(5,sorted.size())));
+        if(!visible.contains(active)){
+            if(visible.size()==5)visible.remove(4);
+            visible.add(active);
+        }
+        return visible;
+    }
+    static JButton tile(Engine.Profile q,boolean active,Image art){
+        var button=new JButton(){
+            protected void paintComponent(Graphics raw){
+                int w=getWidth(),h=getHeight();
+                if(w<4||h<4)return;
+                var g=Look.brush(raw);
+                var outline=new RoundRectangle2D.Float(1.5f,1.5f,w-3,h-3,20,20);
+                g.clip(outline);
+                Look.crop(g,art,w,h);
+                g.setPaint(new GradientPaint(0,0,new Color(5,7,18,25),0,h,new Color(5,7,18,245)));
+                g.fillRect(0,0,w,h);
+                g.setColor(Color.WHITE);
+                g.setFont(Look.font(12,false));
+                g.drawString(q.version()+"  "+q.loader(),14,h-39);
+                g.setFont(Look.font(17,true));
+                var fm=g.getFontMetrics();
+                String title=q.name();
+                if(fm.stringWidth(title)>w-28){
+                    int i=0;
+                    while(i<title.length()&&fm.stringWidth(title.substring(0,i+1)+"…")<=w-28)i++;
+                    title=title.substring(0,i)+"…";
+                }
+                g.drawString(title,14,h-15);
+                g.setClip(null);
+                g.setColor(hasFocus()||getModel().isRollover()?Color.WHITE:active?Look.accent:Look.line());
+                g.setStroke(new BasicStroke(active?3:1.5f));g.draw(outline);g.dispose();
+            }
+        };
+        button.setOpaque(false);button.setContentAreaFilled(false);button.setBorderPainted(false);
+        button.setToolTipText(q.name());button.getAccessibleContext().setAccessibleName(q.name()+" "+q.version());
+        button.setSelected(active);button.setRolloverEnabled(true);
+        return button;
+    }
+    static JComponent rail(Vesper app,Studio studio,Engine.Profile p){
+        var rail=new JPanel(new BorderLayout(12,0));rail.setOpaque(false);
+        var cards=new JPanel(new GridLayout(1,0,12,0));cards.setOpaque(false);
+        for(var q:recent(Collections.list(app.model.elements()),p,studio.history)){
+            boolean active=q.equals(p);
+            var art=active&&app.cover.image!=null?app.cover.image:Look.scenes[Math.floorMod(q.name().hashCode(),Look.scenes.length)];
+            var b=tile(q,active,art);
+            b.addActionListener(e->app.list.setSelectedValue(q,true));cards.add(b);
+        }
+        rail.add(cards);
+        rail.add(Vesper.action("All profiles  ›",()->{studio.page="Profiles";app.refresh();},app),BorderLayout.EAST);
+        rail.setPreferredSize(new Dimension(700,112));return rail;
+    }
     static JComponent build(Vesper app,Studio studio,Engine.Profile p)throws Exception{
+        if(!dashboard)return hero(app,studio,p);
         var page=new JPanel(new BorderLayout(0,18));page.setOpaque(false);
         page.add(hero(app,studio,p),BorderLayout.NORTH);
         var cards=new JPanel(new GridLayout(0,4,16,16));cards.setOpaque(false);
@@ -70,7 +130,13 @@ final class HomePage {
         buttons.add(playSplit(app,studio,p));
         var settings=Look.button("Profile settings",false);settings.setFont(Look.font(15,true));settings.setBorder(new EmptyBorder(16,22,16,22));
         settings.addActionListener(e->app.safe(()->{studio.page="Settings";app.refresh();}));
-        buttons.add(settings);left.add(buttons);
+        buttons.add(settings);
+        buttons.add(Vesper.action(dashboard?"Home":"Dashboard",()->{dashboard=!dashboard;app.refresh();},app));
+        left.add(buttons);
+        if(!dashboard){
+            c.anchor=GridBagConstraints.WEST;c.weightx=1;row.add(left,c);
+            hero.add(row);hero.add(rail(app,studio,p),BorderLayout.SOUTH);return hero;
+        }
         c.gridx=0;c.weightx=1;row.add(left,c);
 
         c.gridx=1;c.weightx=0;c.insets=new Insets(0,16,0,16);row.add(accountCard(app),c);
@@ -278,3 +344,4 @@ final class HomePage {
     static JPanel column(){var p=new JPanel();p.setOpaque(false);p.setLayout(new BoxLayout(p,BoxLayout.Y_AXIS));p.setAlignmentX(0);return p;}
     static Component gap(int h){return Box.createVerticalStrut(h);}
 }
+
