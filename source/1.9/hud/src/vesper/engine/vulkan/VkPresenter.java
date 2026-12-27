@@ -696,6 +696,12 @@ public final class VkPresenter implements Runnable{
     }
 
     /** One frame under the surface lock; every wait inside is bounded (WAIT_NS) so the lock is never held for long. */
+    private int fenceTimeouts;
+    void fenceTimeout(){
+        state.acquireTimeouts.incrementAndGet();
+        if(!state.shouldStop() && ++fenceTimeouts>=3)
+            throw new Failure("Vulkan test window did not finish its frame after three fence timeouts");
+    }
     private Frame frame(int ww,int wh){
         if(swapchain!=0&&(ww!=builtForW||wh!=builtForH))recreate=true;   // resized, even if the driver did not say so
         if(recreate){
@@ -705,8 +711,9 @@ public final class VkPresenter implements Runnable{
         int f=ring.frame();
         MemoryUtil.memPutLong(pFence,fences[f]);
         int waited=c.pipiji(device,1,pFence,VK_TRUE,WAIT_NS,fnWaitForFences);
-        if(waited==TIMEOUT){state.acquireTimeouts.incrementAndGet();return Frame.AGAIN;}
+        if(waited==TIMEOUT){fenceTimeout();return Frame.AGAIN;}
         check(waited,"vkWaitForFences");
+        fenceTimeouts=0;
 
         int acquired=c.pjjjjpi(device,swapchain,WAIT_NS,acquireSemaphores[f],0,pIndex,fnAcquire);
         SwapchainPlan.Step step=SwapchainPlan.acquired(acquired);
@@ -723,11 +730,12 @@ public final class VkPresenter implements Runnable{
             MemoryUtil.memPutLong(pFence,fences[prior]);
             int r;
             while((r=c.pipiji(device,1,pFence,VK_TRUE,WAIT_NS,fnWaitForFences))==TIMEOUT){
-                state.acquireTimeouts.incrementAndGet();
+                fenceTimeout();
                 if(state.shouldStop())return Frame.AGAIN;
             }
             check(r,"vkWaitForFences (image)");
         }
+        fenceTimeouts=0;
         record(f,image);
         // Reset only now that a submit is certain to follow: a reset fence that is never submitted would hang the next wait.
         MemoryUtil.memPutLong(pFence,fences[f]);
