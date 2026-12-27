@@ -346,13 +346,15 @@ def classpath():
     client = get(game["downloads"]["client"]["url"], CACHE / f"client-{MC}.jar", game["downloads"]["client"]["sha1"], "sha1")
     return jars + [client], fabric["mainClass"]
 
-def mods(spec, exclude=()):
+def mods(spec, exclude=(), *, hud=True):
     """spec: {"groups": [...], "slugs": [...], "fps_defaults": bool} (catalog names or Modrinth ids for slugs)."""
     check_downloads()
     rows = [r.split("\t") for r in (BASE / "resources" / "catalog.tsv").read_text(encoding="utf-8").splitlines() if r.strip()]
     byid = {r[2]: r for r in rows}
     groups, names = set(spec.get("groups", [])), set(spec.get("slugs", [])) | set(spec.get("mods", []))
     if spec.get("fps_defaults"): names |= fps_mods()
+    if hud:
+        groups.discard("reload")  # HUD supplies loading progress, including matrix line-ups.
     picked = {r[2] for r in rows if r[0] in groups or r[1] in names or r[2] in names}
     todo = list(picked)
     while todo:  # dependencies, as the launcher and boot.py resolve them
@@ -531,8 +533,11 @@ def main():
         spec = json.loads(Path(a.setup_file).read_text(encoding="utf-8"))
         a.setup = re.sub(r"[^a-z0-9-]+", "-", spec.get("name", "custom").lower()).strip("-") or "custom"
     exclude = a.exclude if a.exclude is not None else ["dynamic-fps"]
+    if not a.no_hud and "reload" in spec.get("groups", []):
+        label = re.search(r'LABEL\s*=\s*"([^"]+)"', (BASE / "src/ReleaseUpdates.java").read_text(encoding="utf-8"))[1]
+        a.prop = [f"vesper.clientVersion={label}", f"vesper.gameVersion={MC}", "vesper.loading=true", *a.prop]
     if a.list_mods:
-        for m in mods(spec, exclude): print(m.name)
+        for m in mods(spec, exclude, hud=not a.no_hud): print(m.name)
         return 0
     tried, quarantined = set(), []
     for attempt in range(a.repair + 1):
@@ -669,7 +674,7 @@ def _run_locked(a, spec, exclude):
     (run / "mods").mkdir(parents=True, exist_ok=True)
     for old in (run / "mods").glob("*.jar"):
         old.unlink()
-    for m in mods(spec, exclude):
+    for m in mods(spec, exclude, hud=not a.no_hud):
         # The launcher swaps Osmium's development jar (Yarn names in its mixins) for its remapped copy at launch
         # (RenderCompatibility, resources/optis-intermediary.jar); do the same so tests match what players run.
         fixed = BASE / "resources" / "optis-intermediary.jar"

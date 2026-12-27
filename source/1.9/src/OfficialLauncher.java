@@ -39,6 +39,14 @@ final class OfficialLauncher {
         try{Files.writeString(tmp,data.toString(),StandardCharsets.UTF_8);Engine.commit(tmp,path);}finally{Files.deleteIfExists(tmp);}
     }
     static boolean running(){return ProcessHandle.allProcesses().anyMatch(p->p.info().command().map(c->Mac.active?(c.contains("/Minecraft.app/Contents/MacOS/")||c.contains("/Minecraft Launcher.app/Contents/MacOS/")):Path.of(c).getFileName().toString().equalsIgnoreCase("MinecraftLauncher.exe")).orElse(false));}
+    static void profileArgs(JsonObject entry,Engine.Profile p)throws IOException{
+        RenderBackend.officialArgs(entry,p);
+        String old=entry.has("javaArgs")&&!entry.get("javaArgs").isJsonNull()?entry.get("javaArgs").getAsString():"";
+        String clean=old.replaceAll("(?<!\\S)-Dvesper\\.(?:clientVersion|gameVersion|loading)=\\S+\\s*","").strip();
+        // The launcher splits javaArgs on whitespace. Encode spaces only for this handoff.
+        String flags=String.join(" ",Game.branding(p).stream().map(s->s.replace(" ","%20")).toList());
+        if(!flags.isEmpty()||!clean.equals(old.strip()))entry.addProperty("javaArgs",(clean+" "+flags).strip());
+    }
     static void configure(Path minecraft,Engine.Profile p,boolean store,boolean launcherRunning)throws Exception{
         boolean modded=p.loader().equals("Fabric");
         JsonObject fabric=modded?Modpack.loader(p,true):null;
@@ -53,7 +61,7 @@ final class OfficialLauncher {
         JsonObject previous=profiles.has(key)?profiles.getAsJsonObject(key):new JsonObject();
         GameJava.checkOfficial(p.version(),previous);
         var entry=previous.deepCopy();entry.addProperty("type","custom");entry.addProperty("name",p.name());entry.addProperty("gameDir",p.game().toAbsolutePath().toString());entry.addProperty("lastVersionId",version);
-        RenderBackend.officialArgs(entry,p);
+        profileArgs(entry,p);
         boolean changed=!entry.equals(previous);
         boolean installManifest=modded&&!Files.exists(manifest);
         if(modded&&!installManifest){

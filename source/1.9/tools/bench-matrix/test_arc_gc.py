@@ -42,6 +42,7 @@ class ArcGC(unittest.TestCase):
                 with patch.object(run_local, "get", lambda url, path, digest: path):
                     jars = {p.name for p in run_local.mods(setup, omit)}
                 picked = {r[2]: r for r in rows if r[3] in jars}
+                self.assertNotIn("rrls", {r[1] for r in picked.values()})
                 self.assertIn("vulkanmod", {r[1] for r in picked.values()})
                 self.assertFalse(excluded.intersection(picked))
                 for row in picked.values():

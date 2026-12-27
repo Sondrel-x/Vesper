@@ -73,7 +73,7 @@ Run `./source/1.9/tools/audit-licences.ps1` from the repository root with the de
 |c2me-fabric|c2me-fabric|c2me-fabric-mc1.21.11-0.4.0-alpha.0.28.jar|[LGPL-3.0-only](https://modrinth.com/mod/c2me-fabric)|Defaults|MIT|LICENSE-MIT.txt|`035f1722ea7b23e8a78d28f159d57cae89222f64e611230f452095f4f9d023ebdacd0fb89f03ebd04581642f134ed284e4d82f376706e8835711771bb27f9e3e`|
 |voxy-extra|9s6osm5g|cloth-config-21.11.169-fabric.jar|[LGPL-3.0-only](https://modrinth.com/mod/9s6osm5g)|Defaults|GNU LGPLv3|LICENSE.md|`c3be6c1c8a94c69a888b5694e88dfece1e4512944bc32b7ca03f9ff0dbff056c52794598348b661064e68443e973647db76536431c11322a9d66875105ae4d0d`|
 |fullbright|full-brightness-toggle|fullbrightnesstoggle-1.21.11-4.5.jar|[ARR](https://modrinth.com/mod/full-brightness-toggle)|—|All Right Reserved|LICENSE_fullbrightnesstoggle|`a1a8a35b32df2d022f646d432717557ab51baf15ad188e2d2b9362673747edcb338d7ab46b32a07d8d5f86ab4ff11b81e96d31fdf2a410f18adc14927ac15d2d`|
-|reload|rrls|rrlsFabric-5.1.15+mc.1.21.11.jar|[OSL-3.0](https://modrinth.com/mod/rrls)|Defaults|OSL-3.0|LICENSE|`7f45e1ff141bd8a93bcebb1fe8ed612cdfc673253ff7952f1a0141ba01a8cae1c5d044a73b9f0b84a93b0db4b7f41a089ca8651900def7a1dcfac29cf63d135a`|
+|reload|rrls|rrlsFabric-5.1.15+mc.1.21.11.jar|[OSL-3.0](https://modrinth.com/mod/rrls)|HUD-disabled fallback|OSL-3.0|LICENSE|`7f45e1ff141bd8a93bcebb1fe8ed612cdfc673253ff7952f1a0141ba01a8cae1c5d044a73b9f0b84a93b0db4b7f41a089ca8651900def7a1dcfac29cf63d135a`|
 |fullbright|e0M1UDsY|collective-1.21.11-8.32.jar|[ARR](https://modrinth.com/mod/e0M1UDsY)|—|All Rights Reserved|LICENSE_collective|`25fceab7df75a0ff8ce8c3f998a9d86e279b0da8d971ac539d135052bfb7d651ad159af23892c250ebdd3064489aea47db677d3c2be6e4df20ac5e25551f5909`|
 |reload|ohNO6lps|ForgeConfigAPIPort-v21.11.1-mc1.21.11-Fabric.jar|[MPL-2.0](https://modrinth.com/mod/ohNO6lps)|Defaults|MPL-2.0|LICENSE-ASSETS.md, LICENSE.md|`28791c992d613da14b8685505d3ef632ed53b5f1e1d517f0b41677d10f8419f192dfbde991308df6cda5d0f113c0aa8fc18ecf4a0834029403b16d2f68dc52d6`|
 |oneclient|modernfix|modernfix-5.26.3-build.2.jar|[LGPL-3.0-only](https://modrinth.com/mod/modernfix)|Defaults|LGPL-3.0|LICENSE_modernfix|`81c991b1ab4e13a68cf79c25cd39cd3073348907ec002745c030d6a5d26fe5abd6eab1d35325e66acccdada2b78786c742581bd92e4e8ad9f3a424a0e98fe006`|
@@ -152,7 +152,8 @@ Run `./source/1.9/tools/audit-licences.ps1` from the repository root with the de
 
 Native apps bundle defaults in mods and optional jars in vesper-library. The mrpack links defaults only. Native desktop_content.py copies source/1.9/resources/catalog.tsv and mobile/build.py reads the same file, so the pinned files are those in the table above. Apart from Sodium, the apps add no notice for any mod below. See the matching rows above for JAR evidence. Selections follow root mobile/defaults.py.
 
-* Defaults (26) include fabric-api, lithium, ferrite-core, krypton, fast-ip-ping, modmenu, appleskin, dynamic-fps, entityculling, 9s6osm5g, fzzy_config, zconfig, fabric-language-kotlin, sodium, sodium-relief, moreculling, immediatelyfast, better-block-entities, threadtweak, c2me-fabric, modernfix, rrls, ohNO6lps, fadeless, particle_core, zfastnoise.
+* Defaults (25) include fabric-api, lithium, ferrite-core, krypton, fast-ip-ping, modmenu, appleskin, dynamic-fps, entityculling, 9s6osm5g, fzzy_config, zconfig, fabric-language-kotlin, sodium, sodium-relief, moreculling, immediatelyfast, better-block-entities, threadtweak, c2me-fabric, modernfix, ohNO6lps, fadeless, particle_core, zfastnoise.
+* RRLS is a fallback for the reload option when the Vesper HUD is disabled.
 * Optional (8) include iris, gnetum, scalablelux, smart-particles, quick-pack, block-entity-rd, sound-culling, lazy-language-loader.
 
 ## Bundled packs

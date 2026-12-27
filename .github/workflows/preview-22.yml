@@ -99,6 +99,8 @@ jobs:
           for c in $(grep -o '"[a-z-]*\.mixins\.json"' "$base/hud/resources/fabric.mod.json" | tr -d '"'); do unzip -l "$hud" | grep -q " $c\$" || { echo "HUD jar is missing mixin config $c"; exit 1; }; done
           unzip -l "$hud" | tail -1
           if unzip -l "$hud" | grep -i sonder; then echo 'legacy names in HUD'; exit 1; fi
+          javac -proc:none --release 21 -cp "$hud" -d tests "$base/hud/tests/BrandingTitleTest.java"
+          java -ea -cp "tests:$hud" BrandingTitleTest
           javac -proc:none --release 21 -cp "$hud:libs/*" -d tests "$base/hud/tests/FitCheck.java"
           java -cp "tests:$hud:libs/*" vesper.cosmetics.FitCheck
           javac -proc:none --release 21 -cp "$hud:libs/*" -d tests "$base/hud/tests/WardrobePrefsCheck.java"
