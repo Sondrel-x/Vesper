@@ -92,7 +92,7 @@ public final class StartProbe{
 
     // ---------------------------------------------------------------- a Fabric that has loaded a few mods
 
-    private static void fabric(Path dir,boolean openGl,String sodium) throws Exception{
+    static void fabric(Path dir,boolean openGl,String sodium) throws Exception{
         FabricLoaderImpl fabric=FabricLoaderImpl.INSTANCE;
         set(fabric,"gameDir",dir);
         set(fabric,"configDir",dir.resolve("config"));

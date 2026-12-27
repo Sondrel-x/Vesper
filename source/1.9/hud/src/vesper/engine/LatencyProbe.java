@@ -33,6 +33,7 @@ public final class LatencyProbe {
     private static volatile boolean failed;
     final InputLatencyProbe input=new InputLatencyProbe();
     final Histogram total=new Histogram(),waitTime=new Histogram();
+    final PingProbe ping=new PingProbe();
 
     // The shutdown reporter takes the same monitor as all live mutations.
     public static synchronized void event(boolean keyboard){
@@ -61,6 +62,26 @@ public final class LatencyProbe {
         total.record(now-arrival);
         waitTime.record(now-queued);
     }
+    /** Network thread: the server's keepalive reached its handler. The number is only compared, never reported. */
+    public static synchronized void keepAlive(long id){
+        try{LIVE.ping.received(id,System.nanoTime());}
+        catch(RuntimeException|LinkageError e){failed=true;}
+    }
+    /** Network thread: the game put its reply aside because window events have been blocking for more than 200 ms. */
+    public static synchronized void postponed(long id){
+        try{LIVE.ping.postponed(id);}
+        catch(RuntimeException|LinkageError e){failed=true;}
+    }
+    /** Network or client thread: the game hands the reply to its connection. */
+    public static synchronized void replied(long id){
+        try{LIVE.ping.replied(id,System.nanoTime());}
+        catch(RuntimeException|LinkageError e){failed=true;}
+    }
+    /** Client thread: the server's own figure for this player, the number in the tab list and in the HUD. */
+    public static synchronized void listed(int ms){
+        try{LIVE.ping.listed(ms);}
+        catch(RuntimeException|LinkageError e){failed=true;}
+    }
     static synchronized Modules.State report(JsonObject out,Modules.State requested){
         return LIVE.snapshot(out,requested,failed);
     }
@@ -76,6 +97,7 @@ public final class LatencyProbe {
         out.add("inputToEligibleSubmit",input.delay.json());
         out.add("nettyToMain",total.json());
         out.add("packetQueueWait",waitTime.json());
+        ping.report(out);
         if(failure)return new Modules.State(false,"latency hook failed");
         if(input.frames==0||total.count==0||waitTime.count==0)
             return new Modules.State(false,"awaiting frame submits and packet samples");
