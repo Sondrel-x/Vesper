@@ -5,18 +5,72 @@ import javax.swing.*;
 import com.google.gson.JsonObject;
 
 enum RenderBackend {
-    OPENGL("Sodium + Vesper engine","The default. Sodium draws the game with OpenGL. Works with shaders and distant terrain."),
-    VULKAN("VulkanMod + Vesper engine","VulkanMod draws the game with Vulkan. Needs a Vulkan 1.2 graphics driver. No shaders or distant terrain.");
+    OPENGL("Sodium + Vesper engine (OpenGL)","The default. Sodium draws the game with OpenGL. Works with shaders and distant terrain."),
+    VULKAN("VulkanMod + Vesper engine","VulkanMod draws the game with Vulkan. Needs a Vulkan 1.2 graphics driver. No shaders or distant terrain."),
+    ENGINE_VULKAN("Sodium + Lithium + Vesper engine (Vulkan)","New in 2.2. Requires a Vulkan graphics card and driver. Turning the engine off uses Sodium with OpenGL.");
 
-    /** The two setups a player chooses from, in the preset page, for a new profile and when both renderers are installed. */
+    static boolean internalVulkan=false;
+    static RenderBackend[] choices(){return internalVulkan?values():new RenderBackend[]{OPENGL,VULKAN};}
+    static final String OPTION="-Dvesper.engine.vkgame";
+    static final String UNKNOWN="not checked with Vulkan yet";
+    private static final Properties policy=new Properties();
+    static {
+        try(var in=RenderBackend.class.getResourceAsStream("/engine-vulkan.properties")){
+            if(in!=null)policy.load(in);
+        }catch(IOException ex){policy.clear();}
+    }
+    static Map<String,String> engineOff(List<Engine.Mod> catalog){
+        var off=new LinkedHashMap<String,String>();
+        for(var m:catalog){
+            String rule=policy.getProperty(m.slug(),UNKNOWN);
+            if(rule.endsWith(".jar")){if(!rule.equals(m.file()))off.put(m.slug(),UNKNOWN);}
+            else if(!rule.equals("allowed"))off.put(m.slug(),rule);
+        }
+        return off;
+    }
+    static String reason(ModScanner.ModInfo info){
+        if(info==null)return null;
+        for(String slug:policy.stringPropertyNames()){
+            String rule=policy.getProperty(slug);
+            if(rule.equals("allowed")||rule.endsWith(".jar"))continue;
+            var meta=PresetMetadata.data.getAsJsonObject(slug);
+            if(carries(info,meta==null?slug:meta.get("id").getAsString()))return rule;
+        }
+        return null;
+    }
+    static void excludeAdded(Engine.Profile p,Properties controls)throws IOException{
+        for(var entry:loads(p,true)){
+            String why=reason(entry.mod());
+            if(why!=null)controls.putIfAbsent("mods/"+entry.file(),"backend-off");
+        }
+    }
+    static boolean supported(Engine.Profile p){
+        try{
+            var probe=com.google.gson.JsonParser.parseString(java.nio.file.Files.readString(p.game().resolve("vesper-vulkan.json"))).getAsJsonObject();
+            return probe.get("hooked").getAsBoolean()&&!probe.has("failure")&&!probe.get("timedOut").getAsBoolean()
+                &&"ok".equals(Net.str(probe,"status"))&&probe.get("devices").getAsInt()>0;
+        }catch(Exception unavailable){return false;}
+    }
+    static boolean requested(Engine.Profile p)throws IOException{
+        return internalVulkan&&p.hud()&&!p.kind().equals("Custom")
+            &&"engine_vulkan".equals(Engine.read(ProfileUpgrade.settings(p.dir(),"vesper.properties")).getProperty("renderBackend"));
+    }
+    static String option(Engine.Profile p)throws IOException{return read(p)==ENGINE_VULKAN?OPTION+"=on":"";}
+    static void officialArgs(JsonObject entry,Engine.Profile p)throws IOException{
+        String old=entry.has("javaArgs")&&!entry.get("javaArgs").isJsonNull()?entry.get("javaArgs").getAsString():"";
+        String clean=old.replaceAll("(?<!\\S)"+java.util.regex.Pattern.quote(OPTION)+"(?:=\\S*)?(?!\\S)","").strip();
+        String arg=option(p);
+        if(!arg.isEmpty()||!clean.equals(old.strip()))entry.addProperty("javaArgs",(clean+" "+arg).strip());
+    }
+    /** The setups a player chooses from, in the preset page, for a new profile and when both renderers are installed. */
     final String setup,about;
     RenderBackend(String setup,String about){this.setup=setup;this.about=about;}
     static final String NEVER_BOTH="Sodium and VulkanMod replace the same part of the game, so only one of them can load.";
     static final String KEPT="Nothing is deleted. What is turned off stays in the profile folder: switched off in mods, or moved to disabled-mods or retired-mods.";
     static JComboBox<String> picker(RenderBackend selected){
         var box=new JComboBox<String>();
-        for(var b:values())box.addItem(b.setup+(b==PresetOptions.DEFAULT_BACKEND?" (default)":""));
-        box.setSelectedIndex(selected.ordinal());box.getAccessibleContext().setAccessibleName("Setup");
+        for(var b:choices())box.addItem(b.setup+(b==PresetOptions.DEFAULT_BACKEND?" (default)":""));
+        box.setSelectedIndex(selected.ordinal()<box.getItemCount()?selected.ordinal():0);box.getAccessibleContext().setAccessibleName("Setup");
         return box;
     }
 
@@ -27,7 +81,7 @@ enum RenderBackend {
         String slug=backend==VULKAN?"vulkanmod":"sodium";
         var state=Engine.read(Content.stateFile(p));
         for(var m:e.chosen(p,e.extras(p)))
-            if(m.slug().equals(slug)&&Set.of("disabled","removed").contains(state.getProperty("mods/"+m.file(),"")))
+            if((m.slug().equals(slug)||backend==ENGINE_VULKAN)&&Set.of("disabled","removed").contains(state.getProperty("mods/"+m.file(),"")))
                 Content.change(p,new Content.Item("mods",m.file(),true,false,true),true,false);
     }
 
@@ -212,6 +266,11 @@ enum RenderBackend {
     static void neverBoth(Engine.Profile p,boolean official)throws IOException{
         var loads=loads(p,official);var unknown=unknown(loads);
         if(clash(loads)!=null)throw new IOException("Minecraft was not started. Both Sodium and VulkanMod are on. "+NEVER_BOTH+" Launch again to choose one.");
+        if(internalVulkan&&read(p)==ENGINE_VULKAN){
+            for(var jar:loads)if(reason(jar.mod())!=null)throw new IOException(jar.file()+" cannot load with Vulkan: "+reason(jar.mod()));
+            for(String id:List.of("sodium","lithium","fabric-api"))
+                if(loads.stream().noneMatch(j->j.mod()!=null&&carries(j.mod(),id)))throw new IOException("Enable "+id+" or choose OpenGL.");
+        }
         if(unknown.isEmpty())return;
         String renderers=renderers(loads);
         boolean one=unknown.size()==1;
@@ -238,6 +297,9 @@ enum RenderBackend {
     static RenderBackend read(Engine.Profile p)throws IOException{
         if(!p.hud()||p.kind().equals("Custom"))return OPENGL;
         var props=Engine.read(ProfileUpgrade.settings(p.dir(),"vesper.properties"));
+        if(internalVulkan&&"engine_vulkan".equals(props.getProperty("renderBackend"))
+            &&EngineSwitch.on(p)&&supported(p)&&Content.active(Engine.read(Content.stateFile(p)),p.hudName()))
+            return ENGINE_VULKAN;
         return "vulkan".equals(props.getProperty("renderBackend"))?VULKAN:OPENGL;
     }
     static void write(Engine.Profile p,RenderBackend backend)throws IOException{
@@ -280,6 +342,12 @@ enum RenderBackend {
     }
     static List<Engine.Mod> apply(List<Engine.Mod> chosen,List<Engine.Mod> catalog,RenderBackend backend){
         if(backend==OPENGL)return chosen;
+        if(backend==ENGINE_VULKAN){
+            var off=engineOff(catalog);
+            var mods=catalog.stream().filter(m->!off.containsKey(m.slug())).toList();
+            if(mods.size()!=3)throw new IllegalStateException("Check the Vulkan preset versions or choose OpenGL.");
+            return mods;
+        }
         var off=reasons(catalog);
         var result=new ArrayList<Engine.Mod>();
         for(var m:chosen)if(!off.containsKey(m.slug())&&!m.slug().equals("vulkanmod"))result.add(m);
@@ -289,8 +357,8 @@ enum RenderBackend {
     // Performance additions can also be installed separately. Preserve explicit Content switches.
     static boolean sync(Properties state,List<Engine.Mod> catalog,RenderBackend backend){
         boolean changed=state.values().removeIf("backend-off"::equals);
-        if(backend==VULKAN){
-            var off=reasons(catalog);
+        if(backend!=OPENGL){
+            var off=backend==ENGINE_VULKAN?engineOff(catalog):reasons(catalog);
             for(var m:catalog)if(off.containsKey(m.slug())){
                 state.putIfAbsent("mods/"+m.file(),"backend-off");
                 state.putIfAbsent("mods/"+state.getProperty("file/mr/"+m.id(),m.file()),"backend-off");

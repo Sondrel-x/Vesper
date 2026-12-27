@@ -4,7 +4,7 @@ State of 2026-12-26. Nothing in this folder is part of a build.
 
 ## Owner: decisions
 
-1. **Which platforms?** Recommended: Windows and macOS first, mobile later. The candidate workflow builds the mobile apps only when you tick that box. Before they replace an installed 2.1 app, the update of the bundled mods must be checked (see below).
+1. **Which platforms?** Recommended: Windows and macOS first, mobile later. The candidate workflow builds the mobile apps only when you tick that box. Mobile upgrades are gated. Clean test installs only until migration handles obsolete jars and disabled filenames and passes upgrade tests.
 2. **Fzzy Config.** Both mobile apps contain it by default. Its licence, section 2, prohibits distributing it or bundling it with code. Ask for written permission, or take it out together with Particle Core, the only catalog mod that lists it as required. Desktop only downloads it.
 3. **Notices.** Decide who completes them before anything is handed out. Open in [THIRD-PARTY.md](../../../THIRD-PARTY.md):
    * the desktop launcher's own notices, its vendor jars and the Java runtimes
@@ -14,7 +14,7 @@ State of 2026-12-26. Nothing in this folder is part of a build.
 4. **Benchmarks.** Is a private candidate fine before they are done? They are needed before the public release.
 5. **Version of the candidate.** With version 2.2 the candidate is not offered the final 2.2 by the updater. Everybody who tests it has to install the final version by hand. Recommended, because the candidate is then exactly what will be released.
 6. **Signing.** The macOS app is signed ad hoc only and the Android app with a debug key. Keep that for private testing, or get certificates first?
-7. **Where does the candidate workflow run?** In a public repository every signed-in GitHub user can download the artifacts of a run. That is not private, and it hands out the files of points 2 and 3. Recommended: run it in a private copy of the repository. In a repository that is not private the workflow stops unless you tick the box that accepts this.
+7. **Where does the candidate workflow run?** In a public repository every signed-in GitHub user can download the artifacts of a run. That is not private, and it hands out the files of points 2 and 3. Recommended: run it in a private copy of the repository. The workflow requires a private repository.
 
 ## Owner: checks by hand
 
@@ -50,7 +50,7 @@ It also starts the Minecraft demo once on GitHub's computer to see that the mods
 
     git am source/1.9/rc/version-2.2.patch
 
-The updated launcher code was compiled and passed UpgradeTest with version 2.2. `git am` itself and the mobile builds were not run.
+The updated launcher code was compiled and passed UpgradeTest with version 2.2. `git am` passed in an isolated Windows checkout with core.autocrlf enabled. Mobile builds were not run.
 
 | Place | Now | In the patch |
 | --- | --- | --- |

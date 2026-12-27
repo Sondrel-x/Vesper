@@ -27,6 +27,7 @@ class RenderBackendTest {
         RenderBackend.write(p,RenderBackend.OPENGL);
         assert RenderBackend.read(p)==RenderBackend.OPENGL;
         setups();
+        engineDrawing();
         bothRenderers();
         presetWithBoth();
         engineSwitch();
@@ -45,19 +46,65 @@ class RenderBackendTest {
     static String stopped(Attempt a){try{a.run();return "";}catch(Exception ex){return String.valueOf(ex.getMessage());}}
 
     /** The two setups, in the player's words, for new profiles and profiles from before the choice existed. */
+    static void engineDrawing()throws Exception{
+        var e=new Engine(Files.createTempDirectory("engine-drawing"));
+        var vk=RenderBackend.ENGINE_VULKAN;
+        var p=e.create("Drawing","FPS Boost",vk);
+        assert RenderBackend.option(p).isEmpty();
+        RenderBackend.internalVulkan=true;
+        try{
+            assert RenderBackend.picker(vk).getItemCount()==3;
+            assert RenderBackend.read(p)==RenderBackend.OPENGL;
+            Files.createDirectories(p.game());
+            var report=p.game().resolve("vesper-vulkan.json");
+            Files.writeString(report,"{hooked:true,status:'ok',timedOut:false,devices:0}");
+            assert !RenderBackend.supported(p);
+            Files.writeString(report,"{hooked:true,status:'ok',timedOut:false,devices:1}");
+            assert RenderBackend.read(p)==vk;
+            assert e.chosen(p,e.extras(p)).stream().map(Engine.Mod::slug).toList().equals(List.of("fabric-api","sodium","lithium"));
+            var reasons=RenderBackend.engineOff(e.catalog);
+            assert reasons.get("exordium").contains("TRender");
+            assert reasons.get("modmenu").equals(RenderBackend.UNKNOWN);
+            var entry=new com.google.gson.JsonObject();
+            entry.addProperty("javaArgs","-Xmx2G");
+            for(int i=0;i<2;i++)RenderBackend.officialArgs(entry,p);
+            assert Net.str(entry,"javaArgs").equals("-Xmx2G "+RenderBackend.OPTION+"=on");
+            EngineSwitch.set(p,false);
+            assert RenderBackend.read(p)==RenderBackend.OPENGL;
+            RenderBackend.officialArgs(entry,p);
+            assert Net.str(entry,"javaArgs").equals("-Xmx2G");
+            EngineSwitch.set(p,true);
+            assert BackendTrial.name(vk).equals(vk.setup);
+            assert !BackendTrial.available(null,p);
+            CrashRepair.afterVulkanFailure(p,false);
+            assert RenderBackend.option(p).isEmpty()&&!RenderBackend.requested(p);
+            CrashRepair.afterVulkanFailure(p,true);
+            assert RenderBackend.read(p)==vk;
+            var context=new PresetOptions.Context(e.catalog,vk,RenderBackend.reasons(e.catalog),null);
+            assert PresetOptions.blocked(context,"modmenu",Set.of()).toString().contains(RenderBackend.UNKNOWN);
+            assert context.core().equals(Set.of("fabric-api","sodium","lithium"));
+            Files.write(mods(p).resolve("renamed.jar"),mod("iris",""));
+            var controls=new Properties();
+            RenderBackend.excludeAdded(p,controls);
+            assert "backend-off".equals(controls.getProperty("mods/renamed.jar"));
+            RenderBackend.sync(controls,e.catalog,RenderBackend.OPENGL);
+            assert controls.isEmpty()&&Files.exists(mods(p).resolve("renamed.jar"));
+            assert stopped(()->RenderBackend.neverBoth(p,true)).contains("renamed.jar");
+        }finally{RenderBackend.internalVulkan=false;}
+    }
     static void setups()throws Exception{
         var e=new Engine(Files.createTempDirectory("setups"));
-        assert Arrays.stream(RenderBackend.values()).map(b->b.setup).toList().equals(List.of("Sodium + Vesper engine","VulkanMod + Vesper engine"));
-        for(var b:RenderBackend.values()){
+        assert Arrays.stream(RenderBackend.choices()).map(b->b.setup).toList().equals(List.of("Sodium + Vesper engine (OpenGL)","VulkanMod + Vesper engine"));
+        for(var b:RenderBackend.choices()){
             String said=(b.setup+" "+b.about).toLowerCase(Locale.ROOT);
             assert !said.contains("fps")&&!said.contains("fast"):said;
         }
         var box=RenderBackend.picker(RenderBackend.VULKAN);
-        assert box.getItemCount()==2&&box.getSelectedIndex()==1&&box.getItemAt(0).equals("Sodium + Vesper engine (default)"):box.getItemAt(0);
+        assert box.getItemCount()==2&&box.getSelectedIndex()==1&&box.getItemAt(0).equals("Sodium + Vesper engine (OpenGL) (default)"):box.getItemAt(0);
         assert RenderBackend.read(e.create("Default","FPS Boost"))==RenderBackend.OPENGL;
         var vulkan=e.create("Vulkan","FPS + QoL",RenderBackend.VULKAN);
         assert RenderBackend.read(vulkan)==RenderBackend.VULKAN&&RenderBackend.read(e.duplicate(vulkan,"Vulkan copy"))==RenderBackend.VULKAN;
-        for(var b:RenderBackend.values()){
+        for(var b:RenderBackend.choices()){
             var p=e.create("Either "+b,"FPS Boost",b);var slugs=e.chosen(p,e.extras(p)).stream().map(Engine.Mod::slug).toList();
             assert slugs.contains("sodium")!=slugs.contains("vulkanmod")&&slugs.contains("vulkanmod")==(b==RenderBackend.VULKAN):slugs;
         }
@@ -91,7 +138,7 @@ class RenderBackendTest {
             nested=jar("{\"schemaVersion\":1,\"id\":\"bundle\",\"version\":\"1\",\"jars\":[{\"file\":\"META-INF/jars/s.jar\"}]}",Map.of("META-INF/jars/s.jar",sodium)),
             iris=mod("iris",",\"depends\":{\"sodium\":\"*\"}"),addon=mod("vk-addon",",\"depends\":{\"vulkanmod\":\"*\"}"),server=mod("sodium",",\"environment\":\"server\"");
         int n=0;
-        for(String version:List.of(Engine.MC,"1.21.8"))for(byte[] gl:List.of(sodium,fork,nested))for(var pick:RenderBackend.values()){
+        for(String version:List.of(Engine.MC,"1.21.8"))for(byte[] gl:List.of(sodium,fork,nested))for(var pick:RenderBackend.choices()){
             var p=e.create("Both "+n++,"Custom",version,"Fabric");
             Files.write(mods(p).resolve("renamed-a.jar"),gl);
             assert !RenderBackend.settle(e,p,RenderBackendTest::never);
@@ -130,7 +177,7 @@ class RenderBackendTest {
     /** The player's own copy of the other renderer in a preset profile: choosing changes the setup, and the next launch follows it. */
     static void presetWithBoth()throws Exception{
         var e=new Engine(Files.createTempDirectory("preset"));int n=0;
-        for(var from:RenderBackend.values())for(var pick:RenderBackend.values()){
+        for(var from:RenderBackend.choices())for(var pick:RenderBackend.choices()){
             var p=e.create("Preset "+n++,"FPS Boost",from);local(e,p);e.prepare(p,s->{});
             assert RenderBackend.clash(p)==null;
             boolean toVulkan=pick==RenderBackend.VULKAN;
@@ -324,7 +371,7 @@ class RenderBackendTest {
         byte[] bad=jar("{\"schemaVersion\":1,\"id\":\"lithium\",\"version\":\"1\",\"jars\":[{\"file\":\"in.jar\"}]}",Map.of("in.jar",new byte[]{1,2,3}));
         Path made=Files.write(e.cache.resolve("bad.tmp"),bad);String hash=Engine.hash(made);Files.move(made,e.cache.resolve(hash+".jar"));
         var m=e.catalog.stream().filter(x->x.slug().equals("lithium")).findFirst().orElseThrow();
-        for(var setup:RenderBackend.values())for(boolean official:new boolean[]{false,true}){
+        for(var setup:RenderBackend.choices())for(boolean official:new boolean[]{false,true}){
             String what=setup+" "+official;
             var p=e.create("Stays off "+what,"FPS Boost",setup);local(e,p);
             var state=Engine.read(Content.stateFile(p));

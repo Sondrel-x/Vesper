@@ -359,7 +359,7 @@ final class Engine {
             byte[] bytes=in.readAllBytes();String wanted=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-512").digest(bytes));
             String installed=Files.exists(dst)?hash(dst):null;
             if(wanted.equals(installed)||(installed!=null&&sameHud(dst,bytes))){retireSecondHud(p,mods);retireWardrobePreview(p,mods,read(Content.stateFile(p)));return;}
-            if(installed!=null&&!"4ba922dcdbdb02d9b7b75b4606b17c5aa39e115948f916784b24ec541521042fc9d9ff9b6c21030e848ede2061328974c7d0919a262b7042824bd5f45873fd3b".equals(installed)&&!"d964efd49d926589b7a73282c9aac90f5f0af6759300bcb867c1b8ea880c500a57f35950575aa6766b038d6cbbc1b1f34e2754bff5f9170a58635fced4691d75".equals(installed)&&!"f2796a04d37d6d97a545460c135c4f6c5b115b39aafc20c94c61f91d3c7cc512db995fe7950e6b11bddc5187c45c2860a30a01721ef307a0995f49ceb5f12161".equals(installed)&&!"128418eda6d80ea66b62ed801aaac37fe895fccfc7b1aa57c2d1d998037dd65b9b7704d2ae62cac77ab58810695c370c25d619688c110d699f6966c560b0ada2".equals(installed)&&!"f4cd3919240f47357535ed3a059c8ad7b28da797870692b2c36e80506a28f6e48c7a5351dab7e93c1f15d7dbf16dd2ef11c3b4c21fc9d0e07b8709b7e81c0be9".equals(installed)){
+            if(installed!=null){
                 if(!vesperHud(dst))throw new IOException("Move the conflicting "+dst.getFileName()+" out of this profile's mods folder to install the bundled HUD.");
                 backupHud(p,dst,installed);
             }
@@ -419,6 +419,8 @@ final class Engine {
             if(Content.active(controls,p.hudName()))retireWardrobePreview(p,folder,controls);
         }
         if(p.kind.equals("Custom"))return;
+        if(RenderBackend.requested(p)&&RenderBackend.read(p)==RenderBackend.OPENGL)
+            status.accept("Using Sodium with OpenGL. Check the Vesper engine switch and the Vulkan graphics card and driver check.");
         var groups=extras(p);
         // Jars that were locked last time get another try below.
         boolean unlocked=controls.entrySet().removeIf(e->ModFiles.LOCKED.equals(e.getValue()));
@@ -436,6 +438,7 @@ final class Engine {
         }
         changed|=ModManager.restoreMissingCopies(p,controls,chosen(p,groups));
         changed|=RenderBackend.sync(controls,catalog,RenderBackend.read(p));
+        if(RenderBackend.read(p)==RenderBackend.ENGINE_VULKAN){RenderBackend.excludeAdded(p,controls);changed=true;}
         // A preset mod the player turned off stays off when a preset update renames its file.
         boolean saved=ModManager.carryPresetOffs(p,controls,chosen(p,groups));
         if(changed&&!saved)save(Content.stateFile(p),controls);

@@ -40,7 +40,16 @@ class CandidateWorkflow(unittest.TestCase):
         for name in ("preview-22.yml", "release-21.yml"):
             self.assertIsNotNone(PUBLISHING.search((WORKFLOWS / name).read_text(encoding="utf-8")), name)
 
-    def test_public_repository_needs_consent(self):
+    def test_candidate_inputs(self):
+        patch = ROOT / "source/1.9/rc/version-2.2.patch"
+        self.assertNotIn(b"\r", patch.read_bytes())
+        self.assertIn("source/1.9/rc/version-2.2.patch text eol=lf", (ROOT / ".gitattributes").read_text())
+        engine = (ROOT / "source/1.9/src/Engine.java").read_text(encoding="utf-8")
+        self.assertRegex(engine, r"if\(installed!=null\)\{\s*if\(!vesperHud\(dst\)\).*?\n\s*backupHud\(p,dst,installed\);")
+
+    def test_private_only(self):
+        self.assertNotIn("accept_public_artifacts", TEXT)
+        self.assertIn('test "$VISIBILITY" = private ||', jobs()["start"])
         everything = jobs()
         start = everything.pop("start")
         self.assertIn("github.event.repository.visibility", start)

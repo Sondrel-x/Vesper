@@ -7,7 +7,8 @@ Keep all artifacts private. During integration limit verification to compilation
 State of 2026-12-26. Done:
 
 - [x] Java 21 for the gate, the benchmarks and the game (Zulu 21.0.13.1 for the test runs), see [JAVA-12111.md](JAVA-12111.md).
-- [x] Two setups, Sodium + Vesper engine (default) and VulkanMod + Vesper engine, with one engine switch per profile. Never both renderers: the player chooses before the start, and a mod file that cannot be checked stops it.
+- [x] Sodium + Vesper engine (OpenGL) is the default. Players can also select and VulkanMod + Vesper engine, with one engine switch per profile. Never both renderers: the player chooses before the start, and a mod file that cannot be checked stops it.
+- Internal only until real starts and functional checks pass. Sodium + Lithium + Vesper engine (Vulkan) uses the same engine switch and jar. RenderBackend.internalVulkan is off in builds. The launcher checks vesper-vulkan.json before enabling this path and uses OpenGL without a successful device check. The preset policy is in resources/engine-vulkan.properties.
 - [x] Functional gate: the owner's third run (run-20261226-113018) is accepted, with 0 holes measured. The bright square in the sky picture was the moon, a fault of the test. See tools/functional-gate/README.md.
 - [x] Workflow for the private candidate, `.github/workflows/candidate-22.yml`: only by hand, no publishing step. Written and checked as text, never run.
 - [x] Mobile scripts read the 2.2 HUD. Tested with made-up files, no app was built.

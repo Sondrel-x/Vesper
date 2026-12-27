@@ -4,17 +4,11 @@ name: Vesper 2.2 private candidate
 # GitHub shows the "Run workflow" button only when this file is also on the default branch. Choose the
 # candidate branch there. See source/1.9/rc/README.md.
 #
-# "Private" depends on the repository: in a public one every signed-in GitHub user can download the
-# artifacts of a run. The first job stops there unless the owner accepts that for the run.
 on:
   workflow_dispatch:
     inputs:
       mobile:
         description: Also build the Android and iOS apps (open questions about Fzzy Config, see rc/README.md)
-        type: boolean
-        default: false
-      accept_public_artifacts:
-        description: The repository is public and I accept that signed-in GitHub users can download this build
         type: boolean
         default: false
 permissions:
@@ -30,14 +24,9 @@ jobs:
       - name: Who can download the artifacts?
         env:
           VISIBILITY: ${{ github.event.repository.visibility }}
-          ACCEPTED: ${{ inputs.accept_public_artifacts }}
         run: |
           echo "Repository: ${VISIBILITY:-unknown}"
-          case "$VISIBILITY" in private|internal) exit 0;; esac
-          if [ "$ACCEPTED" != true ]; then
-            echo "::error::This repository is not private, so signed-in GitHub users could download the candidate. Tick the second box to accept that, or run it in a private copy."
-            exit 1
-          fi
+          test "$VISIBILITY" = private || exit 1
       - uses: actions/checkout@v4
         with:
           persist-credentials: false

@@ -517,11 +517,11 @@ public final class Vesper extends JFrame {
         Runnable explain=()->{
             boolean own="Custom".equals(type.getSelectedItem());setup.setEnabled(!own);
             about.setText("<html><body style='width:380px'>"+(own?"You add your own mods. "+RenderBackend.NEVER_BOTH
-                :RenderBackend.values()[setup.getSelectedIndex()].about+" The Vesper engine is on by default.")+"</body></html>");
+                :RenderBackend.choices()[setup.getSelectedIndex()].about+" The Vesper engine is on by default.")+"</body></html>");
         };
         type.addActionListener(ev->explain.run());setup.addActionListener(ev->explain.run());explain.run();
         if(JOptionPane.showConfirmDialog(this,new Object[]{"Profile name",name,"Preset",type,"Setup",setup,about,"After creating",next},"New profile",JOptionPane.OK_CANCEL_OPTION)!=0)return;
-        var p=e.create(name.getText(),(String)type.getSelectedItem(),RenderBackend.values()[setup.getSelectedIndex()]);model.addElement(p);studio.page="Add-ons";list.setSelectedValue(p,true);int choice=next.getSelectedIndex();tabs.setSelectedIndex(choice==2?1:0);if(choice>0)new Catalog(e,p,choice==2).open(this);
+        var p=e.create(name.getText(),(String)type.getSelectedItem(),RenderBackend.choices()[setup.getSelectedIndex()]);model.addElement(p);studio.page="Add-ons";list.setSelectedValue(p,true);int choice=next.getSelectedIndex();tabs.setSelectedIndex(choice==2?1:0);if(choice>0)new Catalog(e,p,choice==2).open(this);
     }
     /** Set by the Performance page so the preset dialog opens with that preset picked; you still review it and press OK. */
     PerformanceChoices.Preset presetChoice;
@@ -544,7 +544,7 @@ public final class Vesper extends JFrame {
         var groups=e.extras(p);var pane=new Rows();var advanced=new Rows();advanced.setBorder(null);
         var additions=new LinkedHashMap<Engine.Mod,JCheckBox>();
         var installed=PerformanceChoices.installed(e,p);
-        var original=RenderBackend.read(p);
+        var original=RenderBackend.requested(p)?RenderBackend.ENGINE_VULKAN:RenderBackend.read(p);
         var hw=Hardware.now();
         var advice=PresetOptions.recommend(hw);
         var backend=RenderBackend.picker(original);
@@ -553,17 +553,19 @@ public final class Vesper extends JFrame {
         var loads=e.chosenForOpenGL(p,new HashSet<>(groups)).stream().map(Engine.Mod::slug).collect(java.util.stream.Collectors.toSet());
         blocked.forEach((slug,reason)->{if(loads.contains(slug))unavailable.put(slug,reason);});
         if(p.hud()){
-            pane.add(Setting.row("Setup","Which mod draws the game. The Vesper engine is on by default in both.",backend));
-            for(var b:RenderBackend.values()){var about=label(b.setup+": "+b.about,12,false);about.setBorder(BorderFactory.createEmptyBorder(0,4,4,0));pane.add(about);}
+            pane.add(Setting.row("Setup","Which mod draws the game. The Vesper engine is on by default for all setups.",backend));
+            for(var b:RenderBackend.choices()){var about=label(b.setup+": "+b.about,12,false);about.setBorder(BorderFactory.createEmptyBorder(0,4,4,0));pane.add(about);}
             var details=label("",12,false);details.setBorder(BorderFactory.createEmptyBorder(0,4,8,0));
             details.setVisible(false);
             pane.add(details);
             details.setMaximumSize(new Dimension(Integer.MAX_VALUE,400));
             Runnable explain=()->{
-                var text=new StringBuilder(unavailable.isEmpty()?"<html>Nothing in this profile is turned off.":"<html>Turned off with VulkanMod:");
-                unavailable.forEach((slug,reason)->text.append("<br>").append(PerformanceChoices.names.getOrDefault(slug,slug)).append(" - ").append(reason));
+                boolean engine=backend.getSelectedIndex()==2;
+                var off=engine?RenderBackend.engineOff(e.catalog):unavailable;
+                var text=new StringBuilder(engine?"<html>"+(RenderBackend.supported(p)?"Vulkan device detected.":"No successful Vulkan graphics card and driver check. Using OpenGL.")+"<br>Outside this preset:":off.isEmpty()?"<html>Nothing in this profile is turned off.":"<html>Turned off with VulkanMod:");
+                off.forEach((slug,reason)->text.append("<br>").append(PerformanceChoices.names.getOrDefault(slug,slug)).append(" - ").append(reason));
                 details.setText(text.append("</html>").toString());
-                details.setVisible(backend.getSelectedIndex()==1);
+                details.setVisible(backend.getSelectedIndex()!=0);
                 pane.revalidate();
             };
             backend.addActionListener(ev->explain.run());explain.run();
@@ -601,7 +603,7 @@ public final class Vesper extends JFrame {
         var rules=new PresetOptions.Context(PresetOptions.loaded(e.catalog,state),original,blocked,hw);
         var migration=PresetOptions.migrate(rules,PresetOptions.picked(additions),PresetOptions.ticked(toggles));
         var showAdvanced=PerformanceChoices.drawer(pane,advanced,migration.openAdvanced());
-        var refreshRules=PresetOptions.wire(rules,()->RenderBackend.values()[backend.getSelectedIndex()],additions,toggles);
+        var refreshRules=PresetOptions.wire(rules,()->RenderBackend.choices()[backend.getSelectedIndex()],additions,toggles);
         backend.addActionListener(ev->refreshRules.run());
         var scroll=PerformanceChoices.scroll(pane,getWidth(),getHeight());
         var controls=new ArrayList<Object>();
@@ -636,7 +638,7 @@ public final class Vesper extends JFrame {
             if(JOptionPane.showConfirmDialog(this,controls.toArray(),
                     "Preset options",JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE)!=0)return;
             // Clashing picks can't be saved, earlier selections included; the other notes stay advice.
-            var clashes=PresetOptions.unresolved(rules,RenderBackend.values()[backend.getSelectedIndex()],additions,toggles,check);
+            var clashes=PresetOptions.unresolved(rules,RenderBackend.choices()[backend.getSelectedIndex()],additions,toggles,check);
             if(!clashes.isEmpty()){
                 PerformanceWarnings.mustResolve(this,"These picks clash. Untick all but one of each, then press OK again.",clashes);
                 showAdvanced.run();
@@ -654,7 +656,7 @@ public final class Vesper extends JFrame {
         JButton applied=null;for(var b:presets)if(Boolean.TRUE.equals(b.getClientProperty("fpsApplied")))applied=b;
         var preset=applied==null?null:(PerformanceChoices.Preset)applied.getClientProperty("preset");
         var point=RestorePoints.create(p,"Before "+(preset==null?"Preset options":preset.label));
-        var next=RenderBackend.values()[backend.getSelectedIndex()];
+        var next=RenderBackend.choices()[backend.getSelectedIndex()];
         if(next!=original)RenderBackend.choose(e,p,next);
         if(preset!=null)try{LauncherWardrobe.applyPerformancePreset(p.game(),preset.name());}catch(IOException ex){status.setText("Cosmetic quality not updated: "+message(ex));}
         if(preset==PerformanceChoices.Preset.COMPETITIVE)selected.remove("fps-defaults");
@@ -666,7 +668,7 @@ public final class Vesper extends JFrame {
         var picks=new ArrayList<Engine.Mod>();var turnedOff=new ArrayList<String>();
         for(var entry:additions.entrySet()){
             var m=entry.getKey();var item=installed.get(m);
-            if(next==RenderBackend.VULKAN&&blocked.containsKey(m.slug()))continue; // never install an OpenGL-only pick with VulkanMod
+            if(next==RenderBackend.ENGINE_VULKAN||next==RenderBackend.VULKAN&&blocked.containsKey(m.slug()))continue; // never install an OpenGL-only pick with VulkanMod
             if(entry.getValue().isSelected()){
                 if(item==null||!item.on()||!item.available()&&!item.preset())picks.add(m);
             }else if(item!=null&&item.on()){Content.change(p,item,false,false);turnedOff.add(PerformanceChoices.names.getOrDefault(m.slug(),m.slug()));}

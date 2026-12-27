@@ -168,7 +168,13 @@ final class ConflictResolver {
             var opengl=new ArrayList<ModScanner.Entry>();
             for(var e:live)if(!"vulkanmod".equals(e.id())&&openGlOnly(e,vulkan))opengl.add(e);
             if(vulkan!=null)for(var e:opengl)covered.add(pair(vulkan.id(),e.id()));
-            if(ctx.backend==RenderBackend.VULKAN){
+            if(ctx.backend==RenderBackend.ENGINE_VULKAN){
+                for(var e:live){
+                    String reason=RenderBackend.reason(e.mod());
+                    if(reason!=null)findings.add(new Finding(Kind.RENDER_BACKEND,Label.CONFIRMED,e.id(),List.of(e.file()),
+                        e.file()+" is off with the engine on Vulkan. "+reason,List.of(drop(e,false,reason))));
+                }
+            }else if(ctx.backend==RenderBackend.VULKAN){
                 for(var e:opengl)findings.add(new Finding(Kind.RENDER_BACKEND,Label.CONFIRMED,e.id(),List.of(e.file()),
                     e.file()+" ("+e.id()+") renders through Sodium/OpenGL; this profile uses the setup "+RenderBackend.VULKAN.setup+". Turn it off, or choose "+RenderBackend.OPENGL.setup+" in Preset options.",
                     List.of(drop(e,false,"needs OpenGL (Sodium)"))));

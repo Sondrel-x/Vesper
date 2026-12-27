@@ -213,6 +213,7 @@ final class Game {
         String battery=Battery.prepare(profile);if(battery!=null)status.accept(battery);
         var cmd=new ArrayList<String>();cmd.add(executable.toString());
         int javaFeature=vanilla.getAsJsonObject("javaVersion").get("majorVersion").getAsInt();
+        String drawing=RenderBackend.option(profile);if(!drawing.isEmpty())cmd.add(drawing);
         String tuning=Tuning.mode(Engine.personalSettings(profile));cmd.addAll(Tuning.jvm(memory,javaFeature,tuning));cmd.add("-Dvesper.tuning="+tuning);cmd.add("-Dvesper.accent="+String.format("%06x",Look.accent.getRGB()&0xffffff));cmd.add("-Dvesper.base="+String.format("%06x",Look.base.getRGB()&0xffffff));
         try{String preset=Engine.read(ProfileUpgrade.settings(profile.dir(),"vesper.properties")).getProperty("preset","custom");
             cmd.add("-Dvesper.preset="+preset.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]+","-").replaceAll("^-|-$",""));}catch(IOException ignored){}

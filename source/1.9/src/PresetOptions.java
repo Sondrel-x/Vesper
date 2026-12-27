@@ -133,10 +133,12 @@ final class PresetOptions {
      */
     record Context(List<Engine.Mod> catalog,RenderBackend backend,Map<String,String> backendOff,Hardware.Info hw,Set<String> present){
         Context(List<Engine.Mod> catalog,RenderBackend backend,Map<String,String> backendOff,Hardware.Info hw){this(catalog,backend,backendOff,hw,Set.of());}
+        public Map<String,String> backendOff(){return backend==RenderBackend.ENGINE_VULKAN?RenderBackend.engineOff(catalog):backendOff;}
         Context with(RenderBackend next){return new Context(catalog,next,backendOff,hw,present);}
         Set<String> core(){
             var out=new HashSet<String>();
             for(var m:catalog)if(m.group().equals("core"))out.add(m.slug());
+            if(backend==RenderBackend.ENGINE_VULKAN)out.removeAll(backendOff().keySet());
             if(backend==RenderBackend.VULKAN){out.removeAll(backendOff.keySet());out.add("vulkanmod");}
             return out;
         }
@@ -150,13 +152,13 @@ final class PresetOptions {
         var gs=withGroupDependencies(groups);
         var out=new HashSet<String>(c.core());out.addAll(c.present());out.addAll(additionsOn);
         for(var m:c.catalog())if(gs.contains(m.group()))out.add(m.slug());
-        if(c.backend()==RenderBackend.VULKAN)out.removeAll(c.backendOff().keySet());
+        if(c.backend()!=RenderBackend.OPENGL)out.removeAll(c.backendOff().keySet());
         return out;
     }
     /** Why this mod can't be picked next to the others, or null. */
     static Block blocked(Context c,String slug,Set<String> others){
-        if(c.backend()==RenderBackend.VULKAN&&c.backendOff().containsKey(slug))
-            return new Block("Not available with VulkanMod ("+c.backendOff().get(slug)+"). Your choice is kept for OpenGL.",Kind.BACKEND);
+        if(c.backend()!=RenderBackend.OPENGL&&c.backendOff().containsKey(slug))
+            return new Block("Not available with "+(c.backend()==RenderBackend.VULKAN?"VulkanMod":"the engine on Vulkan")+" ("+c.backendOff().get(slug)+"). Your choice is kept for OpenGL.",Kind.BACKEND);
         if(slug.equals(GpuRenderer.SLUG)&&c.hw()!=null&&!GpuRenderer.supported(c.hw()))
             return new Block("Needs an NVIDIA graphics card with mesh shaders (GTX 16 series or RTX).",Kind.HARDWARE);
         for(var job:JOBS.entrySet()){
@@ -198,7 +200,7 @@ final class PresetOptions {
      */
     static List<String> unresolved(Context c,Set<String> additionsOn,Set<String> groups,Set<String> external,Map<String,JsonObject> installed){
         var active=new TreeSet<>(selection(c,additionsOn,groups));
-        for(String slug:external)if(c.backend()!=RenderBackend.VULKAN||!c.backendOff().containsKey(slug))active.add(slug);
+        for(String slug:external)if(c.backend()==RenderBackend.OPENGL||!c.backendOff().containsKey(slug))active.add(slug);
         // What the user can untick here, with the box it belongs to.
         var boxOf=new TreeMap<String,String>();
         for(var m:c.catalog())
