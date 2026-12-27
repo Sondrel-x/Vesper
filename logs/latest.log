@@ -1,0 +1,478 @@
+[23:38:54] [main/INFO]: [STDOUT]: ok   no choices: nothing of Vesper in the title screen
+[23:38:54] [main/INFO]: [STDOUT]: ok   no choices: Minecraft's logo and buttons
+[23:38:54] [main/INFO]: [STDOUT]: ok   no choices: no file written
+[23:38:54] [main/INFO]: [STDOUT]: ok   Vesper: no logo, no Minecraft buttons
+[23:38:54] [main/INFO]: [STDOUT]: ok   Vesper: the player with the default skin and name, offline
+[23:38:54] [main/INFO]: [STDOUT]: ok   hidden: menu.singleplayer
+[23:38:54] [main/INFO]: [STDOUT]: ok   hidden: menu.multiplayer
+[23:38:54] [main/INFO]: [STDOUT]: ok   hidden: menu.online
+[23:38:54] [main/INFO]: [STDOUT]: ok   hidden: menu.options
+[23:38:54] [main/INFO]: [STDOUT]: ok   hidden: menu.quit
+[23:38:54] [main/INFO]: [STDOUT]: ok   the tour opens once the menu is there
+[23:38:54] [main/INFO]: [STDOUT]: ok   tour at 320x240: 3 controls inside the window, none over another
+[23:38:54] [main/INFO]: [STDOUT]: ok   tour at 480x270: 3 controls inside the window, none over another
+[23:38:54] [main/INFO]: [STDOUT]: ok   the tour ends at the menu and is remembered
+[23:38:54] [main/INFO]: [STDOUT]: ok   no second tour
+[23:38:54] [main/INFO]: [STDOUT]: ok   no worlds: says so and offers to create one
+[23:38:54] [main/INFO]: [STDOUT]: ok   no servers: says so, Play is off
+[23:38:54] [Worker-Main-1/ERROR]: Exception reading C:\Users\iveyf\AppData\Local\Temp\vesper-play12585645486447893726\saves\Broken\level.dat
+java.util.zip.ZipException: Not in GZIP format
+	at java.base/java.util.zip.GZIPInputStream.readHeader(GZIPInputStream.java:197)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:81)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:112)
+	at game//net.minecraft.class_2507.method_40059(SourceFile:43)
+	at game//net.minecraft.class_2507.method_40058(SourceFile:66)
+	at game//net.minecraft.class_2507.method_40057(SourceFile:61)
+	at game//net.minecraft.class_32.method_40035(SourceFile:307)
+	at game//net.minecraft.class_32.method_54527(SourceFile:245)
+	at game//net.minecraft.class_32.method_43418(SourceFile:176)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.exec(CompletableFuture.java:1760)
+	at java.base/java.util.concurrent.ForkJoinTask.doExec(ForkJoinTask.java:387)
+	at java.base/java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec(ForkJoinPool.java:1312)
+	at java.base/java.util.concurrent.ForkJoinPool.scan(ForkJoinPool.java:1843)
+	at java.base/java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1808)
+	at java.base/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:188)
+[23:38:54] [main/INFO]: [STDOUT]: ok   worlds in the order they were played: [Broken, New World, Middle, Old]
+[23:38:54] [main/INFO]: [STDOUT]: ok   a damaged world is listed but not playable from here
+[23:38:54] [main/INFO]: [STDOUT]: ok   the last playable world is selected, not the damaged one
+[23:38:54] [main/INFO]: [STDOUT]: ok   one click only selects
+[23:38:54] [main/INFO]: [STDOUT]: ok   Play opens the selected world with Minecraft's own flow
+[23:38:54] [main/INFO]: [STDOUT]: ok   a double click opens it
+[23:38:54] [main/INFO]: [STDOUT]: ok   Play is off for a damaged world
+[23:38:54] [Worker-Main-2/ERROR]: Exception reading C:\Users\iveyf\AppData\Local\Temp\vesper-play12585645486447893726\saves\Broken\level.dat
+java.util.zip.ZipException: Not in GZIP format
+	at java.base/java.util.zip.GZIPInputStream.readHeader(GZIPInputStream.java:197)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:81)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:112)
+	at game//net.minecraft.class_2507.method_40059(SourceFile:43)
+	at game//net.minecraft.class_2507.method_40058(SourceFile:66)
+	at game//net.minecraft.class_2507.method_40057(SourceFile:61)
+	at game//net.minecraft.class_32.method_40035(SourceFile:307)
+	at game//net.minecraft.class_32.method_54527(SourceFile:245)
+	at game//net.minecraft.class_32.method_43418(SourceFile:176)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.exec(CompletableFuture.java:1760)
+	at java.base/java.util.concurrent.ForkJoinTask.doExec(ForkJoinTask.java:387)
+	at java.base/java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec(ForkJoinPool.java:1312)
+	at java.base/java.util.concurrent.ForkJoinPool.scan(ForkJoinPool.java:1843)
+	at java.base/java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1808)
+	at java.base/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:188)
+[23:38:54] [main/INFO]: [STDOUT]: ok   a world deleted meanwhile is not opened
+[23:38:54] [main/INFO]: [STDOUT]: ok   the narrator gets the world's name
+[23:38:54] [main/INFO]: [STDOUT]: ok   three saved servers, addresses not shown
+[23:38:54] [main/INFO]: [STDOUT]: ok   a broken server picture is left out
+[23:38:54] [main/INFO]: [STDOUT]: ok   an invalid address is not playable
+[23:38:54] [main/INFO]: [STDOUT]: ok   Minecraft's multiplayer notice comes first
+[23:38:54] [Worker-Main-2/ERROR]: Exception reading C:\Users\iveyf\AppData\Local\Temp\vesper-play12585645486447893726\saves\Broken\level.dat
+java.util.zip.ZipException: Not in GZIP format
+	at java.base/java.util.zip.GZIPInputStream.readHeader(GZIPInputStream.java:197)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:81)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:112)
+	at game//net.minecraft.class_2507.method_40059(SourceFile:43)
+	at game//net.minecraft.class_2507.method_40058(SourceFile:66)
+	at game//net.minecraft.class_2507.method_40057(SourceFile:61)
+	at game//net.minecraft.class_32.method_40035(SourceFile:307)
+	at game//net.minecraft.class_32.method_54527(SourceFile:245)
+	at game//net.minecraft.class_32.method_43418(SourceFile:176)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.exec(CompletableFuture.java:1760)
+	at java.base/java.util.concurrent.ForkJoinTask.doExec(ForkJoinTask.java:387)
+	at java.base/java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec(ForkJoinPool.java:1312)
+	at java.base/java.util.concurrent.ForkJoinPool.scan(ForkJoinPool.java:1843)
+	at java.base/java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1808)
+	at java.base/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:188)
+[23:38:54] [Worker-Main-2/ERROR]: Exception reading C:\Users\iveyf\AppData\Local\Temp\vesper-play12585645486447893726\saves\Broken\level.dat
+java.util.zip.ZipException: Not in GZIP format
+	at java.base/java.util.zip.GZIPInputStream.readHeader(GZIPInputStream.java:197)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:81)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:112)
+	at game//net.minecraft.class_2507.method_40059(SourceFile:43)
+	at game//net.minecraft.class_2507.method_40058(SourceFile:66)
+	at game//net.minecraft.class_2507.method_40057(SourceFile:61)
+	at game//net.minecraft.class_32.method_40035(SourceFile:307)
+	at game//net.minecraft.class_32.method_54527(SourceFile:245)
+	at game//net.minecraft.class_32.method_43418(SourceFile:176)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.exec(CompletableFuture.java:1760)
+	at java.base/java.util.concurrent.ForkJoinTask.doExec(ForkJoinTask.java:387)
+	at java.base/java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec(ForkJoinPool.java:1312)
+	at java.base/java.util.concurrent.ForkJoinPool.scan(ForkJoinPool.java:1843)
+	at java.base/java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1808)
+	at java.base/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:188)
+[23:38:54] [main/INFO]: [STDOUT]: ok   a server removed meanwhile is not joined
+[23:38:54] [main/INFO]: [STDOUT]: ok   and the list is read again
+[23:38:54] [main/ERROR]: Attempt to connect while already connecting
+[23:38:54] [main/INFO]: [STDOUT]: ok   Play hands a saved server to Minecraft's connect code
+[23:38:54] [main/INFO]: [STDOUT]: ok   servers.dat is only read
+[23:38:54] [Worker-Main-2/ERROR]: Exception reading C:\Users\iveyf\AppData\Local\Temp\vesper-play12585645486447893726\saves\Broken\level.dat
+java.util.zip.ZipException: Not in GZIP format
+	at java.base/java.util.zip.GZIPInputStream.readHeader(GZIPInputStream.java:197)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:81)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:112)
+	at game//net.minecraft.class_2507.method_40059(SourceFile:43)
+	at game//net.minecraft.class_2507.method_40058(SourceFile:66)
+	at game//net.minecraft.class_2507.method_40057(SourceFile:61)
+	at game//net.minecraft.class_32.method_40035(SourceFile:307)
+	at game//net.minecraft.class_32.method_54527(SourceFile:245)
+	at game//net.minecraft.class_32.method_43418(SourceFile:176)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.exec(CompletableFuture.java:1760)
+	at java.base/java.util.concurrent.ForkJoinTask.doExec(ForkJoinTask.java:387)
+	at java.base/java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec(ForkJoinPool.java:1312)
+	at java.base/java.util.concurrent.ForkJoinPool.scan(ForkJoinPool.java:1843)
+	at java.base/java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1808)
+	at java.base/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:188)
+[23:38:54] [main/INFO]: [STDOUT]: ok   Settings opens Minecraft's options
+[23:38:54] [main/INFO]: [STDOUT]: ok   Mods opens the list
+[23:38:54] [main/INFO]: [STDOUT]: ok   mods: 3 controls inside the window, none over another
+[23:38:54] [main/INFO]: [STDOUT]: ok   and returns
+[23:38:54] [Worker-Main-4/ERROR]: Exception reading C:\Users\iveyf\AppData\Local\Temp\vesper-play12585645486447893726\saves\Broken\level.dat
+java.util.zip.ZipException: Not in GZIP format
+	at java.base/java.util.zip.GZIPInputStream.readHeader(GZIPInputStream.java:197)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:81)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:112)
+	at game//net.minecraft.class_2507.method_40059(SourceFile:43)
+	at game//net.minecraft.class_2507.method_40058(SourceFile:66)
+	at game//net.minecraft.class_2507.method_40057(SourceFile:61)
+	at game//net.minecraft.class_32.method_40035(SourceFile:307)
+	at game//net.minecraft.class_32.method_54527(SourceFile:245)
+	at game//net.minecraft.class_32.method_43418(SourceFile:176)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.exec(CompletableFuture.java:1760)
+	at java.base/java.util.concurrent.ForkJoinTask.doExec(ForkJoinTask.java:387)
+	at java.base/java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec(ForkJoinPool.java:1312)
+	at java.base/java.util.concurrent.ForkJoinPool.scan(ForkJoinPool.java:1843)
+	at java.base/java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1808)
+	at java.base/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:188)
+[23:38:54] [main/INFO]: [STDOUT]: ok   All worlds opens Minecraft's list
+[23:38:54] [main/INFO]: [STDOUT]: ok   Quit quits
+[23:38:54] [main/INFO]: [STDOUT]: ok   Play hides the panel
+[23:38:54] [main/INFO]: [STDOUT]: ok   and shows it again
+[23:38:54] [Worker-Main-4/ERROR]: Exception reading C:\Users\iveyf\AppData\Local\Temp\vesper-play12585645486447893726\saves\Broken\level.dat
+java.util.zip.ZipException: Not in GZIP format
+	at java.base/java.util.zip.GZIPInputStream.readHeader(GZIPInputStream.java:197)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:81)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:112)
+	at game//net.minecraft.class_2507.method_40059(SourceFile:43)
+	at game//net.minecraft.class_2507.method_40058(SourceFile:66)
+	at game//net.minecraft.class_2507.method_40057(SourceFile:61)
+	at game//net.minecraft.class_32.method_40035(SourceFile:307)
+	at game//net.minecraft.class_32.method_54527(SourceFile:245)
+	at game//net.minecraft.class_32.method_43418(SourceFile:176)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.exec(CompletableFuture.java:1760)
+	at java.base/java.util.concurrent.ForkJoinTask.doExec(ForkJoinTask.java:387)
+	at java.base/java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec(ForkJoinPool.java:1312)
+	at java.base/java.util.concurrent.ForkJoinPool.scan(ForkJoinPool.java:1843)
+	at java.base/java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1808)
+	at java.base/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:188)
+[23:38:54] [main/INFO]: [STDOUT]: ok   Tab reaches Language...
+[23:38:54] [main/INFO]: [STDOUT]: ok   Tab reaches Accessibility Settings...
+[23:38:54] [main/INFO]: [STDOUT]: ok   Tab reaches Copyright Mojang AB. Do not distribute!
+[23:38:54] [main/INFO]: [STDOUT]: ok   Tab reaches Play
+[23:38:54] [main/INFO]: [STDOUT]: ok   Tab reaches Wardrobe
+[23:38:54] [main/INFO]: [STDOUT]: ok   Tab reaches Mods
+[23:38:54] [main/INFO]: [STDOUT]: ok   Tab reaches Settings
+[23:38:54] [main/INFO]: [STDOUT]: ok   Tab reaches Menu look
+[23:38:54] [main/INFO]: [STDOUT]: ok   Tab reaches Quit Game
+[23:38:54] [main/INFO]: [STDOUT]: ok   Tab reaches Singleplayer
+[23:38:54] [main/INFO]: [STDOUT]: ok   Tab reaches Multiplayer
+[23:38:54] [main/INFO]: [STDOUT]: ok   Tab reaches Broken
+[23:38:54] [main/INFO]: [STDOUT]: ok   Tab reaches My newest world with quite a long name
+[23:38:54] [main/INFO]: [STDOUT]: ok   Tab reaches Middle
+[23:38:54] [main/INFO]: [STDOUT]: ok   Tab reaches Play selected
+[23:38:54] [main/INFO]: [STDOUT]: ok   Tab reaches All worlds
+[23:38:54] [main/INFO]: [STDOUT]: ok   Tab reaches Minecraft Realms
+[23:38:54] [main/INFO]: [STDOUT]: ok   Enter changes the tab and the focus stays
+[23:38:54] [main/INFO]: [STDOUT]: ok   the narrator says which tab is selected
+[23:38:54] [Worker-Main-4/ERROR]: Exception reading C:\Users\iveyf\AppData\Local\Temp\vesper-play12585645486447893726\saves\Broken\level.dat
+java.util.zip.ZipException: Not in GZIP format
+	at java.base/java.util.zip.GZIPInputStream.readHeader(GZIPInputStream.java:197)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:81)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:112)
+	at game//net.minecraft.class_2507.method_40059(SourceFile:43)
+	at game//net.minecraft.class_2507.method_40058(SourceFile:66)
+	at game//net.minecraft.class_2507.method_40057(SourceFile:61)
+	at game//net.minecraft.class_32.method_40035(SourceFile:307)
+	at game//net.minecraft.class_32.method_54527(SourceFile:245)
+	at game//net.minecraft.class_32.method_43418(SourceFile:176)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.exec(CompletableFuture.java:1760)
+	at java.base/java.util.concurrent.ForkJoinTask.doExec(ForkJoinTask.java:387)
+	at java.base/java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec(ForkJoinPool.java:1312)
+	at java.base/java.util.concurrent.ForkJoinPool.scan(ForkJoinPool.java:1843)
+	at java.base/java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1808)
+	at java.base/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:188)
+[23:38:55] [main/INFO]: [STDOUT]: ok   Vesper menu at 320x240
+[23:38:55] [main/INFO]: [STDOUT]: ok   320x240: 18 controls inside the window, none over another
+[23:38:55] [main/INFO]: [STDOUT]: ok   Realms notices follow the Realms button: notices 306,199
+[23:38:55] [Worker-Main-3/ERROR]: Exception reading C:\Users\iveyf\AppData\Local\Temp\vesper-play12585645486447893726\saves\Broken\level.dat
+java.util.zip.ZipException: Not in GZIP format
+	at java.base/java.util.zip.GZIPInputStream.readHeader(GZIPInputStream.java:197)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:81)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:112)
+	at game//net.minecraft.class_2507.method_40059(SourceFile:43)
+	at game//net.minecraft.class_2507.method_40058(SourceFile:66)
+	at game//net.minecraft.class_2507.method_40057(SourceFile:61)
+	at game//net.minecraft.class_32.method_40035(SourceFile:307)
+	at game//net.minecraft.class_32.method_54527(SourceFile:245)
+	at game//net.minecraft.class_32.method_43418(SourceFile:176)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.exec(CompletableFuture.java:1760)
+	at java.base/java.util.concurrent.ForkJoinTask.doExec(ForkJoinTask.java:387)
+	at java.base/java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec(ForkJoinPool.java:1312)
+	at java.base/java.util.concurrent.ForkJoinPool.scan(ForkJoinPool.java:1843)
+	at java.base/java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1808)
+	at java.base/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:188)
+[23:38:55] [main/INFO]: [STDOUT]: ok   Vesper menu at 427x240
+[23:38:55] [main/INFO]: [STDOUT]: ok   427x240: 18 controls inside the window, none over another
+[23:38:55] [main/INFO]: [STDOUT]: ok   Realms notices follow the Realms button: notices 413,199
+[23:38:55] [Worker-Main-3/ERROR]: Exception reading C:\Users\iveyf\AppData\Local\Temp\vesper-play12585645486447893726\saves\Broken\level.dat
+java.util.zip.ZipException: Not in GZIP format
+	at java.base/java.util.zip.GZIPInputStream.readHeader(GZIPInputStream.java:197)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:81)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:112)
+	at game//net.minecraft.class_2507.method_40059(SourceFile:43)
+	at game//net.minecraft.class_2507.method_40058(SourceFile:66)
+	at game//net.minecraft.class_2507.method_40057(SourceFile:61)
+	at game//net.minecraft.class_32.method_40035(SourceFile:307)
+	at game//net.minecraft.class_32.method_54527(SourceFile:245)
+	at game//net.minecraft.class_32.method_43418(SourceFile:176)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.exec(CompletableFuture.java:1760)
+	at java.base/java.util.concurrent.ForkJoinTask.doExec(ForkJoinTask.java:387)
+	at java.base/java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec(ForkJoinPool.java:1312)
+	at java.base/java.util.concurrent.ForkJoinPool.scan(ForkJoinPool.java:1843)
+	at java.base/java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1808)
+	at java.base/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:188)
+[23:38:55] [main/INFO]: [STDOUT]: ok   Vesper menu at 640x360
+[23:38:55] [main/INFO]: [STDOUT]: ok   640x360: 18 controls inside the window, none over another
+[23:38:55] [main/INFO]: [STDOUT]: ok   Realms notices follow the Realms button: notices 626,319
+[23:38:55] [Worker-Main-3/ERROR]: Exception reading C:\Users\iveyf\AppData\Local\Temp\vesper-play12585645486447893726\saves\Broken\level.dat
+java.util.zip.ZipException: Not in GZIP format
+	at java.base/java.util.zip.GZIPInputStream.readHeader(GZIPInputStream.java:197)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:81)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:112)
+	at game//net.minecraft.class_2507.method_40059(SourceFile:43)
+	at game//net.minecraft.class_2507.method_40058(SourceFile:66)
+	at game//net.minecraft.class_2507.method_40057(SourceFile:61)
+	at game//net.minecraft.class_32.method_40035(SourceFile:307)
+	at game//net.minecraft.class_32.method_54527(SourceFile:245)
+	at game//net.minecraft.class_32.method_43418(SourceFile:176)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.exec(CompletableFuture.java:1760)
+	at java.base/java.util.concurrent.ForkJoinTask.doExec(ForkJoinTask.java:387)
+	at java.base/java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec(ForkJoinPool.java:1312)
+	at java.base/java.util.concurrent.ForkJoinPool.scan(ForkJoinPool.java:1843)
+	at java.base/java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1808)
+	at java.base/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:188)
+[23:38:55] [main/INFO]: [STDOUT]: ok   Vesper menu at 960x540
+[23:38:55] [main/INFO]: [STDOUT]: ok   960x540: 18 controls inside the window, none over another
+[23:38:55] [main/INFO]: [STDOUT]: ok   Realms notices follow the Realms button: notices 946,499
+[23:38:55] [Worker-Main-3/ERROR]: Exception reading C:\Users\iveyf\AppData\Local\Temp\vesper-play12585645486447893726\saves\Broken\level.dat
+java.util.zip.ZipException: Not in GZIP format
+	at java.base/java.util.zip.GZIPInputStream.readHeader(GZIPInputStream.java:197)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:81)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:112)
+	at game//net.minecraft.class_2507.method_40059(SourceFile:43)
+	at game//net.minecraft.class_2507.method_40058(SourceFile:66)
+	at game//net.minecraft.class_2507.method_40057(SourceFile:61)
+	at game//net.minecraft.class_32.method_40035(SourceFile:307)
+	at game//net.minecraft.class_32.method_54527(SourceFile:245)
+	at game//net.minecraft.class_32.method_43418(SourceFile:176)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.exec(CompletableFuture.java:1760)
+	at java.base/java.util.concurrent.ForkJoinTask.doExec(ForkJoinTask.java:387)
+	at java.base/java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec(ForkJoinPool.java:1312)
+	at java.base/java.util.concurrent.ForkJoinPool.scan(ForkJoinPool.java:1843)
+	at java.base/java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1808)
+	at java.base/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:188)
+[23:38:55] [main/INFO]: [STDOUT]: ok   Vesper menu at 280x170
+[23:38:55] [main/INFO]: [STDOUT]: ok   280x170: 16 controls inside the window, none over another
+[23:38:55] [main/INFO]: [STDOUT]: ok   Realms notices follow the Realms button: notices 266,129
+[23:38:55] [main/INFO]: [STDOUT]: ok   a very small window gets the vanilla menu
+[23:38:55] [Worker-Main-4/ERROR]: Exception reading C:\Users\iveyf\AppData\Local\Temp\vesper-play12585645486447893726\saves\Broken\level.dat
+java.util.zip.ZipException: Not in GZIP format
+	at java.base/java.util.zip.GZIPInputStream.readHeader(GZIPInputStream.java:197)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:81)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:112)
+	at game//net.minecraft.class_2507.method_40059(SourceFile:43)
+	at game//net.minecraft.class_2507.method_40058(SourceFile:66)
+	at game//net.minecraft.class_2507.method_40057(SourceFile:61)
+	at game//net.minecraft.class_32.method_40035(SourceFile:307)
+	at game//net.minecraft.class_32.method_54527(SourceFile:245)
+	at game//net.minecraft.class_32.method_43418(SourceFile:176)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.exec(CompletableFuture.java:1760)
+	at java.base/java.util.concurrent.ForkJoinTask.doExec(ForkJoinTask.java:387)
+	at java.base/java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec(ForkJoinPool.java:1312)
+	at java.base/java.util.concurrent.ForkJoinPool.scan(ForkJoinPool.java:1843)
+	at java.base/java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1808)
+	at java.base/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:188)
+[23:38:55] [main/INFO]: [STDOUT]: ok   and Vesper's again when it grows
+[23:38:55] [main/INFO]: [STDOUT]: ok   vanilla chosen: only the way back is added
+[23:38:55] [main/INFO]: [STDOUT]: ok   which opens the choices
+[23:38:55] [Worker-Main-2/ERROR]: Exception reading C:\Users\iveyf\AppData\Local\Temp\vesper-play12585645486447893726\saves\Broken\level.dat
+java.util.zip.ZipException: Not in GZIP format
+	at java.base/java.util.zip.GZIPInputStream.readHeader(GZIPInputStream.java:197)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:81)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:112)
+	at game//net.minecraft.class_2507.method_40059(SourceFile:43)
+	at game//net.minecraft.class_2507.method_40058(SourceFile:66)
+	at game//net.minecraft.class_2507.method_40057(SourceFile:61)
+	at game//net.minecraft.class_32.method_40035(SourceFile:307)
+	at game//net.minecraft.class_32.method_54527(SourceFile:245)
+	at game//net.minecraft.class_32.method_43418(SourceFile:176)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.exec(CompletableFuture.java:1760)
+	at java.base/java.util.concurrent.ForkJoinTask.doExec(ForkJoinTask.java:387)
+	at java.base/java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec(ForkJoinPool.java:1312)
+	at java.base/java.util.concurrent.ForkJoinPool.scan(ForkJoinPool.java:1843)
+	at java.base/java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1808)
+	at java.base/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:188)
+[23:38:55] [main/INFO]: [STDOUT]: ok   buttons of other mods stay at 320x240
+[23:38:55] [main/INFO]: [STDOUT]: ok   with other mods 320x240: 20 controls inside the window, none over another
+[23:38:55] [Worker-Main-3/ERROR]: Exception reading C:\Users\iveyf\AppData\Local\Temp\vesper-play12585645486447893726\saves\Broken\level.dat
+java.util.zip.ZipException: Not in GZIP format
+	at java.base/java.util.zip.GZIPInputStream.readHeader(GZIPInputStream.java:197)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:81)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:112)
+	at game//net.minecraft.class_2507.method_40059(SourceFile:43)
+	at game//net.minecraft.class_2507.method_40058(SourceFile:66)
+	at game//net.minecraft.class_2507.method_40057(SourceFile:61)
+	at game//net.minecraft.class_32.method_40035(SourceFile:307)
+	at game//net.minecraft.class_32.method_54527(SourceFile:245)
+	at game//net.minecraft.class_32.method_43418(SourceFile:176)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.exec(CompletableFuture.java:1760)
+	at java.base/java.util.concurrent.ForkJoinTask.doExec(ForkJoinTask.java:387)
+	at java.base/java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec(ForkJoinPool.java:1312)
+	at java.base/java.util.concurrent.ForkJoinPool.scan(ForkJoinPool.java:1843)
+	at java.base/java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1808)
+	at java.base/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:188)
+[23:38:55] [main/INFO]: [STDOUT]: ok   buttons of other mods stay at 480x270
+[23:38:55] [main/INFO]: [STDOUT]: ok   with other mods 480x270: 20 controls inside the window, none over another
+[23:38:55] [Worker-Main-3/ERROR]: Exception reading C:\Users\iveyf\AppData\Local\Temp\vesper-play12585645486447893726\saves\Broken\level.dat
+java.util.zip.ZipException: Not in GZIP format
+	at java.base/java.util.zip.GZIPInputStream.readHeader(GZIPInputStream.java:197)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:81)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:112)
+	at game//net.minecraft.class_2507.method_40059(SourceFile:43)
+	at game//net.minecraft.class_2507.method_40058(SourceFile:66)
+	at game//net.minecraft.class_2507.method_40057(SourceFile:61)
+	at game//net.minecraft.class_32.method_40035(SourceFile:307)
+	at game//net.minecraft.class_32.method_54527(SourceFile:245)
+	at game//net.minecraft.class_32.method_43418(SourceFile:176)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.exec(CompletableFuture.java:1760)
+	at java.base/java.util.concurrent.ForkJoinTask.doExec(ForkJoinTask.java:387)
+	at java.base/java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec(ForkJoinPool.java:1312)
+	at java.base/java.util.concurrent.ForkJoinPool.scan(ForkJoinPool.java:1843)
+	at java.base/java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1808)
+	at java.base/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:188)
+[23:38:55] [main/INFO]: [STDOUT]: ok   buttons of other mods stay at 960x540
+[23:38:55] [main/INFO]: [STDOUT]: ok   with other mods 960x540: 21 controls inside the window, none over another
+[23:38:55] [Worker-Main-4/ERROR]: Exception reading C:\Users\iveyf\AppData\Local\Temp\vesper-play12585645486447893726\saves\Broken\level.dat
+java.util.zip.ZipException: Not in GZIP format
+	at java.base/java.util.zip.GZIPInputStream.readHeader(GZIPInputStream.java:197)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:81)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:112)
+	at game//net.minecraft.class_2507.method_40059(SourceFile:43)
+	at game//net.minecraft.class_2507.method_40058(SourceFile:66)
+	at game//net.minecraft.class_2507.method_40057(SourceFile:61)
+	at game//net.minecraft.class_32.method_40035(SourceFile:307)
+	at game//net.minecraft.class_32.method_54527(SourceFile:245)
+	at game//net.minecraft.class_32.method_43418(SourceFile:176)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.exec(CompletableFuture.java:1760)
+	at java.base/java.util.concurrent.ForkJoinTask.doExec(ForkJoinTask.java:387)
+	at java.base/java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec(ForkJoinPool.java:1312)
+	at java.base/java.util.concurrent.ForkJoinPool.scan(ForkJoinPool.java:1843)
+	at java.base/java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1808)
+	at java.base/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:188)
+[23:38:55] [main/INFO]: [STDOUT]: Vesper menus: 15 buttons of other mods do not fit beside the Play menu, showing the vanilla menu.
+[23:38:55] [main/INFO]: [STDOUT]: ok   too many buttons of other mods: the vanilla menu
+[23:38:55] [main/INFO]: [STDOUT]: ok   a supported replay mod gets its tab
+[23:38:55] [Worker-Main-4/ERROR]: Exception reading C:\Users\iveyf\AppData\Local\Temp\vesper-play12585645486447893726\saves\Broken\level.dat
+java.util.zip.ZipException: Not in GZIP format
+	at java.base/java.util.zip.GZIPInputStream.readHeader(GZIPInputStream.java:197)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:81)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:112)
+	at game//net.minecraft.class_2507.method_40059(SourceFile:43)
+	at game//net.minecraft.class_2507.method_40058(SourceFile:66)
+	at game//net.minecraft.class_2507.method_40057(SourceFile:61)
+	at game//net.minecraft.class_32.method_40035(SourceFile:307)
+	at game//net.minecraft.class_32.method_54527(SourceFile:245)
+	at game//net.minecraft.class_32.method_43418(SourceFile:176)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.exec(CompletableFuture.java:1760)
+	at java.base/java.util.concurrent.ForkJoinTask.doExec(ForkJoinTask.java:387)
+	at java.base/java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec(ForkJoinPool.java:1312)
+	at java.base/java.util.concurrent.ForkJoinPool.scan(ForkJoinPool.java:1843)
+	at java.base/java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1808)
+	at java.base/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:188)
+[23:38:55] [main/INFO]: [STDERR]: Vesper menus: replay provider left out: java.lang.IllegalStateException: pretended
+[23:38:55] [main/INFO]: [STDOUT]: ok   a failing one has none, and the menu works
+[23:38:55] [Worker-Main-4/ERROR]: Exception reading C:\Users\iveyf\AppData\Local\Temp\vesper-play12585645486447893726\saves\Broken\level.dat
+java.util.zip.ZipException: Not in GZIP format
+	at java.base/java.util.zip.GZIPInputStream.readHeader(GZIPInputStream.java:197)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:81)
+	at java.base/java.util.zip.GZIPInputStream.<init>(GZIPInputStream.java:112)
+	at game//net.minecraft.class_2507.method_40059(SourceFile:43)
+	at game//net.minecraft.class_2507.method_40058(SourceFile:66)
+	at game//net.minecraft.class_2507.method_40057(SourceFile:61)
+	at game//net.minecraft.class_32.method_40035(SourceFile:307)
+	at game//net.minecraft.class_32.method_54527(SourceFile:245)
+	at game//net.minecraft.class_32.method_43418(SourceFile:176)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.run(CompletableFuture.java:1768)
+	at java.base/java.util.concurrent.CompletableFuture$AsyncSupply.exec(CompletableFuture.java:1760)
+	at java.base/java.util.concurrent.ForkJoinTask.doExec(ForkJoinTask.java:387)
+	at java.base/java.util.concurrent.ForkJoinPool$WorkQueue.topLevelExec(ForkJoinPool.java:1312)
+	at java.base/java.util.concurrent.ForkJoinPool.scan(ForkJoinPool.java:1843)
+	at java.base/java.util.concurrent.ForkJoinPool.runWorker(ForkJoinPool.java:1808)
+	at java.base/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:188)
+[23:38:55] [main/INFO]: [STDOUT]: ok   menu look at 320x240: 11 controls inside the window, none over another
+[23:38:55] [main/INFO]: [STDOUT]: ok   menu look at 480x270: 11 controls inside the window, none over another
+[23:38:55] [main/INFO]: [STDOUT]: ok   use all is saved
+[23:38:55] [main/INFO]: [STDOUT]: ok   use none is saved
+[23:38:55] [main/INFO]: [STDOUT]: ok   undo brings the earlier choices back
+[23:38:55] [main/INFO]: [STDOUT]: ok   one menu at a time
+[23:38:55] [main/INFO]: [STDOUT]: ok   class_3928 is LOADING
+[23:38:55] [main/INFO]: [STDOUT]: ok   class_412 is CONNECTING
+[23:38:55] [main/INFO]: [STDOUT]: ok   class_524 is WORLDS
+[23:38:55] [main/INFO]: [STDOUT]: ok   class_4288 is SETTINGS
+[23:38:55] [main/INFO]: [STDOUT]: ok   class_4325 is REALMS
+[23:38:55] [main/INFO]: [STDOUT]: ok   class_433 is PAUSE
+[23:38:55] [main/INFO]: [STDOUT]: ok   class_525 is WORLDS
+[23:38:55] [main/INFO]: [STDOUT]: ok   class_4189 is SETTINGS
+[23:38:55] [main/INFO]: [STDOUT]: ok   other screens are left alone
+[23:38:55] [main/INFO]: [STDOUT]: ok   connecting in Vesper's look: shade, button and slider
+[23:38:55] [main/INFO]: [STDOUT]: ok   without a fault
+[23:38:55] [main/INFO]: [STDOUT]: ok   high contrast keeps Minecraft's buttons
+[23:38:55] [main/INFO]: [STDOUT]: ok   connecting in Minecraft's look: nothing changed
+[23:38:55] [main/INFO]: [STDOUT]: ok   loading bar in the accent colour
+[23:38:55] [main/INFO]: [STDOUT]: ok   loading bar as Minecraft draws it
+[23:38:55] [main/INFO]: [STDERR]: Vesper menus: main menu failed, vanilla menus until the next start: java.lang.IllegalStateException: pretended
+[23:38:55] [main/INFO]: [STDERR]: java.lang.IllegalStateException: pretended
+[23:38:55] [main/INFO]: [STDERR]: 	at game//vesper.play.PlayRun$Letters.method_1727(PlayRun.java:70)
+[23:38:55] [main/INFO]: [STDERR]: 	at game//vesper.play.PlayButton.<init>(PlayButton.java:20)
+[23:38:55] [main/INFO]: [STDERR]: 	at game//vesper.play.PlayMenu.build(PlayMenu.java:79)
+[23:38:55] [main/INFO]: [STDERR]: 	at game//vesper.play.PlayMenu.init(PlayMenu.java:51)
+[23:38:55] [main/INFO]: [STDERR]: 	at game//net.minecraft.class_442.handler$zza000$vesperInit(SourceFile:525)
+[23:38:55] [main/INFO]: [STDERR]: 	at game//net.minecraft.class_442.method_25426(SourceFile:134)
+[23:38:55] [main/INFO]: [STDERR]: 	at game//net.minecraft.class_437.method_25423(SourceFile:326)
+[23:38:55] [main/INFO]: [STDERR]: 	at game//vesper.play.PlayRun$Title.open(PlayRun.java:83)
+[23:38:55] [main/INFO]: [STDERR]: 	at game//vesper.play.PlayRun.failure(PlayRun.java:529)
+[23:38:55] [main/INFO]: [STDERR]: 	at game//vesper.play.PlayRun.run(PlayRun.java:403)
+[23:38:55] [main/INFO]: [STDERR]: 	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)
+[23:38:55] [main/INFO]: [STDERR]: 	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+[23:38:55] [main/INFO]: [STDERR]: 	at startprobe.PlayProbe.main(PlayProbe.java:45)
+[23:38:56] [main/INFO]: [STDOUT]: ok   a fault removes everything of Vesper
+[23:38:56] [main/INFO]: [STDOUT]: ok   back: menu.singleplayer
+[23:38:56] [main/INFO]: [STDOUT]: ok   back: menu.multiplayer
+[23:38:56] [main/INFO]: [STDOUT]: ok   back: menu.online
+[23:38:56] [main/INFO]: [STDOUT]: ok   back: menu.options
+[23:38:56] [main/INFO]: [STDOUT]: ok   back: menu.quit
+[23:38:56] [main/INFO]: [STDOUT]: ok   and Minecraft's logo is back
+[23:38:56] [main/INFO]: [STDOUT]: PlayRun passed: 117 checks.

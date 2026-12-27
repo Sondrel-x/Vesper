@@ -92,7 +92,7 @@ public final class StartProbe{
 
     // ---------------------------------------------------------------- a Fabric that has loaded a few mods
 
-    private static void fabric(Path dir,boolean openGl,String sodium) throws Exception{
+    static void fabric(Path dir,boolean openGl,String sodium) throws Exception{
         FabricLoaderImpl fabric=FabricLoaderImpl.INSTANCE;
         set(fabric,"gameDir",dir);
         set(fabric,"configDir",dir.resolve("config"));
@@ -131,7 +131,7 @@ public final class StartProbe{
     private static void add(FabricLoaderImpl fabric,String id,String version,String type,List<Path> roots) throws Exception{
         Version v=Version.parse(version);
         ModMetadata meta=stub(ModMetadata.class,Map.of("getId",id,"getName","The mod "+id,"getType",type,"getVersion",v,"getProvides",List.of(),"containsCustomValue",false));
-        ModContainer mod=stub(ModContainer.class,Map.of("getMetadata",meta,"getRootPaths",roots));
+        ModContainer mod=stub(ModContainer.class,Map.of("getMetadata",meta,"getRootPaths",roots,"getContainingMod",java.util.Optional.empty()));
         ((List<Object>)get(fabric,"mods")).add(mod);
         ((Map<String,Object>)get(fabric,"modMap")).put(id,mod);
     }

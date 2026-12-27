@@ -40,9 +40,11 @@ public final class WardrobeScreen extends class_437 {
     private int[] stage={0,0,0,0},grid={0,0,0,0};
     private int animMode;
 
-    public WardrobeScreen(){super(class_2561.method_43470("Vesper wardrobe"));}
+    private final class_437 parent;       // null: opened from the HUD menu
+    public WardrobeScreen(){this(null);}
+    public WardrobeScreen(class_437 parent){super(class_2561.method_43470("Vesper wardrobe"));this.parent=parent;}
     @Override public boolean method_25421(){return false;}
-    @Override public void method_25419(){Cosmetics.previewState=-1;class_310.method_1551().method_1507(new vesper.hud.Menu());}
+    @Override public void method_25419(){Cosmetics.previewState=-1;class_310.method_1551().method_1507(parent!=null?parent:new vesper.hud.Menu());}
 
     // ---------------------------------------------------------------- primitives
     private void text(class_332 g,String s,int x,int y,int color){g.method_25303(field_22793,s,x,y,color);}
