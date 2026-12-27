@@ -64,15 +64,24 @@ public final class Setup extends class_437 {
         options=new class_7172<?>[]{null,null,o.method_42495(),o.method_41807(),o.method_42423(),o.method_42450(),
             o.method_41808(),o.method_42474(),o.method_42524(),o.method_42433(),o.method_42503(),
             o.method_45578(class_3419.field_15250),o.method_45578(class_3419.field_15253),null};
-        initial=new Object[options.length];
+        initial=new Object[SetupStore.KEYS.size()];
         initial[0]=Boolean.parseBoolean(theme().getProperty("light"));
         initial[1]=List.of("1","2").contains(theme().getProperty("style","0"))?Integer.valueOf(theme().getProperty("style")):0;
         for(int i=2;i<13;i++)initial[i]=options[i].method_41753();
         initial[13]=Hud.cfg.flag("background");
+        initial[14]=Boolean.parseBoolean(theme().getProperty("alphabetical"));
+        initial[15]=Boolean.parseBoolean(theme().getProperty("editorShortcut"));
+        initial[16]=SetupStore.percent(theme(),"watermark",0);
+        initial[17]=fireHeight();initial[18]=fireFade();
+        initial[19]=shieldHeight();
+        initial[20]=Boolean.parseBoolean(theme().getProperty("fullbright"));
+        initial[21]=SetupStore.percent(theme(),"brightness",100);
+        initial[22]=SetupStore.percent(theme(),"brightFade",30);
+        initial[23]=Boolean.parseBoolean(theme().getProperty("brightKey"));
         draft=initial.clone();
     }
     @Override protected void method_25426(){
-        w=SetupStore.width(field_22789);x=(field_22789-w)/6;y=(field_22790-216)/2;
+        w=SetupStore.width(field_22789);focus=0;if(card>=0)card-=card%columns();x=(field_22789-w)/6;y=(field_22790-216)/2;
         var mc=Hud.game();
         try{
             skin=new class_8765(Math.min(132,field_22789-x-w-8),192,mc.method_31974(),mc.method_1582().method_73544(mc.method_53462(),false));
@@ -80,13 +89,154 @@ public final class Setup extends class_437 {
             skin.method_46419(y+12);
         }catch(RuntimeException|LinkageError e){skin=null;}
     }
+    private int card=-1;
+    private boolean customized;
+    private long previewStart;
+    private static boolean inverted;
+    private static float brightness;
+    private static long lastFrame;
+    public static int shieldHeight(){return SetupStore.percent(theme(),"shieldHeight",100);}
+    public static void toggleBrightness(){
+        if(Boolean.parseBoolean(theme().getProperty("brightKey")))inverted=!inverted;
+    }
+    public static float light(float vanilla){
+        boolean enabled=Boolean.parseBoolean(theme().getProperty("fullbright"))^inverted;
+        if(!enabled&&brightness==0){lastFrame=0;return vanilla;}
+        long now=System.nanoTime();
+        float target=enabled?SetupStore.percent(theme(),"brightness",100)/100f:0;
+        brightness=SetupStore.approach(brightness,target,lastFrame==0?0:(now-lastFrame)/1000000,
+            SetupStore.percent(theme(),"brightFade",30));
+        lastFrame=now;
+        return Math.max(vanilla,brightness);
+    }
+    private boolean guide;
+    private int columns(){return w>=410?2:1;}
+    public static int fireHeight(){return SetupStore.percent(theme(),"fireHeight",100);}
+    public static int fireFade(){return SetupStore.percent(theme(),"fireFade",0);}
+    private static void logo(class_332 g,int left,int top,int opacity){
+        if(opacity>0)Hud.text(g,"Vesper",left,top,(255*opacity/100<<24)|0xc9afff);
+    }
+    public static void mark(class_332 g){
+        logo(g,6,6,SetupStore.percent(theme(),"watermark",0));
+    }
+    private void openCard(int n){
+        if(n<0)customized=false;
+        card=n;focus=0;buttons.clear();dragging=null;previewStart=System.nanoTime();
+    }
+    private record Slider(int index,int left,int top,int width){}
+    private final List<Slider> sliders=new ArrayList<>();
+    private Slider dragging;
+    private void slide(double x){
+        int next=10*Math.clamp(Math.round(10*(x-dragging.left())/dragging.width()),0,10);
+        if(dragging.index()==22&&!draft[22].equals(next))previewStart=System.nanoTime();
+        draft[dragging.index()]=next;
+    }
+    @Override public boolean method_25403(class_11909 click,double dx,double dy){
+        if(dragging==null)return false;
+        slide(click.comp_4798());return true;
+    }
+    @Override public boolean method_25406(class_11909 click){
+        dragging=null;return super.method_25406(click);
+    }
+    private void percent(class_332 g,int left,int top,int width,String label,int i){
+        button(g,left,top,20,17,"-",false,()->change(i,-1));
+        String value=i==22?((int)draft[i]*10)+" ms":draft[i]+"%";
+        center(g,label+" "+value,left+width/2,top+1);
+        int start=left+26,span=width-52,thumb=start+span*(int)draft[i]/100;
+        sliders.add(new Slider(i,start,top,span));
+        g.method_25294(start,top+13,start+span,top+15,ink);
+        g.method_25294(thumb-2,top+11,thumb+2,top+17,Paint.ACCENT);
+        button(g,left+width-20,top,20,17,"+",false,()->change(i,1));
+    }
+    private void cards(class_332 g,int l,int a){
+        int cols=columns(),size=(a+6)/cols-6;
+        center(g,"Customize   "+(card/cols+1)+" / "+(6/cols),x+w/2,y+13);
+        for(int n=card;n<Math.min(6,card+cols);n++){
+            int left=l+(n-card)*(size+6),c=left+size/2;
+            Paint.round(g,left,y+34,size,137,idle);
+            int b=left+6,width=size-12;
+            switch(n){
+                case 0 -> {
+                    center(g,"Mods menu",c,y+44);
+                    center(g,"Order of HUD widgets",c,y+60);
+                    var items=Layout.Widget.values();
+                    if((boolean)draft[14])Arrays.sort(items,Comparator.comparing(Hud::label,String.CASE_INSENSITIVE_ORDER));
+                    for(int j=0;j<3;j++)center(g,Hud.label(items[j]),c,y+81+j*14);
+                    button(g,b,y+137,width,21,(boolean)draft[14]?"Alphabetical":"Recommended",true,()->change(14,1));
+                }
+                case 1 -> {
+                    center(g,"Right Shift",c,y+44);
+                    center(g,"Choose the opening screen",c,y+60);
+                    center(g,(boolean)draft[15]?"Drag and resize widgets":"Toggle HUD widgets",c,y+89);
+                    center(g,"Esc from editor opens Mods",c,y+107);
+                    button(g,b,y+137,width,21,(boolean)draft[15]?"HUD editor":"Mods",true,()->change(15,1));
+                }
+                case 2 -> {
+                    center(g,"Vesper watermark",c,y+44);
+                    center(g,"Inventory and Options",c,y+60);
+                    Paint.round(g,c-46,y+78,92,28,0xff292339);
+                    logo(g,c-17,y+88,(int)draft[16]);
+                    percent(g,b,y+115,width,"Opacity",16);
+                    button(g,b,y+139,width,19,draft[16].equals(0)?"Off":"On",!draft[16].equals(0),()->draft[16]=draft[16].equals(0)?80:0);
+                }
+                case 3 -> {
+                    center(g,"Fire overlay",c,y+44);
+                    center(g,"Lower or fade the flames",c,y+60);
+                    g.method_25294(b,y+77,b+width,y+111,0xff292339);
+                    int h=(int)draft[17],fade=(int)draft[18];
+                    if(h>0&&fade<100)for(int j=0;j<10;j++)
+                        g.method_25294(b+j*width/10,y+111-h*(j%2==0?30:21)/100,b+(j+1)*width/10,y+111,
+                            (230*(100-fade)/100<<24)|0xff8822);
+                    percent(g,b,y+117,width,"Height",17);
+                    percent(g,b,y+141,width,"Fade",18);
+                }
+                case 4 -> {
+                    center(g,"Shield height",c,y+44);
+                    center(g,"Lower the first-person shield",c,y+60);
+                    g.method_25294(b,y+76,b+width,y+128,0xff292339);
+                    int top=y+119-(int)draft[19]*36/100;
+                    g.method_25294(c-37,top,c-1,y+128,0xffbec6cf);
+                    g.method_25294(c-34,top+3,c-4,y+128,0xff915d40);
+                    percent(g,b,y+139,width,"Height",19);
+                }
+                case 5 -> {
+                    center(g,"Fullbright",c,y+42);
+                    center(g,"Brighten dark areas",c,y+55);
+                    float level=(boolean)draft[20]?(int)draft[21]/100f:0;
+                    float preview=SetupStore.approach(0,level,(System.nanoTime()-previewStart)/1000000,(int)draft[22]);
+                    int shade=Paint.mix(0xff171224,0xffecdcb6,preview);
+                    g.method_25294(b,y+70,b+width,y+85,shade);
+                    percent(g,b,y+91,width,"Level",21);
+                    percent(g,b,y+114,width,"Fade",22);
+                    button(g,b,y+139,width/2-2,19,value(20), (boolean)draft[20],()->change(20,1));
+                    button(g,c+2,y+139,width/2-2,19,"F7 "+value(23),(boolean)draft[23],()->change(23,1));
+                }
+            }
+        }
+        int unit=(a-12)/4,t=y+188;
+        button(g,l,t,unit,19,first?"Skip All":"Cancel",false,this::method_25419);
+        button(g,l+unit+4,t,unit,19,"Skip",false,()->{
+            for(int n=card;n<Math.min(6,card+cols);n++){
+                int[] starts={14,15,16,17,19,20,24};
+                System.arraycopy(initial,starts[n],draft,starts[n],starts[n+1]-starts[n]);
+            }
+            advance();
+        });
+        button(g,l+2*(unit+4),t,unit,19,"Back",false,()->openCard(Math.max(-1,card-cols)));
+        button(g,l+3*(unit+4),t,unit,19,"Next",true,this::advance);
+    }
+    private void advance(){
+        if(card+columns()<6)openCard(card+columns());
+        else{openCard(-1);customized=true;go(5);}
+    }
     private int maxScale(){return Hud.game().method_22683().method_4476(0,Hud.game().method_1573());}
-    private int max(int i){return switch(i){case 1->2;case 6->110;case 7->maxScale();case 8->260;default->32;};}
+    private int max(int i){return switch(i){case 1->2;case 6->110;case 7->maxScale();case 16,17,18,19,21,22->100;case 8->260;default->32;};}
     private int min(int i){return switch(i){case 6->30;case 8->10;case 10->2;default->0;};}
     private void change(int i,int direction){
+        if(i==20||i==22)previewStart=System.nanoTime();
         if(draft[i] instanceof Boolean b)draft[i]=!b;
         else if(draft[i] instanceof Double d)draft[i]=Math.clamp(Math.round(d*100+direction*5),0,100)/100d;
-        else draft[i]=Math.clamp((int)draft[i]+direction*(i==8?10:1),min(i),max(i));
+        else draft[i]=Math.clamp((int)draft[i]+direction*(i==8||i>=16?10:1),min(i),max(i));
     }
     private void reuse(){
         reused=true;
@@ -96,7 +246,7 @@ public final class Setup extends class_437 {
             try{
                 if(initial[i] instanceof Boolean){if(s.equals("true")||s.equals("false"))draft[i]=Boolean.valueOf(s);}
                 else if(initial[i] instanceof Double){double d=Double.parseDouble(s);if(d>=0&&d<=1)draft[i]=d;}
-                else{int v=Integer.parseInt(s);if(v>=min(i)&&v<=max(i)&&(i!=8||v%10==0))draft[i]=v;}
+                else{int v=Integer.parseInt(s);if(v>=min(i)&&v<=max(i)&&(i!=8&&i<16||v%10==0))draft[i]=v;}
             }catch(NumberFormatException ignored){}
         }
     }
@@ -117,7 +267,7 @@ public final class Setup extends class_437 {
         Properties saved=new Properties();
         for(int i=0;i<draft.length;i++)saved.setProperty(SetupStore.KEYS.get(i),draft[i].toString());
         try{store().save(saved);}catch(IOException e){error=true;return;}
-        theme=saved;
+        theme=saved;inverted=false;
         boolean changed=false;
         for(int i=2;i<13;i++)if(!initial[i].equals(draft[i])){set(options[i],draft[i]);changed=true;}
         if(changed)Hud.game().field_1690.method_1640();
@@ -133,7 +283,10 @@ public final class Setup extends class_437 {
     private void go(int next){page=next;focus=0;buttons.clear();}
     private void skip(){
         System.arraycopy(initial,START[page],draft,START[page],START[page+1]-START[page]);
-        if(page==4)editor=false;
+        if(page==4){
+            editor=false;customized=false;
+            System.arraycopy(initial,14,draft,14,draft.length-14);
+        }
         go(page+1);
     }
     private void center(class_332 g,String s,int cx,int top){
@@ -171,15 +324,25 @@ public final class Setup extends class_437 {
     }
     @Override public void method_25394(class_332 g,int mx,int my,float delta){
         if(skin!=null)try{skin.method_25394(g,mx,my,delta);}catch(RuntimeException|LinkageError e){skin=null;}
-        buttons.clear();hoverX=mx;hoverY=my;
+        buttons.clear();sliders.clear();hoverX=mx;hoverY=my;
         boolean light=(boolean)draft[0];
         ink=light?0xff241937:0xfffaf7ff;idle=light?0xffe5def5:0xff352b48;
         int color=light?0xfff6f2ff:0xff171224;
         if(draft[1].equals(2))g.method_25294(x,y,x+w,y+216,color);
         else Paint.round(g,x,y,w,216,Paint.fade(color,draft[1].equals(1)?.82f:.96f));
         int l=x+10,a=w-20,c=x+w/2;
+        if(card>=0){cards(g,l,a);return;}
         center(g,PAGES[page],c,y+12);
         for(int i=0;i<6;i++)Paint.round(g,c-46+i*16,y+29,12,3,i==page?Paint.ACCENT:idle);
+        if(guide){
+            center(g,"Right Shift > Mods > Look & Feel",c,y+51);
+            center(g,"Esc in HUD editor returns to Mods",c,y+67);
+            button(g,l,y+89,a,19,"Look & Feel",false,()->{guide=false;go(0);});
+            button(g,l,y+113,a,19,"HUD > Customize",false,()->{guide=false;go(4);openCard(0);});
+            button(g,l,y+137,a,19,"HUD > Edit layout after Finish",false,()->{guide=false;go(4);});
+            button(g,l,y+181,a,19,"Back to review",true,()->{guide=false;go(5);});
+            return;
+        }
         if(page==0)looks(g,l,a);
         else if(page==5){
             for(int i=0;i<14;i++){
@@ -190,7 +353,7 @@ public final class Setup extends class_437 {
                 }+value(i);
                 Hud.text(g,label,b,t,ink);
             }
-            if(editor)center(g,"Open editor after Finish",c,y+165);
+            button(g,l,y+163,a,17,"Where to change later",false,()->{guide=true;go(5);});
         }else{
             for(int i=START[page];i<START[page+1];i++){
                 int j=i,t=y+43+(i-START[page])*25;
@@ -206,17 +369,27 @@ public final class Setup extends class_437 {
             if(page==4){
                 if((boolean)draft[13])Paint.round(g,c-48,y+80,96,30,idle);
                 center(g,"FPS  -  Sample",c,y+91);
-                button(g,l,y+130,a,21,"Edit layout after Finish",editor,()->editor=!editor);
+                button(g,l,y+119,a,19,"Edit layout after Finish",editor,()->editor=!editor);
+                button(g,l,y+143,a,19,"Customize",false,()->openCard(0));
             }
         }
-        if(error)center(g,"Could not save setup",c,y+176);
+        if(error)center(g,"Could not save setup",c,y+29);
         int unit=(a-12)/4,t=y+188;
         button(g,l,t,unit,19,first?"Skip All":"Cancel",false,this::method_25419);
         if(page<5)button(g,l+unit+4,t,unit,19,"Skip",false,this::skip);
-        if(page>0)button(g,l+2*(unit+4),t,unit,19,"Back",false,()->go(page-1));
+        if(page>0)button(g,l+2*(unit+4),t,unit,19,"Back",false,() -> {
+            if(page==5&&customized){go(4);openCard(6-columns());}
+            else go(page-1);
+        });
         button(g,l+3*(unit+4),t,unit,19,page==5?"Finish":"Next",true,()->{if(page==5)finish();else go(page+1);});
     }
     @Override public boolean method_25402(class_11909 click,boolean twice){
+        if(click.method_74245()==0&&card>=0)for(var s:sliders){
+            double x=click.comp_4798()-s.left(),y=click.comp_4799()-s.top();
+            if(x>=-3&&x<=s.width()+3&&y>=9&&y<=18){
+                dragging=s;slide(click.comp_4798());return true;
+            }
+        }
         if(click.method_74245()==0)for(var b:buttons)if(b.box().hit(click.comp_4798(),click.comp_4799())){b.action().run();return true;}
         return false;
     }

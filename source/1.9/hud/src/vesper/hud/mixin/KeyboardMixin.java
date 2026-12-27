@@ -9,8 +9,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 class KeyboardMixin {
     @Inject(method="method_1466",at=@At("HEAD"),cancellable=true)
     private void vesperMenu(long window,int action,class_11908 key,CallbackInfo ci){
-        var mc=Hud.game();if(action!=1||key.comp_4795()!=344||window!=mc.method_22683().method_4490()||mc.field_1724==null)return;
-        if(mc.field_1755==null){mc.method_1507(new Menu());ci.cancel();}
+        var mc=Hud.game();if(action!=1||window!=mc.method_22683().method_4490()||mc.field_1724==null)return;
+        if(key.comp_4795()==296&&mc.field_1755==null)vesper.hud.Setup.toggleBrightness();
+        if(key.comp_4795()!=344)return;
+        if(mc.field_1755==null){mc.method_1507(Menu.shortcut());ci.cancel();}
         else if(mc.field_1755 instanceof Menu){mc.method_1507(null);ci.cancel();}
     }
 }

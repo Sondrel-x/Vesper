@@ -10,6 +10,11 @@ public final class Menu extends class_437 {
     final List<Button> buttons=new ArrayList<>();Map<Widget,Hud.Box> boxes=Map.of();
     Widget dragging,selected;int offsetX,offsetY;
     final Paint.Hover hover=new Paint.Hover();final long opened=System.nanoTime();
+    public static Menu shortcut(){
+        Menu menu=new Menu();
+        if(Boolean.parseBoolean(Setup.theme().getProperty("editorShortcut")))menu.page=Page.MOVE;
+        return menu;
+    }
     public Menu(){super(class_2561.method_43470("Vesper HUD"));}
     @Override public boolean method_25421(){return false;}
     @Override public void method_25432(){Hud.cfg.save();}
@@ -26,6 +31,7 @@ public final class Menu extends class_437 {
         buttons.clear();hover.frame();int width=g.method_51421(),height=g.method_51443();float open=Paint.opening(opened);
         if(page==Page.MOVE){
             boxes=Hud.draw(g,true);
+            button(g,width-52,4,48,17,"Mods",false,mx,my,()->{dragging=null;page=Page.WIDGETS;Hud.cfg.save();});
             String hint=selected==null?"Drag to move  •  Scroll a widget to resize":"Drag / scroll  •  "+Hud.label(selected)+"  "+Hud.cfg.percent(selected)+"%";int n=Hud.game().field_1772.method_1727(hint);
             Hud.text(g,hint,Math.max(2,(width-n)/2),height-11,Hud.SOFT);return;
         }
@@ -38,14 +44,17 @@ public final class Menu extends class_437 {
         button(g,x+w-207,y+6,77,17,Benchmark.running()?"Stop  "+Benchmark.remaining()+"s":"Benchmark",Benchmark.running(),mx,my,()->{if(Benchmark.running())Benchmark.cancel();else{Benchmark.start();method_25419();}});
         button(g,x+w-127,y+6,77,17,"Wardrobe",true,mx,my,()->Hud.game().method_1507(new vesper.cosmetics.WardrobeScreen()));
         button(g,x+w-45,y+6,36,17,"Done",true,mx,my,this::method_25419);
-        button(g,x+10,y+28,col,18,"Widgets",page==Page.WIDGETS,mx,my,()->page=Page.WIDGETS);
+        button(g,x+10,y+28,col,18,"Mods",page==Page.WIDGETS,mx,my,()->page=Page.WIDGETS);
         button(g,x+16+col,y+28,col,18,"Potion effects",page==Page.EFFECTS,mx,my,()->page=Page.EFFECTS);
         if(page==Page.WIDGETS){
-            var widgets=Widget.values();for(int i=0;i<8 && widgetPage*8+i<widgets.length;i++){var widget=widgets[widgetPage*8+i];boolean on=Hud.cfg.flag(widget.name());
+            var widgets=Widget.values();
+            if(Boolean.parseBoolean(Setup.theme().getProperty("alphabetical")))
+                Arrays.sort(widgets,Comparator.comparing(Hud::label,String.CASE_INSENSITIVE_ORDER));
+            for(int i=0;i<8 && widgetPage*8+i<widgets.length;i++){var widget=widgets[widgetPage*8+i];boolean on=Hud.cfg.flag(widget.name());
                 button(g,x+10+(i%2)*(col+6),y+52+(i/2)*22,col,19,(on?"✓ ":"– ")+Hud.label(widget),on,mx,my,()->Hud.cfg.toggle(widget.name()));}
             int pages=(widgets.length+7)/8;
             button(g,x+10,y+142,w-20,17,"Widgets  "+(widgetPage+1)+" / "+pages+"   ›",false,mx,my,()->widgetPage=(widgetPage+1)%pages);
-            button(g,x+10,y+163,col,22,"Move / resize HUD",true,mx,my,()->page=Page.MOVE);
+            button(g,x+10,y+163,col,22,"HUD editor",true,mx,my,()->page=Page.MOVE);
             button(g,x+16+col,y+163,col,22,"Panel background",Hud.cfg.flag("background"),mx,my,()->Hud.cfg.toggle("background"));
             button(g,x+10,y+186,w-20,15,"Layout: "+Hud.cfg.layoutName()+"   ›",true,mx,my,Hud.cfg::cycleLayout);
         }else{
@@ -66,8 +75,9 @@ public final class Menu extends class_437 {
     }
     @Override public boolean method_25402(class_11909 click,boolean twice){
         if(click.method_74245()!=0)return false;double x=click.comp_4798(),y=click.comp_4799();
+        for(var button:buttons)if(button.box.hit(x,y)){button.action.run();return true;}
         if(page==Page.MOVE){for(var w:Widget.values()){var b=boxes.get(w);if(b!=null&&b.hit(x,y)){selected=w;dragging=w;offsetX=(int)x-b.x();offsetY=(int)y-b.y();return true;}}}
-        else for(var button:buttons)if(button.box.hit(x,y)){button.action.run();return true;}
+
         return false;
     }
     @Override public boolean method_25401(double x,double y,double horizontal,double vertical){
