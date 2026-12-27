@@ -38,3 +38,8 @@ def refuse_links(*places, inside=False):
     for place in places:
         link = link_above(place) or (first_link(place) if inside else None)
         if link: raise SystemExit(f"Stopped before writing to {place}: {link} is a link, which could lead to other files")
+
+
+if __name__ == "__main__":
+    import sys
+    refuse_links(Path(sys.argv[1]))

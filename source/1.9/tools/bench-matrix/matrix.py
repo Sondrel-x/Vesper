@@ -684,9 +684,12 @@ def keep_awake():
     if os.name == "nt":
         try:
             import ctypes
-            ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001)
+            previous = ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)
+            if previous:
+                return lambda: ctypes.windll.kernel32.SetThreadExecutionState(previous)
         except Exception:
             pass
+        sys.exit("Windows could not keep this PC awake, so the run stopped.")
 
 def check_idle(batch):
     while True:
@@ -851,8 +854,10 @@ def main():
     if state["runs"] and state.get("validation_shot", False) != args.validation_shot:
         sys.exit("Use a separate batch for screenshot validation")
     state["validation_shot"] = args.validation_shot
+    cooldown = False
     for run in state["runs"]:
         if run["status"] == "valid" and mark_disturbed(run)["status"] != "valid":
+            cooldown |= run["status"] == "disturbed"
             run["was"] = "valid"
             print(f"Resume {run['config']} r{run['round']}: valid -> {run['status']} ({run['reasons']})", flush=True)
     from analyze import validate_terrain
@@ -860,6 +865,8 @@ def main():
         state["real_terrain"] = bool(spec.get("real_terrain"))
     validate_terrain(state)
     state["world"] = str(args.world); save_state(batch, state)
+    if frozen and cooldown:
+        sys.exit(22)  # Return newly disturbed rows to campaign before replacing either arm.
     flags = runner_flags()
     if frozen:
         if args.fresh_retries:

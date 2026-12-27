@@ -1,6 +1,6 @@
 # Frozen 2.2 protocol
 
-After clearance only, replace COMMIT twice on both machines.
+After clearance only, stage the verified HUD and manually pause Control if installed. Resume Control manually afterwards if appropriate. Replace COMMIT twice on both machines.
 
     $d="$HOME\.cache\vesper-dev\bench-COMMIT"; if(!(Test-Path "$d\source")){git -C "$HOME\Projects\Vesper" fetch -q origin; git -C "$HOME\Projects\Vesper" worktree add -q --detach $d COMMIT}; powershell -NoProfile -ExecutionPolicy Bypass -File "$d\source\1.9\tools\bench-matrix\bench.ps1" -Phase night -Until 08:00
 
@@ -67,4 +67,33 @@ Planning only, per machine. Allow 25 s warmup, 45 s capture, 12 s gap and 68/98 
 | A first look | 240-960 | 10-40 h | 12-48 h |
 | One additional look per undecided cell | 24-96 | 1-4 h | 1.2-4.8 h |
 
-Reserve 100 MiB per arm plus 20 GiB working space and world copies. Replacements cost extra. For one night complete short across both setups. Night mode prioritizes normal, fly and combat on Sodium then VulkanMod before multiplayer and far. Resume omitted work before any full-suite decision.
+Reserve 100 MiB per arm plus 20 GiB working space and world copies.
+
+## Desktop plan for three nights (local dates, pending clearance)
+
+Budget 00:00 to 08:00 per session. These are estimates, with no measurements yet.
+Each row covers normal, fly, combat/HUD, multiplayer and far in that priority order.
+Complete discovery and the first look for the priority comparison before moving on.
+
+| Night starting | Paired comparison | Discovery + minimum first look |
+|---|---|---|
+| 2026-12-30 | Sodium + Lithium + engine, Vesper Vulkan vs OpenGL | 6 h 40 min |
+| 2026-12-31 | Sodium OpenGL, engine on vs off | 6 h 40 min |
+| 2027-01-01 | VulkanMod, engine on vs off | 6 h 40 min |
+
+This is a proposed order. The current launcher interleaves the two on/off setups.
+Vesper Vulkan remains inactive pending coordinator clearance, functional validation
+and a matching frozen renderer pair. Do not use VulkanMod as its substitute.
+The coordinator must stage the approved pair and select the comparison per night
+before using this schedule. Keep builds and settings identical within each pair.
+
+At 150 seconds per arm, five scenes times (4 discovery + 12 first-look pairs)
+times two arms gives 160 arms per night. Three minimum first looks take 20 h
+including discovery, leaving 4 h total for setup, waits, replacements and the
+seven-minute end guards. At the launcher's conservative 180 seconds per arm
+allow 8 h plus overhead per night, so start earlier than midnight.
+At 48 first-look pairs per scene allow 21 h 40 min per comparison at 150 seconds.
+An extra look adds 1 to 4 h per undecided scene. Night one can finish all five
+first looks at minimum counts with modest overhead. If noise or interruptions
+consume the margin, continue the priority comparison first and defer lower
+priority work. Never shorten a locked sample or promise a verdict by morning.

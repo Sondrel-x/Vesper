@@ -196,12 +196,15 @@ def control():
     if machine not in ("desktop", "laptop"):
         raise ValueError("Unknown Vesper Control machine")
     state = home / "state/control/state"
-    from control_recovery import ownership
-    with ownership(home, machine, command, state / "control.json"):
-        while any(json.loads(p.read_bytes()).get("current_task")
-                  for p in (state / "workers").glob(machine + "-*.json")):
-            night_guard.wait("Vesper Control tasks to finish")
-        yield
+    # Control has no ownership token. A saved marker cannot authorize resume.
+    while True:
+        if machine not in json.loads((state / "control.json").read_bytes())["paused_machines"]:
+            sys.exit(f"Please pause Vesper Control on {machine} before the night and resume it manually afterwards.")
+        if not any(json.loads(p.read_bytes()).get("current_task")
+                   for p in (state / "workers").glob(machine + "-*.json")):
+            break
+        night_guard.wait("Vesper Control tasks to finish")
+    yield
 
 
 def guard():
@@ -481,20 +484,24 @@ def main():
         args.consent_file = consent(args)
         if args.phase == "night":
             os.environ["VESPER_POWER_LOG"] = str(ROOT / "power.log")
-            matrix.keep_awake()
-            night_guard.check()
-            preflight(args)
-            with control():
-                matrix.check_idle(ROOT)
-                retry = None
-                while True:
-                    retry = schedule(args, retry)
-                    if not retry:
-                        break
-                    if "VESPER_UNTIL" not in os.environ:
-                        break
-                    night_guard.wait("another turn for open cells")
-                    guard()
+            restore = matrix.keep_awake()
+            try:
+                night_guard.check()
+                preflight(args)
+                with control():
+                    matrix.check_idle(ROOT)
+                    retry = None
+                    while True:
+                        retry = schedule(args, retry)
+                        if not retry:
+                            break
+                        if "VESPER_UNTIL" not in os.environ:
+                            break
+                        night_guard.wait("another turn for open cells")
+                        guard()
+            finally:
+                if restore:
+                    restore()
             args.phase = "report"
             schedule(args)
         else:

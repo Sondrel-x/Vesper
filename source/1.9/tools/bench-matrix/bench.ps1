@@ -64,17 +64,14 @@ try {
         if ($Phase -ne 'check' -and (Test-Path "$game\NO-BENCHMARKS")) {
             'NO-BENCHMARKS is active. Wait for clearance before starting.'; return
         }
+        & $python @flags "$PSScriptRoot\batch_paths.py" "$game\campaign.lock"
+        if ($LASTEXITCODE) { return }
         [void][IO.Directory]::CreateDirectory($game)
         try { $lock = [IO.File]::Open("$game\campaign.lock",'OpenOrCreate','ReadWrite','None') }
         catch [IO.IOException] { 'Another session is active. Close it before continuing.'; return }
         if (!$Jar) {
             $artifact = 'control/state/builds/hud-7e24bd19c3-82ab/vesper-hud.jar'
             $Jar = "$env:LOCALAPPDATA\VesperControl\state\$artifact"
-            if (!(Test-Path -LiteralPath $Jar -PathType Leaf)) {
-                $Jar = "$game\frozen-7e24bd19c3.jar"
-                & $python @flags -c 'import subprocess,sys,pathlib; pathlib.Path(sys.argv[1]).write_bytes(subprocess.check_output(sys.argv[2:]))' $Jar git -C "$HOME\Projects\combined-work" show "origin/claude/wonderful-planck-bxo04j:$artifact"
-                if ($LASTEXITCODE) { $Jar = $null }
-            }
         }
         if (!$Jar -or !(Test-Path -LiteralPath $Jar -PathType Leaf) -or (Get-FileHash -LiteralPath $Jar).Hash -ne $sha) {
             'The frozen HUD is missing. Ask the coordinator to stage the 7e24bd1 jar.'; return

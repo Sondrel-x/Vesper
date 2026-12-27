@@ -67,29 +67,48 @@ class Night(unittest.TestCase):
             c.matrix.refuse_links(batch, inside=True)
         self.assertEqual(target.read_text(), "safe")
 
-    def test_recovery(self):
+    @unittest.skipUnless(c.os.name == "nt", "Windows")
+    def test_registry(self):
         import control_recovery as recovery
-        state = c.ROOT / "control.json"
-        state.write_text('{"paused_machines":["desktop"]}')
-        args = c.ROOT, "desktop", "fake", state
-        marker = c.ROOT / "bench-resume-desktop"
-        with patch.object(recovery, "arm") as arm, patch.object(recovery, "startup"), patch.object(
-                c.time, "sleep"), patch.object(c.subprocess, "run") as ctl:
-            with recovery.ownership(*args):
-                pass
-            arm.assert_not_called()
-            ctl.assert_not_called()
-            marker.touch()
-            ctl.side_effect = OSError("offline")
-            with recovery.ownership(*args):
-                pass
-            self.assertEqual(ctl.call_count, 3)
-            self.assertTrue(marker.exists())
-            ctl.side_effect = None
-            with recovery.ownership(*args, recovery=True):
-                pass
-            self.assertFalse(marker.exists())
-            self.assertEqual(ctl.call_args.args[0][1], "resume")
+        import uuid
+        import winreg
+        path = "Software\\VesperTest-" + uuid.uuid4().hex
+        name = "VesperBenchResume-desktop"
+        create = winreg.CreateKey
+        try:
+            fixture = create(winreg.HKEY_CURRENT_USER, path)
+        except PermissionError:
+            self.skipTest("HKCU test key creation denied")
+        with fixture as key:
+            self.addCleanup(winreg.DeleteKey, winreg.HKEY_CURRENT_USER, path)
+            winreg.SetValueEx(key, name, 0, winreg.REG_SZ, "fixture")
+            with patch.object(winreg, "OpenKey", side_effect=lambda *_: create(winreg.HKEY_CURRENT_USER, path)):
+                recovery.cleanup("desktop")
+                with self.assertRaises(FileNotFoundError):
+                    winreg.QueryValueEx(key, name)
+
+    @unittest.skipUnless(c.os.name == "nt", "Windows")
+    def test_windows_wake(self):
+        restore = c.matrix.keep_awake()
+        self.assertEqual(restore() & 0xffffffff, 0x80000001)
+
+    @unittest.skipUnless(c.os.name == "nt", "Windows")
+    def test_wake(self):
+        import ctypes
+        kernel = ctypes.windll.kernel32
+        for result in (0, OSError(), 0x80000000):
+            with patch("sys.argv", ["campaign", "night"]), patch.object(c, "consent"), \
+                    patch.object(c, "preflight", side_effect=RuntimeError), patch.object(
+                    c.night_guard, "check"), patch.object(kernel, "SetThreadExecutionState",
+                    side_effect=[result, 1]) as wake:
+                if result == 0x80000000:
+                    with self.assertRaises(RuntimeError):
+                        c.main()
+                    self.assertEqual([x.args[0] for x in wake.call_args_list], [0x80000001, 0x80000000])
+                else:
+                    with self.assertRaisesRegex(SystemExit, "awake"):
+                        c.main()
+                    c.preflight.assert_not_called()
 
     def test_resume(self):
         with patch.object(c.subprocess, "run", side_effect=[
@@ -216,6 +235,14 @@ class Night(unittest.TestCase):
                 launch.assert_called_once()
             self.assertEqual([call.args for call in sleep.call_args_list], [(30,), (30,)])
 
+    @unittest.skipUnless(c.os.name == "nt", "Windows")
+    def test_legacy_cleanup(self):
+        import control_recovery
+        import winreg
+        with patch.object(winreg, "OpenKey") as key, patch.object(winreg, "DeleteValue") as delete:
+            control_recovery.cleanup("desktop")
+            delete.assert_called_once_with(key.return_value.__enter__.return_value, "VesperBenchResume-desktop")
+
     def test_pause_resume(self):
         home = c.ROOT / "VesperControl"
         workers = home / "state/control/state/workers"
@@ -223,16 +250,20 @@ class Night(unittest.TestCase):
         (home / "local.json").write_text('{"machine":"laptop"}')
         (workers.parent / "control.json").write_text('{"paused_machines":[]}')
         task = workers / "laptop-test.json"
-        with patch("control_recovery.arm"), patch.dict(c.os.environ, LOCALAPPDATA=str(c.ROOT)), patch.object(
-                c.shutil, "which", return_value="fake"), patch.object(c.subprocess, "run") as ctl, \
+        (home / "bench-resume-laptop").touch()
+        with patch("control_recovery.arm", create=True) as arm, \
+                patch.dict(c.os.environ, LOCALAPPDATA=str(c.ROOT)), patch.object(
+                c.shutil, "which", return_value="fake"), patch.object(c.subprocess, "Popen", side_effect=OSError) as spawn, patch.object(c.subprocess, "run") as ctl, \
                 patch.object(c.night_guard, "wait", side_effect=lambda _: task.write_text("{}")):
-            for error in (SystemExit, RuntimeError, c.Pause):
-                task.write_text('{"current_task":"x"}')
-                with self.assertRaises(error), c.control():
-                    raise error()
-                self.assertEqual([call.args[0][1:] for call in ctl.call_args_list],
-                                 [[v, "--machine", "laptop"] for v in ("pause", "resume")])
-                ctl.reset_mock()
+            with self.assertRaisesRegex(SystemExit, "pause"), c.control():
+                pass
+            (workers.parent / "control.json").write_text('{"paused_machines":["laptop"]}')
+            task.write_text('{"current_task":"x"}')
+            with c.control():
+                pass
+            ctl.assert_not_called()
+            spawn.assert_not_called()
+            arm.assert_not_called()
 
     def test_stop(self):
         with patch.object(c.night_guard, "mains", return_value="battery"), self.assertRaises(SystemExit) as exc:
@@ -300,13 +331,32 @@ class Night(unittest.TestCase):
         def start():
             return c.subprocess.check_output(["powershell", "-NoProfile", "-Command", line],
                                              cwd=home, env=env, text=True, timeout=30)
+        (tool / "batch_paths.py").write_bytes((here / "batch_paths.py").read_bytes())
         output = start()
         self.assertIn("fake campaign night --jar", output)
         self.assertIn("08:00", output)
         jar.write_bytes(b"bad")
         self.assertIn("frozen HUD is missing", start())
         jar.unlink()
-        self.assertIn("fake campaign night --jar", start())
+        game = home / ".cache/vesper-dev/local-game"
+        target = home / "unrelated"
+        target.write_bytes(b"safe")
+        fallback = game / "frozen-7e24bd19c3.jar"
+        fallback.hardlink_to(target)
+        self.assertNotIn("fake campaign", start())
+        self.assertEqual(target.read_bytes(), b"safe")
+        fallback.unlink()
+        (game / "campaign.lock").unlink()
+        game.rmdir()
+        outside = home / "outside"
+        outside.mkdir()
+        c.subprocess.check_call(["cmd", "/d", "/c", "mklink", "/J", str(game), str(outside)])
+        try:
+            jar.write_bytes(data)
+            self.assertNotIn("fake campaign", start())
+            self.assertEqual(list(outside.iterdir()), [])
+        finally:
+            game.rmdir()
 
     def test_pair_boundary(self):
         m = c.matrix
@@ -330,3 +380,14 @@ class Night(unittest.TestCase):
                 m.main()
             self.assertEqual(stop.exception.code, 20)
             self.assertEqual([r["round"] for r in m.load_state(batch)["runs"]], [1, 1])
+            state = m.load_state(batch)
+            (batch / "resources.json").write_text('{"samples":1,"background":{"disturbed":true}}')
+            for row in state["runs"]:
+                row["out"] = str(batch)
+            m.save_state(batch, state)
+            with patch.object(c.night_guard, "check"), patch.object(m, "run_one", side_effect=AssertionError) as launch:
+                with self.assertRaises(SystemExit) as retry:
+                    m.main()
+                self.assertEqual(retry.exception.code, 22)
+                launch.assert_not_called()
+                self.assertEqual(m.load_state(batch)["runs"][0]["status"], "disturbed")

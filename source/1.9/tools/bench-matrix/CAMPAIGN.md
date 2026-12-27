@@ -13,7 +13,7 @@ py -3 -B -m unittest discover
 
 The campaign requests system wakefulness during preparation and waits. A disturbed round waits 10 minutes before its first replacement and 40 before its second. The saved state timestamp counts time already spent waiting. Q, battery power and the deadline still stop night mode. The morning report includes cooldown history.
 
-On Windows, before pausing Control the campaign starts a separate recovery process and registers it under the current user's Run key as VesperBenchResume-desktop or VesperBenchResume-laptop. The recovery process waits for the campaign lock to close, retries a pending resume and removes the sign-in entry. After power loss it runs at the next sign-in. Keep the checkout and Python installation available until recovery finishes. An existing manual pause is left alone. If recovery cannot run, use `vctl resume --machine desktop` or `vctl resume --machine laptop` for the affected machine.
+Control pauses are manual. After clearance, pause the machine before night mode, wait for workers to finish and resume it yourself afterwards if appropriate. The campaign neither registers a startup command nor changes Control state. The legacy recovery script only removes its old sign-in entry when invoked. Check for older entries pointing at other checkouts before using night mode.
 
 The Sodium + Lithium + Vesper engine (Vulkan) setup is listed but inactive pending clearance and its own frozen templates.
 
