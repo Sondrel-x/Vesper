@@ -1,5 +1,5 @@
 """Run while connected. No application data sent. Does not edit Minecraft settings."""
-import argparse,datetime,ipaddress,json,socket,statistics,time,math,hashlib
+import argparse,datetime,ipaddress,json,socket,statistics,time,hashlib
 from pathlib import Path
 def connect(ip,port):
     t=time.perf_counter_ns()
@@ -21,6 +21,7 @@ def main():
     p.add_argument('ip',type=ipaddress.ip_address)
     p.add_argument('port',type=int)
     p.add_argument('output',type=Path)
+    p.add_argument('--source',choices=['player','server-list'],required=True)
     p.add_argument('--game',type=Path)
     p.add_argument('--compare',type=Path)
     a=p.parse_args()
@@ -28,19 +29,21 @@ def main():
     endpoint=hashlib.sha256(f'{a.ip}|{a.port}'.encode()).hexdigest()[:16]
     old=json.loads(a.compare.read_text()) if a.compare else None
     if old and old['endpoint']!=endpoint:p.error('Different IP or port')
+    if old and old.get('source')!=a.source:p.error('Different measurement source')
+    if a.source=='server-list' and a.game:p.error('Measure game queue only in player mode')
     rows=[]
     start=time.time()
     for i in range(6):
         if i:time.sleep(15)
         while True:
-            value=input(f'{i+1}/6 Current in-game player ping in ms > ').strip()
+            value=input(f'{i+1}/6 Current {a.source} ping in ms > ').strip()
             if value.isdecimal() and len(value)<=6: break
         stamp=datetime.datetime.now(datetime.timezone.utc).isoformat()
         try: ms=connect(a.ip,a.port)
         except OSError: ms=None
         rows.append(dict(time=stamp,hud=int(value),tcp=ms))
         print('TCP connect ms',ms)
-    report=dict(endpoint=endpoint,label=a.label,samples=rows,summary=summary(rows))
+    report=dict(endpoint=endpoint,source=a.source,label=a.label,samples=rows,summary=summary(rows))
     if a.game:
         input('Quit Minecraft normally, then press Enter > ')
         path=a.game/'vesper-engine.json'
