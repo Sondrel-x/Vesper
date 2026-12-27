@@ -147,6 +147,11 @@ public final class VkGameHost{
         else gpu.vsync(interval!=0);
     }
 
+    static void filterShaders(Set<String> found,boolean supportedSodium){
+        found.remove("vanilla");
+        if(supportedSodium)found.remove(VkSodium.MOD);
+    }
+
     // ---------------------------------------------------------------- shaders that came later
 
     /** On a worker thread, each time the game loads its resources: a pack with shaders that was not there before the window. */
@@ -156,7 +161,7 @@ public final class VkGameHost{
             Set<String> found=new TreeSet<>();
             for(String folder:List.of("shaders","post_effect"))
                 resources.method_14488(folder,id->true).values().forEach(r->found.add(r.method_14480()));
-            found.remove("vanilla");
+            filterShaders(found,VkSodium.here());
             if(!VkGame.LIVE.late(found))return;
             String names=String.join(", ",found);
             System.err.println("Vesper engine: vkgame does not use the shaders of "+names);

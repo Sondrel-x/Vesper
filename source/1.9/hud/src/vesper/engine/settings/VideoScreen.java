@@ -119,7 +119,8 @@ public final class VideoScreen extends class_437 {
             button(right+100,y+110,96,"Next",(page+1)*5>=count?null:()->{page++;method_41843();});
             button(right,y+132,196,error?"Not saved - see the game log":this.note!=null?this.note:"Saved on change - restart required",null);
         }else{
-            VideoBackend backend=VideoBackend.detect(FabricLoader.getInstance()::isModLoaded,false);
+            VideoBackend backend=VideoBackend.provider(FabricLoader.getInstance()::isModLoaded);
+            VideoBackend renderer=VideoBackend.detect(FabricLoader.getInstance()::isModLoaded,vesper.engine.VkGame.drawing());
             int row=0;
             for(VideoOption option:VideoOption.onTab(tab)){
                 int top=y+22*row++;
@@ -133,7 +134,7 @@ public final class VideoScreen extends class_437 {
                 method_37063(widget);
             }
             if(tab==3){
-                button(right,y+22,196,"Renderer: "+backend.label,"Change the renderer in the Vesper launcher.",null);
+                button(right,y+22,196,"Renderer: "+renderer.label,"Change the renderer in the Vesper launcher.",null);
                 button(right,y+44,196,"Low latency: change in launcher",null);
             }
             button(right,y+132,196,original instanceof class_446?"More video settings":"VulkanMod settings",

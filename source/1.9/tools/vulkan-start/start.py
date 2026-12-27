@@ -135,22 +135,17 @@ def fresh_folder(name):
 
 
 # ---- checks ----
-def java21(places=None):
-    """A Java 21 found by the version in its `release` file; nothing is started for this."""
-    if places is None:
-        env = [os.environ.get("VESPER_TEST_JAVA"), shutil.which("java")]
-        places = [Path(p) for p in env if p]
-        if os.environ.get("JAVA_HOME"):
-            places.append(Path(os.environ["JAVA_HOME"]) / "bin" / "java.exe")
-        places += sorted((CACHE / "java21").glob("*/bin/java.exe"), reverse=True)
-        files = Path(os.environ.get("ProgramFiles", "C:/Program Files"))
-        for maker in ("Eclipse Adoptium", "Java", "Zulu", "Microsoft"):
-            places += sorted((files / maker).glob("*21*/bin/java.exe"), reverse=True)
-    for exe in places:
-        release = exe.parent.parent / "release"
-        if exe.is_file() and release.is_file() and re.search(r'^JAVA_VERSION="21[."]', release.read_text(encoding="utf-8"), re.M):
-            return str(exe)
-    raise Refused("no Java 21 found")
+def java21():
+    """Use the launcher's verified archive even when PATH or the caller selects another Java."""
+    os.environ.pop("VESPER_TEST_JAVA", None)
+    run_local.runtime.cache_clear()
+    try:
+        exe, version, home = run_local.runtime()
+    except SystemExit as exc:
+        raise Refused(str(exc)) from exc
+    if home is None or version != "21.0.13.1":
+        raise Refused(f"Expected pinned Java 21.0.13.1, found {version}")
+    return exe
 
 
 def cached_only(missing):
@@ -237,7 +232,7 @@ def preflight(plan, world, hud, work):
             problems.append(f"this computer is marked as not allowed to start the game ({LOCAL / 'NO-BENCHMARKS'})")
         try:
             os.environ["VESPER_TEST_JAVA"] = java21()
-            notes.append(f"Java 21: {os.environ['VESPER_TEST_JAVA']}")
+            notes.append(f"Pinned Java 21.0.13.1: {os.environ['VESPER_TEST_JAVA']}")
         except Refused as exc:
             problems.append(str(exc))
         if not shutil.which("javac"):
@@ -443,6 +438,23 @@ def percent(share):
     return "0%" if share == 0 else "under 0.1%" if share < 0.001 else f"{share * 100:.1f}%"
 
 
+def engine_warnings(folder):
+    # Keep only known diagnostics and numeric coordinates. Exception text can contain paths.
+    warnings = {}
+    for line in read_text(folder / "latest.log").splitlines():
+        _, marker, message = line.partition("Vesper engine: ")
+        if not marker:
+            continue
+        section = re.match(r"vkgame leaves out a section of Sodium's terrain \(-?\d+, -?\d+, -?\d+\)", message)
+        if section:
+            warnings[section.group()] = None
+        elif message.startswith("vkgame does not use the shaders of "):
+            warnings["vkgame does not use the shaders of a mod"] = None
+        elif any(tag in line for tag in ("[STDERR]", "/WARN]", "/ERROR]")):
+            warnings["Additional Vesper engine warning in latest.log"] = None
+    return list(warnings)
+
+
 def result(out):
     """(exit code, text) in plain words. The text says only what was looked at."""
     folder, info = out / "vulkan", read_json(out / "manifest.json")
@@ -453,6 +465,9 @@ def result(out):
     base_end, base_words = ending(out / "opengl", read_json(out / "opengl" / "run.json"))
     base_ok, base_how = progress(out / "opengl")
     entry = (read_json(folder / "vesper-engine.json").get("modules") or {}).get("vkgame") or {}
+    versions = (read_json(folder / "vesper-engine.json").get("environment") or {}).get("versions") or {}
+    combined = (isinstance(versions, dict) and versions.get("sodium") == "0.8.12+mc1.21.11"
+                and isinstance(versions.get("lithium"), str) and versions["lithium"].strip())
     rows = pictures(out)
     trouble = what == "vulkan" and entry.get("state") == "off" and entry.get("reason")
     if end in ("crash", "hang") or trouble or what == "vulkan" and end == "unknown":
@@ -461,7 +476,7 @@ def result(out):
         code = NOT_VULKAN
     elif not finished:
         code = PICTURES_DIFFER
-    elif not base_ok or base_end != "closed":
+    elif not base_ok or base_end != "closed" or (info.get("sodium") and not combined):
         code = BAD_COMPARISON                     # also with like pictures: OpenGL's are no measure then
     else:
         code = FINE if alike(rows) else PICTURES_DIFFER
@@ -471,6 +486,8 @@ def result(out):
              f"{'Graphics card' if what == 'vulkan' else 'Why'}: {why or 'not named'}", f"Steps: {how}", f"End of the game: {end_words}"]
     if trouble:
         lines.append(f"Trouble on Vulkan: {trouble}")
+    for name in ("opengl", "vulkan"):
+        lines.extend(f"{name} warning: {warning}" for warning in engine_warnings(out / name))
     if entry.get("lastCallThatHung"):          # kept in the report also if the call came back later
         lines.append(f"The graphics driver kept the game waiting: {entry['lastCallThatHung']}")
     if entry.get("postEffectsLeftOut"):
@@ -478,7 +495,11 @@ def result(out):
     if not base_ok or base_end != "closed":
         lines.append(f"The OpenGL start for comparison had a problem. Steps: {base_how}. End: {base_words}")
     if info.get("sodium"):
-        lines.append("With Sodium and Lithium. On Vulkan, Vesper draws Sodium's terrain: a world without terrain is a fault.")
+        if combined:
+            lines.append(f"Loaded Sodium {versions['sodium']} and Lithium {versions['lithium']}.")
+        else:
+            lines.append("Missing runtime evidence for the requested Sodium and Lithium versions.")
+        lines.append("On Vulkan, Vesper draws Sodium's terrain: a world without terrain is a fault.")
     lines.append("")
     if what == "opengl":
         lines.append("Pictures: both starts used OpenGL, so they say nothing about Vulkan.")
@@ -563,7 +584,7 @@ def main(argv=None):
                 run_local.get = cached_only([])
                 out.mkdir(parents=True)
                 head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=HERE, capture_output=True, text=True).stdout.strip()
-                (out / "manifest.json").write_text(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M"), "commit": head, "sodium": a.sodium,
+                (out / "manifest.json").write_text(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M"), "commit": head, "sodium": a.sodium, "java": "21.0.13.1",
                                                                "hud": hashlib.sha256(a.hud.read_bytes()).hexdigest(), "world": a.world.name,
                                                                "checks": notes}, indent=1), encoding="utf-8")
                 print("Minecraft now starts twice, plays by itself and closes. Please do not touch mouse and keyboard.\n"

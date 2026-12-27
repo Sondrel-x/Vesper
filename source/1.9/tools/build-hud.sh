@@ -52,7 +52,7 @@ if ! jar tf "$out" | grep -q '^assets/vesper/cosmetics/catalog.json$'; then
   exit 1
 fi
 if jar tf "$out" | grep -i sonder; then echo 'legacy names in HUD' >&2; exit 1; fi
-java "$base/tools/CheckEngineJar.java" "$out"
+java "$base/tools/CheckEngineJar.java" "$out" "$base/hud/sodium-vulkan"
 echo "Built $out ($(jar tf "$out" | wc -l) entries)"
 # Unit checks that need no running game.
 mkdir -p "$work/tests"

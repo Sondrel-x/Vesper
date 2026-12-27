@@ -42,7 +42,7 @@ m.mixins=m.mixins.filter(x=>!drop.has(x));delete m.entrypoints;m.suggests=Object
 fs.writeFileSync(process.argv[3],JSON.stringify(m));' "$res/fabric.mod.json" "$engine_mixins" "$work/hud/fabric.mod.json"
 rm -f "$base/build/vesper-hud-noengine.jar"; jar cf "$base/build/vesper-hud-noengine.jar" -C "$work/hud" .
 
-java "$base/tools/CheckEngineJar.java" "$base/build/vesper-engine.jar"
+java "$base/tools/CheckEngineJar.java" "$base/build/vesper-engine.jar" "$base/hud/sodium-vulkan"
 # Checks: the split is clean in both directions, and the engine's own checks pass against the engine jar alone.
 if grep -rlaE "vesper/(engine|render)/" "$work/hud" --include=*.class --include=*.json; then
   echo "HUD-without-engine still references engine classes (listed above); use reflection there." >&2; exit 1; fi

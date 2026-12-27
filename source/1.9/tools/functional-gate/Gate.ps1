@@ -186,6 +186,11 @@ function Invoke-GateEvaluation($root) {
         # The engine as a whole: off in the controls, on at its defaults in the setup steps.
         if ($step.engine) { Write-GateCheck 'engine' ($report.engine.state -ceq $step.engine) "'$($report.engine.state)', expected $($step.engine)" }
         if ($step.validation) { Write-GateCheck "Vulkan" ($report.modules.vkgame.drawsTheGame -eq $true) "engine fell back to OpenGL" }
+        if ($step.validation -and $step.profile -ceq 'sodium') {
+            $versions = $envInfo.versions
+            Write-GateCheck 'loaded mods' ($versions.sodium -ceq '0.8.12+mc1.21.11' -and
+                $versions.lithium -is [string] -and ![string]::IsNullOrWhiteSpace($versions.lithium)) 'expected supported Sodium and a loaded Lithium version'
+        }
         $mods = $report.modules.psobject.Properties
         $wrong = @()
         if ($report.modules -isnot [pscustomobject] -or !@($mods).Count) { $wrong += 'no module list' }

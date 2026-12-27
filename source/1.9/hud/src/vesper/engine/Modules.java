@@ -47,12 +47,15 @@ public final class Modules{
     // Startup environment record (profile, FPS Boost overlay, adapters); before STARTUP so both agree.
     static final Environment ENVIRONMENT=EngineConfig.offlineCheck?Environment.failed("offline check"):
             Environment.startup(environmentOn(Modules::state));
+    static final Set<String> INCOMPATIBLE=Set.of("lightscan","entityvis","entityglow","regionscan","renderstack");
     // Freeze decisions once so the report matches the mixins selected at startup.
     static final Map<String,State> STARTUP=snapshot(ALL,EngineConfig.offlineCheck?
             m->state(m,id->false):Modules::state);
     static Map<String,State> snapshot(List<Module> modules,java.util.function.Function<Module,State> resolve){
         Map<String,State> states=new LinkedHashMap<>();
         for(Module m:modules)if(states.put(m.id(),resolve.apply(m))!=null)throw new IllegalArgumentException(m.id());
+        if(states.containsKey(VkGame.ID)&&states.get(VkGame.ID).on()&&!EngineConfig.offlineCheck)
+            compatibility(states,VkGame.marker(FabricLoader.getInstance().getGameDir()).left()!=null);
         if(states.containsKey("framepool")&&states.get("framepool").on()){
             for(String id:List.of("frameclock","uploadbudget","farbudget")){
                 State dependency=states.get(id);
@@ -63,6 +66,11 @@ public final class Modules{
             }
         }
         return Collections.unmodifiableMap(states);
+    }
+    static void compatibility(Map<String,State> states,boolean previousCrash){
+        if(previousCrash||!states.get(VkGame.ID).on())return;
+        for(String id:INCOMPATIBLE)states.computeIfPresent(id,(key,s)->s.on()
+                ?new State(false,"not verified with the engine Vulkan renderer"):s);
     }
     static Optional<Module> module(String id){return ALL.stream().filter(m->m.id().equals(id)).findFirst();}
     private static boolean environmentOn(java.util.function.Function<Module,State> resolve){
@@ -111,9 +119,15 @@ public final class Modules{
         if(off!=null)return off;
         if(Boolean.getBoolean("vesper.engine.validateVulkan")&&STARTUP!=null
                 &&STARTUP.get(VkGame.ID).on()&&!loaded.test("vulkanmod"))
+        {
+            if(VkGame.decided()&&!VkGame.drawing()){
+                var reduced=INCOMPATIBLE.stream().filter(id->STARTUP.get(id).reason().startsWith("not verified with")).sorted().toList();
+                return new State(true,"OpenGL fallback"+(reduced.isEmpty()?"":"; disabled until next OpenGL launch: "+reduced));
+            }
             return new State(true,VkGame.drawing()?(loaded.test("sodium")&&loaded.test("lithium")
                     ?"Sodium + Lithium + Vesper engine (Vulkan)":"Vesper engine (Vulkan)")
                     :"Vesper engine (Vulkan requested, see vkgame for window decision)");
+        }
         return switch(Environment.classify(loaded)){
             case SODIUM -> new State(true,"Sodium + Vesper engine (OpenGL)");
             case VULKANMOD -> new State(true,"VulkanMod setup (Vulkan)");
@@ -176,11 +190,10 @@ public final class Modules{
         boolean validation=Boolean.getBoolean("vesper.engine.validateVulkan");
         boolean game=m.id().equals(VkGame.ID);
         if(game&&renderer.equals("opengl"))return new State(false,"renderer=opengl");
+        if(game&&BackendPlan.request(config).equals(BackendPlan.OPENGL))
+            return new State(false,BackendPlan.KEY+"="+BackendPlan.OPENGL);
         if(game&&(renderer.equals("vulkan")||choice.value().equals("on"))&&!validation)
             return new State(false,"Vulkan awaits startup and functional checks");
-        if(validation&&(renderer.equals("vulkan")||config.choice(VkGame.ID).value().equals("on"))
-                &&Set.of("lightscan","entityvis","entityglow","regionscan","renderstack").contains(m.id()))
-            return new State(false,"not verified with the engine Vulkan renderer");
         if(game&&validation&&renderer.equals("vulkan")&&!choice.value().equals("off"))
             choice=new EngineConfig.Choice("on",true);
         String mode=choice.value(),how=choice.fromFile()?"config":"explicit";

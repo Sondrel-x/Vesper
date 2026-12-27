@@ -49,6 +49,14 @@ public final class ShaderScan{
     }
     private static String first(Path root) throws IOException{
         if(Files.isDirectory(root))return in(root);
+        // Only entry names are needed. Mounting a local zip can require real-path
+        // access on close even when the archive itself is readable.
+        if(root.getFileSystem()==FileSystems.getDefault()){
+            try(var zip=new java.util.zip.ZipFile(root.toFile())){
+                return zip.stream().filter(e->!e.isDirectory()).map(e->e.getName().replace('\\','/'))
+                        .filter(ShaderScan::shader).min(String::compareTo).orElse(null);
+            }
+        }
         try(FileSystem zip=FileSystems.newFileSystem(root)){
             for(Path r:zip.getRootDirectories()){
                 String found=in(r);

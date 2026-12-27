@@ -52,6 +52,19 @@ public final class GlScan{
     }
     private static String first(Path root) throws IOException{
         if(Files.isDirectory(root))return in(root);
+        // A local jar only needs read access. Mounting it can fail on close on Windows.
+        if(root.getFileSystem()==FileSystems.getDefault()){
+            try(var zip=new java.util.zip.ZipFile(root.toFile())){
+                for(var entry:zip.stream().filter(e->!e.isDirectory()&&e.getName().endsWith(".class"))
+                        .sorted(java.util.Comparator.comparing(java.util.zip.ZipEntry::getName)).toList()){
+                    try(var in=zip.getInputStream(entry)){
+                        String use=use(in.readAllBytes());
+                        if(use!=null)return entry.getName().replace('\\','/').replace(".class","")+": "+use;
+                    }
+                }
+                return null;
+            }
+        }
         try(FileSystem zip=FileSystems.newFileSystem(root)){
             for(Path r:zip.getRootDirectories()){
                 String found=in(r);

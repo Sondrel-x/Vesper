@@ -35,6 +35,14 @@ def png(path, width, height, colour):
 
 
 class Folder(unittest.TestCase):
+    def test_private_engine_warnings(self):
+        folder = Path(self.tmp.name)
+        line = "[STDERR]: Vesper engine: vkgame leaves out a section of Sodium's terrain (-1, 12, 3)"
+        (folder / "latest.log").write_text((line + ": /Users/Alice/private\n") * 2
+                                          + "[STDERR]: Vesper engine: error for Alice\n")
+        self.assertEqual(start.engine_warnings(folder), [
+            line.split("engine: ")[1], "Additional Vesper engine warning in latest.log"])
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -185,6 +193,18 @@ class Result(Folder):
         self.assertIn("WARNING", text)
         self.assertIn("a world without terrain is a fault", text)
         text.encode("ascii")
+
+    def test_combined_evidence(self):
+        out = self.evidence(self.ON, sodium=True, numbers=self.rows())
+        path = out / "vulkan/vesper-engine.json"
+        report = json.loads(path.read_text())
+        versions = {"sodium": "0.8.12+mc1.21.11"}
+        report["environment"] = {"versions": versions}
+        path.write_text(json.dumps(report))
+        self.assertEqual(start.BAD_COMPARISON, start.result(out)[0])
+        versions["lithium"] = "0.21"
+        path.write_text(json.dumps(report))
+        self.assertEqual(start.FINE, start.result(out)[0])
 
     def test_nothing_at_all(self):
         code, text = start.result(self.dir)
@@ -444,15 +464,14 @@ class Safety(Folder):
         self.assertEqual(["fabric-api", "sodium", "lithium"], start.starts(True)[0][1]["slugs"])
 
     def test_java_21_only(self):
-        def make(name, version):
-            (self.dir / name / "bin").mkdir(parents=True)
-            (self.dir / name / "bin/java.exe").write_text("")
-            (self.dir / name / "release").write_text(f'IMPLEMENTOR="x"\nJAVA_VERSION="{version}"\n')
-            return self.dir / name / "bin/java.exe"
-        old, new, right = make("a", "17.0.1"), make("b", "25.0.5"), make("c", "21.0.12.1")
-        self.assertEqual(str(right), start.java21([old, new, right]))
-        with self.assertRaises(start.Refused):
-            start.java21([old, new, self.dir / "none/bin/java.exe"])
+        with mock.patch.dict(os.environ, VESPER_TEST_JAVA="other"), mock.patch.object(start.run_local, "runtime") as runtime:
+            runtime.return_value = ("wrong", "21.0.8", object())
+            with self.assertRaises(start.Refused):
+                start.java21()
+            self.assertNotIn("VESPER_TEST_JAVA", os.environ)
+            runtime.return_value = ("right", "21.0.13.1", object())
+            self.assertEqual("right", start.java21())
+
 
     def test_one_start_is_kept_and_limited(self):
         """The runner is replaced: what it is asked for, and what is copied out of the game folder."""
@@ -524,7 +543,7 @@ class Safety(Folder):
                 (base / "build/vesper-hud.jar").write_text("")
             return base
         def paste(commit):
-            fakes = f"function git{{if(($args -join ' ') -like '*rev-parse*origin/claude/vesper-2.2-vulkan'){{'{commit}'}}}}; function py{{'PY '+($args -join ' ')}}; "
+            fakes = f"function git{{if(($args -join ' ') -like '*rev-parse*origin/codex/vesper-2.2-vulkan-release'){{'{commit}'}}}}; function py{{'PY '+($args -join ' ')}}; "
             if not commit:
                 fakes = "function git{}; function py{'PY '+($args -join ' ')}; "
             done = subprocess.run(["powershell", "-NoProfile", "-Command", fakes + line.replace("$HOME", str(self.dir))],
@@ -582,6 +601,21 @@ class Safety(Folder):
 
 
 class Jars(Folder):
+    def test_shipping_guard(self):
+        jar = self.dir / "guard.jar"
+        required = {name + ".class" for name in start.sodium_classes()}
+        terrain = "vesper/engine/sodiumvk/SodiumTerrain.class"
+        self.assertIn(terrain, required)
+        for names, ok in ((required, True), (required - {terrain}, False),
+                          (required | {"net/caffeinemc/mods/sodium/Fake.class"}, False)):
+            with zipfile.ZipFile(jar, "w") as archive:
+                archive.writestr("vesper-engine.mixins.json", "{}")
+                for name in names:
+                    archive.writestr(name, b"")
+            result = subprocess.run(["java", str(start.BASE / "tools/CheckEngineJar.java"), str(jar),
+                                     str(start.SODIUM_PART)], capture_output=True)
+            self.assertEqual(ok, result.returncode == 0, result.stderr)
+
     def test_picture_list_is_the_drivers(self):
         source = (start.HERE / "driver/StartDriver.java").read_text(encoding="utf-8")
         self.assertEqual(start.PICTURES, re.findall(r'add\("([a-z-]+)",[\d.]+,true,', source))

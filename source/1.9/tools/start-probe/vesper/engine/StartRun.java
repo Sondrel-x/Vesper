@@ -195,7 +195,9 @@ public final class StartRun{
         }
         check(true,colours.length+" frames through the game's own render target and RenderSystem.flipFrame, every pixel of "+window.method_4489()+"x"+window.method_4506()+" as it should be");
         check(entry().get("state").getAsString().equals("on")&&report().getAsJsonObject("backend").get("vesperVulkanPresentsGameFrames").getAsBoolean()
-                &&report().getAsJsonObject("backend").get("screenSubmitter").getAsString().equals("vkgame"),"reported after the first frame");
+                &&report().getAsJsonObject("backend").get("screenSubmitter").getAsString().equals("vkgame")
+                &&report().getAsJsonObject("backend").get("provider").getAsString().equals("vkgame")
+                &&!report().getAsJsonObject("backend").get("reason").getAsString().contains("OpenGL"),"reported after the first frame");
         check(Eyes.mode(gpu).equals("fifo"),"the vsync option is on: "+Eyes.mode(gpu));
         window.method_4497(false);
         frame(window,target,colours[0]);

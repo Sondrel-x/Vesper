@@ -74,7 +74,8 @@ public final class VideoSettingsCheck {
     private static void checkMapping(){
         check(VideoBackend.detect(id->false,false)==VideoBackend.STANDALONE);
         check(VideoBackend.detect(id->false,true)==VideoBackend.NATIVE_VULKAN);
-        check(VideoBackend.detect("sodium"::equals,true)==VideoBackend.SODIUM);
+        check(VideoBackend.detect("sodium"::equals,true)==VideoBackend.NATIVE_VULKAN);
+        check(VideoBackend.provider("sodium"::equals)==VideoBackend.SODIUM);
         check(VideoBackend.detect("vulkanmod"::equals,false)==VideoBackend.VULKANMOD);
         check(VideoBackend.detect(id->true,false)==VideoBackend.VULKANMOD);
         check(VideoBackend.of("gone")==null&&VideoBackend.of(null)==null);

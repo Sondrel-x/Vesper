@@ -67,7 +67,7 @@ public final class VideoStore {
             carried=0;
             return;
         }
-        active=VideoBackend.detect(loaded,false);
+        active=VideoBackend.provider(loaded);
         carried=sync(game,config,active);
     }
 

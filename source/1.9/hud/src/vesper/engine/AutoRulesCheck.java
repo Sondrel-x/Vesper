@@ -21,8 +21,14 @@ public final class AutoRulesCheck {
             check(Modules.state(game,id->false,request).on());
             var off=EngineConfig.parse(null,java.util.List.of("renderer=vulkan","engine=off"),keys);
             check(!Modules.state(game,id->false,off).on());
-            for(String id:Set.of("lightscan","entityvis","entityglow","regionscan","renderstack"))
-                check(!Modules.state(Modules.module(id).orElseThrow(),"sodium"::equals,request).on());
+            for(var config:java.util.List.of(request,
+                    EngineConfig.parse(null,java.util.List.of("renderer=opengl","vkgame=on"),keys),
+                    EngineConfig.parse(null,java.util.List.of("renderer=vulkan","vkgame=off"),keys))){
+                // Offline Sodium has no supported version. None of these requests can select Vulkan.
+                check(!Modules.state(game,"sodium"::equals,config).on());
+                for(String id:Set.of("lightscan","entityvis","entityglow","regionscan","renderstack"))
+                    check(Modules.state(Modules.module(id).orElseThrow(),"sodium"::equals,config).on());
+            }
         } finally {
             if(saved==null)System.clearProperty("vesper.engine.validateVulkan");
             else System.setProperty("vesper.engine.validateVulkan",saved);

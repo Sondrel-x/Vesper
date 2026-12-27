@@ -107,6 +107,15 @@ final class BackendPlan{
      */
     static JsonObject json(String request,Row row,JsonObject modules){
         JsonObject o=new JsonObject();
+        if(VkGame.drawing()){
+            o.addProperty("requested",VULKAN);
+            o.addProperty("provider",VkGame.ID);
+            o.addProperty("support","experimental");
+            o.addProperty("reason","Vesper draws the game with Vulkan");
+            o.addProperty("screenSubmitter",VkGame.ID);
+            o.addProperty("vesperVulkanPresentsGameFrames",VkGame.presents());
+            return o;
+        }
         o.addProperty("requested",request);
         o.addProperty("provider",row.provider().id);
         JsonObject vk=modules!=null&&modules.has(VkTerrain.ID)?modules.getAsJsonObject(VkTerrain.ID):null;
@@ -115,7 +124,7 @@ final class BackendPlan{
         o.addProperty("support",row.support()==Support.TEST_WINDOW&&output.inGame()?"test-in-game-window":row.support().id);
         o.addProperty("reason",row.reason());
         // The rows know nothing of vkgame, which decides at the window, long after them.
-        o.addProperty("screenSubmitter",VkGame.drawing()?VkGame.ID:row.submitter());
+        o.addProperty("screenSubmitter",row.submitter());
         o.addProperty("vesperVulkanPresentsGameFrames",VkGame.presents());
         boolean engaged=vk!=null&&"on".equals(vk.get("state").getAsString());
         // window = its own test window; inset/full = copied over the OpenGL frame; frame = drawn into it with depth, next to

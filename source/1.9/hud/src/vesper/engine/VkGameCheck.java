@@ -80,6 +80,20 @@ final class VkGameCheck{
     }
 
     private static void sodium(){
+        Set<String> packs=new TreeSet<>(List.of("vanilla","sodium","other"));
+        VkGameHost.filterShaders(packs,false);
+        check(packs.equals(Set.of("sodium","other")),"unsupported shaders");
+        VkGameHost.filterShaders(packs,true);
+        check(packs.equals(Set.of("other")),"only supported Sodium is replaced");
+        Map<String,Modules.State> states=new HashMap<>();
+        for(String id:Modules.INCOMPATIBLE)states.put(id,ON);
+        states.put(VkGame.ID,OFF);
+        Modules.compatibility(states,false);
+        states.put(VkGame.ID,ON);
+        Modules.compatibility(states,true);
+        check(states.values().stream().allMatch(Modules.State::on),"OpenGL keeps defaults");
+        Modules.compatibility(states,false);
+        check(Modules.INCOMPATIBLE.stream().noneMatch(id->states.get(id).on()),"Vulkan exclusions");
         check(VkSodium.conflict(id->false,"",true)==null&&VkSodium.conflict(id->false,"",false)==null,"no Sodium, no conflict");
         java.util.function.Predicate<String> there=VkSodium.MOD::equals;
         check("conflicts with sodium".equals(VkSodium.conflict(there,VkSodium.VERSION,false)),"no part");

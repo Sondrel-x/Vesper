@@ -69,7 +69,6 @@ final class SodiumTerrain implements ChunkRenderer{
         // Water from far to near, everything else from near to far.
         boolean backwards=pass.isTranslucent(), ownOrder=backwards&&sorted;
         List<SodiumTerrainGpu.Region> regions=new ArrayList<>();
-        List<GlBuffer> fades=new ArrayList<>();
         int most=0;
         for(Iterator<ChunkRenderList> all=lists.iterator(backwards);all.hasNext();){
             ChunkRenderList list=all.next();
@@ -80,7 +79,16 @@ final class SodiumTerrain implements ChunkRenderer{
             most=Math.max(most,collect(list,region,storage,camera,backwards,ownOrder));
             if(count==0)continue;
             // Uploads new times, so it has to be done before the render pass; the same goes for the shared indices below.
-            GpuBuffer times=memory(buffers.prepareChunkData(commands));
+            GlBuffer fades=buffers.prepareChunkData(commands);
+            GpuBuffer times=memory(fades);
+            // An empty section can already be built when blocks are placed. Sodium then
+            // skips writeMeshTimes, so its zeroed CPU table never reaches mutable storage.
+            if(fades instanceof SodiumObjects.Mutable mutable&&!mutable.receivedUpload){
+                try(var stack=org.lwjgl.system.MemoryStack.stackPush()){
+                    int bytes=SodiumTerrainGpu.SECTIONS*Integer.BYTES;
+                    commands.uploadDataToOffset(mutable,0,stack.ncalloc(4,1,bytes),bytes);
+                }
+            }
             regions.add(new SodiumTerrainGpu.Region(memory(buffers.getGeometryBuffer()),ownOrder?indices(buffers.getIndexBuffer()):null,times,
                     offset(region.getOriginX(),camera.intX,camera.fracX),offset(region.getOriginY(),camera.intY,camera.fracY),offset(region.getOriginZ(),camera.intZ,camera.fracZ),
                     age(game.now()-region.getCreationTime()),Arrays.copyOf(draws,3*count),count));

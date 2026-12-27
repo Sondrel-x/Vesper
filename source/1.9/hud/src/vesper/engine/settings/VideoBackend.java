@@ -7,7 +7,6 @@ enum VideoBackend {
     STANDALONE("standalone","Vesper (OpenGL)"),
     SODIUM("sodium","Sodium"),
     VULKANMOD("vulkanmod","VulkanMod"),
-    /** Reserved: Vesper's own Vulkan path only replays offscreen today, so detect() is never told it is drawing. */
     NATIVE_VULKAN("native-vulkan","Vesper (Vulkan)");
 
     final String id, label;
@@ -27,7 +26,11 @@ enum VideoBackend {
      */
     static VideoBackend detect(Predicate<String> loaded,boolean nativeVulkanDrawing){
         if(loaded.test("vulkanmod"))return VULKANMOD;
-        if(loaded.test("sodium"))return SODIUM;
-        return nativeVulkanDrawing?NATIVE_VULKAN:STANDALONE;
+        return nativeVulkanDrawing?NATIVE_VULKAN:provider(loaded);
+    }
+
+    static VideoBackend provider(Predicate<String> loaded){
+        if(loaded.test("vulkanmod"))return VULKANMOD;
+        return loaded.test("sodium")?SODIUM:STANDALONE;
     }
 }

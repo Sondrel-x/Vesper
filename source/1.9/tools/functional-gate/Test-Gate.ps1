@@ -80,7 +80,7 @@ try {
                 reason='fell back to vanilla: gate simulated GL failure';fallbacks=2}
         }
         @{engine=@{state=if ($step.engine) {$step.engine} else {'off'}}
-          environment=@{profile=$step.profile;fpsBoost=$true;preset='fps-boost'}
+          environment=@{versions=@{sodium='0.8.12+mc1.21.11';lithium='0.21'};profile=$step.profile;fpsBoost=$true;preset='fps-boost'}
           modules=$modules} | ConvertTo-Json -Depth 5 | Set-Content "$dir/vesper-engine.json"
         if ($step.reuse) {
             Save-Background "$dir/background.png"
@@ -325,7 +325,7 @@ try {
     $run.origin = $null
     $run | ConvertTo-Json | Set-Content $path
     $lines = @(Invoke-GateEvaluation $root)
-    Assert-Gate ($lines[-1] -eq 1 -and @($lines -match '^FAIL \S+ camera: ').Count -eq 8) 'missing vanilla camera'
+    Assert-Gate ($lines[-1] -eq 1 -and @($lines -match '^FAIL \S+ camera: ').Count -eq 10) 'missing vanilla camera'
     $whole | Set-Content $path
     $img.SetPixel(0,1,[Drawing.Color]::Red)
     $img.Save("$root/standalone/hud.png",[Drawing.Imaging.ImageFormat]::Png)
@@ -340,11 +340,12 @@ try {
     finally { $small.Dispose() }
     Rename-Item "$root/vulkanmod-engine" 'missing'
     New-Item -ItemType File -Force "$root/vanilla/crash-reports/crash.txt" | Out-Null
-    foreach ($provider in 'standalone','boost-engine','sodium-engine','sodium','restart','vanilla') {
+    foreach ($provider in 'vesper-vulkan-sodium-lithium','standalone','boost-engine','sodium-engine','sodium','restart','vanilla') {
         $path = "$root/$provider/vesper-engine.json"
         $report = Read-GateObject $path
         switch ($provider) {
             standalone { $report.modules.vesperterrain.drawsSubmitted=0 }
+            vesper-vulkan-sodium-lithium { $report.environment.versions.lithium='' }
             boost-engine { $report.environment.preset='default' }
             sodium-engine { $report.modules.lightscan.state='off'; $report.engine.state='off' }
             sodium { $report.engine.state='on' }
@@ -355,7 +356,7 @@ try {
     }
     Assert-ExitCode 1
     $lines = @(Invoke-GateEvaluation $root)
-    foreach ($failure in 'standalone renderer','boost-engine profile','sodium-engine modules','sodium-engine engine','sodium engine','restart fallback',
+    foreach ($failure in 'vesper-vulkan-sodium-lithium loaded mods','standalone renderer','boost-engine profile','sodium-engine modules','sodium-engine engine','sodium engine','restart fallback',
         'vanilla profile','vanilla no crash report','sodium entities','vulkanmod hud','vulkanmod-engine boot',
         'vulkanmod-engine driver','vulkanmod-engine time','vulkanmod-engine camera','vulkanmod-engine leaves') {
         Assert-Gate (Test-Fail $lines $failure) $failure
