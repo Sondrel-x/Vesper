@@ -457,6 +457,23 @@ def percent(share):
     return "0%" if share == 0 else "under 0.1%" if share < 0.001 else f"{share * 100:.1f}%"
 
 
+def engine_warnings(folder):
+    # Keep only known diagnostics and numeric coordinates. Exception text can contain paths.
+    warnings = {}
+    for line in read_text(folder / "latest.log").splitlines():
+        _, marker, message = line.partition("Vesper engine: ")
+        if not marker:
+            continue
+        section = re.match(r"vkgame leaves out a section of Sodium's terrain \(-?\d+, -?\d+, -?\d+\)", message)
+        if section:
+            warnings[section.group()] = None
+        elif message.startswith("vkgame does not use the shaders of "):
+            warnings["vkgame does not use the shaders of a mod"] = None
+        elif any(tag in line for tag in ("[STDERR]", "/WARN]", "/ERROR]")):
+            warnings["Additional Vesper engine warning in latest.log"] = None
+    return list(warnings)
+
+
 def result(out):
     """(exit code, text) in plain words. The text says only what was looked at."""
     folder, info = out / "vulkan", read_json(out / "manifest.json")
@@ -485,6 +502,8 @@ def result(out):
              f"{'Graphics card' if what == 'vulkan' else 'Why'}: {why or 'not named'}", f"Steps: {how}", f"End of the game: {end_words}"]
     if trouble:
         lines.append(f"Trouble on Vulkan: {trouble}")
+    for name in ("opengl", "vulkan"):
+        lines.extend(f"{name} warning: {warning}" for warning in engine_warnings(out / name))
     if entry.get("lastCallThatHung"):          # kept in the report also if the call came back later
         lines.append(f"The graphics driver kept the game waiting: {entry['lastCallThatHung']}")
     if entry.get("postEffectsLeftOut"):

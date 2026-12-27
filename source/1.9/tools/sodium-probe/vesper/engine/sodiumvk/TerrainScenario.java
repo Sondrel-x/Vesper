@@ -363,6 +363,7 @@ public final class TerrainScenario{
     }
 
     static final class World{
+        boolean alreadyBuilt;
         final CommandList c;
         final StagingBuffer staging;
         final List<RenderRegion> regions=new ArrayList<>();
@@ -448,7 +449,7 @@ public final class TerrainScenario{
             List<GlBufferSegment> at=new ArrayList<>();
             if(upload(res.getGeometryArena(),data,at))region.refreshTesselation(c);
             storage.setVertexData(section,at.getFirst(),sides);
-            res.writeMeshTimes(section,Math.toIntExact(clock-region.getCreationTime()));
+            if(!alreadyBuilt)res.writeMeshTimes(section,Math.toIntExact(clock-region.getCreationTime()));
             if(water&&sorting){
                 boolean changed=false;
                 if(kind==0)storage.setSharedIndexUsage(section,quads.size());
@@ -825,11 +826,23 @@ public final class TerrainScenario{
             World world=new World(c,true);
             Random r=new Random(21);
             RenderRegion region=world.region(0,0,0);
+            // Stage 2: placing blocks in previously empty, already built sections.
+            // No mesh times are written. Simulate reused device memory with future times.
+            world.alreadyBuilt=true;
+            var times=SodiumObjects.stored(region.getResources().prepareChunkData(c)).memory();
+            ByteBuffer stale=ByteBuffer.allocateDirect((int)times.size()).order(ByteOrder.nativeOrder());
+            while(stale.hasRemaining())stale.putInt(600_000);
+            gpu.createCommandEncoder().writeToBuffer(times.slice(),stale.flip());
+            // Floor and wall first, then rebuild the same solid section alongside cutouts.
+            world.section(region,0,DefaultTerrainRenderPasses.SOLID,new Random(21),30,new float[]{8,8,8});
             for(int x=0;x<4;x++)for(int z=0;z<3;z++)for(int y=0;y<2;y++)
                 for(TerrainRenderPass p:DefaultTerrainRenderPasses.ALL)world.section(region,x<<5|z<<2|y,p,r,p.isTranslucent()?16:30,new float[]{8,8,8});
             built=clock;
             Shot shot=new Shot("limits",9.3,20.6,-3.2,2.5f,-0.3f,CLEAR,PLAIN,true,true,5000,List.of(DefaultTerrainRenderPasses.ALL));
             byte[] whole=seen(side,world,c,shot);
+            Shot rebuilt=new Shot("rebuilt",9.3,20.6,-3.2,2.5f,-0.3f,CLEAR,new View(750,false,INSET,INSET),true,true,5000,shot.passes());
+            check(Arrays.equals(whole,seen(side,world,c,rebuilt)),"already built sections disappeared with fading enabled");
+            world.alreadyBuilt=false;
             check(side.renderer.leftOut()==0,"sections were left out with nothing broken");
 
             int broken=0;

@@ -102,6 +102,7 @@ final class SodiumCommands implements CommandList{
         GpuBuffer to=memory(b,offset,bytes);
         if(bytes==0)return;
         encoder.writeToBuffer(to.slice(offset,bytes),MemoryUtil.memByteBuffer(from,bytes));
+        if(b instanceof SodiumObjects.Mutable mutable)mutable.receivedUpload=true;
         SodiumObjects.stored(b).quads().written(offset,from,bytes);
     }
 

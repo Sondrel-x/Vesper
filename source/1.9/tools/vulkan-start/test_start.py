@@ -35,6 +35,14 @@ def png(path, width, height, colour):
 
 
 class Folder(unittest.TestCase):
+    def test_private_engine_warnings(self):
+        folder = Path(self.tmp.name)
+        line = "[STDERR]: Vesper engine: vkgame leaves out a section of Sodium's terrain (-1, 12, 3)"
+        (folder / "latest.log").write_text((line + ": /Users/Alice/private\n") * 2
+                                          + "[STDERR]: Vesper engine: error for Alice\n")
+        self.assertEqual(start.engine_warnings(folder), [
+            line.split("engine: ")[1], "Additional Vesper engine warning in latest.log"])
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)

@@ -58,6 +58,7 @@ final class SodiumObjects{
     }
 
     static final class Mutable extends GlMutableBuffer implements Stored{
+        boolean receivedUpload;
         private GpuBuffer memory;
         private QuadIndices quads;
         private Mutable(){throw never();}
@@ -69,6 +70,7 @@ final class SodiumObjects{
         @Override public GpuBuffer memory(){return memory;}
         @Override public QuadIndices quads(){return quads;}
         @Override public void memory(GpuBuffer b){
+            receivedUpload=false;
             memory=b;
             quads=b==null?null:new QuadIndices(b);
         }
