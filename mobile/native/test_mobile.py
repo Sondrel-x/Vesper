@@ -44,7 +44,7 @@ def zipped(files):
 
 
 def hud_jar(without=(), mod_id="vesperhud"):
-    files = {"fabric.mod.json": json.dumps({"id": mod_id}), **{name: "x" for name in shared_hud.REQUIRED}}
+    files = {"fabric.mod.json": json.dumps({"id": mod_id, "mixins": ["vesper-hud.mixins.json", "vesper-engine.mixins.json"], "entrypoints": {"client": ["vesper.engine.EngineReport"]}}), "vesper-hud.mixins.json": "{}", "vesper/engine/EngineReport.class": "x", **{name: "x" for name in shared_hud.REQUIRED}}
     return zipped({name: data for name, data in files.items() if name not in without})
 
 
@@ -158,7 +158,12 @@ class Packaging(unittest.TestCase):
         with ZipFile(output) as pack:
             self.assertEqual({"modrinth.index.json", "overrides/options.txt", "overrides/mods/sonder-hud.jar",
                               "overrides/vesper-licences/sodium-link.txt"}, set(pack.namelist()))
-            self.assertEqual(hud_jar(), pack.read("overrides/mods/sonder-hud.jar"))
+            with ZipFile(BytesIO(pack.read("overrides/mods/sonder-hud.jar"))) as hud:
+                mod = json.loads(hud.read("fabric.mod.json"))
+                self.assertNotIn("entrypoints", mod)
+                self.assertEqual(["vesper-hud.mixins.json"], mod["mixins"])
+                self.assertNotIn("vesper/engine/EngineReport.class", hud.namelist())
+                self.assertTrue(set(shared_hud.REQUIRED) <= set(hud.namelist()))
             index = json.loads(pack.read("modrinth.index.json"))
         self.assertEqual({f"mods/{slug}.jar" for slug in defaults.DEFAULT_MODS}, {f["path"] for f in index["files"]})
         self.assertEqual(build.VERSION, index["versionId"])
