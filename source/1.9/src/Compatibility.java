@@ -176,7 +176,7 @@ final class Compatibility {
         }
         String text=r.issues.stream().map(Issue::text).limit(10).reduce((a,b)->a+"\n"+b).orElse("");
         int[] answer={1};
-        SwingUtilities.invokeAndWait(()->answer[0]=JOptionPane.showOptionDialog(null,text+"\n\nSearch Modrinth for compatible versions?", "Incompatible mods found",0,JOptionPane.WARNING_MESSAGE,null,new String[]{"Auto-fix","Cancel launch"},"Auto-fix"));
+        SwingUtilities.invokeAndWait(()->answer[0]=JOptionPane.showOptionDialog(null,text+"\n\nRe-enable matching installed dependencies first, then check Modrinth if needed?", "Incompatible mods found",0,JOptionPane.WARNING_MESSAGE,null,new String[]{"Auto-fix","Cancel launch"},"Auto-fix"));
         if(answer[0]!=0)throw new IOException("Launch cancelled. Open the profile to manage its mods.");
         repair(engine,profile,progress,bundled,List.of(),baseline);
     }
@@ -240,6 +240,53 @@ final class Compatibility {
             Content.change(current,new Content.Item("mods",file.getFileName().toString(),true,true,false),false,false);
         return current;
     }
+    // Operates only on a disposable snapshot. A trial is published through RepairLog
+    // only when the full dependency graph passes, and the user can still undo it.
+    static boolean restoreLocal(Engine.Profile trial,List<Mod> bundled,Result initial)throws Exception{
+        var result=initial;
+        if(result.issues.isEmpty())return false;
+        var ctx=new ModScanner.Context();
+        ctx.controls=Engine.read(Content.stateFile(trial));
+        var mods=trial.game().resolve("mods");
+        var scan=ModScanner.scan(mods,trial.dir().resolve("disabled-mods"),ctx);
+        var restored=new HashSet<String>();
+        for(int round=0;round<16;round++){
+            var pending=new LinkedHashSet<String>();
+            for(var issue:result.issues){
+                if(issue.conflict||issue.owner.equals(issue.target)||result.files.containsKey(issue.target))continue;
+                var file=result.files.get(issue.owner);
+                if(file==null||!Files.isRegularFile(file))continue;
+                var owner=top(file,issue.owner);
+                if(!owner.data.has("depends"))continue;
+                var spec=owner.data.getAsJsonObject("depends").get(issue.target);
+                if(spec==null)continue;
+                var eligible=new ArrayList<String>();
+                for(var entry:ConflictResolver.inactiveProviders(scan,issue.target)){
+                    var name=entry.file();
+                    String status=ctx.controls.getProperty("mods/"+name);
+                    if(entry.unknown()||!entry.mod().clientSide()||name.startsWith(".")||
+                        restored.contains(name)||ProfileUpgrade.isHud(name)||
+                        !(status==null&&entry.parked()||"disabled".equals(status))||
+                        entry.parked()&&Files.exists(mods.resolve(name))||
+                        !entry.parked()&&!trial.hud()||!matches(entry.version(),spec))continue;
+                    eligible.add(name);
+                }
+                if(eligible.size()==1)pending.add(eligible.getFirst());
+            }
+            if(pending.isEmpty())return false;
+            for(var name:pending){
+                Content.change(trial,new Content.Item("mods",name,true,false,false),true,false);
+                restored.add(name);
+            }
+            result=inspect(trial,bundled);
+            if(result.issues.isEmpty()){
+                if(!initial.warnings.containsAll(result.warnings))return false;
+                try{RenderBackend.neverBoth(trial);}catch(IOException conflict){return false;}
+                return true;
+            }
+        }
+        return false;
+    }
     static void repair(Engine engine,Engine.Profile p,Consumer<String> progress,List<Mod> bundled,List<Path> disable,Map<String,String> baseline)throws Exception{
         Engine.checkSettings(p);
         Path stage=Files.createTempDirectory(p.dir(),"repair-");
@@ -248,6 +295,14 @@ final class Compatibility {
             Result before=inspect(current,bundled);
             if(!disable.isEmpty() && !before.issues.isEmpty())
                 throw new IOException("No changes applied. "+before.issues.getFirst().text);
+            if(disable.isEmpty()&&!Bisect.running(p)&&!before.issues.isEmpty()){
+                progress.accept("Checking for disabled dependencies…");
+                var local=snapshot(current,stage.resolve("local"),true);
+                if(restoreLocal(local,bundled,before)){
+                    confirm(p,local,baseline,Compatibility::showSummary);
+                    return;
+                }
+            }
             var tried=new HashSet<String>();int attempts=0;
             while(!before.issues.isEmpty()){
                 var ids=new LinkedHashSet<String>();for(var issue:before.issues){ids.add(issue.target);ids.add(issue.owner);}
