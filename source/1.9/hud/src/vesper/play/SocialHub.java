@@ -284,7 +284,7 @@ final class SocialHub extends HubPage {
         if(middle!=null&&chat.isEmpty()&&x>=middle.x&&x<middle.x+middle.w){offset+=dy<0?1:-1;listFriends();return true;}
         return false;
     }
-    @Override public void method_25394(class_332 g,int mx,int my,float dt){
+    @Override public void method_25394(class_332 g,int mouseX,int my,float dt){
         if(adding){
             int mw=Math.min(238,field_22789-24),mx=(field_22789-mw)/2;
             surface(g,mx-6,top,mw+12,68);
@@ -325,6 +325,6 @@ final class SocialHub extends HubPage {
         surface(g,5,field_22790-16,84,15);
         label(g,"Local Preview",9,field_22790-12,78);
         label(g,(temporary?"Session only · ":"")+(notice.isEmpty()?"Drafts stay here · no messages sent":notice),93,field_22790-12,field_22789-100);
-        super.method_25394(g,mx,my,dt);
+        super.method_25394(g,mouseX,my,dt);
     }
 }
