@@ -62,7 +62,7 @@ def stage(platform, root):
     sys.path.insert(0, str(MOBILE))
     import shared_hud
     shared_hud.check(shared / shared_hud.SOURCE)
-    shutil.copyfile(shared / shared_hud.SOURCE, mods / shared_hud.INSTALLED)
+    (mods / shared_hud.INSTALLED).write_bytes(shared_hud.payload(shared / shared_hud.SOURCE))
     shutil.copyfile(MOBILE / "options.txt", payload / "options.txt")
     # Both profile seeders copy mods/ and respect .disabled and .removed markers.
     from defaults import DEFAULT_MODS, OPTIONAL_MODS
