@@ -73,7 +73,7 @@ public final class PlayMenu {
         }
         replays=Replays.present();
         if(tab==Tab.REPLAYS&&replays==null)tab=Tab.WORLDS;
-        var labels=List.of("Play","Wardrobe","Mods","Settings");
+        var labels=PlayStage.titles;
         plan=PlayLayout.of(screen.field_22789,screen.field_22790,labels.stream().mapToInt(PlayButton.font()::method_1727).toArray(),replays==null?2:3);
 
 
@@ -83,12 +83,26 @@ public final class PlayMenu {
         playTab.tip("Show or hide the Play panel");
         add(new PlayButton(plan.nav().get(1),"Wardrobe",()->mc.method_1507(new vesper.cosmetics.WardrobeScreen(screen))));
         add(new PlayButton(plan.nav().get(2),"Mods",()->mc.method_1507(ModsScreen.open(screen))));
-        add(new PlayButton(plan.nav().get(3),"Settings",()->press(options)));
+        add(new PlayButton(plan.nav().get(3),"Social",()->((PlayStage)screen).navigate("Social")));
+        add(new PlayButton(plan.nav().get(4),"Settings",()->((PlayStage)screen).navigate("Settings")));
+        int px=plan.nav().getLast().right()+10;
+        if(screen.field_22789-px>76)add(new PlayButton(new Box(px,6,Math.min(104,screen.field_22789-px-6),18),mc.method_1548().method_1676(),()->((PlayStage)screen).navigate("Wardrobe"))).tip("Wardrobe");
         add(new PlayButton(plan.looks(),"Menu look",()->mc.method_1507(new MenuLookScreen(screen)))).tip("Choose Vesper's or Minecraft's look for each menu");
         add(new PlayButton(plan.quit(),quit.method_25369().getString(),()->press(quit)));
         for(int i=0;i<icons.size();i++){
             var icon=icons.get(i);
             add(new PlayButton(i==0?plan.language():plan.accessibility(),i==0?"◎":"♿",()->press(icon))).tip(icon.method_25369().getString());
+        }
+        // Only current, labeled utility callbacks can opt in. Do not transplant a mod's avatar or promo widgets.
+        int ux=8,limit=plan.nav().getFirst().x()-8;
+        for(var child:source.method_25396()){
+            if(!(child instanceof class_4185 b)||known.contains(b)||!b.field_22764||!b.field_22763||b.method_25368()>24)continue;
+            String label=b.method_25369().getString().strip();
+            if(label.isEmpty()||label.equalsIgnoreCase("new")||ux+18>limit)continue;
+            boolean download=label.toLowerCase(Locale.ROOT).matches(".*(download|update).*");
+            String shortLabel=download?"↓":label.substring(0,label.offsetByCodePoints(0,1));
+            add(new PlayButton(new Box(ux,6,18,18),shortLabel,()->press(b))).tip(label);
+            ux+=21;
         }
         figure();
         lists.reload();
@@ -203,6 +217,9 @@ public final class PlayMenu {
             if(why!=null)r.tip(why.getString());
         }
     }
+    void vanillaOptions(){press(options);}
+    void chooseTab(boolean multiplayer){open=true;offset=0;tab=multiplayer?Tab.SERVERS:Tab.WORLDS;}
+    void all(boolean multi){if(multi)browse();else press(singleplayer);}
     private void browse(){
         if(!multiplayer.field_22763||host.vesperNoMultiplayer()!=null)return;
         if(!mc.field_1690.field_21840||MenuLook.broken||!MenuLook.choices().vesper(Surface.SERVERS)){
