@@ -30,10 +30,14 @@ public final class MenuLook {
             else if(session.equals("vesper"))choices=MenuChoices.session(Look.VESPER);
             else {
                 choices=MenuChoices.at(FabricLoader.getInstance().getConfigDir());
-                if(!choices.exists()&&java.util.Set.of("2.2 Preview 19.4","2.2 Preview 19.5","2.2 Preview 19.6","2.2 Preview 19.7","2.2 Preview 19.8","2.2 Preview 19.9","2.2 Preview 19.10","2.2 Preview 19.11","2.2 Preview 19.12","2.2 Preview 19.13","2.2 Preview 19.14").contains(System.getProperty("vesper.clientVersion","").replace("%20"," ")))choices.setAll(Look.VESPER);
+                if(!choices.exists()&&java.util.Set.of("2.2 Preview 19.4","2.2 Preview 19.5","2.2 Preview 19.6","2.2 Preview 19.7","2.2 Preview 19.8","2.2 Preview 19.9","2.2 Preview 19.10","2.2 Preview 19.11","2.2 Preview 19.12","2.2 Preview 19.13","2.2 Preview 19.14","2.2 Preview 19.15").contains(System.getProperty("vesper.clientVersion","").replace("%20"," ")))choices.setAll(Look.VESPER);
             }
         }
         return choices;
+    }
+    static void resetRouting(){
+        lastScreen=null;lastSurface=null;broken=false;
+        VesperBypassRender.reset();
     }
     static void broke(String where,Throwable e){
         if(!broken)System.err.println("Vesper menus: "+where+" failed, vanilla menus until the next start: "+e);
