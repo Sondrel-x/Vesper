@@ -25,6 +25,7 @@ abstract class TitleMixin extends class_437 implements TitleHost {
         if(VesperBypassRender.active(this)||mc.field_1755!=this||mc.method_18506()!=null||mc.method_1530()||MenuLook.nativeEssential()||MenuLook.failed()
             ||!MenuLook.choices().vesper(MenuChoices.Surface.MAIN)||!PlayLayout.fits(field_22789,field_22790))return;
         vesper.hud.Setup.tick();
-        if(VesperBypassRender.active(this)||mc.field_1755==this)mc.method_1507(new PlayStage((class_442)(Object)this,this));
+        if(mc.field_1755==this)try{mc.method_1507(new PlayStage((class_442)(Object)this,this));}
+        catch(RuntimeException|LinkageError e){VesperScreenRouter.restoreTitle(this,e);}
     }
 }
