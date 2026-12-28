@@ -9,18 +9,26 @@ import vesper.hud.Paint;
 import vesper.play.MenuChoices.Surface;
 import vesper.play.PlayLayout.Box;
 
-/**
- * Vesper's main menu, laid over Minecraft's own title screen. The screen object stays Minecraft's, so other mods and the
- * benchmark still find it. Its buttons are only hidden, and pressed for the player, so their behaviour and any change
- * another mod made to them stay. When something does not fit or fails, the vanilla menu is shown.
- */
+/** Independent Play widgets. The original title retains vanilla callbacks. */
 public final class PlayMenu {
     private enum Tab { WORLDS, SERVERS, REPLAYS }
     /** Remembered until the game closes. */
     private static Tab tab=Tab.WORLDS;
     private static CompletableFuture<GameProfile> profile;
 
-    private final class_442 screen;
+    private final class_437 screen;
+    private final class_442 source;
+    private int offset;
+    private ServerStatus status;
+    private long refreshed;
+    private void stopStatus(){
+        if(status!=null){status.close();status=null;}
+    }
+    private void refreshStatus(){
+        long now=System.nanoTime();
+        if(refreshed!=0&&now-refreshed<2_000_000_000L)return;
+        refreshed=now;stopStatus();fill();
+    }
     private final TitleHost host;
     private final class_310 mc=class_310.method_1551();
     private final PlayLists lists=new PlayLists(mc);
@@ -37,14 +45,14 @@ public final class PlayMenu {
     private boolean open=true,settled,crowded,rebuild;
     private String note="";
 
-    public PlayMenu(class_442 screen,TitleHost host){this.screen=screen;this.host=host;}
+    public PlayMenu(class_437 screen,class_442 source,TitleHost host){this.screen=screen;this.source=source;this.host=host;}
     public boolean showing(){return plan!=null&&!MenuLook.broken;}
 
     // ---------------------------------------------------------------- building
 
     /** After Minecraft and the mixins of other mods have added their buttons, at the start and on every resize. */
     public void init(){
-        plan=null;
+        stopStatus();plan=null;
         mine.clear();panel.clear();known.clear();tabs.clear();
         settled=visible=false;
         if(MenuLook.broken)return;
@@ -60,7 +68,7 @@ public final class PlayMenu {
     }
     private void build(){
         if(!MenuLook.choices().vesper(Surface.MAIN)||crowded||mc.method_1530()||!PlayLayout.fits(screen.field_22789,screen.field_22790)||!findVanilla()){
-            wayBack();
+            if(screen==source)wayBack();
             return;
         }
         replays=Replays.present();
@@ -68,8 +76,8 @@ public final class PlayMenu {
         var labels=List.of("Play","Wardrobe","Mods","Settings");
         plan=PlayLayout.of(screen.field_22789,screen.field_22790,labels.stream().mapToInt(PlayButton.font()::method_1727).toArray(),replays==null?2:3);
 
-        for(var b:List.of(singleplayer,multiplayer,options,quit))b.field_22764=false;
-        if(realms!=null)realms.field_22764=false;
+
+
 
         playTab=add(new PlayButton(plan.nav().get(0),"Play",()->{open=!open;fill();}));
         playTab.tip("Show or hide the Play panel");
@@ -78,6 +86,10 @@ public final class PlayMenu {
         add(new PlayButton(plan.nav().get(3),"Settings",()->press(options)));
         add(new PlayButton(plan.looks(),"Menu look",()->mc.method_1507(new MenuLookScreen(screen)))).tip("Choose Vesper's or Minecraft's look for each menu");
         add(new PlayButton(plan.quit(),quit.method_25369().getString(),()->press(quit)));
+        for(int i=0;i<icons.size();i++){
+            var icon=icons.get(i);
+            add(new PlayButton(i==0?plan.language():plan.accessibility(),i==0?"◎":"♿",()->press(icon))).tip(icon.method_25369().getString());
+        }
         figure();
         lists.reload();
         fill();
@@ -86,7 +98,7 @@ public final class PlayMenu {
     private boolean findVanilla(){
         singleplayer=multiplayer=realms=options=quit=null;
         var icons=new ArrayList<class_339>();
-        for(var child:screen.method_25396()){
+        for(var child:source.method_25396()){
             if(!(child instanceof class_4185 b)||!b.field_22764)continue;
             var text=b.method_25369();
             if(text.equals(class_2561.method_43471("menu.singleplayer")))singleplayer=b;
@@ -110,12 +122,12 @@ public final class PlayMenu {
     private List<class_339> icons=List.of();
 
     /** In the vanilla menu: one small button, and only for players who have used Vesper's menus before. */
-    private void wayBack(){
+    public void wayBack(){
         if(!MenuLook.choices().exists()||screen.field_22789<PlayLayout.MIN_WIDTH)return;
         var b=new Box(screen.field_22789-98,6,92,18);
         for(int i=0;i<4;i++,b=new Box(b.x(),b.y()+22,b.w(),b.h())){
             boolean clear=true;
-            for(var child:screen.method_25396())if(child instanceof class_339 w&&w.field_22764)clear&=!box(w).hits(b);
+            for(var child:source.method_25396())if(child instanceof class_339 w&&w.field_22764)clear&=!box(w).hits(b);
             if(clear){add(new PlayButton(b,"Vesper menus",()->mc.method_1507(new MenuLookScreen(screen))));return;}
         }
     }
@@ -128,6 +140,9 @@ public final class PlayMenu {
     private void fill(){
         for(var w:panel){host.vesperRemove(w);mine.remove(w);}
         panel.clear();
+        if(tab!=Tab.SERVERS||!open)stopStatus();
+        else if(status==null&&multiplayer.field_22763&&host.vesperNoMultiplayer()==null&&mc.field_1690.field_21840)
+            status=new ServerStatus();
         playTab.selected=open;
         play=null;
         if(!open){
@@ -139,10 +154,11 @@ public final class PlayMenu {
             var which=Tab.values()[i];
             tabs.add(add(new PlayButton(plan.tabs().get(i),which==Tab.WORLDS?"Singleplayer":which==Tab.SERVERS?"Multiplayer":"Replays",()->{
                 if(tab==which)return;
-                tab=which;note="";fill();
+                offset=0;tab=which;note="";fill();
             })));
         }
         for(int i=0;i<tabs.size();i++)tabs.get(i).selected=tab.ordinal()==i;
+        tabs.getLast().place(plan.tabs().getLast());
         if(tab==Tab.REPLAYS){
             var provider=replays;
             var b=addToPanel(new PlayButton(plan.play(),"Open replays",()->provider.open(screen)));
@@ -150,16 +166,23 @@ public final class PlayMenu {
             b.tip(provider.name());
         }else{
             boolean worlds=tab==Tab.WORLDS;
+            var last=plan.tabs().getLast();
+            tabs.getLast().place(!worlds?new Box(last.x(),last.y(),last.w()-20,last.h()):last);
+            if(!worlds){
+                var refresh=addToPanel(new PlayButton(new Box(last.right()-18,last.y(),18,last.h()),"↻",this::refreshStatus));
+                refresh.tip("Refresh status");refresh.field_22763=status!=null;
+            }
             var entries=worlds?lists.worlds():lists.servers();
             var kept=worlds?world:server;
-            var shown=entries.subList(0,Math.min(entries.size(),plan.rows().size()));
+            offset=Math.clamp(offset,0,Math.max(0,entries.size()-plan.rows().size()));
+            var shown=entries.subList(offset,Math.min(entries.size(),offset+plan.rows().size()));
             // What was selected before, if it is still on show, otherwise the first that can be played.
             var chosen=shown.stream().filter(e->kept!=null&&e.id().equals(kept.id())&&e.name().equals(kept.name())).findFirst()
                 .or(()->shown.stream().filter(e->e.blocked()==null).findFirst()).orElse(shown.isEmpty()?null:shown.get(0));
             if(worlds)world=chosen;else server=chosen;
-            for(int i=0;i<shown.size();i++){
+            if(note.isEmpty())for(int i=0;i<shown.size();i++){
                 var e=shown.get(i);
-                addToPanel(new PlayButton.Row(plan.rows().get(i),e,()->choose(e),this::start)).selected=e==chosen;
+                addToPanel(new PlayButton.Row(plan.rows().get(i),e,()->choose(e),this::start,status)).selected=e==chosen;
             }
             if(worlds&&entries.isEmpty()&&!lists.reading())
                 play=addToPanel(new PlayButton(plan.play(),"Create world",()->class_525.method_31130(mc,()->mc.method_1507(screen))));
@@ -231,10 +254,11 @@ public final class PlayMenu {
     // ---------------------------------------------------------------- the player
 
     private void figure(){
-        if(plan.figure()==null)return;
+        figure=null;
+        if(plan.figure()==null||MenuLook.choices().value("skin",1,1)==0)return;
         try{
             if(figure==null)figure=new class_8765(plan.figure().w(),plan.figure().h(),mc.method_31974(),skin());
-            var f=plan.figure();
+            var f=hero();
             figure.method_46421(f.x());figure.method_46419(f.y());figure.method_25358(f.w());figure.method_53533(f.h());
             figure.field_22764=true;
             add(figure);
@@ -273,6 +297,7 @@ public final class PlayMenu {
         if(rebuild){rebuild=false;host.vesperRebuild();return;}
         if(!showing())return;
         try{
+            if(status!=null)status.tick();
             if(lists.poll())fill();
             // Once, after the game has finished loading. It never opens over a world or another screen.
             if(mc.field_1755==screen&&mc.method_18506()==null)vesper.hud.Setup.tick();
@@ -280,64 +305,40 @@ public final class PlayMenu {
         }catch(RuntimeException|LinkageError e){fail("main menu",e);}
     }
 
-    /**
-     * Before the first frame, when mods that wait for the finished screen have added their buttons too: whatever would lie
-     * under the menu moves to a free column. Mod Menu's own button is replaced by "Mods" in the top bar.
-     */
-    private void settle(){
-        settled=true;
-        var moved=new ArrayList<class_339>();
-        var free=new ArrayList<Box>();
-        var taken=new ArrayList<>(plan.taken());
-        if(plan.figure()!=null)taken.add(plan.figure());
-        for(var child:screen.method_25396()){
-            if(!(child instanceof class_339 w)||!w.field_22764||known.contains(w)||mine.contains(w))continue;
-            if(ModsScreen.modMenu()&&w.getClass().getName().startsWith("com.terraformersmc.modmenu.")){w.field_22764=false;continue;}
-            var b=box(w);
-            if(taken.stream().anyMatch(b::hits))moved.add(w);else free.add(b);
-        }
-        var places=plan.extras(moved.stream().map(PlayMenu::box).toList(),free);
-        if(places==null){
-            System.out.println("Vesper menus: "+moved.size()+" buttons of other mods do not fit beside the Play menu, showing the vanilla menu.");
-            crowded=true;plan=null;visible=false;rebuild=true;
-            return;
-        }
-        for(int i=0;i<places.size();i++){
-            var b=places.get(i);var w=moved.get(i);
-            w.method_46421(b.x());w.method_46419(b.y());
-            if(w.method_25368()>b.w())w.method_25358(b.w());
-        }
-        placeIcons();
-        if(figure!=null&&plan.figure()!=null)for(var b:places)if(b.hits(plan.figure())||b.hits(plan.name()))figure.field_22764=false;
+    boolean scroll(double x,double y,double dy){
+        if(!showing()||!open||tab==Tab.REPLAYS||dy==0)return false;
+        Box v=plan.viewport();
+        if(x<v.x()||y<v.y()||x>=v.right()||y>=v.bottom())return false;
+        offset+=dy>0?-1:1;fill();return true;
     }
-    private void placeIcons(){
-        for(int i=0;i<icons.size();i++){
-            var b=i==0?plan.language():plan.accessibility();
-            icons.get(i).method_46421(b.x());icons.get(i).method_46419(b.y());
-        }
+    private Box hero(){
+        var c=MenuLook.choices();
+        return plan.model(c.value("position",1,1)==1,c.value("scale",95,100));
     }
-
     /** Between the panorama and the buttons. */
     public void background(class_332 g){
         if(!showing())return;
         try{
-            if(!settled)settle();
+
             if(plan==null)return;
             float a=playTab.method_75798();     // Minecraft fades the first title screen in
             int w=screen.field_22789,h=screen.field_22790;
-            g.method_25296(0,0,w,h,Paint.fade(0x38080510,a),Paint.fade(0x70080510,a));
+
             var first=plan.nav().get(0);var last=plan.nav().get(plan.nav().size()-1);
             surface(g,new Box(first.x()-3,first.y()-3,last.right()-first.x()+6,first.h()+6),a);
-            if(plan.name()!=null&&(figure==null||figure.field_22764)){
+            if(plan.name()!=null&&figure!=null&&figure.field_22764){
+                var f=hero();
+                figure.method_46419(f.y()+(int)Math.round(Math.sin(System.nanoTime()*1.65e-9)));
+
                 String name=PlayButton.fit(mc.method_1548().method_1676(),plan.name().w());
-                g.method_25303(PlayButton.font(),name,plan.name().x()+(plan.name().w()-PlayButton.font().method_1727(name))/2,plan.name().y()+1,Paint.fade(0xfff5ecff,a));
+                g.method_25303(PlayButton.font(),name,Math.clamp(f.x()+f.w()/2-PlayButton.font().method_1727(name)/2,plan.name().x(),plan.name().right()-PlayButton.font().method_1727(name)),plan.name().y()+1,Paint.fade(0xfff5ecff,a));
             }
             if(!open)return;
             surface(g,plan.panel(),a);
-            g.method_25294(plan.panel().x()+8,plan.panel().y(),plan.panel().x()+64,plan.panel().y()+2,Paint.fade(Paint.ACCENT,a));
+
             String line=!note.isEmpty()?note:tab==Tab.WORLDS?lists.worldNote():tab==Tab.SERVERS?lists.serverNote():replays.name();
             // A note about a missing entry goes above the panel, the others in the place of the rows.
-            if(!note.isEmpty())noteAt(g,line,Math.max(27,plan.panel().y()-12),a);
+            if(!note.isEmpty())noteAt(g,line,plan.rows().getFirst().y()+8,a);
             else if(!line.isEmpty()&&panel.stream().noneMatch(PlayButton.Row.class::isInstance))noteAt(g,line,plan.rows().get(0).y()+8,a);
         }catch(RuntimeException|LinkageError e){fail("main menu",e);}
     }
@@ -345,11 +346,8 @@ public final class PlayMenu {
         g.method_25303(PlayButton.font(),PlayButton.fit(line,plan.panel().w()-16),plan.panel().x()+8,y,Paint.fade(0xffd8cde6,a));
     }
     private static void surface(class_332 g,Box b,float a){
-        Paint.round(g,b.x()-1,b.y()-1,b.w()+2,b.h()+2,Paint.fade(Paint.EDGE,a));
-        int violet=Paint.mix(Paint.BASE,Paint.ACCENT,.16f)&0xffffff;
-        Paint.round(g,b.x(),b.y(),b.w(),b.h(),Paint.fade((MenuLook.highContrast()?0xf4000000:0xb0000000)|violet,a));
+        Scene.surface(g,b,a);
     }
-
     /** Minecraft draws the invite and news icons beside its Realms button. They follow it to the panel, or are left out with it. */
     public void realmsNotices(class_332 g,Runnable draw){
         if(!showing()){draw.run();return;}
@@ -362,7 +360,7 @@ public final class PlayMenu {
     }
     /** The screen is being left: free the icons, Minecraft's lists use the same names. */
     public void close(){
-        try{lists.close();}catch(RuntimeException e){System.err.println("Vesper menus: icons not freed: "+e);}
+        stopStatus();try{lists.close();}catch(RuntimeException e){System.err.println("Vesper menus: icons not freed: "+e);}
     }
 }
 
