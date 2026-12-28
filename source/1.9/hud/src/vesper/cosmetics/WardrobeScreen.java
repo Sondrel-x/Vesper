@@ -39,6 +39,8 @@ public final class WardrobeScreen extends class_437 {
     private float spin,angle,displayZoom=1f,zoom=1f;private boolean spinning,back;
     private int[] stage={0,0,0,0},grid={0,0,0,0};
     private int animMode;
+    private final WardrobePreview portrait=new WardrobePreview();
+    private java.util.function.Supplier<class_8685> profileSkin;
 
     private final class_437 parent;       // null: opened from the HUD menu
     public WardrobeScreen(){this(null);}
@@ -346,7 +348,11 @@ public final class WardrobeScreen extends class_437 {
             if(state instanceof class_10042 living){living.field_53446=196+angle;living.field_53447=0;living.field_53448=0;}
             g.method_70856(state,zoomed,new org.joml.Vector3f(0,state.field_53330/2+.0625f+extra/32f,0),new org.joml.Quaternionf().rotateZ((float)Math.PI),
                 new org.joml.Quaternionf().rotateX(.12f),x+2,y+4,x+w-2,y+h-footer);
-        }else text(g,"Join a world to preview",x+6,y+8,DIM);
+        }else {
+            if(profileSkin==null)profileSkin=vesper.play.PlayMenu.skin();
+            portrait.pose(angle+16,displayZoom,ANIM_STATES[animMode]);
+            portrait.draw(g,profileSkin.get(),x+2,y+4,w-4,h-footer-4,true,false);
+        }
         text(g,"Drag · Zoom",x+w-width("Drag · Zoom")-4,y+4,DIM);
         // Animation preview.
         int ay=y+h-footer+2,ax=x+3,abw=(w-6)/4;
