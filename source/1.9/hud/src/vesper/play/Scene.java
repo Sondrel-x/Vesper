@@ -142,7 +142,7 @@ final class Scene {
         else Paint.round(g,b.x(),b.y(),b.w(),b.h(),Paint.fade(tint,a));
         if(selected||hover>.01f){
             int mid=b.x()+b.w()/2,r=Math.round((b.w()/2-3)*(selected?1:hover));
-            g.method_25294(mid-r,b.bottom()-2,mid+r,b.bottom(),Paint.fade(accent(),a));
+            g.method_25294(mid-r,b.bottom()-(compact()?1:2),mid+r,b.bottom(),Paint.fade(accent(),a));
         }
     }
 }
