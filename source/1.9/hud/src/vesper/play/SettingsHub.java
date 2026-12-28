@@ -19,7 +19,7 @@ final class SettingsHub extends HubPage {
     private VesperSettingCard drag;
     private VesperDropdownRow popup;
     private Map<String,Runnable> mods;
-    SettingsHub(PlayStage home){super(home,"Settings");}
+    SettingsHub(class_437 home){super(home,"Settings");}
 
     private abstract class Row {
         final String group,page,name;
@@ -119,7 +119,7 @@ final class SettingsHub extends HubPage {
         new Link("Cosmetics","Open Wardrobe",()->field_22787.method_1507(new vesper.cosmetics.WardrobeScreen(this)));
         new Link("HUD","Open HUD editor",()->field_22787.method_1507(vesper.hud.Menu.shortcut()));
         new Link("Performance Engine","Video performance",()->select("Video","Performance"));
-        for(String group:sections.subList(1,10))new Link(group,group+" via Minecraft Options",home::options);
+        for(String group:sections.subList(1,10))new Link(group,group+" via Minecraft Options",()->VesperScreenRouter.open(VesperScreenId.OPTIONS_HUB,this));
         mods.forEach((name,open)->new Link("Video",name,open));
     }
     @Override protected void method_25426(){
