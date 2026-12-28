@@ -1,43 +1,131 @@
 package vesper.play;
 
-import java.util.Map;
+import java.util.*;
+import java.nio.file.*;
 import net.minecraft.*;
 import vesper.play.MenuChoices.*;
+import vesper.play.PlayLayout.Box;
 
-/** Vesper's or Minecraft's look for each menu of this profile. Changes apply at once and can be undone until the page closes. */
 public final class MenuLookScreen extends VesperScreen {
     private final Map<Surface,Look> before=MenuLook.choices().snapshot();
-    private String note="";
-    public MenuLookScreen(class_437 parent){super("Menu look",parent);}
-
+    private final MenuChoices c=MenuLook.choices();
+    private int tab;
+    private volatile String note="";
+    private String drag;
+    public MenuLookScreen(class_437 parent){super("Menu look",parent);Scene.scan();}
+    private void save(){
+        note=MenuLook.save()?"":"Save failed. Settings will last this session.";
+    }
+    private void cycle(int x,int y,int w,String k,String label,int def,String... options){
+        int v=c.value(k,def,options.length-1);
+        button(x,y,w,label+options[v],()->{c.update(k,(v+1)%options.length);save();method_41843();});
+    }
     @Override protected void method_25426(){
-        var c=MenuLook.choices();
-        var p=page(316,206);
-        int half=(p.w()-24)/2,left=p.x()+10,right=left+half+4,y=p.y()+36;
-        var all=Surface.values();
-        for(int i=0;i<all.length;i++){
-            var s=all[i];
-            boolean on=c.vesper(s);
-            var b=button(i%2==0?left:right,y+i/2*22,half,s.label+": "+(on?"Vesper":"Vanilla"),()->change(()->c.set(s,on?Look.VANILLA:Look.VESPER)));
-            b.selected=on;
-            b.tip(on?"Vesper's look. Click for Minecraft's own.":"Minecraft's own. Click for Vesper's look.");
+        int width=Math.min(field_22789-12,320),height=Math.min(field_22790-8,212);
+        page=new Box(6,(field_22790-height)/2,width,height);
+        int x=page.x()+8,y=page.y()+23,w=width-16,half=(w-4)/2,rx=x+half+4;
+        int third=(w-8)/3;
+        for(int i=0;i<3;i++){
+            int n=i;
+            button(x+i*(third+4),y,third,List.of("Screens","Background","Style").get(i),()->{tab=n;note="";method_41843();}).selected=n==tab;
         }
-        y+=4*22+6;
-        button(left,y,half,"Use Vesper for all",()->change(()->c.setAll(Look.VESPER)));
-        button(right,y,half,"Use vanilla for all",()->change(()->c.setAll(Look.VANILLA)));
-        y+=22;
-        var undo=button(left,y,half,"Undo changes",()->change(()->c.restore(before)));
-        undo.field_22763=!c.snapshot().equals(before);
-        button(right,y,half,"Done",this::method_25419).primary=true;
+        y+=24;
+        int step=height<190?19:23;
+        if(tab==0){
+            for(int i=0;i<Surface.values().length;i++){
+                Surface s=Surface.values()[i];
+                boolean on=c.vesper(s);
+                var b=new PlayButton(new Box(i%2==0?x:rx,y+i/2*step,half,step-2),s.label+" · "+(on?"Vesper":"Vanilla"),()->{c.set(s,on?Look.VANILLA:Look.VESPER);save();method_41843();});
+                method_37063(b);b.selected=on;
+            }
+            y+=step*4;
+            button(x,y,half,"All Vesper",()->{c.setAll(Look.VESPER);save();method_41843();});
+            button(rx,y,half,"All vanilla",()->{c.setAll(Look.VANILLA);save();method_41843();});
+        }else if(tab==1){
+            cycle(x,y,half,"source","Source · ",0,Scene.sources);
+            button(rx,y,half,"Next image",()->{
+                int count=Scene.images.size();
+                if(count==0){Scene.scan();note="Drop PNG or JPG files here";return;}
+                c.update("image",(c.value("image",0,255)+1)%count);
+                if(Scene.get("source",0,5)!=3)c.update("source",1);
+                save();method_41843();
+            });
+        }else{
+            cycle(x,y,half,"style","",0,"Frosted","Transparent","Classic");
+            cycle(rx,y,half,"light","",0,"Dark","Light");
+            cycle(x,y+23,half,"skin","Skin · ",1,"Hide","Show");
+            cycle(rx,y+23,half,"position","",1,"Left","Center");
+            int cell=w/6;
+            for(int i=0;i<6;i++){
+                int n=i;
+                button(x+i*cell,y+47,cell-2,Scene.names[i],()->{c.update("accent",n);save();method_41843();}).selected=Scene.get("accent",0,5)==n;
+            }
+        }
+        int bottom=page.bottom()-23;
+        button(x,bottom,half,tab==0?"Undo screens":"Screens",()->{if(tab==0){c.restore(before);save();}else tab=0;method_41843();});
+        button(rx,bottom,half,"Done",this::method_25419).primary=true;
     }
-    private void change(Runnable r){
-        r.run();
-        note=MenuLook.save()?"":"Not saved, this lasts until the game closes. See the game log.";
-        method_41843();
+    private int top(String k){return page.y()+switch(k){case "blur"->76;case "dim"->98;default->123;};}
+    private void slider(class_332 g,String k,String label,int fallback){
+        int min=k.equals("scale")?50:0,v=Math.max(min,Scene.get(k,fallback,100)),x=page.x()+89,y=top(k),span=page.w()-106;
+        int pos=x+(v-min)*span/(100-min);
+        text(g,label+" "+v+"%",page.x()+10,y,0xfff2effc);
+        g.method_25294(x,y+3,x+span,y+6,0x556c7280);
+        g.method_25294(x,y+3,pos,y+6,Scene.accent());
+        g.method_25294(pos-2,y,pos+3,y+9,0xffffffff);
     }
+    private void adjust(double x){
+        int min=drag.equals("scale")?50:0;
+        c.update(drag,min+5*Math.clamp((int)Math.round((x-page.x()-89)*(100-min)/5/(page.w()-106)),0,(100-min)/5));
+    }
+    @Override public boolean method_25402(class_11909 click,boolean twice){
+        if(click.method_74245()==0&&tab>0&&click.comp_4798()>=page.x()+85&&click.comp_4798()<=page.right()-9)
+            for(String k:tab==1?List.of("blur","dim"):List.of("scale")){
+                if(Math.abs(click.comp_4799()-top(k)-4)<9){drag=k;adjust(click.comp_4798());return true;}
+            }
+        return super.method_25402(click,twice);
+    }
+    @Override public boolean method_25403(class_11909 click,double dx,double dy){
+        if(drag==null)return super.method_25403(click,dx,dy);
+        adjust(click.comp_4798());return true;
+    }
+    @Override public boolean method_25406(class_11909 click){
+        if(drag!=null){drag=null;save();return true;}
+        return super.method_25406(click);
+    }
+    @Override public void method_29638(List<Path> paths){
+        if(tab!=1)return;
+        var batch=List.copyOf(paths);
+        Thread.ofVirtual().start(()->{
+            try{
+                Files.createDirectories(Scene.folder());
+                for(var p:batch){
+                    if(!Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)||!p.toString().matches("(?i).+\\.(png|jpe?g)")||Files.size(p)>32L*1024*1024)continue;
+                    var dst=Scene.folder().resolve(p.getFileName());
+                    if(Files.notExists(dst))Files.copy(p,dst);
+                }
+                Scene.scan();note="Select Next image or Slideshow";
+            }catch(java.io.IOException e){note="Image import failed";}
+        });
+    }
+    @Override public void method_25420(class_332 g,int mx,int my,float dt){
+        if(!Scene.draw(g,field_22789,field_22790,mx,my))method_57728(g,dt);
+        if(field_22789-page.right()>124){
+            var box=new Box(page.right()+12,page.y()+36,Math.min(176,field_22789-page.right()-20),72);
+            Scene.surface(g,box,1);
+            text(g,"Vesper Play",box.x()+8,box.y()+9,Scene.light()?0xff181427:0xfffaf7ff);
+            Scene.button(g,new Box(box.x()+8,box.y()+30,box.w()-16,25),0,true,false,false,1);
+            text(g,"Play selected",box.x()+14,box.y()+38,0xffffffff);
+        }
+    }
+    @Override public void method_25432(){if(drag!=null)save();Scene.close();}
     @Override protected void content(class_332 g){
-        String line=MenuLook.broken?"Turned off after an error, until the next start. See the game log."
-            :!note.isEmpty()?note:MenuLook.choices().saved()?"Saved for this profile only.":"For this session only.";
-        text(g,PlayButton.fit(line,page.w()-20),page.x()+10,page.y()+22,0xffb9aec8);
+        if(tab==1){
+            slider(g,"blur","Panel blur",20);slider(g,"dim","Panel dim",58);
+            text(g,"Drop PNG or JPG files here · 32 MB max",page.x()+10,page.y()+116,0xffe6e1ff);
+            if(page.h()>183)text(g,"config/vesper-backgrounds",page.x()+10,page.y()+129,0xffcbc7e8);
+        }
+        if(tab==2)slider(g,"scale","Skin",95);
+        if(page.h()>204)text(g,PlayButton.fit(!note.isEmpty()?note:tab==1?Scene.note:"Settings apply to this profile",page.w()-20),page.x()+10,page.bottom()-36,0xffe2dcff);
     }
 }
