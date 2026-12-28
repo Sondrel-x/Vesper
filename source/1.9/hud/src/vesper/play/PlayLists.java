@@ -140,10 +140,8 @@ final class PlayLists {
     }
     /** Minecraft's own lists use the same texture names, so these must be gone before one opens. */
     void close(){
-        // Reading a world briefly takes its session lock. What opens next (a world, or the full list) must not find it taken.
-        if(loading!=null)try{loading.get(2,TimeUnit.SECONDS);}
-        catch(InterruptedException e){Thread.currentThread().interrupt();}
-        catch(ExecutionException|TimeoutException|CancellationException ignored){}
+        // Discard the reader's detached result. Never wait for disk I/O on the client thread.
+        if(loading!=null)loading.cancel(false);
         loading=null;
         closeIcons(worlds);closeIcons(servers);
         worlds=List.of();servers=List.of();
