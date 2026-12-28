@@ -83,6 +83,8 @@ final class SocialHub extends HubPage {
     private final TreeMap<String,VesperSocialService.Contact> contacts=new TreeMap<>();
     private CompletableFuture<VesperSocialService.Snapshot> loading;
     private CompletableFuture<Void> writing;
+    private boolean temporary,adding,choosing;
+    private String username="";
     private boolean hidden=true,mute,wide,multi,ready;
     private String notice="Loading contacts…",query="",find="",chat="",draft="",to="";
     private int presence=3,pane=1,filter,kind,offset,history,top,bottom;
@@ -110,6 +112,7 @@ final class SocialHub extends HubPage {
         drafts=service.localDrafts();
     }
     private void store(){
+        if(temporary)return;
         writing=service.save(new VesperSocialService.Snapshot(List.copyOf(contacts.values()),mute,hidden,presence));
     }
     @Override public void method_25393(){
@@ -122,7 +125,9 @@ final class SocialHub extends HubPage {
                 presence=s.status();mute=s.mute();hidden=s.hidden();
                 ready=true;notice="";
                 redraw();
-            }catch(CompletionException | CancellationException e){notice="Cannot read contacts. Reopen Social to retry.";}
+            }catch(CompletionException | CancellationException e){temporary=ready=true;
+                System.err.println("Vesper Social: contacts unavailable, using session only. "+e.getClass().getSimpleName());
+                notice="Contact load failed. Reopen to retry.";redraw();}
         }
         if(writing!=null&&writing.isDone()){
             if(writing.isCompletedExceptionally())notice="Could not save local settings";
@@ -134,7 +139,7 @@ final class SocialHub extends HubPage {
         super.method_25432(); // finish queued local preference writes
     }
     private void redraw(){method_41843();}
-    private void page(int p){pane=p;redraw();}
+    private void page(int p){pane=p;choosing=false;redraw();}
     private void friends(){chat="";draft="";page(1);}
     private void field(int x,int y,int w,String hint,String value,int limit,Consumer<String> changed){
         var input=method_37063(new class_342(field_22793,x,y,w,17,class_2561.method_43470(hint)));
@@ -154,7 +159,7 @@ final class SocialHub extends HubPage {
         people.clear();messages.clear();nav();
         if(!ready&&loading==null)loading=service.load();
         int w=field_22789,h=field_22790;
-        wide=w>=620&&h>=230;top=wide?33:51;bottom=h-17;
+        wide=w>=480&&h>=180;top=wide?46:64;bottom=h-17;
         if(!wide)pills(7,32,w-12,new String[]{"Messages","Friends","Invites / Play"},pane,this::page);
         int gap=6,usable=w-4*gap,l=usable*26/100,r=usable*24/100;
         Area single=new Area(gap,w-2*gap);
@@ -162,14 +167,28 @@ final class SocialHub extends HubPage {
         middle=wide?new Area(2*gap+l,usable-l-r):pane==1?single:null;
         right=wide?new Area(w-r-gap,r):pane==2?single:null;
         if(!ready)return;
+        if(adding){
+            int mw=Math.min(238,w-24),mx=(w-mw)/2,my=top+21;
+            field(mx,my,mw,"Minecraft username",username,16,v->username=v);
+            action(mx,my+22,mw/2-2,18,"Cancel",()->{adding=false;notice="";redraw();});
+            action(mx+mw/2+2,my+22,mw/2-2,18,"Save locally",this::addContact).primary=true;
+            return;
+        }
         if(left!=null)inbox();
         if(middle!=null)center();
         if(right!=null)quick();
     }
     private void inbox(){
         int x=left.x+5,w=left.w-10,y=top+5;
-        action(x,y,w-49,16,LocalSocial.STATUS[presence],()->{presence=(presence+1)%4;store();redraw();}).tip("Local status preference");
+        action(x,y,w-49,16,LocalSocial.STATUS[presence],()->{choosing=!choosing;redraw();}).tip("Local status preference");
         action(x+w-47,y,47,16,mute?"Muted":"Mute",()->{mute=!mute;store();redraw();}).selected=mute;
+        if(choosing){
+            for(int i=0;i<4;i++){
+                int j=i;
+                action(x,y+18+i*17,w,16,LocalSocial.STATUS[i],()->{presence=j;choosing=false;store();redraw();}).selected=i==presence;
+            }
+            return;
+        }
         action(x,y+18,w,16,hidden?"Activity hidden":"Hide activity",()->{hidden=!hidden;store();redraw();}).selected=hidden;
         pills(x,y+37,w,new String[]{"All","Direct","Groups"},kind,i->{kind=i;history=0;listMessages();redraw();});
         field(x,y+56,w,"Find drafts",find,48,v->{find=v;history=0;listMessages();});
@@ -179,7 +198,7 @@ final class SocialHub extends HubPage {
     private int lines(int from,int reserve){return Math.max(0,(bottom-from-reserve)/21);}
     private void listMessages(){
         clear(messages);
-        int x=left.x+5,y=top+81,w=left.w-10,n=lines(y,bottom-top<121?0:19);
+        int x=left.x+5,y=top+78,w=left.w-10,n=lines(y,bottom-top<121?0:19);
         threads=drafts.keySet().stream().filter(k->kind==0||(kind==2)==k.contains(","))
             .filter(k->!LocalSocial.recipients(k,contacts.values()).isEmpty())
             .filter(k->LocalSocial.key(k+" "+drafts.get(k).text()).contains(LocalSocial.key(find)))
@@ -208,10 +227,7 @@ final class SocialHub extends HubPage {
         }
         field(x,y,w-83,"Search friends",query,32,v->{query=v;offset=0;listFriends();});
         action(x+w-81,y,81,17,"+ Add friend",()->{
-            String k=LocalSocial.key(query);
-            if(!LocalSocial.valid(k)||k.equals(LocalSocial.key(player))){notice="Enter another Minecraft username in Search friends";return;}
-            if(contacts.containsKey(k)){notice=contacts.get(k).blocked()?"Unblock this name first":"Already saved";return;}
-            contacts.put(k,new VesperSocialService.Contact(query.strip(),false));store();query="";notice="";filter=offset=0;redraw();
+            adding=true;username=query;notice="";redraw();
         }).primary=true;
         pills(x,y+20,w,new String[]{"All","Online","Requests","Blocked"},filter,i->{filter=i;offset=0;redraw();});
         field(x,y+40,w-67,"Names, comma separated",to,144,v->to=v);
@@ -221,6 +237,18 @@ final class SocialHub extends HubPage {
             open(ids);
         });
         listFriends();
+    }
+    private void addContact(){
+        String k=LocalSocial.key(username);
+        if(!LocalSocial.valid(k)||k.equals(LocalSocial.key(player))){notice="Enter another Minecraft username";return;}
+        if(contacts.containsKey(k)){notice=contacts.get(k).blocked()?"Unblock this name first":"Already saved";return;}
+        contacts.put(k,new VesperSocialService.Contact(username.strip(),false));
+        store();adding=false;query="";notice="";filter=offset=0;redraw();
+    }
+    @Override public void method_25419(){
+        if(adding){adding=false;notice="";redraw();}
+        else if(choosing){choosing=false;redraw();}
+        else super.method_25419();
     }
     private void change(SocialFriendCard card,boolean remove){
         if(remove)contacts.remove(card.key);
@@ -251,14 +279,22 @@ final class SocialHub extends HubPage {
         action(x+w-46,y+20,46,22,"All →",()->home.all(multi));
     }
     @Override public boolean method_25401(double x,double y,double dx,double dy){
-        if(!ready||dy==0||y<top||y>bottom)return false;
-        if(left!=null&&x>=left.x&&x<left.x+left.w){history+=dy<0?1:-1;listMessages();return true;}
+        if(adding||!ready||dy==0||y<top||y>bottom)return false;
+        if(!choosing&&left!=null&&x>=left.x&&x<left.x+left.w){history+=dy<0?1:-1;listMessages();return true;}
         if(middle!=null&&chat.isEmpty()&&x>=middle.x&&x<middle.x+middle.w){offset+=dy<0?1:-1;listFriends();return true;}
         return false;
     }
     @Override public void method_25394(class_332 g,int mx,int my,float dt){
+        if(adding){
+            int mw=Math.min(238,field_22789-24),mx=(field_22789-mw)/2;
+            surface(g,mx-6,top,mw+12,68);
+            label(g,"Add friend · local contact",mx,top+6,mw);
+        }else{
         for(Area a:new Area[]{left,middle,right})if(a!=null)surface(g,a.x,top,a.w,bottom-top);
-        if(ready&&left!=null){
+        if(left!=null)label(g,"Messages",left.x+4,top-11,left.w-8);
+        if(middle!=null)label(g,chat.isEmpty()?"Friends":"Local DM",middle.x+4,top-11,middle.w-8);
+        if(right!=null)label(g,"Invites & Quick Play",right.x+4,top-11,right.w-8);
+        if(ready&&left!=null&&!choosing){
             if(threads.isEmpty()&&bottom-top>=118)label(g,"No saved drafts",left.x+7,top+84,left.w-14);
             if(bottom-top>=121)label(g,player+" · Local",left.x+7,bottom-13,left.w-14);
         }
@@ -272,7 +308,7 @@ final class SocialHub extends HubPage {
                     case 1 -> "Presence unavailable offline";
                     case 2 -> "No incoming requests";
                     case 3 -> "No blocked names";
-                    default -> contacts.isEmpty()?"No friends yet · type a name above":"No matching contacts";
+                    default -> contacts.isEmpty()?"No friends yet · select Add friend":"No matching contacts";
                 },x,top+70,w);
             }
         }
@@ -285,7 +321,10 @@ final class SocialHub extends HubPage {
                 label(g,new SocialQuickPlayWidget(multi).recent(),x,bottom-67,w);
             }
         }
-        label(g,notice.isEmpty()?"Offline · local contacts only · drafts last until exit":notice,7,field_22790-12,field_22789-14);
+        }
+        surface(g,5,field_22790-16,84,15);
+        label(g,"Local Preview",9,field_22790-12,78);
+        label(g,(temporary?"Session only · ":"")+(notice.isEmpty()?"Drafts stay here · no messages sent":notice),93,field_22790-12,field_22789-100);
         super.method_25394(g,mx,my,dt);
     }
 }
