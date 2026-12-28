@@ -23,6 +23,9 @@ public final class ServerIndexTest {
         ServerIndex.remember("a");
         assert ServerIndex.recent().equals(java.util.List.of("a","b"));
         var cache=new ServerIndex.Cache<Object>();
+        assert ServerIndex.describe("Status 301 ms",14_999_999_999L).equals("Status 301 ms");
+        assert ServerIndex.describe("Status 301 ms",15_000_000_000L).equals("Cached 301 ms");
+        assert ServerIndex.describe("Offline",Long.MAX_VALUE).equals("Offline");
         assert ServerIndex.accepts("Pending",14_999_999_999L);
         assert !ServerIndex.accepts("Pending",15_000_000_000L);
         assert !ServerIndex.accepts("Offline",1);
