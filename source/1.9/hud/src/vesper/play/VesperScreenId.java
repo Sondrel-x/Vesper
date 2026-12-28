@@ -9,6 +9,7 @@ public enum VesperScreenId {
  VesperScreenId(){this(null);}
  VesperScreenId(MenuChoices.Surface s){legacy=s;}
  static VesperScreenId of(MenuChoices.Surface s){
+    if(s==null)return null;
     for(var id:values())if(id.legacy==s)return id;
     return null;
  }
