@@ -96,10 +96,17 @@ class PlayButton extends class_4185 {
             int x=method_46426()+3,y=method_46427()+2,size=20;
             if(status!=null&&entry.server()!=null&&entry.blocked()==null&&result==null)result=status.visible(entry.server());
             var icon=result!=null?result.icon():entry.icon();
-            if(icon!=null)g.method_25290(class_10799.field_56883,icon,x,y,0f,0f,size,size,size,size);
+            if(icon!=null){
+                for(int band=0;band<3;band++){
+                    int inset=band==1?0:2,top=band==0?0:band==1?2:size-2,bottom=band==0?2:band==1?size-2:size;
+                    g.method_44379(x+inset,y+top,x+size-inset,y+bottom);
+                    try{g.method_25290(class_10799.field_56883,icon,x,y,0f,0f,size,size,size,size);}
+                    finally{g.method_44380();}
+                }
+            }
             else{
                 g.method_25294(x,y,x+size,y+size,Paint.fade(Paint.mix(Paint.BASE,Paint.ACCENT,.35f),method_75798()));
-                String letter=entry.name().substring(0,entry.name().offsetByCodePoints(0,1));
+                String letter=entry.name().isEmpty()?"?":entry.name().substring(0,entry.name().offsetByCodePoints(0,1));
                 g.method_25303(font(),letter,x+(size-font().method_1727(letter))/2+1,y+6,ink(false));
             }
             int room=method_25368()-size-10;
