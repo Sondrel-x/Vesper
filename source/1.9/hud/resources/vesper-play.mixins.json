@@ -1,1 +1,1 @@
-{"required":true,"package":"vesper.play.mixin","compatibilityLevel":"JAVA_21","client":["TitleMixin","ReturnLookMixin","ScreenRouteMixin","PauseCrosshairMixin","BackgroundMixin","ButtonMixin","SliderMixin","LoadingMixin"],"injectors":{"defaultRequire":0}}
+{"required":true,"package":"vesper.play.mixin","compatibilityLevel":"JAVA_21","client":["OptionDefault","TitleMixin","ReturnLookMixin","ScreenRouteMixin","PauseCrosshairMixin","BackgroundMixin","ButtonMixin","SliderMixin","LoadingMixin"],"injectors":{"defaultRequire":0}}
