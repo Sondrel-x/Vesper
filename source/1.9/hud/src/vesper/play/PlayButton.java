@@ -78,11 +78,11 @@ class PlayButton extends class_4185 {
                 g.method_25294(right+2+3*i,y+6-2*i,right+4+3*i,y+8,i<(ms<70?4:ms<100?3:ms<220?2:1)?tint:0x60808080);
             if(method_25367()||method_25370()){
                 String version=d!=null&&(bad||live)&&d.field_3760!=null?d.field_3760.getString():"";
-                g.method_25303(font(),fit((live?ms+" ms":state)+"  "+version,room),x,y+11,ink(true));
+                g.method_25303(font(),fit((live?ms+" ms":state)+"  "+version,room),x,y+10,ink(true));
             }else if((live||bad)&&d.field_3757!=null){
                 var lines=font().method_1728(d.field_3757,room);
-                if(!lines.isEmpty())g.method_51430(font(),lines.getFirst(),x,y+11,ink(true),true);
-            }else g.method_25303(font(),fit(state.equals("Pending")?"Pinging…":state,room),x,y+11,ink(true));
+                if(!lines.isEmpty())g.method_51430(font(),lines.getFirst(),x,y+10,ink(true),true);
+            }else g.method_25303(font(),fit(state.equals("Pending")?"Pinging…":state,room),x,y+10,ink(true));
         }
         @Override String spoken(){return entry.name()+", "+entry.detail();}
         @Override public void method_25348(class_11909 click,boolean twice){
@@ -93,7 +93,7 @@ class PlayButton extends class_4185 {
             g.method_44379(method_46426(),method_46427(),method_46426()+method_25368(),method_46427()+method_25364());
             try{
             base(g);
-            int x=method_46426()+3,y=method_46427()+2,size=20;
+            int x=method_46426()+3,y=method_46427()+(method_25364()<24?1:2),size=method_25364()<24?18:20;
             if(status!=null&&entry.server()!=null&&entry.blocked()==null&&result==null)result=status.visible(entry.server());
             var icon=result!=null?result.icon():entry.icon();
             if(icon!=null){
@@ -112,7 +112,7 @@ class PlayButton extends class_4185 {
             int room=method_25368()-size-10;
             if(entry.server()!=null){server(g,x+size+4,y+1,room);return;}
             g.method_25303(font(),fit(entry.name(),room),x+size+4,y+1,ink(false));
-            g.method_25303(font(),fit(entry.detail(),room),x+size+4,y+11,ink(true));
+            g.method_25303(font(),fit(entry.detail(),room),x+size+4,y+10,ink(true));
             }finally{g.method_44380();}
         }
     }
