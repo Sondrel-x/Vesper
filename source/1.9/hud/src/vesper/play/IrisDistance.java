@@ -4,14 +4,15 @@ import java.lang.reflect.*;
 record IrisDistance(Field value,Object config,Method save){
     static IrisDistance detect(){
         if(!net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("iris"))return null;
-        try{
-            var type=Class.forName("net.irisshaders.iris.config.IrisVideoSettings");
+        for(String name:new String[]{"config","gui.option","gui","gui.screen"})try{
+            var type=Class.forName("net.irisshaders.iris."+name+".IrisVideoSettings");
             var field=type.getField("shadowDistance");
             if(field.getType()!=int.class||!Modifier.isStatic(field.getModifiers())||Modifier.isFinal(field.getModifiers()))return null;
             if(Boolean.FALSE.equals(type.getMethod("isShadowDistanceSliderEnabled").invoke(null)))return null;
             var config=Class.forName("net.irisshaders.iris.Iris").getMethod("getIrisConfig").invoke(null);
             return new IrisDistance(field,config,config.getClass().getMethod("save"));
-        }catch(ReflectiveOperationException|LinkageError|RuntimeException unavailable){return null;}
+        }catch(ReflectiveOperationException|LinkageError|RuntimeException unavailable){}
+        return null;
     }
     int read()throws IllegalAccessException{return value.getInt(null);}
     void write(int chunks){
