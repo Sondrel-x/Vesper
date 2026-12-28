@@ -9,6 +9,8 @@ final class ServerStatus {
     private final ExecutorService workers=Executors.newFixedThreadPool(4,Thread.ofPlatform().daemon().name("Vesper server status ",0).factory());
     private final ServerIndex.Cache<Result> cache=new ServerIndex.Cache<>();
     private volatile boolean closed;
+    private final java.util.Set<Result> pending=new java.util.HashSet<>();
+    private final Semaphore slots=new Semaphore(12);
 
     static final class Result {
         final class_642 data;
@@ -31,36 +33,47 @@ final class ServerStatus {
         }
     }
     Result visible(class_642 saved){
+        if(closed||saved==null||saved.field_3761==null||saved.field_3761.isBlank())return null;
+        Result known=cache.find(saved.field_3761);
+        if(known!=null)return known;
+        if(pending.size()>=12||!slots.tryAcquire())return null;
         return cache.get(saved.field_3761,()->{
             Result r=new Result(saved);
             var transport=class_12239.method_75867(class_310.method_1551().field_1690.method_1639());
+            pending.add(r);
             workers.submit(()->{
-                if(closed)return;
                 try{
+                    if(closed||!ServerIndex.accepts(r.state,System.nanoTime()-r.started))return;
                     pinger.method_3003(r.data,()->{},()->{
                         class_310.method_1551().execute(()->{
-                            if(!closed&&cache.current(r.data.field_3761,r))
+                            if(!closed&&cache.current(r.data.field_3761,r)&&ServerIndex.accepts(r.state,System.nanoTime()-r.started))
                                 r.state=r.data.field_3756==class_155.method_16673().comp_4027()
-                                ?"Status "+r.data.field_3758+" ms":"Incompatible";
+                                ?(r.data.field_3758<0?"Unavailable":"Status "+r.data.field_3758+" ms"):"Incompatible";
                         });
                     },transport);
                 }catch(Exception failure){r.state="Offline";}
-                finally{if(closed)pinger.method_3004();}
+                finally{slots.release();if(closed)pinger.method_3004();}
             });
             return r;
         });
     }
     void tick(){
         pinger.method_3000();
-        for(var r:cache.values())
-            if(r.state.equals("Pending")&&System.nanoTime()-r.started>15_000_000_000L)r.state="Offline";
+        long now=System.nanoTime();
+        pending.removeIf(r->{
+            if(ServerIndex.accepts(r.state,now-r.started))return false;
+            if("Pending".equals(r.state))r.state="Offline";
+            return true;
+        });
     }
     void close(){
         closed=true;
         workers.shutdownNow();
         pinger.method_3004();
         for(var r:cache.values())if(r.icon!=null)r.icon.close();
+        pending.clear();
         cache.clear();
     }
 }
+
 
