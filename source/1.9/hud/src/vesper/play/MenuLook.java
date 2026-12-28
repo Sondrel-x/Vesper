@@ -26,7 +26,7 @@ public final class MenuLook {
             else if(session.equals("vesper"))choices=MenuChoices.session(Look.VESPER);
             else {
                 choices=MenuChoices.at(FabricLoader.getInstance().getConfigDir());
-                if(!choices.exists()&&java.util.Set.of("2.2 Preview 19.4","2.2 Preview 19.5").contains(System.getProperty("vesper.clientVersion","").replace("%20"," ")))choices.setAll(Look.VESPER);
+                if(!choices.exists()&&java.util.Set.of("2.2 Preview 19.4","2.2 Preview 19.5","2.2 Preview 19.6").contains(System.getProperty("vesper.clientVersion","").replace("%20"," ")))choices.setAll(Look.VESPER);
             }
         }
         return choices;
