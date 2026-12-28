@@ -54,14 +54,24 @@ final class PauseStage extends class_437 {
         Thread.ofVirtual().start(()->{try{java.nio.file.Files.createDirectories(dir);class_156.method_668().method_673(dir.toUri());}
           catch(Exception|LinkageError e){System.err.println("Screenshots folder unavailable "+e);}});
     });
-    rail(4,"Settings","⚙",()->VesperScreenRouter.open(OPTIONS_HUB,this));
+    boolean update=false;
+    for(var child:source.method_25396())if(child instanceof class_4185 b&&b.field_22764&&EssentialDock.owned(b)){
+        String name=b.method_25369().toString().toLowerCase(java.util.Locale.ROOT);
+        if(name.contains("download")||name.contains("update"))update=true;
+    }
+    rail(4,"Settings",update?"↓":"⚙",()->VesperScreenRouter.open(OPTIONS_HUB,this));
     add(x,y-25,w,"Interface Style · Vanilla MC",()->{
         MenuLook.choices().setAll(MenuChoices.Look.VANILLA);MenuLook.save();
         VesperBypassRender.mark(source,true);field_22787.method_1507(source);
-    }).tip("Use Vanilla MC for all screens. Restore in Right Shift → Look & Feel");
+    }).tip("Use Vanilla MC for all screens. Restore in Right Shift → Look & Feel → Menu look");
     if(plan.modelWidth()>=90)add(8,y+104,plan.modelWidth(),"Show Cosmetics · "+(Scene.get("showCosmetics",1,1)==1?"On":"Off"),()->{
         MenuLook.choices().update("showCosmetics",1-Scene.get("showCosmetics",1,1));MenuLook.save();method_41843();
     });
+ }
+ @Override public void method_25393(){
+    if(VesperScreenRouter.vanilla(PAUSE_MENU)||field_22789<320||field_22790<180){
+        VesperBypassRender.mark(source,true);field_22787.method_1507(source);
+    }
  }
  @Override public void method_25419(){field_22787.method_1507(null);}
  @Override public void method_25420(class_332 g,int mx,int my,float dt){
