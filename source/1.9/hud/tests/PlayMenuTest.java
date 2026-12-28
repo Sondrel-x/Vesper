@@ -12,6 +12,10 @@ class PlayMenuTest {
     static void check(boolean ok,String what){if(!ok)throw new AssertionError(what);}
 
     public static void main(String[] args) throws Exception{
+        assert MenuChoices.directJoin(new String[]{"--quickPlayMultiplayer=localhost"});
+        assert MenuChoices.directJoin(new String[]{"--server","localhost"});
+        assert !MenuChoices.directJoin(new String[]{"--quickPlayPath","log.json"});
+
         Path root=Files.createTempDirectory("vesper-menus-test");
         try{choices(root);}
         finally{try(var all=Files.walk(root)){for(Path p:all.sorted(Comparator.reverseOrder()).toList())Files.delete(p);}}
