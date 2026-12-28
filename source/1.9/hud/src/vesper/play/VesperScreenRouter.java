@@ -97,6 +97,10 @@ public final class VesperScreenRouter {
        default->new class_429(p,o);
     };
  }
+ public static void restoreTitle(class_437 screen,Throwable failure){
+    System.err.println("Vesper Play failed, restoring title "+failure);
+    VesperBypassRender.mark(screen,true);class_310.method_1551().method_1507(screen);
+ }
  public static boolean customPause(){return class_310.method_1551().field_1755 instanceof PauseStage;}
  public static void tick(class_310 mc){
     if(mc.field_1755 instanceof class_433 pause&&pause.method_53558()&&!VesperBypassRender.active(pause)
