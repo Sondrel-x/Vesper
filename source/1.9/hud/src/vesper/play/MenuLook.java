@@ -89,9 +89,19 @@ public final class MenuLook {
     /** @param handle false for the track, true for the handle */
     public static boolean slider(class_332 g,class_339 s,int x,int y,int w,int h,boolean handle){
         try{
-            if(!styled(class_310.method_1551().field_1755)||highContrast())return false;
-            if(handle)Paint.round(g,x+1,y+1,w-2,h-2,Paint.fade(s.field_22763?Paint.ACCENT:0xff777080,s.method_75798()));
-            else control(g,x,y,w,h,s.field_22763,s.method_25367(),s.method_25370(),false,s.method_75798());
+            var current=class_310.method_1551().field_1755;
+            if(VesperBypassRender.active(current)||highContrast())return false;
+            if(!(current instanceof VesperSettingsShell shell&&shell.embedded())&&!styled(current))return false;
+            if(h<16)return false;
+            int color=Paint.fade(s.field_22763?Scene.accent():0xff777080,s.method_75798());
+            if(handle){
+                int cx=x+w/2,cy=y+h-3;
+                g.method_25294(s.method_46426()+3,cy,cx,cy+1,color);
+                Paint.round(g,cx-2,cy-2,5,5,color);
+            }else{
+                control(g,x,y,w,h,s.field_22763,s.method_25367(),s.method_25370(),false,s.method_75798());
+                g.method_25294(x+3,y+h-3,x+w-3,y+h-2,0x60ffffff);
+            }
             return true;
         }catch(RuntimeException|LinkageError e){broke("slider",e);return false;}
     }
