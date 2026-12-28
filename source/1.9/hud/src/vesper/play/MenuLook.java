@@ -16,6 +16,7 @@ public final class MenuLook {
     private static class_437 lastScreen;
     private static Surface lastSurface;
     private MenuLook(){}
+    public static boolean failed(){return broken;}
 
     /** This profile's choices. -Dvesper.menus=vesper or vanilla replaces them for one session without saving. */
     public static MenuChoices choices(){
@@ -61,7 +62,7 @@ public final class MenuLook {
         if(broken||screen==null||!choices().any())return false;
         if(screen!=lastScreen){lastScreen=screen;lastSurface=surface(screen.getClass());}
         // The title screen only while PlayMenu shows its own layout: it falls back to vanilla in small windows, for example.
-        if(lastSurface==Surface.MAIN)return PlayMenu.visible;
+        if(lastSurface==Surface.MAIN)return false;
         return lastSurface!=null&&choices().vesper(lastSurface)&&!(screen instanceof class_433 pause&&!pause.method_53558());
     }
     /** The player asked for high contrast controls: their buttons win over Vesper's. */
