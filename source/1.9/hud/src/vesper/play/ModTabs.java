@@ -23,7 +23,7 @@ final class ModTabs {
                     result.put(metadata.getName(),()->{
                         try{
                             if(create.invoke(factory,parent) instanceof class_437 page){
-                                class_310.method_1551().method_1507(page);return;
+                                VesperScreenRouter.show(id.equals("iris")?VesperScreenId.IRIS_SHADERS:id.equals("sodium")?VesperScreenId.SODIUM_VIDEO:VesperScreenId.MOD_CONFIG,parent,page);return;
                             }
                         }catch(ReflectiveOperationException|LinkageError|RuntimeException error){
                             System.err.println("Vesper config factory unavailable for "+id+": "+error);
