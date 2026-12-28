@@ -39,14 +39,14 @@ public final class MenuChoices {
             c.exists=true;              // the player did choose once, so keep the way back visible
             System.err.println("Vesper menus: settings not read, using the vanilla menus: "+e.getMessage());
         }
-        c.read();
+        c.read();if(c.values.containsKey("globalInterfaceStyle"))c.sync();
         return c;
     }
     /** The same look everywhere for this session. Nothing is read or written. */
     public static MenuChoices session(Look look){
         var c=new MenuChoices(null);
         for(var s:Surface.values())c.put(s,look);
-        c.read();
+        c.read();if(c.values.containsKey("globalInterfaceStyle"))c.sync();
         return c;
     }
     /**
@@ -95,14 +95,51 @@ public final class MenuChoices {
     /** False for a session-only state: changes last until the game closes. */
     public boolean saved(){return file!=null;}
     /** At least one surface uses Vesper's look. */
+    public InterfaceStyle globalInterfaceStyle(){
+        return "VESPER_SLEEK".equals(values.getProperty("globalInterfaceStyle",vesper(Surface.MAIN)?"VESPER_SLEEK":"VANILLA_MC"))?InterfaceStyle.VESPER_SLEEK:InterfaceStyle.VANILLA_MC;
+    }
+    public InterfaceStyle override(VesperScreenId id){
+        String key="screenOverrides."+id;
+        if(!values.containsKey("globalInterfaceStyle")&&id.legacy!=null&&!values.containsKey(key))
+            return vesper(id.legacy)?InterfaceStyle.VESPER_SLEEK:InterfaceStyle.VANILLA_MC;
+        try{return InterfaceStyle.valueOf(values.getProperty(key,"INHERIT"));}
+        catch(IllegalArgumentException e){return InterfaceStyle.INHERIT;}
+    }
+    public InterfaceStyle resolve(VesperScreenId id){
+        var style=override(id);
+        return style==InterfaceStyle.INHERIT?globalInterfaceStyle():style;
+    }
+    private void sync(){
+        for(var id:VesperScreenId.values())if(id.legacy!=null)
+            put(id.legacy,resolve(id)==InterfaceStyle.VESPER_SLEEK?Look.VESPER:Look.VANILLA);
+        read();
+    }
+    public void global(InterfaceStyle style){
+        if(style==InterfaceStyle.INHERIT)throw new IllegalArgumentException();
+        if(!values.containsKey("globalInterfaceStyle"))
+            for(var id:VesperScreenId.values())if(id.legacy!=null&&override(id)!=globalInterfaceStyle())
+                values.putIfAbsent("screenOverrides."+id,override(id).name());
+        values.setProperty("globalInterfaceStyle",style.name());sync();
+    }
+    public void setOverride(VesperScreenId id,InterfaceStyle style){
+        global(globalInterfaceStyle());
+        values.setProperty("screenOverrides."+id,style.name());sync();
+    }
     public boolean any(){return any;}
     public Look look(Surface s){return looks.get(s);}
     public boolean vesper(Surface s){return looks.get(s)==Look.VESPER;}
-    public void set(Surface s,Look look){put(s,look);read();}
-    public void setAll(Look look){for(var s:Surface.values())put(s,look);read();}
+    public void set(Surface s,Look look){
+        var id=VesperScreenId.of(s);
+        if(id!=null&&values.containsKey("globalInterfaceStyle"))setOverride(id,look==Look.VESPER?InterfaceStyle.VESPER_SLEEK:InterfaceStyle.VANILLA_MC);
+        else {put(s,look);read();}
+    }
+    public void setAll(Look look){
+        values.setProperty("globalInterfaceStyle",look==Look.VESPER?"VESPER_SLEEK":"VANILLA_MC");
+        for(var id:VesperScreenId.values())values.remove("screenOverrides."+id);
+        for(var s:Surface.values())put(s,look);read();}
     /** A copy for "undo"; give it back to restore. */
     public Map<Surface,Look> snapshot(){return new EnumMap<>(looks);}
-    public void restore(Map<Surface,Look> earlier){earlier.forEach(this::put);read();}
+    public void restore(Map<Surface,Look> earlier){earlier.forEach(this::set);read();}
     public boolean tourSeen(){return Boolean.parseBoolean(values.getProperty("tour.seen","false"));}
     public void tourSeen(boolean seen){values.setProperty("tour.seen",Boolean.toString(seen));}
 
