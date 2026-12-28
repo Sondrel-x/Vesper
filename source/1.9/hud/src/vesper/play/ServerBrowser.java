@@ -197,7 +197,7 @@ final class ServerBrowser extends class_500 {
             var icon=result==null?null:result.icon();
             if(icon!=null)g.method_25290(class_10799.field_56883,icon,x,y,0f,0f,size,size,size,size);
             int left=x+size+4,room=method_25368()-size-12;
-            String state=result==null?(usable?"Pending":"Invalid address"):result.state;
+            String state=result==null?(usable?"Pending":"Invalid address"):result.display();
             var data=result==null?null:result.data;
             String count=data==null||data.field_3753==null?"":data.field_3753.getString();
             String info=state+(count.isBlank()?"":"  "+count);
