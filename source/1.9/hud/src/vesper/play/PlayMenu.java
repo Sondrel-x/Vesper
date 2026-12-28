@@ -87,7 +87,13 @@ public final class PlayMenu {
         add(new PlayButton(plan.nav().get(4),"Settings",()->((PlayStage)screen).navigate("Settings")));
         int px=plan.nav().getLast().right()+10;
         if(screen.field_22789-px>76)add(new PlayButton(new Box(px,6,Math.min(104,screen.field_22789-px-6),plan.nav().getLast().h()),mc.method_1548().method_1676(),()->((PlayStage)screen).navigate("Wardrobe"))).tip("Wardrobe");
-        add(new PlayButton(plan.looks(),"Menu look",()->mc.method_1507(new MenuLookScreen(screen)))).tip("Choose Vesper's or Minecraft's look for each menu");
+        var look=plan.looks();
+        if(MenuLook.ESSENTIAL&&Scene.get("essential",0,2)==0){
+            var slot=new Box(look.right()-27,look.y(),27,look.h());
+            look=new Box(look.x(),look.y(),look.w()-30,look.h());
+            add(new PlayButton(slot,"E",()->mc.method_1507(new EssentialDock(screen,source))).tip("Essential buttons"));
+        }
+        add(new PlayButton(look,"Menu look",()->mc.method_1507(new MenuLookScreen(screen)))).tip("Choose Vesper's or Minecraft's look for each menu");
         add(new PlayButton(plan.quit(),quit.method_25369().getString(),()->press(quit)));
         for(int i=0;i<icons.size();i++){
             var icon=icons.get(i);
@@ -96,7 +102,7 @@ public final class PlayMenu {
         // Only current, labeled utility callbacks can opt in. Do not transplant a mod's avatar or promo widgets.
         int ux=8,limit=plan.nav().getFirst().x()-8;
         for(var child:source.method_25396()){
-            if(!(child instanceof class_4185 b)||known.contains(b)||!b.field_22764||!b.field_22763||b.method_25368()>24)continue;
+            if(!(child instanceof class_4185 b)||EssentialDock.owned(b)||known.contains(b)||!b.field_22764||!b.field_22763||b.method_25368()>24)continue;
             String label=b.method_25369().getString().strip();
             if(label.isEmpty()||label.equalsIgnoreCase("new")||ux+18>limit)continue;
             boolean download=label.toLowerCase(Locale.ROOT).matches(".*(download|update).*");
@@ -383,3 +389,43 @@ public final class PlayMenu {
     }
 }
 
+
+
+/** Proxy only identifiable Essential actions. Original overlays remain owned by the title. */
+final class EssentialDock extends VesperScreen {
+    final class_442 title;
+    int first;
+    EssentialDock(class_437 parent,class_442 title){super("Essential",parent);this.title=title;}
+    static boolean owned(class_4185 b){
+        if(!MenuLook.ESSENTIAL)return false;
+        String cls=b.getClass().getName();
+        return cls.startsWith("gg.essential.")||cls.startsWith("club.sk1er.essential.")
+            ||b.method_25369().getString().toLowerCase(java.util.Locale.ROOT).contains("essential")
+            ||b.method_25369().toString().contains("key='essential.");
+    }
+    @Override protected void method_25426(){
+        var box=page(252,260);
+        int x=box.x()+9,w=box.w()-18,y=box.y()+26;
+        var actions=new java.util.ArrayList<class_4185>();
+        for(var child:title.method_25396())if(child instanceof class_4185 b&&b.field_22764&&owned(b))actions.add(b);
+        int rows=Math.max(1,(box.h()-100)/23);
+        first=Math.clamp(first,0,Math.max(0,actions.size()-rows));
+        for(int i=first;i<Math.min(actions.size(),first+rows);i++){
+            var b=actions.get(i);
+            String name=b.method_25369().getString();
+            var proxy=new PlayButton(new PlayLayout.Box(x,y,w,20),name.isBlank()?"Essential "+(i+1):name,()->{}){
+                @Override public void method_25306(class_11907 input){if(b.field_22763&&b.field_22764)b.method_25306(input);}
+            };
+            proxy.field_22763=b.field_22763;method_37063(proxy);y+=23;
+        }
+        if(actions.size()>rows){
+            button(x,y,w/2-2,"Previous",()->{first-=rows;method_41843();}).field_22763=first>0;
+            button(x+w/2,y,w/2,"Next",()->{first+=rows;method_41843();}).field_22763=first+rows<actions.size();
+        }
+        button(x,box.bottom()-48,w,"Open original Essential menu",()->{
+            MenuLook.choices().update("essential",1);MenuLook.save();field_22787.method_1507(title);
+        }).tip("Switch to Vanilla Position. Return via Vesper menus.");
+        button(x,box.bottom()-25,w,"Back",this::method_25419);
+    }
+    @Override protected void content(class_332 g){}
+}
