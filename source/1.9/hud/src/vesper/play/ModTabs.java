@@ -28,7 +28,7 @@ final class ModTabs {
                         }catch(ReflectiveOperationException|LinkageError|RuntimeException error){
                             System.err.println("Vesper config factory unavailable for "+id+": "+error);
                         }
-                        class_310.method_1551().method_1507(ModsScreen.open(parent));
+                        if(parent instanceof SettingsHub hub)hub.unavailable();else class_310.method_1551().method_1507(ModsScreen.open(parent));
                     });
                 }catch(ReflectiveOperationException|RuntimeException|LinkageError ignored){}
             }
