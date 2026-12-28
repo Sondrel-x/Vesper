@@ -15,7 +15,7 @@ public record PlayLayout(int width,int height,List<Box> nav,Box panel,List<Box> 
         public boolean inside(int width,int height){return x>=0&&y>=0&&right()<=width&&bottom()<=height;}
     }
     public static final int MIN_WIDTH=280, MIN_HEIGHT=170, MAX_ROWS=5, ROW=25;
-    private static final int EDGE=8, TOP=30, FOOT=16, GAP=2;
+    private static final int EDGE=8, TOP=30, FOOT=24, GAP=2;
 
     /** Smaller than this, the vanilla menu is shown. */
     public static boolean fits(int width,int height){return width>=MIN_WIDTH&&height>=MIN_HEIGHT;}
@@ -32,13 +32,13 @@ public record PlayLayout(int width,int height,List<Box> nav,Box panel,List<Box> 
 
         // Play panel, bottom right, above Minecraft's copyright line.
         int bottom=height-FOOT,pw=Math.min(Math.clamp(width*2/5,168,230),width-EDGE-118); // 118: beside the small controls
-        int count2=Math.clamp((bottom-TOP-77)/ROW,1,MAX_ROWS),ph=77+count2*ROW;
+        int count2=Math.clamp((bottom-TOP-81)/ROW,1,MAX_ROWS),ph=81+count2*ROW;
         var panel=new Box(width-EDGE-pw,bottom-ph,pw,ph);
         int ix=panel.x+6,iw=pw-12,y=panel.y+7;
         var tabs=new ArrayList<Box>();
         int tw=(iw-(tabCount-1)*GAP)/tabCount;
         for(int i=0;i<tabCount;i++)tabs.add(new Box(ix+i*(tw+GAP),y,i==tabCount-1?iw-i*(tw+GAP):tw,17));
-        y+=21;
+        y+=25;
         var rows=new ArrayList<Box>();
         for(int i=0;i<count2;i++)rows.add(new Box(ix,y+i*ROW,iw,ROW-1));
         y+=count2*ROW+3;
@@ -52,27 +52,32 @@ public record PlayLayout(int width,int height,List<Box> nav,Box panel,List<Box> 
         var language=new Box(EDGE,cy,20,20);
         var accessibility=new Box(EDGE+22,cy,20,20);
         var quit=new Box(EDGE+44,cy,58,20);
-        var looks=new Box(EDGE,cy-20,102,18);
+        var looks=new Box(EDGE,cy-26,102,18);
 
-        // The player: centred when there is room beside the panel, otherwise above the small controls, otherwise not at all.
-        Box figure=null;
-        int right=panel.x-8,left=looks.right()+8;
-        int fh=Math.min(170,bottom-14-TOP-4),fw=fh*11/20;
-        if(width/2-fw/2>=left&&width/2+fw/2<=right)figure=new Box(width/2-fw/2,bottom-14-fh,fw,fh);
-        else{
-            fh=Math.min(170,looks.y-4-14-TOP-4);fw=fh*11/20;
-            if(fw>right-EDGE){fw=right-EDGE;fh=fw*20/11;}
-            if(fh>=60)figure=new Box((EDGE+right-fw)/2,looks.y-4-14-fh,fw,fh);
-        }
-        Box name=null;
-        if(figure!=null){
-            int centre=figure.x+figure.w/2,limit=figure.bottom()>looks.y-14?left:EDGE,reach=Math.min(centre-limit,right-centre);
-            name=new Box(centre-reach,figure.bottom()+2,2*reach,10);
+        int right=panel.x-8;
+        int top=TOP+4,base=looks.y-22;
+        int fh=Math.min(Math.min(190,base-top),(right-EDGE)*20/11);
+        int fw=fh*11/20;
+        Box figure=null,name=null;
+        if(fh>=40){
+            int cx=(right+EDGE)/2;
+            figure=new Box(cx-fw/2,top+(base-top-fh)/2,fw,fh);
+            name=new Box(EDGE,figure.bottom()+3,right-EDGE,10);
         }
         return new PlayLayout(width,height,List.copyOf(nav),panel,List.copyOf(tabs),List.copyOf(rows),play,all,realms,figure,name,language,accessibility,quit,looks);
     }
 
     /** Everything that must stay free of other mods' buttons. The player may make room for them. */
+    public Box viewport(){
+        Box first=rows.getFirst(),last=rows.getLast();
+        return new Box(first.x,first.y,first.w,last.bottom()-first.y);
+    }
+    public Box model(boolean center,int scale){
+        if(figure==null)return null;
+        int h=figure.h*Math.clamp(scale,50,100)/100,w=h*11/20;
+        int x=center?figure.x+(figure.w-w)/2:Math.max(EDGE,(panel.x-EDGE-w)/4);
+        return new Box(x,figure.bottom()-h,w,h);
+    }
     public List<Box> taken(){
         var out=new ArrayList<>(nav);
         out.addAll(List.of(panel,language,accessibility,quit,looks));
