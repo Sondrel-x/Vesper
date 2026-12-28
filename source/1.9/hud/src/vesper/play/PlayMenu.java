@@ -292,7 +292,11 @@ public final class PlayMenu {
      * The skin of the account that is signed in. Minecraft looks its profile up at the start; waiting for that must not
      * hold up the menu, so the default skin is shown until it is there, and always when offline.
      */
-    private Supplier<class_8685> skin(){
+    private static java.util.UUID account;
+    public static Supplier<class_8685> skin(){
+        var mc=class_310.method_1551();
+        var id=mc.method_1548().method_44717();
+        if(!Objects.equals(id,account)){account=id;profile=null;}
         var fallback=class_1068.method_4648(mc.method_1548().method_44717());
         if(profile==null){
             var asked=new CompletableFuture<GameProfile>();
