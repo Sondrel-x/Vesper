@@ -30,7 +30,7 @@ public final class MenuLook {
             else if(session.equals("vesper"))choices=MenuChoices.session(Look.VESPER);
             else {
                 choices=MenuChoices.at(FabricLoader.getInstance().getConfigDir());
-                if(!choices.exists()&&java.util.Set.of("2.2 Preview 19.4","2.2 Preview 19.5","2.2 Preview 19.6","2.2 Preview 19.7").contains(System.getProperty("vesper.clientVersion","").replace("%20"," ")))choices.setAll(Look.VESPER);
+                if(!choices.exists()&&java.util.Set.of("2.2 Preview 19.4","2.2 Preview 19.5","2.2 Preview 19.6","2.2 Preview 19.7","2.2 Preview 19.8").contains(System.getProperty("vesper.clientVersion","").replace("%20"," ")))choices.setAll(Look.VESPER);
             }
         }
         return choices;
@@ -63,10 +63,11 @@ public final class MenuLook {
         return type.getName().equals("vesper.engine.settings.VideoScreen")?Surface.SETTINGS:null;
     }
     static boolean styled(class_437 screen){
-        if(broken||screen==null||!choices().any())return false;
+        if(broken||screen==null||VesperBypassRender.active(screen))return false;
         if(screen!=lastScreen){lastScreen=screen;lastSurface=surface(screen.getClass());}
         // The title screen only while PlayMenu shows its own layout: it falls back to vanilla in small windows, for example.
         if(lastSurface==Surface.MAIN)return false;
+        var route=VesperScreenRouter.identify(screen);if(route!=null&&lastSurface!=Surface.PAUSE)return !VesperScreenRouter.vanilla(route);
         return lastSurface!=null&&choices().vesper(lastSurface)&&!(screen instanceof class_433 pause&&!pause.method_53558());
     }
     /** The player asked for high contrast controls: their buttons win over Vesper's. */
