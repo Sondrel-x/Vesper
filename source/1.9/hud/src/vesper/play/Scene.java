@@ -12,7 +12,8 @@ import vesper.hud.Paint;
 import vesper.play.PlayLayout.Box;
 
 final class Scene {
-    static final String[] sources={"Dusk","Image","Slideshow","Panorama","Vanilla","Solid"};
+    static final String[] sources={"Sonder SMP Live","Custom Image","Slideshow","Panorama","Vanilla","Solid","Static","Aurora"};
+    static final VesperLiveBackground live=new VesperLiveBackground();
     static final int[] colors={0xff9a82ff,0xff59c5b6,0xff6ba6ff,0xffdf79b2,0xffffab60,0xff88c95d};
     static final String[] names={"Violet","Mint","Sky","Rose","Apricot","Leaf"};
     static int get(String k,int d,int m){return MenuLook.choices().value(k,d,m);}
@@ -85,13 +86,14 @@ final class Scene {
     }
     static boolean draw(class_332 g,int width,int height,int mx,int my){
         drawn=false;
-        int mode=get("source",0,5),blur=get("blur",20,100);
-        if(mode==4)return false;
+        int mode=get("source",0,7),blur=get("blur",20,100);
+        live.frame(mode,width,height,mx,my);
+        if(mode==4&&!live.still&&!live.paused)return false;
         g.method_25294(0,0,width,height,0xff151327);
         if(mode==5)return true;
         var list=images;
-        int index=mode==2?(int)((System.nanoTime()/15000000000L)&0x7fffffff):get("image",0,255);
-        Path file=mode==0||list.isEmpty()?null:list.get(index%list.size());
+        int index=mode==2?(int)(live.seconds/15):get("image",0,255);
+        Path file=mode==0||mode>=4||list.isEmpty()?null:list.get(index%list.size());
         String wanted=mode+"-"+file+"-"+blur;
         if(!wanted.equals(key)&&pending==null&&System.nanoTime()>=retry){
             key=wanted;
@@ -107,17 +109,19 @@ final class Scene {
                     if(blurred)class_310.method_1551().method_1531().method_4615(soft);
                     blurred=false;
                     if(c.soft!=null){upload(soft,c.soft);blurred=true;}
-                    note=file==null?(mode==0?"":"Add a PNG or JPG to config/vesper-backgrounds"):file.getFileName().toString();
+                    note=file==null?(mode==0||mode>=4?"":"Add a PNG or JPG to config/vesper-backgrounds"):file.getFileName().toString();
                 }
             }catch(IOException|RuntimeException e){note="Cannot read this image";key="";retry=System.nanoTime()+5000000000L;}
             pending=null;
         }
         if(iw==0)return true;
-        double factor=Math.max((width+10.)/iw,(height+10.)/ih);
+        int pad=live.still?0:Math.max(6,width/80);
+        double factor=Math.max((width+2.*pad)/iw,(height+2.*pad)/ih);
         w=(int)Math.ceil(iw*factor);h=(int)Math.ceil(ih*factor);
-        x=(width-w)/2+(int)(4*(1-2.*mx/width));y=(height-h)/2+(int)(4*(1-2.*my/height));
-        if(mode==3)x=(int)((width-w)*(.5+.5*Math.sin(System.nanoTime()*0.055e-9)));
-        paint(g,normal);drawn=true;return true;
+        x=(width-w)/2+(int)Math.round(pad*.7*live.camera.x);
+        y=(height-h)/2+(int)Math.round(pad*.7*live.camera.y);
+        if(mode==3&&!live.still)x+=(int)((w-width-2*pad)*.48*Math.sin(live.seconds*.055));
+        paint(g,normal);live.overlay(g,width,height,mode);drawn=true;return true;
     }
     static void surface(class_332 g,Box b,float alpha){
         if(drawn&&blurred&&style()==0){
