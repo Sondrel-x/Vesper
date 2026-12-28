@@ -38,7 +38,12 @@ public final class PlayMenu {
     private PlayLayout plan;               // null: the vanilla menu is showing
     private class_339 singleplayer,multiplayer,realms,options,quit;
     private Box realmsWas;                 // where Minecraft drew it, for the Realms notices
-    private class_8765 figure;
+    private Supplier<class_8685> figure;
+    final vesper.cosmetics.WardrobePreview preview=new vesper.cosmetics.WardrobePreview();
+    boolean spin(class_11909 click){
+        if(figure==null)return false;
+        var f=hero();return preview.start(click,f.x(),f.y(),f.w(),f.h());
+    }
     private PlayButton playTab,play;
     private PlayLists.Entry world,server;
     private Replays.Provider replays;
@@ -81,8 +86,8 @@ public final class PlayMenu {
 
         playTab=add(new PlayButton(plan.nav().get(0),"Play",()->{open=!open;fill();}));
         playTab.tip("Show or hide the Play panel");
-        add(new PlayButton(plan.nav().get(1),"Wardrobe",()->mc.method_1507(new vesper.cosmetics.WardrobeScreen(screen))));
-        add(new PlayButton(plan.nav().get(2),"Mods",()->mc.method_1507(ModsScreen.open(screen))));
+        add(new PlayButton(plan.nav().get(1),"Wardrobe",()->VesperScreenRouter.open(VesperScreenId.WARDROBE,screen)));
+        add(new PlayButton(plan.nav().get(2),"Mods",()->VesperScreenRouter.open(VesperScreenId.MODS_HUB,screen)));
         add(new PlayButton(plan.nav().get(3),"Social",()->((PlayStage)screen).navigate("Social")));
         add(new PlayButton(plan.nav().get(4),"Settings",()->((PlayStage)screen).navigate("Settings")));
         int px=plan.nav().getLast().right()+10;
@@ -280,11 +285,7 @@ public final class PlayMenu {
         figure=null;
         if(plan.figure()==null||MenuLook.choices().value("skin",1,1)==0)return;
         try{
-            if(figure==null)figure=new class_8765(plan.figure().w(),plan.figure().h(),mc.method_31974(),skin());
-            var f=hero();
-            figure.method_46421(f.x());figure.method_46419(f.y());figure.method_25358(f.w());figure.method_53533(f.h());
-            figure.field_22764=true;
-            add(figure);
+            figure=skin();
         }catch(RuntimeException e){figure=null;System.err.println("Vesper menus: player not shown: "+e);} // the name still is
     }
     /**
@@ -351,10 +352,9 @@ public final class PlayMenu {
             g.method_25303(PlayButton.font(),PlayButton.fit(version,w-12),6,h-12,0xffded9eb);
             var first=plan.nav().get(0);var last=plan.nav().get(plan.nav().size()-1);
             surface(g,new Box(first.x()-3,first.y()-3,last.right()-first.x()+6,first.h()+6),a);
-            if(plan.name()!=null&&figure!=null&&figure.field_22764){
+            if(plan.name()!=null&&figure!=null){
                 var f=hero();
-                figure.method_46419(f.y()+(int)Math.round(Scene.live.still?0:Math.sin(Scene.live.seconds*1.65)));
-
+                preview.draw(g,figure.get(),f.x(),f.y(),f.w(),f.h(),Scene.get("showCosmetics",1,1)==1,Scene.live.still);
                 String name=PlayButton.fit(mc.method_1548().method_1676(),plan.name().w());
                 g.method_25303(PlayButton.font(),name,Math.clamp(f.x()+f.w()/2-PlayButton.font().method_1727(name)/2,plan.name().x(),plan.name().right()-PlayButton.font().method_1727(name)),plan.name().y()+1,Paint.fade(0xfff5ecff,a));
             }
