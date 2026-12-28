@@ -21,13 +21,13 @@ abstract class TitleMixin extends class_437 implements TitleHost {
 
     @Inject(method="method_25426",at=@At("TAIL"))
     private void vesperInit(CallbackInfo ci){
-        if(!MenuLook.choices().vesper(MenuChoices.Surface.MAIN))
+        if(MenuLook.nativeEssential()||!MenuLook.choices().vesper(MenuChoices.Surface.MAIN))
             new PlayMenu(this,(class_442)(Object)this,this).wayBack();
     }
     @Inject(method="method_25393",at=@At("TAIL"))
     private void vesperTick(CallbackInfo ci){
         var mc=class_310.method_1551();
-        if(mc.field_1755!=this||mc.method_18506()!=null||mc.method_1530()||MenuLook.failed()
+        if(mc.field_1755!=this||mc.method_18506()!=null||mc.method_1530()||MenuLook.nativeEssential()||MenuLook.failed()
             ||!MenuLook.choices().vesper(MenuChoices.Surface.MAIN)||!PlayLayout.fits(field_22789,field_22790))return;
         vesper.hud.Setup.tick();
         if(mc.field_1755==this)mc.method_1507(new PlayStage((class_442)(Object)this,this));
