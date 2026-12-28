@@ -86,6 +86,11 @@ public final class MenuChoices {
     }
 
     /** True once the player or the wizard has chosen something for this profile. */
+    public int value(String key,int fallback,int max){
+        try{return Math.clamp(Integer.parseInt(values.getProperty("play."+key)),0,max);}
+        catch(NumberFormatException ignored){return fallback;}
+    }
+    public void update(String key,int value){values.setProperty("play."+key,Integer.toString(value));}
     public boolean exists(){return exists;}
     /** False for a session-only state: changes last until the game closes. */
     public boolean saved(){return file!=null;}
