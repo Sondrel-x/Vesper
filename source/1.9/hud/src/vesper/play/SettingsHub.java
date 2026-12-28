@@ -53,6 +53,7 @@ final class SettingsHub extends VesperSettingsShell {
         openPacks();
     }
     private void openPacks(){
+        if(VesperScreenRouter.vanilla(IRIS_SHADERS)){leave();route(IRIS_SHADERS);return;}
         try{
             var t=Class.forName("net.irisshaders.iris.gui.screen.ShaderPackScreen");
             var page=(class_437)t.getConstructor(class_437.class).newInstance(this);
@@ -290,7 +291,7 @@ final class SettingsHub extends VesperSettingsShell {
     }
     private void select(String group,String page){
         var id=group.equals("Shaders")&&net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("iris")?IRIS_SHADERS:pages.get(group);
-        if(id==IRIS_SHADERS&&VesperScreenRouter.vanilla(id)){leave();openPacks();return;}
+        if(id==IRIS_SHADERS&&VesperScreenRouter.vanilla(id)){leave();route(id);return;}
         if(id!=null&&VesperScreenRouter.vanilla(id)){leave();route(id);return;}
         closeCanvas();warning="";category=group;tab=page;offset=0;popup=null;
         if(!query.isEmpty())search.method_1852("");
