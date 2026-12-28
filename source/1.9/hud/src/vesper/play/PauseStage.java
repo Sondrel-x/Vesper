@@ -44,9 +44,8 @@ final class PauseStage extends class_437 {
     bind(x,y+104,w,exit.method_25369().getString(),exit);
     var host=find("essential.menu.host","essential.gui.host");
     if(host==null)for(var c:source.method_25396())if(c instanceof class_4185 b&&b.method_25369().getString().equalsIgnoreCase("Host"))host=b;
-    var hosting=host==null?lan:host;
-    if(hosting!=null&&hosting.field_22763)rail(0,"Host","⌂",()->hosting.method_25306(null));
-    else bind(plan.rail(),y,plan.railWidth(),"Host",null);
+    final var provider=host;
+    rail(0,"Host","⌂",()->field_22787.method_1507(new HostOptions(this,provider,lan)));
     rail(1,"Social","✉",()->VesperScreenRouter.open(SOCIAL_HUB,this));
     rail(2,"Wardrobe","♙",()->VesperScreenRouter.open(WARDROBE,this));
     rail(3,"Pictures","▧",()->{
@@ -83,4 +82,39 @@ final class PauseStage extends class_437 {
  @Override public boolean method_25402(class_11909 c,boolean twice){return super.method_25402(c,twice)||preview.start(c,8,plan.y(),plan.modelWidth(),100);}
  @Override public boolean method_25403(class_11909 c,double dx,double dy){return preview.drag(dx)||super.method_25403(c,dx,dy);}
  @Override public boolean method_25406(class_11909 c){return preview.stop()||super.method_25406(c);}
+}
+
+// Keep the original callbacks and never publish a world on opening the menu.
+final class HostOptions extends VesperScreen {
+ private final class_4185 provider,lan;
+ private String note;
+ HostOptions(PauseStage parent,class_4185 provider,class_4185 lan){
+    super("Host a world",parent);this.provider=provider;this.lan=lan;
+ }
+ private static boolean usable(class_4185 b){return b!=null&&b.field_22763&&b.field_22764;}
+ private void open(class_4185 b){
+    if(!usable(b)){note="Hosting is no longer available.";return;}
+    try{
+        b.method_25306(null);
+    }catch(RuntimeException|LinkageError failure){
+        note="Could not open hosting. Check the game log.";
+        System.err.println("Vesper hosting provider unavailable "+failure);
+    }
+ }
+ @Override protected void method_25426(){
+    var box=page(280,126);
+    int x=box.x()+10,w=box.w()-20,y=box.y()+46;
+    boolean remote=usable(provider),local=usable(lan);
+    note=remote?"Host with your mod or share on a local network.":local?"LAN shares this world on your local network.":"Open a private singleplayer world to share.";
+    if(remote)button(x,y,w,"Open hosting mod",()->open(provider)).primary=true;
+    if(local)button(x,remote?y+24:y,w,"Open to LAN",()->open(lan)).primary=!remote;
+    button(x,y+48,w,"Back",this::method_25419);
+ }
+ @Override protected void content(class_332 g){
+    int y=page.y()+23;
+    for(String line:wrap(note,page.w()-20)){
+        if(y>=page.y()+44)break;
+        text(g,line,page.x()+10,y,0xffd9d4e9);y+=10;
+    }
+ }
 }
