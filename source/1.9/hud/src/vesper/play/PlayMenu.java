@@ -74,7 +74,7 @@ public final class PlayMenu {
         replays=Replays.present();
         if(tab==Tab.REPLAYS&&replays==null)tab=Tab.WORLDS;
         var labels=PlayStage.titles;
-        plan=PlayLayout.of(screen.field_22789,screen.field_22790,labels.stream().mapToInt(PlayButton.font()::method_1727).toArray(),replays==null?2:3);
+        plan=PlayLayout.of(screen.field_22789,screen.field_22790,labels.stream().mapToInt(PlayButton.font()::method_1727).toArray(),replays==null?2:3,Scene.compact());
 
 
 
@@ -86,7 +86,7 @@ public final class PlayMenu {
         add(new PlayButton(plan.nav().get(3),"Social",()->((PlayStage)screen).navigate("Social")));
         add(new PlayButton(plan.nav().get(4),"Settings",()->((PlayStage)screen).navigate("Settings")));
         int px=plan.nav().getLast().right()+10;
-        if(screen.field_22789-px>76)add(new PlayButton(new Box(px,6,Math.min(104,screen.field_22789-px-6),18),mc.method_1548().method_1676(),()->((PlayStage)screen).navigate("Wardrobe"))).tip("Wardrobe");
+        if(screen.field_22789-px>76)add(new PlayButton(new Box(px,6,Math.min(104,screen.field_22789-px-6),plan.nav().getLast().h()),mc.method_1548().method_1676(),()->((PlayStage)screen).navigate("Wardrobe"))).tip("Wardrobe");
         add(new PlayButton(plan.looks(),"Menu look",()->mc.method_1507(new MenuLookScreen(screen)))).tip("Choose Vesper's or Minecraft's look for each menu");
         add(new PlayButton(plan.quit(),quit.method_25369().getString(),()->press(quit)));
         for(int i=0;i<icons.size();i++){
