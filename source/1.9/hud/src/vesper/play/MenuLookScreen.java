@@ -61,6 +61,7 @@ public final class MenuLookScreen extends VesperScreen {
             cycle(rx,y,half,"light","",0,"Dark","Light");
             cycle(x,y+23,half,"skin","Skin · ",1,"Hide","Show");
             cycle(rx,y+23,half,"position","",1,"Left","Center");
+            cycle(rx,y+74,half,"compact","",1,"Comfortable","Compact");
             int cell=w/6;
             for(int i=0;i<6;i++){
                 int n=i;
@@ -71,23 +72,24 @@ public final class MenuLookScreen extends VesperScreen {
         button(x,bottom,half,tab==0?"Undo screens":"Screens",()->{if(tab==0){c.restore(before);save();}else tab=0;method_41843();});
         button(rx,bottom,half,"Done",this::method_25419).primary=true;
     }
-    private int top(String k){return page.y()+switch(k){case "strength"->93;case "density"->111;case "threshold"->129;case "blur"->76;case "dim"->98;default->123;};}
+    private int top(String k){return page.y()+switch(k){case "strength"->92;case "density"->105;case "threshold"->118;case "intensity"->131;case "zoom"->70;case "blur"->84;case "dim"->98;default->124;};}
     private void slider(class_332 g,String k,String label,int fallback){
-        int min=k.equals("scale")?50:k.equals("threshold")?15:0,v=Math.max(min,Scene.get(k,fallback,100)),x=page.x()+89,y=top(k),span=page.w()-106;
-        int pos=x+(v-min)*span/(100-min);
+        int max=k.equals("zoom")?130:100,min=k.equals("zoom")?100:k.equals("scale")?50:k.equals("threshold")?15:0,v=Math.max(min,Scene.get(k,fallback,max)),x=page.x()+89,y=top(k),span=(tab==2?page.w()/2:page.w())-106;
+        int pos=x+(v-min)*span/(max-min);
         text(g,label+" "+v+(k.equals("threshold")?"":"%"),page.x()+10,y,0xfff2effc);
         g.method_25294(x,y+3,x+span,y+6,0x556c7280);
         g.method_25294(x,y+3,pos,y+6,Scene.accent());
         g.method_25294(pos-2,y,pos+3,y+9,0xffffffff);
     }
     private void adjust(double x){
-        int min=drag.equals("scale")?50:drag.equals("threshold")?15:0;
-        c.update(drag,min+5*Math.clamp((int)Math.round((x-page.x()-89)*(100-min)/5/(page.w()-106)),0,(100-min)/5));
+        int max=drag.equals("zoom")?130:100,min=drag.equals("zoom")?100:drag.equals("scale")?50:drag.equals("threshold")?15:0;
+        int step=drag.equals("zoom")?1:5;
+        c.update(drag,min+step*Math.clamp((int)Math.round((x-page.x()-89)*(max-min)/step/((tab==2?page.w()/2:page.w())-106)),0,(max-min)/step));
     }
     @Override public boolean method_25402(class_11909 click,boolean twice){
         if(click.method_74245()==0&&tab>0&&click.comp_4798()>=page.x()+85&&click.comp_4798()<=page.right()-9)
-            for(String k:tab==1?List.of("blur","dim"):tab==3?List.of("strength","density","threshold"):List.of("scale")){
-                if(Math.abs(click.comp_4799()-top(k)-4)<9){drag=k;adjust(click.comp_4798());return true;}
+            for(String k:tab==1?List.of("zoom","blur","dim"):tab==3?List.of("strength","density","threshold","intensity"):List.of("scale")){
+                if((tab!=2||click.comp_4798()<page.x()+page.w()/2)&&Math.abs(click.comp_4799()-top(k)-4)<=6){drag=k;adjust(click.comp_4798());return true;}
             }
         return super.method_25402(click,twice);
     }
@@ -127,11 +129,11 @@ public final class MenuLookScreen extends VesperScreen {
     @Override public void method_25432(){if(drag!=null)save();Scene.close();}
     @Override protected void content(class_332 g){
         if(tab==1){
-            slider(g,"blur","Panel blur",20);slider(g,"dim","Panel dim",58);
-            text(g,"Drop PNG or JPG files here · 32 MB max",page.x()+10,page.y()+116,0xffe6e1ff);
+            slider(g,"zoom","Zoom",105);slider(g,"blur","Panel blur",20);slider(g,"dim","Panel dim",58);
+            text(g,"Drop PNG or JPG files here · 32 MB max",page.x()+10,page.y()+112,0xffe6e1ff);
             if(page.h()>200)text(g,"config/vesper-backgrounds",page.x()+10,page.y()+151,0xffcbc7e8);
         }
-        if(tab==3){slider(g,"strength","Parallax",35);slider(g,"density","Density",45);slider(g,"threshold","Slow FPS",40);}
+        if(tab==3){slider(g,"strength","Parallax",35);slider(g,"density","Density",65);slider(g,"intensity","Intensity",75);slider(g,"threshold","Slow FPS",40);}
         if(tab==2)slider(g,"scale","Skin",95);
         if(page.h()>204)text(g,PlayButton.fit(!note.isEmpty()?note:tab==1?Scene.note:"Settings apply to this profile",page.w()-20),page.x()+10,page.bottom()-36,0xffe2dcff);
     }
