@@ -21,11 +21,15 @@ public final class VesperScreenRouter {
    return id!=null?id:VesperScreenId.of(MenuLook.surface(s.getClass()));
  }
  static boolean vanilla(VesperScreenId id){return MenuLook.failed()||MenuLook.choices().resolve(id)==VANILLA_MC;}
+ public static boolean capture(class_437 current,class_437 next){
+    return current instanceof VesperSettingsShell shell&&shell.capture(next);
+ }
  public static void transition(class_437 old,class_437 next){
     var id=identify(next);
     VesperBypassRender.transition(old,next,id!=null&&vanilla(id));
  }
  static void show(VesperScreenId id,class_437 parent,class_437 screen){
+    if(parent instanceof SettingsHub hub&&!vanilla(id)&&!VesperBypassRender.active(parent)){hub.mount(screen);return;}
     VesperBypassRender.mark(screen,vanilla(id)||VesperBypassRender.active(parent));
     class_310.method_1551().method_1507(screen);
  }
@@ -51,6 +55,7 @@ public final class VesperScreenRouter {
  public static void open(VesperScreenId id,class_437 parent){
     var mc=class_310.method_1551();
     boolean bypass=vanilla(id)||VesperBypassRender.active(parent);
+    if(!bypass&&parent instanceof SettingsHub hub&&hub.inside(id))return;
     try{
         if(parent instanceof PlayStage play&&(id==MULTIPLAYER_BROWSER||id==SINGLEPLAYER_BROWSER)){
             play.all(id==MULTIPLAYER_BROWSER);return;
@@ -76,7 +81,7 @@ public final class VesperScreenRouter {
         }
     }
  }
- private static class_437 nativeScreen(VesperScreenId id,class_437 p){
+ static class_437 nativeScreen(VesperScreenId id,class_437 p){
     var mc=class_310.method_1551();var o=mc.field_1690;
     return switch(id){
        case MAIN_MENU->new class_442();
