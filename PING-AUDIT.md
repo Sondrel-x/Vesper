@@ -1,0 +1,14 @@
+﻿# Investigating a reported 300 ms across servers
+
+Review of c915aad and the diagnostic changes in ab1700b9. The affected build, profile and display are unknown. No cause is established.
+
+* Hud.java and TabMixin.java read the local player entry via method_2959(). Agreement is one server-supplied observation. Multiplayer browser status is a separate operation with possible caching (FastServerPings or Fast IP Ping). A stale tab update can survive a local stall.
+* The common network handler normally answers keepalives directly. Window event polling blocked over 200 ms can defer the reply. TaskBudgetHook governs queued terrain work, so its queue timing cannot be substituted for keepalive response time. AutoRules disables taskbudget and latencyprobe on both setups. EngineConfig checks JVM overrides before config/vesper-engine.properties and then auto. No forced activation found in launcher sources. Check actual module decisions after restart.
+* Compared with v2.1, PerformanceChoices.FPS_GROUPS replaces ThreadTweak with Krypton while keeping OneClient and C2ME. Competitive includes Krypton too. PresetMetadata lists Krypton 0.2.10. Fast IP Ping and ThreadTweak retain their version pins. Check installed selections and upgrades separately. ThreadPlan caps worker counts. No Netty priority adjustment or forced proxy/IP-family flag found in the launch path. Tuning offers G1 (40 ms pause target) or ZGC and disables explicit GC. A target cannot rule out pauses. None of these observations implicates a specific mod or collector.
+
+## Later tester comparison, when authorized
+
+1. Record exact client and Minecraft versions, preset, selected mods, JVM mode and which display showed 300 ms. Use an isolated test account, same machine, route, server and Minecraft version. Compare a clean Fabric session with Vesper, then repeat the first session. Record browser status separately from settled in-game Tab and HUD values. Avoid window drags and focus changes.
+2. For an instrumented Vesper session using ab1700b9, set latencyprobe=on in config/vesper-engine.properties and restart. Leave taskbudget on auto and verify its reported state. Allow several keepalives, quit normally and inspect only modules.latencyprobe in vesper-engine.json. Use a fresh process per session. Restore auto afterwards.
+3. Compare tabLatency.lastMs and update count with keepAlive.heldBeforeReply (microseconds), postponedByWindowEvents, packetQueueWait and nettyToMain. Missing samples are inconclusive. Long reply holds indicate local delay. High queue wait alone indicates delayed application. Short holds leave pre-handler pauses, socket writes, route and server timing unresolved. Aggregates cannot establish event correlation. Share only counts and timings.
+4. If isolated to Vesper, repeat with only Krypton toggled where supported. For browser-only differences isolate the list cache instead. Keep other options fixed.
