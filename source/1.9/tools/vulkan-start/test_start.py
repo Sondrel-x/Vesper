@@ -292,7 +292,7 @@ class Links(Folder):
         link(self.world / "region/more", self.outside)
         run = self.local / "x"
         args = mock.Mock(setup="x", no_hud=True, mod_jar=[], make_world=None, sample_out=None, world=str(self.world))
-        with mock.patch.multiple(start.run_local, CACHE=self.dir / "cache", RESULTS=self.local / "results", mods=lambda *_: []), \
+        with mock.patch.multiple(start.run_local, CACHE=self.dir / "cache", RESULTS=self.local / "results", mods=lambda *_, hud=None: []), \
                 self.assertRaisesRegex(SystemExit, "there is a link in it"):
             start.run_local._run_locked(args, {}, ())
         self.assertFalse((run / "saves").exists())
