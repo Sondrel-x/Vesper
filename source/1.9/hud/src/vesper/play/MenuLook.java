@@ -16,6 +16,10 @@ public final class MenuLook {
     private static class_437 lastScreen;
     private static Surface lastSurface;
     private MenuLook(){}
+    static final boolean ESSENTIAL=FabricLoader.getInstance().isModLoaded("essential");
+    public static boolean nativeEssential(){
+        return ESSENTIAL && choices().value("essential",0,2)==1;
+    }
     public static boolean failed(){return broken;}
 
     /** This profile's choices. -Dvesper.menus=vesper or vanilla replaces them for one session without saving. */
@@ -26,7 +30,7 @@ public final class MenuLook {
             else if(session.equals("vesper"))choices=MenuChoices.session(Look.VESPER);
             else {
                 choices=MenuChoices.at(FabricLoader.getInstance().getConfigDir());
-                if(!choices.exists()&&java.util.Set.of("2.2 Preview 19.4","2.2 Preview 19.5","2.2 Preview 19.6").contains(System.getProperty("vesper.clientVersion","").replace("%20"," ")))choices.setAll(Look.VESPER);
+                if(!choices.exists()&&java.util.Set.of("2.2 Preview 19.4","2.2 Preview 19.5","2.2 Preview 19.6","2.2 Preview 19.7").contains(System.getProperty("vesper.clientVersion","").replace("%20"," ")))choices.setAll(Look.VESPER);
             }
         }
         return choices;
