@@ -10,6 +10,9 @@ public final class WardrobePreview {
     static final Cosmetics.Avatar avatar=new Cosmetics.Avatar(ID);
     private static Look unavailable;
     private float angle;
+    private float zoom=1;
+    private int animation=-1;
+    void pose(float angle,float zoom,int animation){this.angle=angle;this.zoom=zoom;this.animation=animation;}
     private boolean spinning;
     public boolean start(class_11909 click,int x,int y,int w,int h){
         double a=click.comp_4798(),b=click.comp_4799();
@@ -35,7 +38,7 @@ public final class WardrobePreview {
             var look=show?Wardrobe.selected():Look.EMPTY;
             if(look==null||look==unavailable)look=Look.EMPTY;
             if(look!=avatar.look){avatar.look=look;avatar.inst=new Cosmetics.Inst[look.pieces.size()];}
-            avatar.local=true;
+            avatar.local=true;avatar.motion.forced=animation;
             avatar.motion.update(0,0,0,state.field_53446,true,false,false,false,false,now,1f);
             var head=look.in("head");
             if(head!=null&&!head.hidden())extra=Math.max(10,head.item().height());
@@ -43,7 +46,7 @@ public final class WardrobePreview {
             wide=look.in("wings")!=null;
         }catch(RuntimeException|LinkageError e){failed(e);}
         int size=Math.max(1,Math.min((h-4)*16/(34+extra),w*16/(wide?60:24)));
-        g.method_70856(state,size,new Vector3f(0,.96f+extra/32f+drift*.009f,0),
+        g.method_70856(state,Math.round(size*zoom),new Vector3f(0,.96f+extra/32f+drift*.009f,0),
             new Quaternionf().rotateZ((float)Math.PI),new Quaternionf().rotateX(.08f),x,y,x+w,y+h);
     }
 }
