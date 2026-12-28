@@ -342,7 +342,7 @@ public final class Benchmark{
             s.spreadMs(),s.median(),s.p99Ms(),s.p999Ms(),gcCount,gcMs,heapSum/1048576.0/count,heapMax/1048576.0,
             csv(System.getProperty("vesper.bench.label","")),spin?"spin":menus?"menus":fly?"fly":"free",csv(flags),csv(sodium));
         line+=menus?","+spikes(opens)+","+spikes(closes)+","+(opens.size()+closes.size()):",,,,,";
-        line+=","+csv(scene)+","+(loader.isModLoaded("vulkanmod")?"vulkan":"opengl");
+        line+=","+csv(scene)+","+activeBackend(loader.isModLoaded("vulkanmod"));
         var client=Hud.game();
         line+=","+(TEST_SAVE!=null?Boolean.toString(spawnInWater):"")+","+(creative(client)?"creative":"other")+","+startedWet+","+!client.field_1724.method_5805();
         try{
@@ -359,6 +359,15 @@ public final class Benchmark{
                 System.out.println("Vesper Render stats: "+stat("vesper.render.ParticleCull")+" | "+stat("vesper.render.DebugThrottle")+" | GUI: "+stat("vesper.render.gui.WorldReuse"));
         }catch(ReflectiveOperationException|LinkageError absent){ /* engine not installed */ }
         if(Boolean.getBoolean("vesper.bench.quit"))Hud.game().method_1592();
+    }
+    // Sample at export, outside the timed loop. Support the engine-free HUD too.
+    static String activeBackend(boolean separateMod){
+        if(separateMod)return "vulkan";
+        try{
+            var vk=Class.forName("vesper.engine.VkGame",false,Benchmark.class.getClassLoader());
+            return Boolean.TRUE.equals(vk.getMethod("drawing").invoke(null))?"engine_vulkan":"opengl";
+        }catch(ClassNotFoundException absent){return "opengl";}
+        catch(ReflectiveOperationException|RuntimeException|LinkageError unavailable){return "unknown";}
     }
     private static void say(String s){var mc=Hud.game();if(mc.field_1705!=null)mc.field_1705.method_1743().method_1812(class_2561.method_43470("[Vesper] "+s));}
 }
