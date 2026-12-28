@@ -1,5 +1,11 @@
 package vesper.play;
 record SettingsRoutes(String section,String tab){
+    static boolean managed(VesperScreenId id){
+        return resolve(id)!=null||switch(id){
+            case RESOURCE_PACKS,LANGUAGE_SELECT,KEY_BINDS,TELEMETRY_INFO,CREDITS,MOD_CONFIG->true;
+            default->false;
+        };
+    }
     static SettingsRoutes resolve(VesperScreenId id){
         return switch(id){
             case VIDEO_SETTINGS->new SettingsRoutes("Video","Advanced");
