@@ -275,6 +275,7 @@ public final class PlayMenu {
         try{
             if(lists.poll())fill();
             // Once, after the game has finished loading. It never opens over a world or another screen.
+            if(mc.field_1755==screen&&mc.method_18506()==null)vesper.hud.Setup.tick();
             if(!MenuLook.choices().tourSeen()&&mc.field_1755==screen&&mc.method_18506()==null)mc.method_1507(new TourScreen(screen));
         }catch(RuntimeException|LinkageError e){fail("main menu",e);}
     }
@@ -364,3 +365,4 @@ public final class PlayMenu {
         try{lists.close();}catch(RuntimeException e){System.err.println("Vesper menus: icons not freed: "+e);}
     }
 }
+
