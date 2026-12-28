@@ -104,7 +104,7 @@ final class SocialHub extends HubPage {
         String recent(){return multiplayer?ServerIndex.recent().isEmpty()?"No recent connections":"Connections this session: "+ServerIndex.recent().size():"Choose a recent world in Play";}
     }
 
-    SocialHub(PlayStage home){
+    SocialHub(class_437 home){
         super(home,"Social");
         player=class_310.method_1551().method_1548().method_1676();
         service=new LocalSocial(FabricLoader.getInstance().getConfigDir().resolve("vesper-social")
@@ -275,8 +275,9 @@ final class SocialHub extends HubPage {
         int x=right.x+5,w=right.w-10;
         int y=bottom-48;
         pills(x,y,w,new String[]{"Singleplayer","Multiplayer"},multi?1:0,i->{multi=i==1;redraw();});
-        action(x,y+20,w-49,22,"Open Play",()->home.quick(multi)).primary=true;
-        action(x+w-46,y+20,46,22,"All →",()->home.all(multi));
+        if(!(home instanceof PlayStage)){action(x,y+20,w,22,"Return to Game Menu",this::method_25419);return;}
+        action(x,y+20,w-49,22,"Open Play",()->((PlayStage)home).quick(multi)).primary=true;
+        action(x+w-46,y+20,46,22,"All →",()->((PlayStage)home).all(multi));
     }
     @Override public boolean method_25401(double x,double y,double dx,double dy){
         if(adding||!ready||dy==0||y<top||y>bottom)return false;
