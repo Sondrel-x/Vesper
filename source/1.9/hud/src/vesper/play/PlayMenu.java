@@ -332,6 +332,7 @@ public final class PlayMenu {
         var c=MenuLook.choices();
         return plan.model(c.value("position",1,1)==1,c.value("scale",95,100));
     }
+    private static final String version="Minecraft 1.21.11 / Fabric ("+net.fabricmc.loader.api.FabricLoader.getInstance().getAllMods().size()+" mods)";
     /** Between the panorama and the buttons. */
     public void background(class_332 g){
         if(!showing())return;
@@ -341,11 +342,12 @@ public final class PlayMenu {
             float a=playTab.method_75798();     // Minecraft fades the first title screen in
             int w=screen.field_22789,h=screen.field_22790;
 
+            g.method_25303(PlayButton.font(),PlayButton.fit(version,w-12),6,h-12,0xffded9eb);
             var first=plan.nav().get(0);var last=plan.nav().get(plan.nav().size()-1);
             surface(g,new Box(first.x()-3,first.y()-3,last.right()-first.x()+6,first.h()+6),a);
             if(plan.name()!=null&&figure!=null&&figure.field_22764){
                 var f=hero();
-                figure.method_46419(f.y()+(int)Math.round(Math.sin(System.nanoTime()*1.65e-9)));
+                figure.method_46419(f.y()+(int)Math.round(Scene.live.still?0:Math.sin(Scene.live.seconds*1.65)));
 
                 String name=PlayButton.fit(mc.method_1548().method_1676(),plan.name().w());
                 g.method_25303(PlayButton.font(),name,Math.clamp(f.x()+f.w()/2-PlayButton.font().method_1727(name)/2,plan.name().x(),plan.name().right()-PlayButton.font().method_1727(name)),plan.name().y()+1,Paint.fade(0xfff5ecff,a));
