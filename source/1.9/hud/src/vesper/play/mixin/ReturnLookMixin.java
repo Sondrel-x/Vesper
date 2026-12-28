@@ -14,7 +14,8 @@ abstract class ReturnLookMixin extends class_437 implements VesperScreenRouter.R
     @Unique private final ArrayList<PlayLayout.Box> vesper$blocks=new ArrayList<>();
 
     @Inject(method="method_25426",at=@At("TAIL"),require=1)
-    private void vesper$initReturn(CallbackInfo ci){
+    private void vesper$initReturn(CallbackInfo ci){vesper$syncButton();}
+    @Unique private void vesper$syncButton(){
         if(vesper$returnButton!=null)method_37066(vesper$returnButton);
         vesper$returnButton=null;
         var id=VesperScreenRouter.returnId(this);
@@ -41,6 +42,8 @@ abstract class ReturnLookMixin extends class_437 implements VesperScreenRouter.R
         }
     }
     @Override public void vesperRecheckReturn(){
-        if(vesper$returnButton!=null)vesper$positionReturn();
+        boolean needed=VesperScreenRouter.returnId(this)!=null;
+        if(needed!=(vesper$returnButton!=null))vesper$syncButton();
+        else if(needed)vesper$positionReturn();
     }
 }
