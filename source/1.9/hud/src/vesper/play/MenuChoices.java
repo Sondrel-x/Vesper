@@ -116,6 +116,10 @@ public final class MenuChoices {
     }
     public void global(InterfaceStyle style){
         if(style==InterfaceStyle.INHERIT)throw new IllegalArgumentException();
+        if(style==InterfaceStyle.VESPER_SLEEK&&globalInterfaceStyle()==InterfaceStyle.VANILLA_MC&&!any()){
+            setAll(Look.VESPER);
+            return;
+        }
         if(!values.containsKey("globalInterfaceStyle"))
             for(var id:VesperScreenId.values())if(id.legacy!=null&&override(id)!=globalInterfaceStyle())
                 values.putIfAbsent("screenOverrides."+id,override(id).name());
@@ -123,6 +127,12 @@ public final class MenuChoices {
     }
     void returnToSleek(VesperScreenId id){
         if(id!=VesperScreenId.MAIN_MENU&&id!=VesperScreenId.PAUSE_MENU)throw new IllegalArgumentException();
+        // All Vanilla includes surfaces without a router ID, plus old profiles
+        // that wrote VANILLA_MC into each individual override.
+        if(!any()||globalInterfaceStyle()==InterfaceStyle.VANILLA_MC){
+            setAll(Look.VESPER);
+            return;
+        }
         global(InterfaceStyle.VESPER_SLEEK);
         if(override(id)==InterfaceStyle.VANILLA_MC)setOverride(id,InterfaceStyle.INHERIT);
     }
