@@ -104,11 +104,8 @@ final class PlayLists {
             for(int i=0;i<list.method_2984()&&i<PlayLayout.MAX_ROWS;i++){
                 var s=list.method_2982(i);
                 String name=s.field_3752==null||s.field_3752.isBlank()?"Server "+(i+1):s.field_3752;
-                String blocked=class_639.method_36224(s.field_3761)?null:"This server's address is not valid. Open All servers to edit it.";
-                byte[] icon=s.method_49306();
-                // Like Minecraft's list, the row does not show the address: people stream this screen.
-                out.add(new Entry(s.field_3761,name,"Saved server",name+(blocked==null?"":"\n"+blocked),blocked,s,
-                    icon==null?null:texture(class_8573.method_52202(mc.method_1531(),s.field_3761),icon)));
+                String blocked=s.field_3761!=null&&!s.field_3761.isBlank()&&class_639.method_36224(s.field_3761)?null:"This server's address is not valid. Open All servers to edit it.";
+                out.add(new Entry(java.util.Objects.toString(s.field_3761,""),name,"Pinging…",null,blocked,s,null));
             }
             serverNote=out.isEmpty()?"No saved servers yet.":"";
         }catch(RuntimeException e){
@@ -153,3 +150,4 @@ final class PlayLists {
         worldNote="Reading worlds…";
     }
 }
+
