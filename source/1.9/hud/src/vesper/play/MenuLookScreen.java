@@ -24,10 +24,10 @@ public final class MenuLookScreen extends VesperScreen {
         int width=Math.min(field_22789-12,320),height=Math.min(field_22790-8,212);
         page=new Box(6,(field_22790-height)/2,width,height);
         int x=page.x()+8,y=page.y()+23,w=width-16,half=(w-4)/2,rx=x+half+4;
-        int third=(w-8)/3;
-        for(int i=0;i<3;i++){
+        int third=(w-12)/4;
+        for(int i=0;i<4;i++){
             int n=i;
-            button(x+i*(third+4),y,third,List.of("Screens","Background","Style").get(i),()->{tab=n;note="";method_41843();}).selected=n==tab;
+            button(x+i*(third+4),y,third,List.of("Screens","Background","Style","Motion").get(i),()->{tab=n;note="";method_41843();}).selected=n==tab;
         }
         y+=24;
         int step=height<190?19:23;
@@ -42,14 +42,20 @@ public final class MenuLookScreen extends VesperScreen {
             button(x,y,half,"All Vesper",()->{c.setAll(Look.VESPER);save();method_41843();});
             button(rx,y,half,"All vanilla",()->{c.setAll(Look.VANILLA);save();method_41843();});
         }else if(tab==1){
-            cycle(x,y,half,"source","Source · ",0,Scene.sources);
+            cycle(x,y,half,"source","",0,Scene.sources);
             button(rx,y,half,"Next image",()->{
                 int count=Scene.images.size();
                 if(count==0){Scene.scan();note="Drop PNG or JPG files here";return;}
                 c.update("image",(c.value("image",0,255)+1)%count);
-                if(Scene.get("source",0,5)!=3)c.update("source",1);
+                if(Scene.get("source",0,7)!=3)c.update("source",1);
                 save();method_41843();
             });
+            cycle(x,y+79,half,"drift","Idle drift · ",1,"Off","On");
+            cycle(rx,y+79,half,"tint","Tint · ",0,"Dusk","Midnight","Dawn");
+        }else if(tab==3){
+            cycle(x,y,half,"particles","",1,"Particles off","Fireflies","Dust motes","Snow","Embers");
+            cycle(rx,y,half,"pause","Pause unfocused · ",1,"Off","On");
+            cycle(x,y+22,w,"reduced","Reduced motion · ",0,"Off","On");
         }else{
             cycle(x,y,half,"style","",0,"Frosted","Transparent","Classic");
             cycle(rx,y,half,"light","",0,"Dark","Light");
@@ -65,22 +71,22 @@ public final class MenuLookScreen extends VesperScreen {
         button(x,bottom,half,tab==0?"Undo screens":"Screens",()->{if(tab==0){c.restore(before);save();}else tab=0;method_41843();});
         button(rx,bottom,half,"Done",this::method_25419).primary=true;
     }
-    private int top(String k){return page.y()+switch(k){case "blur"->76;case "dim"->98;default->123;};}
+    private int top(String k){return page.y()+switch(k){case "strength"->93;case "density"->111;case "threshold"->129;case "blur"->76;case "dim"->98;default->123;};}
     private void slider(class_332 g,String k,String label,int fallback){
-        int min=k.equals("scale")?50:0,v=Math.max(min,Scene.get(k,fallback,100)),x=page.x()+89,y=top(k),span=page.w()-106;
+        int min=k.equals("scale")?50:k.equals("threshold")?15:0,v=Math.max(min,Scene.get(k,fallback,100)),x=page.x()+89,y=top(k),span=page.w()-106;
         int pos=x+(v-min)*span/(100-min);
-        text(g,label+" "+v+"%",page.x()+10,y,0xfff2effc);
+        text(g,label+" "+v+(k.equals("threshold")?"":"%"),page.x()+10,y,0xfff2effc);
         g.method_25294(x,y+3,x+span,y+6,0x556c7280);
         g.method_25294(x,y+3,pos,y+6,Scene.accent());
         g.method_25294(pos-2,y,pos+3,y+9,0xffffffff);
     }
     private void adjust(double x){
-        int min=drag.equals("scale")?50:0;
+        int min=drag.equals("scale")?50:drag.equals("threshold")?15:0;
         c.update(drag,min+5*Math.clamp((int)Math.round((x-page.x()-89)*(100-min)/5/(page.w()-106)),0,(100-min)/5));
     }
     @Override public boolean method_25402(class_11909 click,boolean twice){
         if(click.method_74245()==0&&tab>0&&click.comp_4798()>=page.x()+85&&click.comp_4798()<=page.right()-9)
-            for(String k:tab==1?List.of("blur","dim"):List.of("scale")){
+            for(String k:tab==1?List.of("blur","dim"):tab==3?List.of("strength","density","threshold"):List.of("scale")){
                 if(Math.abs(click.comp_4799()-top(k)-4)<9){drag=k;adjust(click.comp_4798());return true;}
             }
         return super.method_25402(click,twice);
@@ -123,8 +129,9 @@ public final class MenuLookScreen extends VesperScreen {
         if(tab==1){
             slider(g,"blur","Panel blur",20);slider(g,"dim","Panel dim",58);
             text(g,"Drop PNG or JPG files here · 32 MB max",page.x()+10,page.y()+116,0xffe6e1ff);
-            if(page.h()>183)text(g,"config/vesper-backgrounds",page.x()+10,page.y()+129,0xffcbc7e8);
+            if(page.h()>200)text(g,"config/vesper-backgrounds",page.x()+10,page.y()+151,0xffcbc7e8);
         }
+        if(tab==3){slider(g,"strength","Parallax",35);slider(g,"density","Density",45);slider(g,"threshold","Slow FPS",40);}
         if(tab==2)slider(g,"scale","Skin",95);
         if(page.h()>204)text(g,PlayButton.fit(!note.isEmpty()?note:tab==1?Scene.note:"Settings apply to this profile",page.w()-20),page.x()+10,page.bottom()-36,0xffe2dcff);
     }
