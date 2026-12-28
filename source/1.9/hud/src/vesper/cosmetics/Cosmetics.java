@@ -90,6 +90,12 @@ public final class Cosmetics {
     }
 
     public static void draw(class_4587 matrices,class_11659 queue,int light,class_10055 state,class_591 model){
+        if(state.field_53528==WardrobePreview.ID){
+            var preview=WardrobePreview.avatar;
+            if(!preview.look.isEmpty())try{drawOutfit(preview,matrices,queue,light,state,model,0,quality.bands(),System.nanoTime());}
+            catch(RuntimeException|LinkageError e){WardrobePreview.failed(e);}
+            return;
+        }
         var av=avatars.get(state.field_53528);
         if(av==null||av.look.isEmpty()||!quality.enabled||state.field_53333)return;
         if(av.local?!quality.own:!quality.others)return;
@@ -250,3 +256,4 @@ public final class Cosmetics {
     static long quadsLastFrame;
     static double costMicros(){return quality.costMicros();}
 }
+
