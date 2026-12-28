@@ -24,8 +24,13 @@ final class SettingsHub extends VesperSettingsShell {
         return s.isEmpty()?s:Character.toUpperCase(s.charAt(0))+s.substring(1);
     }
     boolean inside(VesperScreenId id){
+        if(id==MOD_CONFIG){select("Video","General");return true;}
         var target=SettingsRoutes.resolve(id);
-        if(target!=null){select(target.section(),target.tab());return true;}
+        if(target!=null){
+            if(target.tab().equals("Mouse")&&VesperScreenRouter.vanilla(MOUSE_SETTINGS))route(MOUSE_SETTINGS);
+            else select(target.section(),target.tab());
+            return true;
+        }
         if(id==RESOURCE_PACKS||id==LANGUAGE_SELECT||id==KEY_BINDS||id==TELEMETRY_INFO||id==CREDITS){
             select(switch(id){case RESOURCE_PACKS->"Resource Packs";case LANGUAGE_SELECT->"Language";case KEY_BINDS->"Controls";case TELEMETRY_INFO->"Online";default->"Appearance";},"General");
             provider(()->{
@@ -39,7 +44,10 @@ final class SettingsHub extends VesperSettingsShell {
     }
     void unavailable(){warning="Provider unavailable · check Compatibility";refresh();}
     private void packs(){
-        if(!category.equals("Shaders"))select("Shaders","General");
+        if(!category.equals("Shaders")&&!VesperScreenRouter.vanilla(IRIS_SHADERS))select("Shaders","General");
+        openPacks();
+    }
+    private void openPacks(){
         try{
             var t=Class.forName("net.irisshaders.iris.gui.screen.ShaderPackScreen");
             var page=(class_437)t.getConstructor(class_437.class).newInstance(this);
@@ -191,7 +199,7 @@ final class SettingsHub extends VesperSettingsShell {
         double number(){return ((Number)value).doubleValue();}
         void adjust(double n){
             double next=Math.clamp(min+Math.round((n-min)/step)*step,min,max);
-            if(saved instanceof Integer)change((int)next);else change(next);
+            if(saved instanceof Integer)change((int)Math.round(next));else change(next);
         }
         @Override String display(){
             int n=(int)number();
@@ -276,7 +284,8 @@ final class SettingsHub extends VesperSettingsShell {
         viewport(left,95,width,field_22790-104);refresh();
     }
     private void select(String group,String page){
-        var id=pages.get(group);
+        var id=group.equals("Shaders")&&net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("iris")?IRIS_SHADERS:pages.get(group);
+        if(id==IRIS_SHADERS&&VesperScreenRouter.vanilla(id)){leave();openPacks();return;}
         if(id!=null&&VesperScreenRouter.vanilla(id)){leave();route(id);return;}
         closeCanvas();warning="";category=group;tab=page;offset=0;popup=null;
         if(!query.isEmpty())search.method_1852("");
@@ -322,6 +331,7 @@ final class SettingsHub extends VesperSettingsShell {
     private List<String> tabs(){
         List<String> result=new ArrayList<>();
         for(Row r:rows)if(r.group.equals(category)&&!result.contains(r.page))result.add(r.page);
+        if(result.remove("General"))result.addFirst("General");
         if(category.equals("Video"))result.addAll(mods.keySet());
         return result;
     }
@@ -343,7 +353,7 @@ final class SettingsHub extends VesperSettingsShell {
         add(left+width-51,77,51,15,"Reset",()->{
             for(Row r:rows)if(r.group.equals(category)&&r.initial!=null)r.change(r.initial);
             refresh();
-        }).tip("Reset "+category+" · Apply to save").field_22763=query.isBlank()&&rows.stream().anyMatch(r->r.group.equals(category)&&r.initial!=null);
+        }).tip("Reset "+category+" · Apply to save").field_22763=!embedded()&&query.isBlank()&&rows.stream().anyMatch(r->r.group.equals(category)&&r.initial!=null);
         if(embedded()){
             add(left,35,Math.min(120,width),17,"← "+category,this::backCanvas);
             apply.field_22763=discard.field_22763=false;return;
@@ -357,7 +367,9 @@ final class SettingsHub extends VesperSettingsShell {
                 int w=Math.min(width-40,field_22793.method_1727(t)+14);
                 if(x+w>left+width-18){add(left+width-16,35,16,17,"›",()->{tabStart++;refresh();});break;}
                 var b=add(x,35,w,17,t,()->{
-                    if(mods.containsKey(t)){mods.get(t).run();}
+                    if(t.equals("Mouse")&&VesperScreenRouter.vanilla(MOUSE_SETTINGS))route(MOUSE_SETTINGS);
+                    else if(t.equals("Fonts")&&VesperScreenRouter.vanilla(FONT_SETTINGS))route(FONT_SETTINGS);
+                    else if(mods.containsKey(t)){mods.get(t).run();}
                     else {tab=t;popup=null;offset=0;refresh();}
                 });
                 b.selected=t.equals(tab);x+=w+3;
@@ -377,10 +389,11 @@ final class SettingsHub extends VesperSettingsShell {
         capacity=Math.max(1,(field_22790-101)/stride);
         List<List<Row>> lines=new ArrayList<>();
         for(Row r:rows){
+            if(!q.isEmpty()&&((r.page.equals("Mouse")&&VesperScreenRouter.vanilla(MOUSE_SETTINGS))||(r.page.equals("Fonts")&&VesperScreenRouter.vanilla(FONT_SETTINGS))))continue;
             if(!q.isEmpty()&&pages.containsKey(r.group)&&VesperScreenRouter.vanilla(pages.get(r.group))&&!(r instanceof Link))continue;
             if(q.isEmpty()?(!r.group.equals(category)||!r.page.equals(tab)||mods.containsKey(r.name)):
                  !(r.group+" "+r.page+" "+r.name).toLowerCase(Locale.ROOT).contains(q))continue;
-            if(lines.isEmpty()||lines.getLast().size()==cols||lines.getLast().getFirst().name.equals("FOV"))lines.add(new ArrayList<>());
+            if(lines.isEmpty()||lines.getLast().size()==cols||r.name.equals("Fullscreen Resolution")||lines.getLast().getFirst().name.equals("Fullscreen Resolution")||lines.getLast().getFirst().name.equals("FOV"))lines.add(new ArrayList<>());
             lines.getLast().add(r);
         }
         total=lines.size();offset=Math.clamp(offset,0,Math.max(0,total-capacity));
@@ -397,7 +410,8 @@ final class SettingsHub extends VesperSettingsShell {
     }
     private final class VesperSettingCard extends PlayButton {
         final SettingsHub.Row row;
-        VesperSettingCard(Box b,SettingsHub.Row r){super(b,r.name,()->{if(r instanceof VesperSliderRow s)s.adjust(s.number()+s.step);else r.activate();});row=r;tip(r.group+" / "+r.page+" / "+r.name);}
+        private float position;private long last;
+        VesperSettingCard(Box b,SettingsHub.Row r){super(b,r.name,()->{if(r instanceof VesperSliderRow s)s.adjust(s.number()+s.step);else r.activate();});row=r;position=Boolean.TRUE.equals(r.value)?1:0;tip(r.group+" / "+r.page+" / "+r.name);}
         @Override String spoken(){return row.name+", "+row.display();}
         void adjust(double mx){
             var slider=(VesperSliderRow)row;
@@ -425,7 +439,11 @@ final class SettingsHub extends VesperSettingsShell {
                     g.method_25303(font(),"Off",right-39,y+11,ink(false));g.method_25303(font(),"On",right-16,y+11,ink(false));
                 }else if(row instanceof VesperToggleRow){
                     Paint.round(g,right-23,y+9,23,12,(boolean)row.value?accent:0x90808080);
-                    Paint.round(g,right-21+((boolean)row.value?11:0),y+11,8,8,0xffffffff);
+                    long now=System.nanoTime();
+                    float target=(boolean)row.value?1:0;
+                    position+= (target-position)*(Scene.get("reduced",0,1)==1?1:1-(float)Math.exp(-22e-9*(now-last)));
+                    last=now;
+                    Paint.round(g,right-21+Math.round(11*position),y+11,8,8,0xffffffff);
                 }else g.method_25303(font(),value,right-n,ty,ink(true));
                 if(row instanceof VesperSliderRow s){
                     int pos=x+7+(int)Math.round((w-14)*Math.clamp((s.number()-s.min)/(s.max-s.min),0.,1.));
