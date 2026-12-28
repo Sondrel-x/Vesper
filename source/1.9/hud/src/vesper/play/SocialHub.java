@@ -27,7 +27,7 @@ final class LocalSocial implements VesperSocialService {
     private final Path path;
     LocalSocial(Path path){this.path=path;}
     static String key(String input){return input.strip().toLowerCase(Locale.ROOT);}
-    static boolean valid(String input){return input.matches("[a-zA-Z0-9_]{1,16}");}
+    static boolean valid(String input){return input!=null&&input.matches("[a-zA-Z0-9_]{1,16}");}
     static String recipients(String input,Collection<Contact> contacts){
         var ids=new TreeSet<String>();
         for(String raw:input.split(",",-1)){
@@ -106,10 +106,19 @@ final class SocialHub extends HubPage {
 
     SocialHub(class_437 home){
         super(home,"Social");
-        player=class_310.method_1551().method_1548().method_1676();
-        service=new LocalSocial(FabricLoader.getInstance().getConfigDir().resolve("vesper-social")
-            .resolve((LocalSocial.valid(player)?LocalSocial.key(player):"local")+".properties"));
-        drafts=service.localDrafts();
+        String name=null;
+        try{name=class_310.method_1551().method_1548().method_1676();}
+        catch(RuntimeException | LinkageError unavailable){System.err.println("Vesper Social session unavailable");}
+        player=LocalSocial.valid(name)?name:"Guest";
+        Path path=null;
+        if(LocalSocial.valid(name))try{
+            path=FabricLoader.getInstance().getConfigDir().resolve("vesper-social").resolve(LocalSocial.key(name)+".properties");
+        }catch(RuntimeException | LinkageError unavailable){System.err.println("Vesper Social storage unavailable");}
+        service=new LocalSocial(path);
+        if(path==null){
+            temporary=ready=true;notice="Session only · local storage unavailable";
+            drafts=new HashMap<>();
+        }else drafts=service.localDrafts();
     }
     private void store(){
         if(temporary)return;
@@ -130,7 +139,7 @@ final class SocialHub extends HubPage {
                 notice="Contact load failed. Reopen to retry.";redraw();}
         }
         if(writing!=null&&writing.isDone()){
-            if(writing.isCompletedExceptionally())notice="Could not save local settings";
+            if(writing.isCompletedExceptionally()){temporary=true;notice="Session only · could not save local settings";}
             writing=null;
         }
     }
