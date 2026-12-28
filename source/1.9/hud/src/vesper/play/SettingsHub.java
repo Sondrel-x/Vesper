@@ -1,4 +1,5 @@
 package vesper.play;
+import static vesper.play.VesperScreenId.*;
 
 import java.util.*;
 import java.util.function.*;
@@ -10,8 +11,25 @@ import vesper.play.PlayLayout.Box;
 final class SettingsHub extends HubPage {
     private final List<Row> rows=new ArrayList<>();
     private final List<PlayButton> dynamic=new ArrayList<>();
-    private final List<String> sections=List.of("GAME","Video","Sound","Controls","Skin","Accessibility","Language","Chat","Online","Resource Packs",
-        "VESPER","General","Look & Feel","Cosmetics","Main Menu","Pause Screen","Multiplayer","HUD","Performance Engine");
+    private final List<String> sections=List.of("Appearance","GAMEPLAY","Controls","Chat","Accessibility","Language","Skin",
+        "VISUALS","Video","Shaders","HUD & Look","Resource Packs","AUDIO","Sound","MULTIPLAYER & SOCIAL","Online","Social",
+        "VESPER ENGINE","Performance","Profiles","Compatibility","Cosmetics");
+    private final Map<String,VesperScreenId> pages=Map.of("Controls",CONTROLS_HUB,"Chat",CHAT_SETTINGS,"Accessibility",ACCESSIBILITY_OPTIONS,
+        "Language",LANGUAGE_SELECT,"Skin",SKIN_CUSTOMIZATION,"Video",VIDEO_SETTINGS,"Resource Packs",RESOURCE_PACKS,"Sound",SOUND_OPTIONS,"Online",ONLINE_OPTIONS);
+    private boolean heading(String s){return s.equals(s.toUpperCase(Locale.ROOT));}
+    private void route(VesperScreenId id){VesperScreenRouter.open(id,this);}
+    private final class StyleRow extends Row {
+        final boolean global;
+        StyleRow(VesperScreenId id){
+            super(id==null?"Appearance":"Compatibility","General",id==null?"Interface Style":id.name().toLowerCase(Locale.ROOT).replace('_',' '),
+              id==null?InterfaceStyle.VESPER_SLEEK:InterfaceStyle.INHERIT,
+              id==null?MenuLook.choices().globalInterfaceStyle():MenuLook.choices().override(id),
+              v->{if(id==null)MenuLook.choices().global((InterfaceStyle)v);else MenuLook.choices().setOverride(id,(InterfaceStyle)v);});
+            global=id==null;
+        }
+        @Override String display(){return switch((InterfaceStyle)value){case VESPER_SLEEK->"Vesper Sleek";case VANILLA_MC->"Vanilla MC";default->"Inherit";};}
+        @Override void activate(){change(InterfaceStyle.values()[(((InterfaceStyle)value).ordinal()+1)%(global?2:3)]);}
+    }
     private String category="Video",tab="General",query="";
     private int side,left,width,first,offset,tabStart,capacity,total;
     private class_342 search;
@@ -112,20 +130,33 @@ final class SettingsHub extends HubPage {
         new VesperSliderRow("Chat","General","Chat Scale",o.method_42554(),1.,0,1,.01,"%");
         new VesperToggleRow("Chat","General","Chat Links",o.method_42429(),true);
         new VesperToggleRow("Online","General","Allow Server Listing",o.method_42441(),true);
-        for(var s:MenuChoices.Surface.values())new VesperSegmentedRow(switch(s){
-            case MAIN->"Main Menu";case PAUSE->"Pause Screen";case SERVERS->"Multiplayer";default->"General";
-        },s);
-        new Link("Look & Feel","Menu look · Theme and backgrounds",()->field_22787.method_1507(new MenuLookScreen(this)));
-        new Link("Cosmetics","Open Wardrobe",()->field_22787.method_1507(new vesper.cosmetics.WardrobeScreen(this)));
-        new Link("HUD","Open HUD editor",()->field_22787.method_1507(vesper.hud.Menu.shortcut()));
-        new Link("Performance Engine","Video performance",()->select("Video","Performance"));
-        for(String group:sections.subList(1,10))new Link(group,group+" via Minecraft Options",()->VesperScreenRouter.open(VesperScreenId.OPTIONS_HUB,this));
+        new StyleRow(null);
+        for(var id:VesperScreenId.values())new StyleRow(id);
+        for(var surface:MenuChoices.Surface.values())if(VesperScreenId.of(surface)==null)new VesperSegmentedRow("Compatibility",surface);
+        new Link("Appearance","Menu look · Theme and backgrounds",()->field_22787.method_1507(new MenuLookScreen(this)));
+        new Link("Appearance","Credits",()->route(CREDITS));
+        new Link("Cosmetics","Open Wardrobe",()->route(WARDROBE));
+        new Link("HUD & Look","Open HUD editor",()->field_22787.method_1507(vesper.hud.Menu.shortcut()));
+        new Link("HUD & Look","Menu look",()->field_22787.method_1507(new MenuLookScreen(this)));
+        new Link("Performance","Video performance",()->select("Video","Performance"));
+        new Link("Profiles","Manage profiles in the launcher · open profile folder",()->class_156.method_668().method_673(net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir().toUri()));
+        new Link("Social","Open Social",()->VesperScreenRouter.open(SOCIAL_HUB,home));
+        pages.forEach((name,id)->new Link(name,"More · "+name,()->route(id)));
+        new Link("Controls","Mouse settings",()->route(MOUSE_SETTINGS));
+        new Link("Controls","Key binds",()->route(KEY_BINDS));
+        new Link("Language","Font settings",()->route(FONT_SETTINGS));
+        new Link("Online","Telemetry information",()->route(TELEMETRY_INFO));
         mods.forEach((name,open)->new Link("Video",name,open));
+        var iris=mods.entrySet().stream().filter(e->e.getKey().toLowerCase(Locale.ROOT).contains("iris")).findFirst();
+        new Link("Shaders",iris.isPresent()?"Iris shaders":"Shader mods · Open Mods",iris.map(Map.Entry::getValue).orElse(()->route(MODS_HUB)));
     }
     @Override protected void method_25426(){
         method_37067();dynamic.clear();nav();
         if(mods==null)mods=ModTabs.detect(this);
-        if(rows.isEmpty()||rows.stream().noneMatch(Row::dirty))register();
+        if(rows.isEmpty()||rows.stream().noneMatch(Row::dirty)){
+            register();
+            if(pages.containsKey(category)&&VesperScreenRouter.vanilla(pages.get(category))){category="Appearance";tab="General";}
+        }
         side=Math.clamp(field_22789/5,104,154);left=side+14;width=field_22789-left-10;
         action(9,35,side-10,17,"← Settings",this::method_25419);
         search=method_37063(new class_342(field_22793,9,56,side-10,17,class_2561.method_43470("Search settings")));
@@ -136,6 +167,8 @@ final class SettingsHub extends HubPage {
         refresh();
     }
     private void select(String group,String page){
+        var id=pages.get(group);
+        if(id!=null&&VesperScreenRouter.vanilla(id)){leave();route(id);return;}
         category=group;tab=page;offset=tabStart=0;popup=null;search.method_1852("");refresh();
     }
     private void updateButtons(){
@@ -145,7 +178,7 @@ final class SettingsHub extends HubPage {
     @Override void leave(){
         boolean vanilla=false,vesper=false,resize=false;
         for(Row r:rows)if(r.dirty()){
-            if(r instanceof VesperSegmentedRow)vesper=true;else vanilla=true;
+            if(r instanceof VesperSegmentedRow||r instanceof StyleRow)vesper=true;else vanilla=true;
             resize|=r.name.equals("GUI Scale")||r.name.equals("Force Unicode Font");
             r.writer.accept(r.value);r.saved=r.value;
         }
@@ -170,9 +203,14 @@ final class SettingsHub extends HubPage {
         first=Math.clamp(first,0,Math.max(0,sections.size()-sideCount()));
         for(int i=first;i<Math.min(sections.size(),first+sideCount());i++){
             String s=sections.get(i);
-            if(s.equals("GAME")||s.equals("VESPER"))continue;
+            if(heading(s))continue;
             add(9,78+18*(i-first),side-10,16,s,()->select(s,"General")).selected=s.equals(category)&&query.isBlank();
         }
+        add(left,77,width-54,15,"Interface Style · "+(MenuLook.choices().globalInterfaceStyle()==InterfaceStyle.VESPER_SLEEK?"Vesper Sleek":"Vanilla MC"),()->select("Appearance","General")).tip("Appearance · Interface Style");
+        add(left+width-51,77,51,15,"Reset",()->{
+            for(Row r:rows)if(r.group.equals(category)&&r.initial!=null)r.change(r.initial);
+            refresh();
+        }).tip("Reset "+category+" · Apply to save").field_22763=query.isBlank()&&rows.stream().anyMatch(r->r.group.equals(category)&&r.initial!=null);
         int x=left;
         if(query.isBlank()){
             var all=tabs();tabStart=Math.clamp(tabStart,0,all.size()-1);
@@ -202,6 +240,7 @@ final class SettingsHub extends HubPage {
         capacity=Math.max(1,(field_22790-101)/stride);
         List<List<Row>> lines=new ArrayList<>();
         for(Row r:rows){
+            if(!q.isEmpty()&&pages.containsKey(r.group)&&VesperScreenRouter.vanilla(pages.get(r.group))&&!(r instanceof Link))continue;
             if(q.isEmpty()?(!r.group.equals(category)||!r.page.equals(tab)||mods.containsKey(r.name)):
                  !(r.group+" "+r.page+" "+r.name).toLowerCase(Locale.ROOT).contains(q))continue;
             if(lines.isEmpty()||lines.getLast().size()==cols||lines.getLast().getFirst().name.equals("FOV"))lines.add(new ArrayList<>());
@@ -282,10 +321,10 @@ final class SettingsHub extends HubPage {
     @Override public void method_25420(class_332 g,int x,int y,float dt){
         super.method_25420(g,x,y,dt);
         surface(g,5,30,side-2,field_22790-35);surface(g,left-5,30,width+10,field_22790-35);
-        for(int i=first;i<Math.min(sections.size(),first+sideCount());i++)if(i==0||i==10)label(g,sections.get(i),12,82+(i-first)*18,side-14);
-        String source=sections.indexOf(category)>10?"Vesper":"Vanilla";
+        for(int i=first;i<Math.min(sections.size(),first+sideCount());i++)if(heading(sections.get(i)))label(g,sections.get(i),12,82+(i-first)*18,side-14);
+        if(total==0&&popup==null)label(g,"No matching settings",left,100,width);
+        String source=!pages.containsKey(category)?"Vesper":"Vanilla";
         label(g,popup!=null?popup.name:query.isBlank()?category+" · "+source:"Search results",left,62,width-97);
-        label(g,popup!=null?"Choose a value":total==0?"No matching settings":"Apply or leave to save · "+Math.min(total,offset+capacity)+"/"+total,left,80,width);
         for(var b:dynamic)if(b.selected&&b.method_46427()==35)g.method_25294(b.method_46426(),52,b.method_46426()+b.method_25368(),54,Scene.accent());
     }
     @Override public void method_25394(class_332 g,int x,int y,float dt){super.method_25394(g,x,y,dt);}
