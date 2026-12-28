@@ -9,9 +9,12 @@ public final class PacketDelayProbe {
 
     public static void dispatch(Object packet,Object listener,
             com.llamalad7.mixinextras.injector.wrapoperation.Operation<Void> original){
+        PacketDelayProbe read=READ.get();
+        Object outer=read.packet;
+        long started=read.arrival;
         arrive(packet);
         try{original.call(packet,listener);}
-        finally{end();}
+        finally{read.packet=outer;read.arrival=started;}
     }
     static void arrive(Object packet){
         PacketDelayProbe read=READ.get();
