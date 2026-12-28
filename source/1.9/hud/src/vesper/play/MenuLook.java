@@ -21,11 +21,11 @@ public final class MenuLook {
     public static MenuChoices choices(){
         if(choices==null){
             String session=System.getProperty("vesper.menus","");
-            if(MenuChoices.automated(System.getProperties().stringPropertyNames())||session.equals("vanilla"))choices=MenuChoices.session(Look.VANILLA);
+            if(MenuChoices.directJoin(FabricLoader.getInstance().getLaunchArguments(true))||MenuChoices.automated(System.getProperties().stringPropertyNames())||session.equals("vanilla"))choices=MenuChoices.session(Look.VANILLA);
             else if(session.equals("vesper"))choices=MenuChoices.session(Look.VESPER);
             else {
                 choices=MenuChoices.at(FabricLoader.getInstance().getConfigDir());
-                if(!choices.exists()&&"2.2 Preview 19.4".equals(System.getProperty("vesper.clientVersion","").replace("%20"," ")))choices.setAll(Look.VESPER);
+                if(!choices.exists()&&java.util.Set.of("2.2 Preview 19.4","2.2 Preview 19.5").contains(System.getProperty("vesper.clientVersion","").replace("%20"," ")))choices.setAll(Look.VESPER);
             }
         }
         return choices;
