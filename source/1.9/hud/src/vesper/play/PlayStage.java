@@ -34,6 +34,7 @@ public final class PlayStage extends class_437 implements TitleHost {
     @Override protected void method_25426(){menu.init();}
     @Override protected void method_48640(){method_41843();}
     @Override public void method_25393(){
+        if(MenuLook.nativeEssential()){field_22787.method_1507(title);return;}
         if(!menu.showing()){
             if(MenuLook.choices().vesper(MenuChoices.Surface.MAIN)&&PlayLayout.fits(field_22789,field_22790))MenuLook.broken=true;
             field_22787.method_1507(title);return;
