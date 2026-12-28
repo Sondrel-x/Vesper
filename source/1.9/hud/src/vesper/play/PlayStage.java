@@ -10,6 +10,22 @@ public final class PlayStage extends class_437 implements TitleHost {
         super(class_2561.method_43470("Vesper Play"));
         Scene.scan();this.title=title;this.parent=parent;menu=new PlayMenu(this,title,this);
     }
+    static final java.util.List<String> titles=java.util.List.of("Play","Wardrobe","Mods","Social","Settings");
+    void quick(boolean multiplayer){menu.chooseTab(multiplayer);field_22787.method_1507(this);}
+    void all(boolean multiplayer){menu.all(multiplayer);}
+    void options(){menu.vanillaOptions();}
+    void navigate(String name){
+        switch(name){
+            case "Play" -> field_22787.method_1507(this);
+            case "Wardrobe" -> field_22787.method_1507(new vesper.cosmetics.WardrobeScreen(this));
+            case "Mods" -> field_22787.method_1507(ModsScreen.open(this));
+            case "Social" -> field_22787.method_1507(new SocialHub(this));
+            case "Settings" -> {
+                if(MenuLook.choices().vesper(MenuChoices.Surface.SETTINGS))field_22787.method_1507(new SettingsHub(this));
+                else options();
+            }
+        }
+    }
     public void vesperAdd(class_339 w){method_37063(w);}
     public void vesperRemove(class_339 w){method_37066(w);}
     public void vesperRebuild(){method_41843();}
