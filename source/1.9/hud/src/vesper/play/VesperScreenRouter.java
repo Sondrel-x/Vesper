@@ -55,8 +55,14 @@ public final class VesperScreenRouter {
  public static void open(VesperScreenId id,class_437 parent){
     var mc=class_310.method_1551();
     boolean bypass=vanilla(id)||VesperBypassRender.active(parent);
-    if(!bypass&&parent instanceof SettingsHub hub&&hub.inside(id))return;
     try{
+        if(!bypass&&SettingsRoutes.managed(id)){
+            if(parent instanceof SettingsHub hub){hub.inside(id);return;}
+            var hub=new SettingsHub(parent);
+            VesperBypassRender.mark(hub,false);
+            mc.method_1507(hub);
+            hub.inside(id);return;
+        }
         if(parent instanceof PlayStage play&&(id==MULTIPLAYER_BROWSER||id==SINGLEPLAYER_BROWSER)){
             play.all(id==MULTIPLAYER_BROWSER);return;
         }
@@ -72,6 +78,10 @@ public final class VesperScreenRouter {
         mc.method_1507(screen);
     }catch(RuntimeException|LinkageError e){
         System.err.println("Vesper failed to open "+id+" "+e);
+        if(!bypass&&SettingsRoutes.managed(id)){
+            if(mc.field_1755 instanceof SettingsHub hub)hub.unavailable();
+            return;
+        }
         try{
             var fallback=nativeScreen(id,parent);
             if(fallback!=null){VesperBypassRender.mark(fallback,true);mc.method_1507(fallback);}
@@ -104,10 +114,13 @@ public final class VesperScreenRouter {
           var page=ModsScreen.open(p);
           yield page instanceof ModsScreen&&vanilla(id)?new class_429(p,o):page;
        }
-       case RESOURCE_PACKS,CONTROLS_HUB->{
+       case RESOURCE_PACKS->new class_5375(mc.method_1520(),packs->{
+          o.method_49598(packs);mc.method_1507(p);
+       },mc.method_1479(),class_2561.method_43471("resourcePack.title"));
+       case CONTROLS_HUB->{
           var options=new class_429(p,o);
           options.method_25423(p.field_22789,p.field_22790);
-          String label=class_2561.method_43471(id==RESOURCE_PACKS?"options.resourcepack":"options.controls").getString();
+          String label=class_2561.method_43471("options.controls").getString();
           for(var child:options.method_25396())if(child instanceof class_4185 b&&b.field_22763&&b.method_25369().getString().equals(label)){
              b.method_25306(null);
              if(mc.field_1755!=p&&mc.field_1755!=null)VesperBypassRender.mark(mc.field_1755,vanilla(id)||VesperBypassRender.active(p));
