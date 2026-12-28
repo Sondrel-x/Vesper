@@ -24,10 +24,10 @@ public final class MenuLookScreen extends VesperScreen {
         int width=Math.min(field_22789-12,320),height=Math.min(field_22790-8,212);
         page=new Box(6,(field_22790-height)/2,width,height);
         int x=page.x()+8,y=page.y()+23,w=width-16,half=(w-4)/2,rx=x+half+4;
-        int third=(w-12)/4;
-        for(int i=0;i<4;i++){
+        int third=(w-16)/5;
+        for(int i=0;i<5;i++){
             int n=i;
-            button(x+i*(third+4),y,third,List.of("Screens","Background","Style","Motion").get(i),()->{tab=n;note="";method_41843();}).selected=n==tab;
+            button(x+i*(third+4),y,third,List.of("Screens","Background","Style","Motion","Scene").get(i),()->{tab=n;note="";method_41843();}).selected=n==tab;
         }
         y+=24;
         int step=height<190?19:23;
@@ -52,8 +52,12 @@ public final class MenuLookScreen extends VesperScreen {
             });
             cycle(x,y+79,half,"drift","Idle drift · ",1,"Off","On");
             cycle(rx,y+79,half,"tint","Tint · ",0,"Dusk","Midnight","Dawn");
+        }else if(tab==4){
+            cycle(x,y,w,"atmosphere","",0,"Sonder Dusk","Midnight Aurora","Rainy Twilight","Golden Dawn");
+            cycle(x,y+23,w,"syncTime","Local time · ",0,"Off","On");
+            cycle(x,y+46,w,"essential","Essential buttons · ",0,"Auto-Dock","Vanilla Position","Hide");
         }else if(tab==3){
-            cycle(x,y,half,"particles","",1,"Particles off","Fireflies","Dust motes","Snow","Embers");
+            cycle(x,y,half,"particles","",Scene.get("atmosphere",0,3)==3?2:Scene.get("atmosphere",0,3)==0?4:Scene.get("atmosphere",0,3)==2?0:1,"Particles off","Fireflies","Dust motes","Snow","Embers");
             cycle(rx,y,half,"pause","Pause unfocused · ",1,"Off","On");
             cycle(x,y+22,w,"reduced","Reduced motion · ",0,"Off","On");
         }else{
@@ -87,7 +91,7 @@ public final class MenuLookScreen extends VesperScreen {
         c.update(drag,min+step*Math.clamp((int)Math.round((x-page.x()-89)*(max-min)/step/((tab==2?page.w()/2:page.w())-106)),0,(max-min)/step));
     }
     @Override public boolean method_25402(class_11909 click,boolean twice){
-        if(click.method_74245()==0&&tab>0&&click.comp_4798()>=page.x()+85&&click.comp_4798()<=page.right()-9)
+        if(click.method_74245()==0&&tab>0&&tab<4&&click.comp_4798()>=page.x()+85&&click.comp_4798()<=page.right()-9)
             for(String k:tab==1?List.of("zoom","blur","dim"):tab==3?List.of("strength","density","threshold","intensity"):List.of("scale")){
                 if((tab!=2||click.comp_4798()<page.x()+page.w()/2)&&Math.abs(click.comp_4799()-top(k)-4)<=6){drag=k;adjust(click.comp_4798());return true;}
             }
