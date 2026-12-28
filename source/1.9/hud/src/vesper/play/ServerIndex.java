@@ -24,8 +24,12 @@ final class ServerIndex {
     static int move(int index,int delta,int count){
         return count==0?-1:Math.clamp(index+delta,0,count-1);
     }
+    static boolean accepts(String state,long elapsed){
+        return "Pending".equals(state)&&elapsed>=0&&elapsed<15_000_000_000L;
+    }
     static final class Cache<T> {
         private final Map<String,T> entries=new HashMap<>();
+        T find(String address){return entries.get(key(address));}
         T get(String address,java.util.function.Supplier<T> create){
             return entries.computeIfAbsent(key(address),ignored->create.get());
         }
@@ -34,3 +38,4 @@ final class ServerIndex {
         void clear(){entries.clear();}
     }
 }
+
