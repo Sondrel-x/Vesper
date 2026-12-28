@@ -317,7 +317,8 @@ public final class Setup extends class_437 {
             g.method_25294(b+13,y+86,c,y+88,0xffffffff);
             center(g,switch(i){case 0->"Soft tint";case 1->"Clear";default->"Pixel";},c,y+122);
         }
-        if(!previous.isEmpty())button(g,l,y+149,a,18,reused?"Last setup loaded":"Use last setup",reused,this::reuse);
+        button(g,l,y+142,a,18,"Fire, shield & brightness",false,()->{go(4);openCard(3-3%columns());});
+        if(!previous.isEmpty())button(g,l,y+164,a,18,reused?"Last setup loaded":"Use last setup",reused,this::reuse);
     }
     @Override public void method_25420(class_332 g,int mx,int my,float delta){
         if(Hud.game().field_1687==null)method_57728(g,delta);
