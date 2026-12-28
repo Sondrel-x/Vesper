@@ -56,6 +56,7 @@ public final class MenuLookScreen extends VesperScreen {
             cycle(x,y,w,"atmosphere","",0,"Sonder Dusk","Midnight Aurora","Rainy Twilight","Golden Dawn");
             cycle(x,y+23,w,"syncTime","Local time · ",0,"Off","On");
             cycle(x,y+46,w,"essential","Essential buttons · ",0,"Auto-Dock","Vanilla Position","Hide");
+            cycle(x,y+69,w,"showCosmetics","Show Cosmetics · ",1,"Off","On");
         }else if(tab==3){
             cycle(x,y,half,"particles","",Scene.get("atmosphere",0,3)==3?2:Scene.get("atmosphere",0,3)==0?4:Scene.get("atmosphere",0,3)==2?0:1,"Particles off","Fireflies","Dust motes","Snow","Embers");
             cycle(rx,y,half,"pause","Pause unfocused · ",1,"Off","On");
