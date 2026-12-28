@@ -78,10 +78,6 @@ public final class VesperScreenRouter {
         mc.method_1507(screen);
     }catch(RuntimeException|LinkageError e){
         System.err.println("Vesper failed to open "+id+" "+e);
-        if(!bypass&&SettingsRoutes.managed(id)){
-            if(mc.field_1755 instanceof SettingsHub hub)hub.unavailable();
-            return;
-        }
         try{
             var fallback=nativeScreen(id,parent);
             if(fallback!=null){VesperBypassRender.mark(fallback,true);mc.method_1507(fallback);}
@@ -110,7 +106,16 @@ public final class VesperScreenRouter {
        case CREDITS->new class_8219(p);
        case SINGLEPLAYER_BROWSER->new class_526(p);
        case MULTIPLAYER_BROWSER->new class_500(p);
-       case MODS_HUB,IRIS_SHADERS,MOD_CONFIG->{
+       case IRIS_SHADERS->{
+          try{
+             yield (class_437)Class.forName("net.irisshaders.iris.gui.screen.ShaderPackScreen")
+                     .getConstructor(class_437.class).newInstance(p);
+          }catch(ReflectiveOperationException|RuntimeException|LinkageError error){
+             System.err.println("Iris screen unavailable, opening Video Settings "+error);
+             yield new class_446(p,mc,o);
+          }
+       }
+       case MODS_HUB,MOD_CONFIG->{
           var page=ModsScreen.open(p);
           yield page instanceof ModsScreen&&vanilla(id)?new class_429(p,o):page;
        }
@@ -119,6 +124,7 @@ public final class VesperScreenRouter {
        },mc.method_1479(),class_2561.method_43471("resourcePack.title"));
        case CONTROLS_HUB->{
           var options=new class_429(p,o);
+          if(p==null)yield options;
           options.method_25423(p.field_22789,p.field_22790);
           String label=class_2561.method_43471("options.controls").getString();
           for(var child:options.method_25396())if(child instanceof class_4185 b&&b.field_22763&&b.method_25369().getString().equals(label)){
