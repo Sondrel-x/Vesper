@@ -1,6 +1,9 @@
 package vesper.cosmetics;
 
 import java.util.*;
+import com.mojang.authlib.GameProfile;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
 import net.minecraft.*;
 import vesper.hud.Paint;
 
@@ -40,6 +43,34 @@ public final class WardrobeScreen extends class_437 {
     private int[] stage={0,0,0,0},grid={0,0,0,0};
     private int animMode;
     private final WardrobePreview portrait=new WardrobePreview();
+    private static CompletableFuture<GameProfile> profile;
+    private static java.util.UUID account;
+    private static Supplier<class_8685> skin(){
+        var mc=class_310.method_1551();
+        var id=mc.method_1548().method_44717();
+        if(!Objects.equals(id,account)){account=id;profile=null;}
+        var fallback=class_1068.method_4648(mc.method_1548().method_44717());
+        if(profile==null){
+            var asked=new CompletableFuture<GameProfile>();
+            Thread.ofVirtual().name("Vesper menu profile").start(()->{
+                try{asked.complete(mc.method_53462());}catch(Throwable e){asked.completeExceptionally(e);}
+            });
+            profile=asked;
+        }
+        var known=profile;
+        return new Supplier<>(){
+            private Supplier<class_8685> real;
+            @Override public class_8685 get(){
+                if(real==null){
+                    if(!known.isDone())return fallback;
+                    real=()->fallback;
+                    if(!known.isCompletedExceptionally())try{real=mc.method_1582().method_73544(known.join(),false);}catch(RuntimeException ignored){}
+                }
+                try{return real.get();}catch(RuntimeException e){real=()->fallback;return fallback;}
+            }
+        };
+    }
+
     private java.util.function.Supplier<class_8685> profileSkin;
 
     private final class_437 parent;       // null: opened from the HUD menu
@@ -349,7 +380,7 @@ public final class WardrobeScreen extends class_437 {
             g.method_70856(state,zoomed,new org.joml.Vector3f(0,state.field_53330/2+.0625f+extra/32f,0),new org.joml.Quaternionf().rotateZ((float)Math.PI),
                 new org.joml.Quaternionf().rotateX(.12f),x+2,y+4,x+w-2,y+h-footer);
         }else {
-            if(profileSkin==null)profileSkin=vesper.play.PlayMenu.skin();
+            if(profileSkin==null)profileSkin=skin();
             portrait.pose(angle+16,displayZoom,ANIM_STATES[animMode]);
             portrait.draw(g,profileSkin.get(),x+2,y+4,w-4,h-footer-4,true,false);
         }
