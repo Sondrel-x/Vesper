@@ -138,6 +138,16 @@ public final class MenuChoices {
         for(var id:VesperScreenId.values())values.remove("screenOverrides."+id);
         for(var s:Surface.values())put(s,look);read();}
     /** A copy for "undo"; give it back to restore. */
+    Properties routingSnapshot(){
+        Properties snap=new Properties();
+        for(String k:values.stringPropertyNames())if(k.startsWith("screenOverrides.")||k.equals("globalInterfaceStyle"))snap.setProperty(k,values.getProperty(k));
+        for(var s:Surface.values())snap.setProperty(s.key,look(s).name().toLowerCase(Locale.ROOT));
+        return snap;
+    }
+    void undoRouting(Properties snapshot){
+        values.keySet().removeIf(k->k.toString().startsWith("screenOverrides.")||k.equals("globalInterfaceStyle"));
+        values.putAll(snapshot);read();
+    }
     public Map<Surface,Look> snapshot(){return new EnumMap<>(looks);}
     public void restore(Map<Surface,Look> earlier){earlier.forEach(this::set);read();}
     public boolean tourSeen(){return Boolean.parseBoolean(values.getProperty("tour.seen","false"));}
