@@ -16,6 +16,10 @@ final class ServerStatus {
         final class_642 data;
         volatile String state="Pending";
         final long started=System.nanoTime();
+        long received;
+        String display(){
+            return ServerIndex.describe(state,System.nanoTime()-received);
+        }
         class_8573 icon;
         byte[] previous;
         Result(class_642 saved){
@@ -46,9 +50,11 @@ final class ServerStatus {
                     if(closed||!ServerIndex.accepts(r.state,System.nanoTime()-r.started))return;
                     pinger.method_3003(r.data,()->{},()->{
                         class_310.method_1551().execute(()->{
-                            if(!closed&&cache.current(r.data.field_3761,r)&&ServerIndex.accepts(r.state,System.nanoTime()-r.started))
+                            if(!closed&&cache.current(r.data.field_3761,r)&&ServerIndex.accepts(r.state,System.nanoTime()-r.started)){
+                                r.received=System.nanoTime();
                                 r.state=r.data.field_3756==class_155.method_16673().comp_4027()
                                 ?(r.data.field_3758<0?"Unavailable":"Status "+r.data.field_3758+" ms"):"Incompatible";
+                            }
                         });
                     },transport);
                 }catch(Exception failure){r.state="Offline";}
