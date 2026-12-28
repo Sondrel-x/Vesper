@@ -62,6 +62,13 @@ public final class MenuChoices {
         return true;
     }
     /** Benchmarks, backend trials and the art review drive the game themselves: they always get the vanilla menus. */
+    public static boolean directJoin(String[] args){
+        for(String arg:args){
+            String key=arg.toLowerCase(Locale.ROOT).split("=",2)[0];
+            if(key.equals("--server")||key.equals("--quickplaysingleplayer")||key.equals("--quickplaymultiplayer")||key.equals("--quickplayrealms"))return true;
+        }
+        return false;
+    }
     public static boolean automated(Collection<String> systemProperties){
         for(String name:systemProperties)
             if(name.startsWith("vesper.bench.")||name.equals("vesper.showcase")||name.startsWith("fabric.client.gametest"))return true;
