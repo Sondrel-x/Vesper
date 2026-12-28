@@ -22,7 +22,7 @@ javac --release 21 -proc:none -encoding UTF-8 -nowarn -cp "$V/*" -d "$work/c" "$
 IMG="$work/img"; mkdir -p "$IMG"
 printf 'import java.awt.image.*;class P{public static void main(String[] a)throws Exception{for(String n:new String[]{"court","pier","rail"})javax.imageio.ImageIO.write(new BufferedImage(8,8,1),"jpg",new java.io.File(a[0],n+".jpg"));}}' > "$IMG/P.java"
 java "$IMG/P.java" "$IMG"; rm -f "$IMG/P.java"
-tests="${*:-GpuRendererTest TuningTest BoosterTest PresetOptionsTest RenderBackendTest BackendTrialTest LauncherWardrobeTest ModScannerTest ConflictPopupTest RepairGuardTest DamagedProfileTest CrashDoctorTest GameJavaTest UpgradeTest PresetTest}"
+tests="${*:-GpuRendererTest TuningTest BoosterTest PresetOptionsTest RenderBackendTest BackendTrialTest LauncherWardrobeTest ModScannerTest ConflictPopupTest RepairGuardTest DamagedProfileTest CrashDoctorTest GameJavaTest BrandingTest UpgradeTest PresetTest}"
 for t in $tests; do javac --release 21 -proc:none -nowarn -cp "$work/c$sep$V/*" -d "$work/t" "$base/tests/$t.java"; done
 for t in $tests; do
   if [ "$t" = PresetTest ] && [ -z "${TEST_ARGS:-}" ]; then set -- "$mods"; elif [ "$t" = UpgradeTest ]; then set -- "$base/../.."; else set -- ${TEST_ARGS:-}; fi

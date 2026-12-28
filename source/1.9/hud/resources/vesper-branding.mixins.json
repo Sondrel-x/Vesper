@@ -1,0 +1,7 @@
+{
+  "required": false,
+  "package": "vesper.branding.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["TitleMixin", "SplashMixin"],
+  "injectors": {"defaultRequire": 1}
+}

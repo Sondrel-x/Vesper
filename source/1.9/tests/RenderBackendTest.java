@@ -407,8 +407,9 @@ class RenderBackendTest {
             assert hash.equals(loaded(p,m.file())):what;
         }
         // A preset profile whose folder Fabric reads by itself: there the file has to leave the folder as well.
-        var created=e.create("Whole folder","FPS Boost");local(e,created);
+        var created=e.create("Whole folder","FPS Boost");
         var p=new Engine.Profile(created.dir(),created.name(),created.kind(),"1.21.8","Fabric");
+        local(e,p); // This version has no HUD, so the offline fixture also needs RRLS.
         var state=Engine.read(Content.stateFile(p));
         state.setProperty("override/"+m.id(),Net.JSON.toJson(new Engine.Mod(m.group(),m.slug(),m.id(),m.file(),hash,"https://localhost:1/x.jar",m.deps())));
         Engine.save(Content.stateFile(p),state);

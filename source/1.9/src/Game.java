@@ -9,6 +9,16 @@ import java.util.function.Consumer;
 
 final class Game {
     static volatile String quickPlayWorld;
+
+    static List<String> branding(Engine.Profile profile)throws IOException{
+        if(!profile.hud()||!Content.active(Engine.read(Content.stateFile(profile)),profile.hudName()))return List.of();
+        var flags=new ArrayList<String>();
+        flags.add("-Dvesper.clientVersion="+ReleaseUpdates.LABEL);
+        flags.add("-Dvesper.gameVersion="+profile.version());
+        if(!profile.kind().equals("Custom")&&Engine.extras(profile).contains("reload"))
+            flags.add("-Dvesper.loading=true");
+        return flags;
+    }
     static Path launchLog(Engine.Profile p){
         if(Mac.active)return p.game().resolve("logs/vesper-launch.log");
         String id=UUID.nameUUIDFromBytes(p.dir().toAbsolutePath().normalize().toString().getBytes(StandardCharsets.UTF_8)).toString();
@@ -213,6 +223,7 @@ final class Game {
         String battery=Battery.prepare(profile);if(battery!=null)status.accept(battery);
         var cmd=new ArrayList<String>();cmd.add(executable.toString());
         int javaFeature=vanilla.getAsJsonObject("javaVersion").get("majorVersion").getAsInt();
+        cmd.addAll(branding(profile));
         String drawing=RenderBackend.option(profile);if(!drawing.isEmpty())cmd.add(drawing);
         String tuning=Tuning.mode(Engine.personalSettings(profile));cmd.addAll(Tuning.jvm(memory,javaFeature,tuning));cmd.add("-Dvesper.tuning="+tuning);cmd.add("-Dvesper.accent="+String.format("%06x",Look.accent.getRGB()&0xffffff));cmd.add("-Dvesper.base="+String.format("%06x",Look.base.getRGB()&0xffffff));
         try{String preset=Engine.read(ProfileUpgrade.settings(profile.dir(),"vesper.properties")).getProperty("preset","custom");

@@ -7,6 +7,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  *  The HUD's own hook, so the HUD works with or without Vesper Engine installed. */
 @Mixin(class_310.class)
 class FrameMixin{
+    @Inject(method="method_1574",at=@At("TAIL"),require=0)
+    private void vesperSetup(CallbackInfo ci){vesper.hud.Setup.tick();}
     @Inject(method="method_1523",at=@At("TAIL"),require=0)
     private void vesperHudFrame(boolean tick,CallbackInfo ci){vesper.hud.BenchJoin.frame();}
 }
