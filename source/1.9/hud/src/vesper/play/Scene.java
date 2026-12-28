@@ -51,6 +51,17 @@ final class Scene {
                     int step=Math.max(1,(Math.max(w,h)+2559)/2560);
                     params.setSourceSubsampling(step,step,0,0);
                     var image=reader.read(0,params);
+                    // Feather only the bundled vista into the moving horizon. Never alter user files.
+                    if(file==null){
+                        int sw=image.getWidth(),sh=image.getHeight();
+                        var layer=new BufferedImage(sw,sh,BufferedImage.TYPE_INT_ARGB);
+                        for(int row=0;row<sh;row++)for(int col=0;col<sw;col++){
+                            double v=row/(double)sh;
+                            double a=Math.clamp((v-.06-.027*Math.sin(col*10./sw)-.019*Math.cos(col*27./sw))/.28,0.,1.);
+                            layer.setRGB(col,row,(image.getRGB(col,row)&0xffffff)|((int)(255*a*a*(3-2*a))<<24));
+                        }
+                        image=layer;
+                    }
                     return new Capture(encode(image,1),blur==0?null:encode(image,1+blur/4),image.getWidth(),image.getHeight());
                 }finally{reader.dispose();}
             }
@@ -115,6 +126,7 @@ final class Scene {
             }catch(IOException|RuntimeException e){note="Cannot read this image";key="";retry=System.nanoTime()+5000000000L;}
             pending=null;
         }
+        live.sky(g,width,height);
         if(iw==0)return true;
         var f=SceneFrame.fit(width,height,iw,ih,Math.max(100,get("zoom",105,130)),
             live.camera.x,live.camera.y,mode==3&&!live.still?Math.sin(live.seconds*.055):0,
