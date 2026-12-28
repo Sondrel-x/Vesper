@@ -121,6 +121,11 @@ public final class MenuChoices {
                 values.putIfAbsent("screenOverrides."+id,override(id).name());
         values.setProperty("globalInterfaceStyle",style.name());sync();
     }
+    void returnToSleek(VesperScreenId id){
+        if(id!=VesperScreenId.MAIN_MENU&&id!=VesperScreenId.PAUSE_MENU)throw new IllegalArgumentException();
+        global(InterfaceStyle.VESPER_SLEEK);
+        if(override(id)==InterfaceStyle.VANILLA_MC)setOverride(id,InterfaceStyle.INHERIT);
+    }
     public void setOverride(VesperScreenId id,InterfaceStyle style){
         global(globalInterfaceStyle());
         values.setProperty("screenOverrides."+id,style.name());sync();
