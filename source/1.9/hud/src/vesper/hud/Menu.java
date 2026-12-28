@@ -42,7 +42,7 @@ public final class Menu extends class_437 {
         else Paint.round(g,x,y,w,h,Setup.panel());
         button(g,x+10,y+6,w-220,17,"Look & Feel",false,mx,my,()->Hud.game().method_1507(new Setup(this,false)));
         button(g,x+w-207,y+6,77,17,Benchmark.running()?"Stop  "+Benchmark.remaining()+"s":"Benchmark",Benchmark.running(),mx,my,()->{if(Benchmark.running())Benchmark.cancel();else{Benchmark.start();method_25419();}});
-        button(g,x+w-127,y+6,77,17,"Wardrobe",true,mx,my,()->vesper.play.VesperScreenRouter.open(vesper.play.VesperScreenId.WARDROBE,this));
+        button(g,x+w-127,y+6,77,17,"Wardrobe",true,mx,my,()->Hud.game().method_1507(new vesper.cosmetics.WardrobeScreen(this)));
         button(g,x+w-45,y+6,36,17,"Done",true,mx,my,this::method_25419);
         button(g,x+10,y+28,col,18,"Mods",page==Page.WIDGETS,mx,my,()->page=Page.WIDGETS);
         button(g,x+16+col,y+28,col,18,"Potion effects",page==Page.EFFECTS,mx,my,()->page=Page.EFFECTS);
