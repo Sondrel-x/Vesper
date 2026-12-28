@@ -97,6 +97,7 @@ public final class VesperScreenRouter {
        default->new class_429(p,o);
     };
  }
+ public static boolean customPause(){return class_310.method_1551().field_1755 instanceof PauseStage;}
  public static void tick(class_310 mc){
     if(mc.field_1755 instanceof class_433 pause&&pause.method_53558()&&!VesperBypassRender.active(pause)
         &&!vanilla(PAUSE_MENU)&&pause.field_22789>=320&&pause.field_22790>=180){
