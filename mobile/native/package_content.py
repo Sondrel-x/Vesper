@@ -34,11 +34,11 @@ def check_menu(path):
 
 
 def check_hud(mods, content):
-    """One HUD, byte for byte the desktop one, under the name that installed phones already have."""
+    """One HUD, verified against the mobile payload, under the name that installed phones already have."""
     if (mods / shared_hud.SOURCE).exists():
         raise ValueError("This HUD would be installed beside the old one: " + shared_hud.SOURCE)
     installed = mods / shared_hud.INSTALLED
-    if installed.read_bytes() != (content / shared_hud.SOURCE).read_bytes():
+    if installed.read_bytes() != shared_hud.payload(content / shared_hud.SOURCE):
         raise ValueError("The packaged HUD is not the desktop HUD")
     shared_hud.check(installed)
 
