@@ -39,7 +39,9 @@ public final class VesperScreenRouter {
  }
  public static VesperScreenId returnId(class_437 screen){
     var id=screen instanceof class_442?MAIN_MENU:screen instanceof class_433 pause&&pause.method_53558()?PAUSE_MENU:null;
-    if(id==null||MenuLook.choices().resolve(id)!=VANILLA_MC)return null;
+    if(id==null)return null;
+    if(MenuLook.choices().resolve(id)!=VANILLA_MC&&!MenuLook.failed()
+            &&!VesperBypassRender.active(screen)&&!(id==MAIN_MENU&&MenuLook.nativeEssential()))return null;
     VesperBypassRender.mark(screen,true);
     return id;
  }
@@ -47,7 +49,8 @@ public final class VesperScreenRouter {
     if(class_310.method_1551().field_1755!=screen||id==null||returnId(screen)!=id)return;
     var choices=MenuLook.choices();
     choices.returnToSleek(id);
-    if(id==MAIN_MENU&&MenuLook.nativeEssential())choices.update("essential",0);
+    if(choices.vesper(MenuChoices.Surface.MAIN)&&MenuLook.nativeEssential())choices.update("essential",0);
+    MenuLook.resetRouting();
     MenuLook.save();
     // Re-enter as a root. Passing the previous native screen would propagate its bypass.
     open(id,null);
