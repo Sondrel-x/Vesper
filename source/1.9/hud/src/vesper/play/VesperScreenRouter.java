@@ -6,6 +6,7 @@ import java.util.*;
 
 public final class VesperScreenRouter {
  private VesperScreenRouter(){}
+ public interface ReturnHost { void vesperRecheckReturn(); }
  private static final Map<Class<?>,VesperScreenId> types=Map.ofEntries(
    Map.entry(class_446.class,VIDEO_SETTINGS),Map.entry(class_443.class,SOUND_OPTIONS),
    Map.entry(class_404.class,CHAT_SETTINGS),Map.entry(class_4288.class,MOUSE_SETTINGS),
@@ -31,6 +32,21 @@ public final class VesperScreenRouter {
  static void navigate(String name,class_437 home){
     if(name.equals("Play")){class_310.method_1551().method_1507(home);return;}
     open(switch(name){case "Wardrobe"->WARDROBE;case "Mods"->MODS_HUB;case "Social"->SOCIAL_HUB;default->OPTIONS_HUB;},home);
+ }
+ public static VesperScreenId returnId(class_437 screen){
+    var id=screen instanceof class_442?MAIN_MENU:screen instanceof class_433 pause&&pause.method_53558()?PAUSE_MENU:null;
+    if(id==null||MenuLook.choices().resolve(id)!=VANILLA_MC)return null;
+    VesperBypassRender.mark(screen,true);
+    return id;
+ }
+ public static void returnToSleek(class_437 screen,VesperScreenId id){
+    if(class_310.method_1551().field_1755!=screen||id==null||returnId(screen)!=id)return;
+    var choices=MenuLook.choices();
+    choices.returnToSleek(id);
+    if(id==MAIN_MENU&&MenuLook.nativeEssential())choices.update("essential",0);
+    MenuLook.save();
+    // Re-enter as a root. Passing the previous native screen would propagate its bypass.
+    open(id,null);
  }
  public static void open(VesperScreenId id,class_437 parent){
     var mc=class_310.method_1551();
@@ -103,6 +119,7 @@ public final class VesperScreenRouter {
  }
  public static boolean customPause(){return class_310.method_1551().field_1755 instanceof PauseStage;}
  public static void tick(class_310 mc){
+    if(mc.field_1755 instanceof ReturnHost host)host.vesperRecheckReturn();
     if(mc.field_1755 instanceof class_433 pause&&pause.method_53558()&&!VesperBypassRender.active(pause)
         &&!vanilla(PAUSE_MENU)&&pause.field_22789>=320&&pause.field_22790>=180){
         try{mc.method_1507(new PauseStage(pause));}
