@@ -15,16 +15,7 @@ public final class PlayStage extends class_437 implements TitleHost {
     void all(boolean multiplayer){menu.all(multiplayer);}
     void options(){menu.vanillaOptions();}
     void navigate(String name){
-        switch(name){
-            case "Play" -> field_22787.method_1507(this);
-            case "Wardrobe" -> field_22787.method_1507(new vesper.cosmetics.WardrobeScreen(this));
-            case "Mods" -> field_22787.method_1507(ModsScreen.open(this));
-            case "Social" -> field_22787.method_1507(new SocialHub(this));
-            case "Settings" -> {
-                if(MenuLook.choices().vesper(MenuChoices.Surface.SETTINGS))field_22787.method_1507(new SettingsHub(this));
-                else options();
-            }
-        }
+        VesperScreenRouter.navigate(name,this);
     }
     public void vesperAdd(class_339 w){method_37063(w);}
     public void vesperRemove(class_339 w){method_37066(w);}
@@ -42,6 +33,9 @@ public final class PlayStage extends class_437 implements TitleHost {
         menu.tick();
     }
     @Override public void method_25432(){menu.close();Scene.close();}
+    @Override public boolean method_25402(class_11909 c,boolean twice){return super.method_25402(c,twice)||menu.spin(c);}
+    @Override public boolean method_25403(class_11909 c,double dx,double dy){return menu.preview.drag(dx)||super.method_25403(c,dx,dy);}
+    @Override public boolean method_25406(class_11909 c){return menu.preview.stop()||super.method_25406(c);}
     @Override public boolean method_25401(double x,double y,double dx,double dy){return menu.scroll(x,y,dy)||super.method_25401(x,y,dx,dy);}
     @Override public void method_25420(class_332 g,int x,int y,float dt){
         if(!Scene.draw(g,field_22789,field_22790,x,y))method_57728(g,dt);
