@@ -124,11 +124,11 @@ final class AmbientParticleLayer {
         int n=(low?6:32)*density/100;
         int rgb=switch(mode){case 2->0xd6c5ff;case 3->0xf3f7ff;case 4->0xff9963;default->0xffe79c;};
         for(int i=0;i<n;i++){
-            double depth=.55+.35*(i%3),phase=i*7.123+t*(.6+.13*(i%4));
+            double depth=.45+.50*(i%3),phase=i*7.123+t*(.6+.13*(i%4));
             int x=(int)(wrap(.617*i+depth*(.032*Math.sin(phase)+.071*p.x+.009*Math.cos(t*.21+i)))*(w+16))-8;
             int y=(int)(wrap(.379*i+depth*(.064*p.y+.014*Math.cos(phase*.75)+t*(mode==3?.07:mode==2?-.013:-.027)))*(h+16))-8;
             int s=Math.max(1,(int)Math.round(depth*h/285.));
-            int a=(int)(153+73*Math.cos(phase));
+            int a=(int)(167+76*Math.cos(phase));
             if(!low){
                 int r=s*2;
                 g.method_25294(x-r,y-r,x+s+r,y+s+r,(a/11)<<24|rgb);
