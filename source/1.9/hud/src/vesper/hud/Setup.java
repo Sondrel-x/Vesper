@@ -34,7 +34,6 @@ public final class Setup extends class_437 {
     }
     public static void tick(){
         if(checked)return;
-        if(vesper.play.VesperBypassRender.active(Hud.game().field_1755))return;
         var mc=Hud.game();
         if(mc.field_1687!=null||mc.field_1724!=null){checked=true;return;}
         if(mc.field_1755 instanceof class_412||mc.field_1755 instanceof class_3928){checked=true;return;}
@@ -319,7 +318,7 @@ public final class Setup extends class_437 {
             center(g,switch(i){case 0->"Soft tint";case 1->"Clear";default->"Pixel";},c,y+122);
         }
         button(g,l,y+142,half,18,"Live previews",false,()->{go(4);openCard(3-3%columns());});
-        button(g,l+half+4,y+142,half,18,"Menu look",false,()->Hud.game().method_1507(new vesper.play.MenuLookScreen(this)));
+        button(g,l+half+4,y+142,half,18,"Wardrobe",false,()->Hud.game().method_1507(new vesper.cosmetics.WardrobeScreen(this)));
         if(!previous.isEmpty())button(g,l,y+164,a,18,reused?"Last setup loaded":"Use last setup",reused,this::reuse);
     }
     @Override public void method_25420(class_332 g,int mx,int my,float delta){
