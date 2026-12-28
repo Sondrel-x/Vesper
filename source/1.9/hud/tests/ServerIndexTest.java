@@ -23,6 +23,11 @@ public final class ServerIndexTest {
         ServerIndex.remember("a");
         assert ServerIndex.recent().equals(java.util.List.of("a","b"));
         var cache=new ServerIndex.Cache<Object>();
+        assert ServerIndex.accepts("Pending",14_999_999_999L);
+        assert !ServerIndex.accepts("Pending",15_000_000_000L);
+        assert !ServerIndex.accepts("Offline",1);
+        assert !ServerIndex.accepts(null,1);
+        assert cache.find(null)==null;
         var old=cache.get("A",Object::new);
         assert old==cache.get("a",Object::new);
         cache.clear();
@@ -35,3 +40,4 @@ public final class ServerIndexTest {
         System.out.println("ServerIndexTest passed");
     }
 }
+
