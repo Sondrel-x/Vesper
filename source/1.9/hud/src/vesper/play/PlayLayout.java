@@ -22,37 +22,41 @@ public record PlayLayout(int width,int height,List<Box> nav,Box panel,List<Box> 
 
     /** @param navText width of each label in the top bar, @param tabCount two or three tabs in the Play panel */
     public static PlayLayout of(int width,int height,int[] navText,int tabCount){
+        return of(width,height,navText,tabCount,false);
+    }
+    public static PlayLayout of(int width,int height,int[] navText,int tabCount,boolean compact){
+        int padding=compact?10:16,navH=compact?16:18,step=compact?23:ROW,extras=compact?71:81;
         // Top bar, centred. Long labels share the width there is.
         int count=navText.length,total=(count-1)*GAP;
-        for(int t:navText)total+=t+16;
+        for(int t:navText)total+=t+padding;
         boolean tight=total>width-2*EDGE;
         int each=(width-2*EDGE-(count-1)*GAP)/count,x=tight?EDGE:(width-total)/2;
         var nav=new ArrayList<Box>();
-        for(int t:navText){int w=tight?each:t+16;nav.add(new Box(x,6,w,18));x+=w+GAP;}
+        for(int t:navText){int w=tight?each:t+padding;nav.add(new Box(x,6,w,navH));x+=w+GAP;}
 
         // Play panel, bottom right, above Minecraft's copyright line.
-        int bottom=height-FOOT,pw=Math.min(Math.clamp(width*2/5,168,230),width-EDGE-118); // 118: beside the small controls
-        int count2=Math.clamp((bottom-TOP-81)/ROW,1,MAX_ROWS),ph=81+count2*ROW;
+        int bottom=height-FOOT,pw=Math.min(compact?Math.clamp(width*35/100,156,202):Math.clamp(width*2/5,168,230),width-EDGE-118); // 118: beside the small controls
+        int count2=Math.clamp((bottom-TOP-extras)/step,1,MAX_ROWS),ph=extras+count2*step;
         var panel=new Box(width-EDGE-pw,bottom-ph,pw,ph);
-        int ix=panel.x+6,iw=pw-12,y=panel.y+7;
+        int ix=panel.x+6,iw=pw-12,y=panel.y+(compact?5:7);
         var tabs=new ArrayList<Box>();
         int tw=(iw-(tabCount-1)*GAP)/tabCount;
-        for(int i=0;i<tabCount;i++)tabs.add(new Box(ix+i*(tw+GAP),y,i==tabCount-1?iw-i*(tw+GAP):tw,17));
-        y+=25;
+        for(int i=0;i<tabCount;i++)tabs.add(new Box(ix+i*(tw+GAP),y,i==tabCount-1?iw-i*(tw+GAP):tw,compact?15:17));
+        y+=compact?23:25;
         var rows=new ArrayList<Box>();
-        for(int i=0;i<count2;i++)rows.add(new Box(ix,y+i*ROW,iw,ROW-1));
-        y+=count2*ROW+3;
+        for(int i=0;i<count2;i++)rows.add(new Box(ix,y+i*step,iw,step-1));
+        y+=count2*step+3;
         int half=(iw-GAP)/2;
-        var play=new Box(ix,y,half,20);
-        var all=new Box(ix+half+GAP,y,iw-half-GAP,20);
-        var realms=new Box(ix,y+22,iw,18);
+        var play=new Box(ix,y,half,compact?17:20);
+        var all=new Box(ix+half+GAP,y,iw-half-GAP,compact?17:20);
+        var realms=new Box(ix,y+(compact?19:22),iw,compact?16:18);
 
         // Small controls, bottom left, above the version line.
-        int cy=bottom-20;
-        var language=new Box(EDGE,cy,20,20);
-        var accessibility=new Box(EDGE+22,cy,20,20);
-        var quit=new Box(EDGE+44,cy,58,20);
-        var looks=new Box(EDGE,cy-26,102,18);
+        int bh=compact?18:20,cy=bottom-bh;
+        var language=new Box(EDGE,cy,bh,bh);
+        var accessibility=new Box(EDGE+22,cy,bh,bh);
+        var quit=new Box(EDGE+44,cy,58,bh);
+        var looks=new Box(EDGE,cy-(compact?24:26),102,compact?16:18);
 
         int right=panel.x-8;
         int top=TOP+4,base=looks.y-22;
