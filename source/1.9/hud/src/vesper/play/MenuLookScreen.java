@@ -7,7 +7,7 @@ import vesper.play.MenuChoices.*;
 import vesper.play.PlayLayout.Box;
 
 public final class MenuLookScreen extends VesperScreen {
-    private final Map<Surface,Look> before=MenuLook.choices().snapshot();
+    private final Properties before=MenuLook.choices().routingSnapshot();
     private final MenuChoices c=MenuLook.choices();
     private int tab;
     private volatile String note="";
@@ -74,7 +74,7 @@ public final class MenuLookScreen extends VesperScreen {
             }
         }
         int bottom=page.bottom()-23;
-        button(x,bottom,half,tab==0?"Undo screens":"Screens",()->{if(tab==0){c.restore(before);save();}else tab=0;method_41843();});
+        button(x,bottom,half,tab==0?"Undo screens":"Screens",()->{if(tab==0){c.undoRouting(before);save();}else tab=0;method_41843();});
         button(rx,bottom,half,"Done",this::method_25419).primary=true;
     }
     private int top(String k){return page.y()+switch(k){case "strength"->92;case "density"->105;case "threshold"->118;case "intensity"->131;case "zoom"->70;case "blur"->84;case "dim"->98;default->124;};}
