@@ -24,6 +24,10 @@ final class ServerIndex {
     static int move(int index,int delta,int count){
         return count==0?-1:Math.clamp(index+delta,0,count-1);
     }
+    static String describe(String state,long ageNs){
+        if(!state.startsWith("Status "))return state;
+        return ageNs>=15_000_000_000L?"Cached "+state.substring(7):state;
+    }
     static boolean accepts(String state,long elapsed){
         return "Pending".equals(state)&&elapsed>=0&&elapsed<15_000_000_000L;
     }
