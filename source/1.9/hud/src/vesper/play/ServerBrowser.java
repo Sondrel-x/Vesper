@@ -26,6 +26,7 @@ final class ServerBrowser extends class_500 {
         this.realms=realms;
     }
     @Override protected void method_25426(){
+        if(status!=null){status.close();status=null;}
         search=null;
         super.method_25426();
         actions.clear();
@@ -43,7 +44,7 @@ final class ServerBrowser extends class_500 {
     }
     private void reload(){
         saved.clear();
-        for(var entry:field_3043.method_25396())if(entry instanceof class_4270 row)saved.add(row);
+        for(var entry:field_3043.method_25396())if(entry instanceof class_4270 row&&row.method_20133()!=null&&row.method_20133().field_3752!=null)saved.add(row);
         status=new ServerStatus();
         filter();
     }
@@ -196,7 +197,7 @@ final class ServerBrowser extends class_500 {
             var icon=result==null?null:result.icon();
             if(icon!=null)g.method_25290(class_10799.field_56883,icon,x,y,0f,0f,size,size,size,size);
             int left=x+size+4,room=method_25368()-size-12;
-            String state=result==null?"Invalid address":result.state;
+            String state=result==null?(usable?"Pending":"Invalid address"):result.state;
             var data=result==null?null:result.data;
             String count=data==null||data.field_3753==null?"":data.field_3753.getString();
             String info=state+(count.isBlank()?"":"  "+count);
@@ -215,3 +216,4 @@ final class ServerBrowser extends class_500 {
         }
     }
 }
+
