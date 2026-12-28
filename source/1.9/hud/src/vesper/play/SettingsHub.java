@@ -198,7 +198,8 @@ final class SettingsHub extends HubPage {
         }
         String q=query.strip().toLowerCase(Locale.ROOT);
         int cols=width>=368?2:1,cell=(width+6)/cols-6;
-        capacity=Math.max(1,(field_22790-101)/35);
+        int stride=Scene.compact()?31:35;
+        capacity=Math.max(1,(field_22790-101)/stride);
         List<List<Row>> lines=new ArrayList<>();
         for(Row r:rows){
             if(q.isEmpty()?(!r.group.equals(category)||!r.page.equals(tab)||mods.containsKey(r.name)):
@@ -208,13 +209,13 @@ final class SettingsHub extends HubPage {
         }
         total=lines.size();offset=Math.clamp(offset,0,Math.max(0,total-capacity));
         for(int i=offset;i<Math.min(total,offset+capacity);i++){
-            var line=lines.get(i);int y=95+35*(i-offset);
+            var line=lines.get(i);int y=95+stride*(i-offset);
             for(int j=0;j<line.size();j++){
                 Row r=line.get(j);int bx=left+j*(cell+6),w=(line.size()==1?width:cell);
                 boolean reset=r.initial!=null;
-                var b=new VesperSettingCard(new Box(bx,y,w-(reset?20:0),31),r);
+                var b=new VesperSettingCard(new Box(bx,y,w-(reset?20:0),stride-4),r);
                 dynamic.add(method_37063(b));
-                if(reset)add(bx+w-18,y+6,18,18,"↺",()->r.change(r.initial)).tip("Reset "+r.name);
+                if(reset)add(bx+w-18,y+(stride-22)/2,18,18,"↺",()->r.change(r.initial)).tip("Reset "+r.name);
             }
         }
     }
@@ -233,7 +234,7 @@ final class SettingsHub extends HubPage {
         }
         @Override protected void method_75752(class_332 g,int mx,int my,float delta){
             int x=method_46426(),y=method_46427(),w=method_25368(),right=x+w-6;
-            g.method_44379(x,y,x+w,y+31);
+            g.method_44379(x,y,x+w,y+method_25364());
             try{
                 base(g);
                 int accent=Scene.accent();
