@@ -11,7 +11,7 @@ import vesper.play.*;
 @Mixin(class_442.class)
 abstract class TitleMixin extends class_437 implements TitleHost {
     protected TitleMixin(class_2561 title){super(title);}
-    @Unique private PlayMenu vesperMenu;
+
     @Shadow private class_2561 method_44692(){throw new AssertionError();}
 
     @Override public void vesperAdd(class_339 widget){method_37063(widget);}
@@ -21,29 +21,15 @@ abstract class TitleMixin extends class_437 implements TitleHost {
 
     @Inject(method="method_25426",at=@At("TAIL"))
     private void vesperInit(CallbackInfo ci){
-        if(vesperMenu==null)vesperMenu=new PlayMenu((class_442)(Object)this,this);
-        vesperMenu.init();
+        if(!MenuLook.choices().vesper(MenuChoices.Surface.MAIN))
+            new PlayMenu(this,(class_442)(Object)this,this).wayBack();
     }
-    @Inject(method="method_25393",at=@At("HEAD"))
-    private void vesperTick(CallbackInfo ci){if(vesperMenu!=null)vesperMenu.tick();}
-    @Inject(method="method_25432",at=@At("HEAD"))
-    private void vesperClose(CallbackInfo ci){if(vesperMenu!=null)vesperMenu.close();}
-
-    /** After the panorama, before the buttons. */
-    @Inject(method="method_25394",at=@At(value="INVOKE",target="Lnet/minecraft/class_437;method_25394(Lnet/minecraft/class_332;IIF)V"))
-    private void vesperBackground(class_332 g,int mx,int my,float delta,CallbackInfo ci){if(vesperMenu!=null)vesperMenu.background(g);}
-    /** The large logo would lie under the top bar and the player. */
-    @WrapOperation(method="method_25394",at=@At(value="INVOKE",target="Lnet/minecraft/class_8020;method_48209(Lnet/minecraft/class_332;IF)V"))
-    private void vesperLogo(class_8020 logo,class_332 g,int width,float alpha,Operation<Void> original){
-        if(vesperMenu==null||!vesperMenu.showing())original.call(logo,g,width,alpha);
-    }
-    @WrapOperation(method="method_25394",at=@At(value="INVOKE",target="Lnet/minecraft/class_8519;method_51453(Lnet/minecraft/class_332;ILnet/minecraft/class_327;F)V"))
-    private void vesperSplash(class_8519 splash,class_332 g,int width,class_327 font,float alpha,Operation<Void> original){
-        if(vesperMenu==null||!vesperMenu.showing())original.call(splash,g,width,font,alpha);
-    }
-    @WrapOperation(method="method_25394",at=@At(value="INVOKE",target="Lnet/minecraft/class_4399;method_25394(Lnet/minecraft/class_332;IIF)V"))
-    private void vesperRealms(class_4399 notices,class_332 g,int mx,int my,float delta,Operation<Void> original){
-        if(vesperMenu==null)original.call(notices,g,mx,my,delta);
-        else vesperMenu.realmsNotices(g,()->original.call(notices,g,mx,my,delta));
+    @Inject(method="method_25393",at=@At("TAIL"))
+    private void vesperTick(CallbackInfo ci){
+        var mc=class_310.method_1551();
+        if(mc.field_1755!=this||mc.method_18506()!=null||mc.method_1530()||MenuLook.failed()
+            ||!MenuLook.choices().vesper(MenuChoices.Surface.MAIN)||!PlayLayout.fits(field_22789,field_22790))return;
+        vesper.hud.Setup.tick();
+        if(mc.field_1755==this)mc.method_1507(new PlayStage((class_442)(Object)this,this));
     }
 }
