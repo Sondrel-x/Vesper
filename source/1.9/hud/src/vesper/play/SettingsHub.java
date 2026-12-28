@@ -31,8 +31,13 @@ final class SettingsHub extends VesperSettingsShell {
             else select(target.section(),target.tab());
             return true;
         }
-        if(id==RESOURCE_PACKS||id==LANGUAGE_SELECT||id==KEY_BINDS||id==TELEMETRY_INFO||id==CREDITS){
-            select(switch(id){case RESOURCE_PACKS->"Resource Packs";case LANGUAGE_SELECT->"Language";case KEY_BINDS->"Controls";case TELEMETRY_INFO->"Online";default->"Appearance";},"General");
+        if(id==KEY_BINDS){
+            select("Controls","General");
+            if(field_22787.field_1755==this){method_25395(null);mount(new VesperKeybindsPanel(this));}
+            return true;
+        }
+        if(id==RESOURCE_PACKS||id==LANGUAGE_SELECT||id==TELEMETRY_INFO||id==CREDITS){
+            select(switch(id){case RESOURCE_PACKS->"Resource Packs";case LANGUAGE_SELECT->"Language";case TELEMETRY_INFO->"Online";default->"Appearance";},"General");
             provider(()->{
                 var child=VesperScreenRouter.nativeScreen(id,this);
                 if(child instanceof class_429)unavailable();
@@ -262,7 +267,7 @@ final class SettingsHub extends VesperSettingsShell {
         new Link("Social","Open Social",()->VesperScreenRouter.open(SOCIAL_HUB,home));
         pages.forEach((name,id)->new Link(name,"More · "+name,()->route(id)));
         new Link("Controls","Mouse settings",()->route(MOUSE_SETTINGS));
-        new Link("Controls","Key binds",()->route(KEY_BINDS));
+        new Link("Controls","Key Binds",()->route(KEY_BINDS));
         new Link("Language","Font settings",()->route(FONT_SETTINGS));
         new Link("Online","Telemetry information",()->route(TELEMETRY_INFO));
         mods.forEach((name,open)->new Link("Video",name,open));
