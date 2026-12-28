@@ -17,6 +17,7 @@ final class Scene {
     static final int[] colors={0xff9a82ff,0xff59c5b6,0xff6ba6ff,0xffdf79b2,0xffffab60,0xff88c95d};
     static final String[] names={"Violet","Mint","Sky","Rose","Apricot","Leaf"};
     static int get(String k,int d,int m){return MenuLook.choices().value(k,d,m);}
+    static boolean compact(){return get("compact",1,1)==1;}
     static boolean light(){return get("light",0,1)==1;}
     static int accent(){return colors[get("accent",0,colors.length-1)];}
     static int style(){return get("style",0,2);}
@@ -115,12 +116,10 @@ final class Scene {
             pending=null;
         }
         if(iw==0)return true;
-        int pad=live.still?0:Math.max(6,width/80);
-        double factor=Math.max((width+2.*pad)/iw,(height+2.*pad)/ih);
-        w=(int)Math.ceil(iw*factor);h=(int)Math.ceil(ih*factor);
-        x=(width-w)/2+(int)Math.round(pad*.7*live.camera.x);
-        y=(height-h)/2+(int)Math.round(pad*.7*live.camera.y);
-        if(mode==3&&!live.still)x+=(int)((w-width-2*pad)*.48*Math.sin(live.seconds*.055));
+        var f=SceneFrame.fit(width,height,iw,ih,Math.max(100,get("zoom",105,130)),
+            live.camera.x,live.camera.y,mode==3&&!live.still?Math.sin(live.seconds*.055):0,
+            get("zoom",105,130)<=100||live.still||get("drift",1,1)==0?0:live.intensity*(1-Math.cos(live.seconds*.44))*.003);
+        x=f.x();y=f.y();w=f.w();h=f.h();
         paint(g,normal);live.overlay(g,width,height,mode);drawn=true;return true;
     }
     static void surface(class_332 g,Box b,float alpha){
