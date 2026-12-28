@@ -157,7 +157,10 @@ final class SocialHub extends HubPage {
     @Override protected void method_25426(){
         method_37067();
         people.clear();messages.clear();nav();
-        if(!ready&&loading==null)loading=service.load();
+        if(!ready&&loading==null){
+            try{loading=service.load().orTimeout(4,TimeUnit.SECONDS);}
+            catch(RuntimeException unavailable){loading=CompletableFuture.failedFuture(unavailable);}
+        }
         int w=field_22789,h=field_22790;
         wide=w>=480&&h>=180;top=wide?46:64;bottom=h-17;
         if(!wide)pills(7,32,w-12,new String[]{"Messages","Friends","Invites / Play"},pane,this::page);
