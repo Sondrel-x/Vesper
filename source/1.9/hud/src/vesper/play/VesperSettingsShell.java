@@ -39,7 +39,14 @@ abstract class VesperSettingsShell extends HubPage {
         if(requested){
             var p=next;next=null;requested=false;
             if(p==this||p==home||p==null||p instanceof class_429){closeCanvas();refresh();}
-            else if(!VesperBypassRender.active(p))mount(p);
+            else if(!VesperBypassRender.active(p)){
+                var id=VesperScreenRouter.identify(p);
+                // Preserve provider callbacks for pack/language screens and existing stack frames.
+                if(id!=null&&!stack.contains(p)&&this instanceof SettingsHub hub
+                        &&(id==VesperScreenId.KEY_BINDS||SettingsRoutes.resolve(id)!=null)){
+                    VesperScreenRouter.open(id,hub);
+                }else mount(p);
+            }
         }
     }
     private void fail(Throwable e){
