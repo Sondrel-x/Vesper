@@ -53,7 +53,7 @@ def build(output):
              "files": files}
     entries = {"modrinth.index.json": json.dumps(index, indent=2).encode(),
                "overrides/options.txt": Path(__file__).with_name("options.txt").read_bytes(),
-               "overrides/mods/" + shared_hud.INSTALLED: hud.read_bytes()}
+               "overrides/mods/" + shared_hud.INSTALLED: shared_hud.payload(hud)}
     if notice:
         entries["overrides/vesper-licences/sodium-link.txt"] = notice.encode("utf-8")
     output.parent.mkdir(parents=True, exist_ok=True)
