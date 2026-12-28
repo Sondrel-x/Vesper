@@ -73,7 +73,6 @@ public final class PlayMenu {
     }
     private void build(){
         if(!MenuLook.choices().vesper(Surface.MAIN)||crowded||mc.method_1530()||!PlayLayout.fits(screen.field_22789,screen.field_22790)||!findVanilla()){
-            if(screen==source)wayBack();
             return;
         }
         replays=Replays.present();
@@ -146,16 +145,6 @@ public final class PlayMenu {
     }
     private List<class_339> icons=List.of();
 
-    /** In the vanilla menu: one small button, and only for players who have used Vesper's menus before. */
-    public void wayBack(){
-        if(!MenuLook.choices().exists()||screen.field_22789<PlayLayout.MIN_WIDTH)return;
-        var b=new Box(screen.field_22789-98,6,92,18);
-        for(int i=0;i<4;i++,b=new Box(b.x(),b.y()+22,b.w(),b.h())){
-            boolean clear=true;
-            for(var child:source.method_25396())if(child instanceof class_339 w&&w.field_22764)clear&=!box(w).hits(b);
-            if(clear){add(new PlayButton(b,"Vesper menus",()->mc.method_1507(new MenuLookScreen(screen))));return;}
-        }
-    }
     private static Box box(class_339 w){return new Box(w.method_46426(),w.method_46427(),w.method_25368(),w.method_25364());}
     private static void press(class_339 vanilla){((class_4185)vanilla).method_25306(null);}
     private <T extends class_339> T add(T w){host.vesperAdd(w);mine.add(w);return w;}
