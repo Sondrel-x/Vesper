@@ -51,7 +51,7 @@ final class PauseStage extends class_437 {
     rail(2,"Wardrobe","♙",()->VesperScreenRouter.open(WARDROBE,this));
     rail(3,"Pictures","▧",()->{
         var dir=FabricLoader.getInstance().getGameDir().resolve("screenshots");
-        Thread.ofVirtual().start(()->{try{java.nio.file.Files.createDirectories(dir);class_156.method_668().method_673(dir.toFile());}
+        Thread.ofVirtual().start(()->{try{java.nio.file.Files.createDirectories(dir);class_156.method_668().method_673(dir.toUri());}
           catch(Exception|LinkageError e){System.err.println("Screenshots folder unavailable "+e);}});
     });
     rail(4,"Settings","⚙",()->VesperScreenRouter.open(OPTIONS_HUB,this));
