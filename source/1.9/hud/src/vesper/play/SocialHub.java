@@ -274,8 +274,8 @@ final class SocialHub extends HubPage {
     private void quick(){
         int x=right.x+5,w=right.w-10;
         int y=bottom-48;
-        pills(x,y,w,new String[]{"Singleplayer","Multiplayer"},multi?1:0,i->{multi=i==1;redraw();});
         if(!(home instanceof PlayStage)){action(x,y+20,w,22,"Return to Game Menu",this::method_25419);return;}
+        pills(x,y,w,new String[]{"Singleplayer","Multiplayer"},multi?1:0,i->{multi=i==1;redraw();});
         action(x,y+20,w-49,22,"Open Play",()->((PlayStage)home).quick(multi)).primary=true;
         action(x+w-46,y+20,46,22,"All →",()->((PlayStage)home).all(multi));
     }
