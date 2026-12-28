@@ -39,7 +39,7 @@ public final class MenuLookScreen extends VesperScreen {
                 method_37063(b);b.selected=on;
             }
             y+=step*4;
-            button(x,y,half,"All Vesper",()->{c.setAll(Look.VESPER);save();method_41843();});
+            button(x,y,half,"All Vesper",()->{c.setAll(Look.VESPER);if(MenuLook.nativeEssential())c.update("essential",0);MenuLook.resetRouting();save();method_41843();});
             button(rx,y,half,"All vanilla",()->{c.setAll(Look.VANILLA);save();method_41843();});
         }else if(tab==1){
             cycle(x,y,half,"source","",0,Scene.sources);
@@ -130,6 +130,15 @@ public final class MenuLookScreen extends VesperScreen {
             Scene.button(g,new Box(box.x()+8,box.y()+30,box.w()-16,25),0,true,false,false,1);
             text(g,"Play selected",box.x()+14,box.y()+38,0xffffffff);
         }
+    }
+    @Override public void method_25419(){
+        if(parent instanceof class_442||parent instanceof PlayStage){
+            VesperScreenRouter.open(VesperScreenId.MAIN_MENU,null);return;
+        }
+        if(parent instanceof class_433||parent instanceof PauseStage){
+            VesperScreenRouter.open(VesperScreenId.PAUSE_MENU,null);return;
+        }
+        super.method_25419();
     }
     @Override public void method_25432(){if(drag!=null)save();Scene.close();}
     @Override protected void content(class_332 g){
