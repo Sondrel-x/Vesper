@@ -87,7 +87,9 @@ def folder(step):
 
 def props(step, plan):
     source = next(s for s in plan["providers"] if s["name"] == step["reuse"]) if step.get("reuse") else step
-    out = {f"vesper.engine.{m}": "on" for m in source["on"]} or {"vesper.engine": "off"}
+    out = {"vesper.engine": "off"} if source.get("engine") == "off" else {
+        f"vesper.engine.{m}": "on" for m in source["on"]
+    }
     if source.get("validation"):
         out = {"vesper.engine.validateVulkan": "true", "vesper.engine.renderer": "vulkan"}
     if source.get("defaults"):

@@ -20,6 +20,7 @@ foreach ($step in ($plan.providers + $plan.restart)) {
     if ($step.refusal) { continue }
     $on = @($step.on | Where-Object { $_ })
     if ($step.validation) { Assert-Gate ($on -ccontains "vkgame") "Vulkan switch"; continue }
+    if ($step.engine -ceq "off") { Assert-Gate (($on -join ",") -ceq "videosettings") "control settings" }
     if ($step.defaults) {
         # No module switches: exactly what AutoRules turns on in this setup.
         $expected = ($defaults[$step.profile] | Sort-Object) -join ','
@@ -73,7 +74,8 @@ try {
         $modules = @{extra=@{state='off'}}
         foreach ($id in $plan.modules) { $modules[$id]=@{state='off'} }
         foreach ($id in $step.on) { $modules[$id]=@{state='on'} }
-        if ($step.validation) { $modules.vkgame.drawsTheGame=$true }
+        if ($step.engine -ceq "off") { $modules.videosettings.state="on" }
+        if ($step.validation) { $modules.vkgame.drawsTheGame=$true; $modules.vkgame.framesShown=1 }
         if ($step.renderer) { $modules.vesperterrain.drawsSubmitted=1 }
         if ($step.reuse) {
             $modules.vesperterrain=@{state='off';failure='gate simulated GL failure'
@@ -81,7 +83,7 @@ try {
         }
         @{engine=@{state=if ($step.engine) {$step.engine} else {'off'}}
           environment=@{versions=@{sodium='0.8.12+mc1.21.11';lithium='0.21'};profile=$step.profile;fpsBoost=$true;preset='fps-boost'}
-          modules=$modules} | ConvertTo-Json -Depth 5 | Set-Content "$dir/vesper-engine.json"
+          finalReport=$true; modules=$modules} | ConvertTo-Json -Depth 5 | Set-Content "$dir/vesper-engine.json"
         if ($step.reuse) {
             Save-Background "$dir/background.png"
             foreach ($picture in $views) { Save-View "$dir/$picture.png" }
@@ -162,7 +164,17 @@ try {
         Assert-Gate (($lines[-1] -eq 0) -eq ($limit -in 1,5,12)) "gradient $limit"
     }
     Save-Background $path
-    # Other providers keep their legacy reports without the marker.
+    foreach ($provider in "vesper-vulkan","vesper-vulkan-sodium-lithium") {
+        $path = "$root/$provider/vesper-engine.json"
+        $original = Get-Content -Raw $path
+        $report = Read-GateObject $path
+        $report.psobject.Properties.Remove("finalReport")
+        $report.modules.vkgame.framesShown=0
+        $report | ConvertTo-Json -Depth 5 | Set-Content $path
+        $bad = @(Invoke-GateEvaluation $root)
+        Assert-Gate ((Test-Fail $bad "$provider final report") -and (Test-Fail $bad "$provider Vulkan")) "incomplete Vulkan evidence"
+        Set-Content $path $original
+    }
     $path = "$root/vanilla/vesper-engine.json"
     $report = Read-GateObject $path
     foreach ($marker in $false,'true',$null,$true) {

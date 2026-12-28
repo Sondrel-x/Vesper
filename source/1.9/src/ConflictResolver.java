@@ -170,7 +170,7 @@ final class ConflictResolver {
             if(vulkan!=null)for(var e:opengl)covered.add(pair(vulkan.id(),e.id()));
             if(ctx.backend==RenderBackend.ENGINE_VULKAN){
                 for(var e:live){
-                    String reason=RenderBackend.reason(e.mod());
+                    String reason=RenderBackend.reason(e);
                     if(reason!=null)findings.add(new Finding(Kind.RENDER_BACKEND,Label.CONFIRMED,e.id(),List.of(e.file()),
                         e.file()+" is off with the engine on Vulkan. "+reason,List.of(drop(e,false,reason))));
                 }

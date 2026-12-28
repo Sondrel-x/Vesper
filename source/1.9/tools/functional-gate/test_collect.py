@@ -30,6 +30,8 @@ class CollectTest(unittest.TestCase):
             if self.step[name].get("defaults"):
                 self.assertFalse(any(k.startswith("vesper.engine") for k in props))
         for control in ("vanilla", "sodium", "vulkanmod"):
+            self.assertEqual(self.step[control]["on"], ["videosettings"])
+            self.assertNotIn("vesper.engine.videosettings", flags[control])
             self.assertEqual(flags[control]["vesper.engine"], "off")
         self.assertEqual(flags["standalone"]["vesper.engine.vesperterrain"], "on")
         self.assertEqual(flags["restart"]["vesper.engine.vesperterrain"], "on")

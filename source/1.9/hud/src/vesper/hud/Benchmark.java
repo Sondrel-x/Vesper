@@ -342,7 +342,7 @@ public final class Benchmark{
             s.spreadMs(),s.median(),s.p99Ms(),s.p999Ms(),gcCount,gcMs,heapSum/1048576.0/count,heapMax/1048576.0,
             csv(System.getProperty("vesper.bench.label","")),spin?"spin":menus?"menus":fly?"fly":"free",csv(flags),csv(sodium));
         line+=menus?","+spikes(opens)+","+spikes(closes)+","+(opens.size()+closes.size()):",,,,,";
-        line+=","+csv(scene)+","+(loader.isModLoaded("vulkanmod")?"vulkan":"opengl");
+        line+=","+csv(scene)+","+BenchmarkSetup.backend(vesper.engine.VkGame.drawing(),loader.isModLoaded("vulkanmod"));
         var client=Hud.game();
         line+=","+(TEST_SAVE!=null?Boolean.toString(spawnInWater):"")+","+(creative(client)?"creative":"other")+","+startedWet+","+!client.field_1724.method_5805();
         try{

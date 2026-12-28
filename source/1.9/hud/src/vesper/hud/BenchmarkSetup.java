@@ -2,6 +2,10 @@ package vesper.hud;
 
 /** One setup budget per test player, independent of warm-up restarts. */
 final class BenchmarkSetup {
+    static String backend(boolean engineVulkan,boolean vulkanMod){
+        return engineVulkan?"engine_vulkan":vulkanMod?"vulkan":"opengl";
+    }
+
     enum Action { READY, WAIT, LIFT, REJECT }
     private final long began;
     private boolean retried;

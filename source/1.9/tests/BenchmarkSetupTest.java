@@ -4,6 +4,9 @@ import static vesper.hud.BenchmarkSetup.Action.*;
 
 public class BenchmarkSetupTest {
     public static void main(String[] args){
+        assert BenchmarkSetup.backend(true,false).equals("engine_vulkan");
+        assert BenchmarkSetup.backend(false,true).equals("vulkan");
+        assert BenchmarkSetup.backend(false,false).equals("opengl");
         var setup=new BenchmarkSetup(0);
         assert setup.check(1,false,true,false,false,false)==WAIT;
         assert setup.check(2,true,true,false,false,true)==LIFT;

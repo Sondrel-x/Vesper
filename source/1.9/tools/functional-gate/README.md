@@ -53,7 +53,7 @@ another run's evidence.
 Eleven serial steps, one round, 135 seconds per step including setup and shutdown
 (24.75 minutes maximum). The two validation steps are vesper-vulkan and
 vesper-vulkan-sodium-lithium. Both request the engine Vulkan renderer and require
-drawsTheGame in the report. A fallback to OpenGL fails that step. The owner's first full
+a shutdown report with finalReport=true, drawsTheGame=true and framesShown > 0. A fallback to OpenGL fails that step. The owner's first full
 run took under 10 minutes. run_local.py starts the game as the offline test user
 in `~/.cache/vesper-dev/local-game/gate-<step>` with a copy of a benchmark world
 template. It stops only the process it started. The collector refuses to start
@@ -68,8 +68,8 @@ for controls. Start each provider step without an old
 config/vesper-engine.properties.
 
 - engine "off" (vanilla, sodium, vulkanmod): pass `-Dvesper.engine=off` and no
-  module switches. The settings screen stays available and reports on once it
-  was opened, so do not open it in these steps.
+  module switches. Open the settings screen once. Only videosettings should
+  report on, since the screen remains available to turn the engine back on.
 - defaults true (sodium-engine, vulkanmod-engine, boost-engine): pass no engine
   or module switches. The on list is what the build turns on by itself in that
   setup. Load a world, then capture the scenes and open the video settings screen once: several

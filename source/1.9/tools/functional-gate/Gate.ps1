@@ -177,7 +177,7 @@ function Invoke-GateEvaluation($root) {
         Write-GateCheck 'camera' ($run.origin -is [string] -and $run.origin -match '^-?\d+,-?\d+$' -and $run.origin -ceq $camera) "origin '$($run.origin)', $base '$camera'"
         $report = Read-GateObject "$dir/vesper-engine.json"
         Write-GateCheck 'engine report' ($null -ne $report) 'missing or not JSON'
-        if ($report -and $report.psobject.Properties['finalReport']) {
+        if ($step.validation -or ($report -and $report.psobject.Properties['finalReport'])) {
             Write-GateCheck 'final report' ($report.finalReport -is [bool] -and $report.finalReport) 'expected finalReport=true from shutdown'
         }
         $envInfo = $report.environment
@@ -185,7 +185,11 @@ function Invoke-GateEvaluation($root) {
             ($name -ne 'boost-engine' -or ($envInfo.fpsBoost -is [bool] -and $envInfo.fpsBoost -and $envInfo.preset -ceq 'fps-boost'))) "profile '$($envInfo.profile)', preset '$($envInfo.preset)', failure '$($envInfo.failure)'"
         # The engine as a whole: off in the controls, on at its defaults in the setup steps.
         if ($step.engine) { Write-GateCheck 'engine' ($report.engine.state -ceq $step.engine) "'$($report.engine.state)', expected $($step.engine)" }
-        if ($step.validation) { Write-GateCheck "Vulkan" ($report.modules.vkgame.drawsTheGame -eq $true) "engine fell back to OpenGL" }
+        if ($step.validation) {
+            $vk = $report.modules.vkgame
+            Write-GateCheck "Vulkan" ($vk.drawsTheGame -is [bool] -and $vk.drawsTheGame -and
+                ($vk.framesShown -is [int] -or $vk.framesShown -is [long]) -and $vk.framesShown -gt 0) "expected Vulkan drawing and at least one presented frame"
+        }
         if ($step.validation -and $step.profile -ceq 'sodium') {
             $versions = $envInfo.versions
             Write-GateCheck 'loaded mods' ($versions.sodium -ceq '0.8.12+mc1.21.11' -and

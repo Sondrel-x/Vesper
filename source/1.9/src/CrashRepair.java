@@ -89,6 +89,12 @@ final class CrashRepair {
     static void afterVulkanFailure(Engine.Profile p,boolean retry)throws IOException{
         RenderBackend.write(p,retry?RenderBackend.ENGINE_VULKAN:RenderBackend.OPENGL);
     }
+    static boolean failedVulkanStart(Engine.Profile p,long started,List<String> lines)throws IOException{
+        Path marker=p.game().resolve("vesper-vulkan-running");
+        return RenderBackend.read(p)==RenderBackend.ENGINE_VULKAN && Files.isRegularFile(marker)
+            && Files.getLastModifiedTime(marker).toMillis()>=started
+            && lines.stream().noneMatch(line->line.contains("Vesper engine: vkgame shows the game with Vulkan"));
+    }
     static boolean offer(RepairGuard guard,Component parent,Engine engine,Engine.Profile p,long started,String result){
         Plan plan;
         try{
@@ -104,7 +110,7 @@ final class CrashRepair {
             int ram=Integer.parseInt(props.getProperty("ram",Tuning.defaultMemory()));
             int max=(int)Math.max(ram,Math.min(16384,Tuning.systemMemoryGb()*1024*3/4));
             plan=null;
-            if(RenderBackend.read(p)==RenderBackend.ENGINE_VULKAN){
+            if(failedVulkanStart(p,started,lines)){
                 String[] options={"Stay with OpenGL","Try Vulkan again"};
                 int retry=JOptionPane.showOptionDialog(parent,"The game failed to start with Vulkan. It goes back to OpenGL after a failed start.",
                     "Vesper engine",JOptionPane.DEFAULT_OPTION,JOptionPane.WARNING_MESSAGE,null,options,options[0]);
