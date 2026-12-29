@@ -1,20 +1,24 @@
 # Vesper
 
-[Download Vesper 2.1](https://github.com/Sondrel-x/Vesper/releases/tag/v2.1)
+**[Download Vesper 2.2 for Windows x64 — Full installer](https://github.com/Sondrel-x/Vesper/releases/download/v2.2/Vesper-Launcher-Setup-2.2-Windows-x64.exe)**
 
-## Vesper 2.1 for Minecraft Java Edition
+New to Vesper? Run Setup and choose **Install**. Java 21 and the pack collection are included. Existing users can close Minecraft and Vesper and run the [in-place updater](https://github.com/Sondrel-x/Vesper/releases/download/v2.2/Vesper-2.2-Update.exe) instead.
+
+[Windows 2.2 release notes](https://github.com/Sondrel-x/Vesper/releases/tag/v2.2) · [Mac and mobile 2.1 downloads](https://github.com/Sondrel-x/Vesper/releases/tag/v2.1)
+
+## Minecraft Java Edition
 
 Sign in with a Microsoft account that owns Java Edition. Use **Fabric 1.21.11** with **Vesper HUD** enabled for the shared wardrobe.
 
 | Device | Download | Installation |
 | --- | --- | --- |
-| Windows x64 | [Setup EXE](https://github.com/Sondrel-x/Vesper/releases/download/v2.1/Vesper-Launcher-Setup-2.1-Windows-x64.exe) or [ZIP](https://github.com/Sondrel-x/Vesper/releases/download/v2.1/Vesper-2.1-Windows-x64.zip) | Run setup or accept the launcher update. The ZIP contains the same installer. |
+| Windows x64 · 2.2 | [Full setup EXE](https://github.com/Sondrel-x/Vesper/releases/download/v2.2/Vesper-Launcher-Setup-2.2-Windows-x64.exe) or [portable ZIP](https://github.com/Sondrel-x/Vesper/releases/download/v2.2/Vesper-2.2-Windows-x64.zip) | Setup adds desktop and Start menu shortcuts. The portable ZIP downloads Java on first launch. |
 | Mac with Apple silicon | [ARM64 DMG](https://github.com/Sondrel-x/Vesper/releases/download/v2.1/Vesper-2.1-macOS-arm64.dmg) | Drag Vesper into Applications. |
 | Intel Mac | [x64 DMG](https://github.com/Sondrel-x/Vesper/releases/download/v2.1/Vesper-2.1-macOS-x64.dmg) | Drag Vesper into Applications. |
 | Android testing build | [APK](https://github.com/Sondrel-x/Vesper/releases/download/v2.1/Vesper-Mobile.apk) | Debug-signed. Download only from this repository. Back up local worlds before changing installations. |
 | iPhone and iPad testing build | [IPA](https://github.com/Sondrel-x/Vesper/releases/download/v2.1/Vesper-Mobile.ipa) | Requires sideloading and JIT support for gameplay. |
 
-### What changed
+### What changed in 2.1
 
 - **Desktop themes** — Choose Themes → Custom → Customize for 14 colors, a local wallpaper, fonts, panel opacity and a live preview.
 - **Desktop performance** — On Fabric 1.21.11, choose Optimal FPS or Optimal FPS + Distant Terrain in Preset options. Each selects 14 additions and checks known conflicts. Distant terrain uses Voxy and needs compatible graphics hardware. Performance varies by system.
@@ -38,7 +42,7 @@ Launch a **Fabric 1.21.11** profile with **Vesper HUD enabled**, then press **Ri
 - **Capes, outfits, and sharing.** Browse all six categories in the wardrobe and save combinations in **Outfits**. The updated wardrobe service supports the 13 additional wing IDs while preserving compatible outfits and Tab badges for older clients. Multiplayer display of the new pairs requires the updated service and client.
 - **Right Shift HUD.** Open **Widgets** for speed, online players, server address, hearts, saturation, sprint, and clock. Use **Move / resize HUD** to place them and **Potion effects** to choose what appears.
 
-Download the **Windows x64 EXE**, accept the launcher’s update prompt, or extract and run the same installer from the ZIP.
+See the Windows downloads above for the current installer and portable build.
 
 ## Previous update · 1.8
 
@@ -83,10 +87,10 @@ You're welcome to inspect Vesper before deciding whether to run it. The links be
 
 Windows may show **“Windows protected your PC”** when SmartScreen has limited reputation information about a download or its publisher. If you see that warning, you can close the installer while you review the code and check your download. [How Microsoft Defender SmartScreen works](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
 
-Download the installer from the [official Vesper 2.1 release](https://github.com/Sondrel-x/Vesper/releases/tag/v2.1). To check your copy, open PowerShell in the folder containing the file and run:
+Download the [Windows 2.2 installer](https://github.com/Sondrel-x/Vesper/releases/download/v2.2/Vesper-Launcher-Setup-2.2-Windows-x64.exe). To check your copy, open PowerShell in the folder containing the file and run:
 
 ```powershell
-Get-FileHash .\Vesper-Launcher-Setup-2.1-Windows-x64.exe -Algorithm SHA256
+Get-FileHash .\Vesper-Launcher-Setup-2.2-Windows-x64.exe -Algorithm SHA256
 ```
 
-Compare the result with the installer checksum on the [Vesper 2.1 release page](https://github.com/Sondrel-x/Vesper/releases/tag/v2.1).
+Compare the result with the installer checksum in [Vesper-Setup-2.2-SHA256.txt](https://github.com/Sondrel-x/Vesper/releases/download/v2.2/Vesper-Setup-2.2-SHA256.txt).
