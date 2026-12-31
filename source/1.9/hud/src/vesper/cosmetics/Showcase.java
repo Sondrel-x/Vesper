@@ -7,10 +7,11 @@ import net.minecraft.*;
 /**
  * Automated art review for CI (-Dvesper.showcase=<shot list>). Creates a demo world, wears each
  * outfit from the list, saves third-person screenshots through the real renderer, runs the cosmetic
- * benchmark once, then quits. Never active in normal play.
+ * benchmark once (skipped with -Dvesper.showcase.bench=false), then quits. Never active in normal play.
+ * A shot is name|look|view: front, back, or screen:<slot>:<section 0-2> for the wardrobe itself.
  */
 public final class Showcase {
-    private record Shot(String name,String look,boolean front){}
+    private record Shot(String name,String look,String view){}
     private static List<Shot> shots;
     private static int phase,index,wait;
     private Showcase(){}
@@ -23,7 +24,7 @@ public final class Showcase {
                 shots=new ArrayList<>();
                 for(String line:Files.readAllLines(Path.of(list))){
                     var p=line.split("\\|");
-                    if(p.length==3)shots.add(new Shot(p[0],p[1],p[2].equals("front")));
+                    if(p.length==3)shots.add(new Shot(p[0],p[1],p[2]));
                 }
             }
             switch(phase){
@@ -52,6 +53,7 @@ public final class Showcase {
                     if(index>=shots.size()){
                         // Emotes, front view, wearing the last (full) outfit.
                         int k=index-shots.size();
+                        if(k==0&&wait==0)mc.method_1507(null);
                         String[] emotes={"wave","cheer","dance","facepalm"};
                         if(k>=emotes.length){phase=3;wait=0;Emotes.stop();Wardrobe.wear(Look.parse(shots.isEmpty()?"":shots.get(0).look(),null));return;}
                         if(wait==0){mc.field_1690.method_31043(class_5498.values()[2]);Emotes.play(emotes[k]);}
@@ -64,7 +66,9 @@ public final class Showcase {
                     var shot=shots.get(index);
                     if(wait==0){
                         Wardrobe.wear(Look.parse(shot.look(),null));
-                        mc.field_1690.method_31043(class_5498.values()[shot.front()?2:1]);
+                        mc.field_1690.method_31043(class_5498.values()[shot.view().equals("front")?2:1]);
+                        var view=shot.view().split(":");
+                        mc.method_1507(view[0].equals("screen")?new WardrobeScreen(null,view[1],Integer.parseInt(view[2])):null);
                     }
                     if(++wait==40){
                         class_318.method_22690(mc.field_1697,shot.name()+".png",mc.method_1522(),1,t->{});
@@ -72,6 +76,7 @@ public final class Showcase {
                     }
                 }
                 case 3 -> {
+                    if("false".equals(System.getProperty("vesper.showcase.bench"))){phase=-1;mc.method_1592();return;}
                     if(++wait==20){System.out.println("[Vesper] showcase: benchmark");mc.field_1690.method_31043(class_5498.values()[1]);Bench.start();}
                     if(wait>40&&!Bench.running()){
                         Files.writeString(mc.field_1697.toPath().resolve("screenshots/benchmark.txt"),Bench.status+"\n");

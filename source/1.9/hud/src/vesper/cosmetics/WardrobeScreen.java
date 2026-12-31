@@ -45,6 +45,8 @@ public final class WardrobeScreen extends class_437 {
     private final class_437 parent;       // null: opened from the HUD menu
     public WardrobeScreen(){this(null);}
     public WardrobeScreen(class_437 parent){super(class_2561.method_43470("Vesper wardrobe"));this.parent=parent;}
+    /** Showcase only: open on one slot with a customise section showing. */
+    WardrobeScreen(class_437 parent,String slot,int section){this(parent);filter="slot:"+slot;selectedSlot=slot;this.section=section;}
     @Override public boolean method_25421(){return false;}
     @Override public void method_25419(){Cosmetics.previewState=-1;class_310.method_1551().method_1507(parent!=null?parent:new vesper.hud.Menu());}
 

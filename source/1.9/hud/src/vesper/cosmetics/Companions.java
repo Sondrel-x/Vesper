@@ -154,7 +154,7 @@ final class Companions {
             case "parrot" -> .70f;
             case "rabbit" -> .76f;
             case "fox" -> .58f;
-            case "wolf" -> .56f;
+            case "wolf" -> .64f;
             case "pup" -> .62f;
             default -> .64f;
         };

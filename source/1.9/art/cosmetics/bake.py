@@ -113,6 +113,8 @@ def main(check_only=False):
             report.append((item['id'], faces[item['model']]))
             if not check_only:
                 thumb(piece_thumb(item), item['id'])
+        elif kind == 'pet':            # Minecraft's own animals: size and place only
+            item['scale'], item['offset'], item['shift'] = [80, 120], 2, 2
         elif kind == 'cape':
             item.setdefault('anim', 'cape')
             item.setdefault('model', 'cape')

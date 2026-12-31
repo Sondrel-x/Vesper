@@ -128,6 +128,7 @@ public final class Cosmetics {
                     if(model!=null)model.method_63512().method_22703(matrices);
                     boolean shoulder=Companions.shoulder(item.extra());
                     if(model!=null)(shoulder?model.field_3391:model.field_3398).method_22703(matrices);
+                    fitPet(matrices,piece,shoulder,state);
                     Companions.draw(item.extra(),matrices,queue,light,state,!av.ground);
                     matrices.method_22909();
                     continue;
@@ -168,6 +169,16 @@ public final class Cosmetics {
                 queue.method_73483(matrices,layers.glow(),(pose,out)->emit(vm,mesh,1<<VcmModel.LIT,hide,bones,pose,out,light,lit,count));
             matrices.method_22909();
         }
+    }
+
+    /** Size and position of an animal, around the spot it sits on. */
+    private static void fitPet(class_4587 m,Look.Piece piece,boolean shoulder,class_10055 state){
+        var f=piece.fit();
+        float x=(shoulder?6:0)/16f,y=-(shoulder?WardrobeFit.shoulder(!state.field_53418.method_7960()):WardrobeFit.crown(!state.field_55309.method_7960()))/16;
+        float s=piece.scale()/100f;
+        m.method_46416(x+f.x()/16f,y-piece.offset()/16f,-f.z()/16f);
+        m.method_22905(s,s,s);
+        m.method_46416(-x,-y,0);
     }
 
     /** Armour clearance, user offset and size, around the piece's root pivot. */
@@ -306,7 +317,7 @@ public final class Cosmetics {
                     ny=ny*w+v*(mats[q+12]*a+mats[q+13]*b+mats[q+14]*c);
                     nz=nz*w+v*(mats[q+15]*a+mats[q+16]*b+mats[q+17]*c);
                 }
-                float len=1/(float)Math.sqrt(nx*nx+ny*ny+nz*nz+1e-12f);
+                float lean=.5f*up,len=1/(float)Math.sqrt(nx*nx+ny*ny+nz*nz+1e-12f);
                 nx*=len;ny*=len;nz*=len;
                 int o=i*STRIDE;
                 p[o]=px;p[o+1]=py;p[o+2]=pz;
@@ -316,13 +327,14 @@ public final class Cosmetics {
                     // World positions are relative to the camera, so they are also the view direction.
                     float facing=flat?nz:-(nx*px+ny*py+nz*pz)/(float)Math.sqrt(px*px+py*py+pz*pz+1e-12f);
                     float high=ny*up*.5f+.5f;
-                    if(facing<0&&!flat)high=1-high;
+                    // The inside of an open shape is lit as the surface you see, not the one behind it.
+                    if(facing<0){high=1-high;lean=-lean;}
                     p[o+3]=(mesh.material[i]+Math.clamp(Math.abs(facing),.01f,.99f))/tiles;
                     p[o+4]=Math.clamp(high,.01f,.99f);
                 }
                 // Vanilla's diffuse light on top of the shade tile would be too dark underneath: lean the normal up.
                 if(glowing){nx=nz=0;ny=up;}
-                else{ny+=.5f*up;len=1/(float)Math.sqrt(nx*nx+ny*ny+nz*nz+1e-6f);nx*=len;ny*=len;nz*=len;}
+                else{ny+=lean;len=1/(float)Math.sqrt(nx*nx+ny*ny+nz*nz+1e-6f);nx*=len;ny*=len;nz*=len;}
                 p[o+5]=nx;p[o+6]=ny;p[o+7]=nz;
             }
             int bright=pass==VcmModel.LIT?lit:light;
