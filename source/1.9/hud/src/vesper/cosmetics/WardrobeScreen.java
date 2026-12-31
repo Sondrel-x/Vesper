@@ -48,6 +48,8 @@ public final class WardrobeScreen extends class_437 {
     @Override public boolean method_25421(){return false;}
     @Override public void method_25419(){Cosmetics.previewState=-1;class_310.method_1551().method_1507(parent!=null?parent:new vesper.hud.Menu());}
 
+    @Override public void method_25432(){endSlide();super.method_25432();}
+
     // ---------------------------------------------------------------- primitives
     private void text(class_332 g,String s,int x,int y,int color){g.method_25303(field_22793,s,x,y,color);}
     private int width(String s){return field_22793.method_1727(s);}
@@ -191,66 +193,199 @@ public final class WardrobeScreen extends class_437 {
     }
 
     // ---------------------------------------------------------------- customise
+    private static final String[] SECTIONS={"Colour","Material","Fit"},CHANNEL={"Main","Trim","Accent","Glow"},
+        FINISH={"As designed","Matte","Satin","Metal","Pearl"},GLOW={"Off","Soft","Normal","Bright"},
+        STYLE={"Calm","Natural","Lively"},HSV={"Hue","Saturation","Brightness"};
+    private int section,page,channel,drag=-1,track,span,lastRgb=-1;
+    private double clickX;
+    private final float[] hsv=new float[3];
+    private String hexDraft,hexLabel;
+    private Look.Piece sampled;
+    private Catalog.Item editing;
+
+    // Page whole rows on small windows. Keep the section selector and piece actions fixed.
+    private final class Panel {
+        final class_332 g;
+        final int x,y,w,rows,cols,cw;
+        int count;
+        Panel(class_332 g,int x,int y,int w,int h){
+            this.g=g;this.x=x;this.y=y;this.w=w;
+            rows=Math.max(1,h/16);cols=w>=178?2:1;cw=(w+2)/cols-2;
+        }
+        int row(int index){return y+(index-page*rows)*16;}
+        boolean visible(int index){return index>=page*rows&&index<(page+1)*rows;}
+        void choice(String label,boolean active,Runnable action){
+            int i=count++;
+            if(visible(i/cols))button(g,x+i%cols*(cw+2),row(i/cols),cw,label,active,action);
+        }
+        void step(String label,int value,int amount,java.util.function.IntConsumer change){
+            int i=count++;
+            if(!visible(i/cols))return;
+            int tx=x+i%cols*(cw+2),ty=row(i/cols);
+            text(g,fit(label+" "+value,cw-31),tx,ty+4,SOFT);
+            button(g,tx+cw-30,ty,14,"-",false,()->change.accept(value-amount));
+            button(g,tx+cw-14,ty,14,"+",false,()->change.accept(value+amount));
+        }
+    }
     private void drawCustomise(class_332 g,int x,int y,int w,int h,Look.Piece p){
         Paint.round(g,x,y,w,h,0x50000000);
         var it=p.item();
-        icon(g,it.id(),x+4,y+4,20);
-        text(g,fit(it.name(),w-120),x+28,y+5,INK);
-        var col=catalog.collection(it.collection());
-        text(g,fit((col==null?"":col.name()+" · ")+catalog.slot(it.slot()).name(),w-120),x+28,y+15,DIM);
-        int bx=x+w-4;
-        bx-=46;button(g,bx,y+4,44,"Remove",false,()->{Wardrobe.wear(Wardrobe.selected().without(it.slot()));selectedSlot=null;});
-        bx-=46;button(g,bx,y+4,44,p.hidden()?"Show":"Hide",p.hidden(),()->update(p.with(p.variant(),p.custom(),p.scale(),p.offset(),p.pose(),p.anim(),!p.hidden())));
-        int cy=y+28;
-        if(!it.variants().isEmpty()){
-            int vx=x+4;text(g,"Style",vx,cy+3,SOFT);vx+=36;
-            button(g,vx,cy,40,"Default",p.variant()<0&&isDefault(p),()->update(p.with(-1,new int[]{-1,-1,-1,-1},p.scale(),p.offset(),p.pose(),p.anim(),p.hidden())));vx+=42;
-            for(int v=0;v<it.variants().size()&&vx+40<x+w;v++){
-                final int vi=v;String n=it.variants().get(v).name();int bw=Math.min(60,width(n)+10);
-                button(g,vx,cy,bw,n,p.variant()==v&&isDefault(p),()->update(p.with(vi,new int[]{-1,-1,-1,-1},p.scale(),p.offset(),p.pose(),p.anim(),p.hidden())));
-                vx+=bw+2;
+        if(editing!=it){editing=it;page=channel=0;lastRgb=-1;hexDraft=null;}
+        x+=2;y+=2;w-=4;
+        int remove=Math.min(46,w/2),hide=Math.min(34,w-remove-2);
+        if(mx>=x&&mx<x+w-remove-hide-2&&my>=y&&my<y+15){
+            var col=catalog.collection(it.collection());
+            status=(col==null?"":col.name()+" / ")+catalog.slot(it.slot()).name();
+        }
+        if(w>=106){
+            icon(g,it.id(),x,y,15);
+            text(g,fit(it.name(),w-remove-hide-22),x+17,y+4,INK);
+        }
+        button(g,x+w-remove,y,remove,"Remove",false,()->{Wardrobe.wear(Wardrobe.selected().without(it.slot()));selectedSlot=null;});
+        button(g,x+w-remove-hide-2,y,hide,p.hidden()?"Show":"Hide",p.hidden(),()->update(p.with(p.variant(),p.custom(),p.scale(),p.offset(),p.pose(),p.anim(),!p.hidden())));
+        var panel=new Panel(g,x,y+32,w,h-35);
+        var f=p.fit();
+        switch(section){
+            case 0 -> colours(panel,p);
+            case 1 -> {
+                if(it.kind().equals("mesh"))panel.choice("Finish "+FINISH[f.finish()],f.finish()!=0,
+                    ()->update(p.with(new Look.Fit((f.finish()+1)%FINISH.length,f.glow(),f.x(),f.z(),f.tilt(),f.parts()))));
+                if(it.channels()[3])panel.choice("Glow "+GLOW[f.glow()],f.glow()!=2,
+                    ()->update(p.with(new Look.Fit(f.finish(),(f.glow()+1)%4,f.x(),f.z(),f.tilt(),f.parts()))));
+                for(int i=0;i<it.parts().size();i++){
+                    int bit=1<<i;
+                    panel.choice(it.parts().get(i),(f.parts()&bit)==0,
+                        ()->update(p.with(new Look.Fit(f.finish(),f.glow(),f.x(),f.z(),f.tilt(),f.parts()^bit))));
+                }
             }
-            cy+=18;
-        }
-        int[] colors=p.colors();
-        for(int c=0;c<4;c++){
-            if(!it.channels()[c]||cy+11>y+h)continue;
-            final int ch=c;
-            text(g,new String[]{"Main","Trim","Accent","Glow"}[c],x+4,cy+2,SOFT);
-            int sx=x+40,size=9;
-            for(int s=0;s<SWATCHES.length&&sx+size<x+w-4;s++){
-                final int rgb=SWATCHES[s];
-                swatch(g,sx,cy,size,rgb,colors[c]==rgb,()->{int[] custom=p.custom().clone();custom[ch]=rgb;update(p.with(p.variant(),custom,p.scale(),p.offset(),p.pose(),p.anim(),p.hidden()));});
-                sx+=size+3;
+            case 2 -> {
+                if(it.maxScale()>it.minScale())panel.step("Size",p.scale(),5,v->update(p.with(p.variant(),p.custom(),Math.clamp(v,it.minScale(),it.maxScale()),p.offset(),p.pose(),p.anim(),p.hidden())));
+                if(it.offset()>0)panel.step("Height",p.offset(),1,v->update(p.with(p.variant(),p.custom(),p.scale(),Math.clamp(v,-it.offset(),it.offset()),p.pose(),p.anim(),p.hidden())));
+                if(it.shift()>0){
+                    panel.step("Side",f.x(),1,v->update(p.with(new Look.Fit(f.finish(),f.glow(),v,f.z(),f.tilt(),f.parts()))));
+                    panel.step("Depth",f.z(),1,v->update(p.with(new Look.Fit(f.finish(),f.glow(),f.x(),v,f.tilt(),f.parts()))));
+                }
+                if(it.tilt()>0)panel.step("Tilt",f.tilt(),Look.Fit.TILT_STEP,v->update(p.with(new Look.Fit(f.finish(),f.glow(),f.x(),f.z(),v,f.parts()))));
+                if(!it.poses().isEmpty())panel.choice("Pose "+it.poses().get(p.pose()),false,()->update(p.with(p.variant(),p.custom(),p.scale(),p.offset(),(p.pose()+1)%it.poses().size(),p.anim(),p.hidden())));
+                if(!it.anim().isEmpty())panel.choice("Motion "+STYLE[p.anim()],false,()->update(p.with(p.variant(),p.custom(),p.scale(),p.offset(),p.pose(),(p.anim()+1)%3,p.hidden())));
+                panel.choice("Reset fit",false,()->update(p.with(p.variant(),p.custom(),100,0,0,1,p.hidden()).with(new Look.Fit(f.finish(),f.glow(),0,0,0,f.parts()))));
             }
-            cy+=13;
         }
-        if(cy+15>y+h)return;
-        int ox=x+4;
-        if(it.maxScale()>it.minScale()){
-            text(g,"Size "+p.scale()+"%",ox,cy+4,SOFT);ox+=58;
-            button(g,ox,cy,14,"-",false,()->update(p.with(p.variant(),p.custom(),Math.max(it.minScale(),p.scale()-5),p.offset(),p.pose(),p.anim(),p.hidden())));
-            button(g,ox+16,cy,14,"+",false,()->update(p.with(p.variant(),p.custom(),Math.min(it.maxScale(),p.scale()+5),p.offset(),p.pose(),p.anim(),p.hidden())));
-            ox+=36;
+        if(panel.count==0)text(g,fit("No options",w),x,y+36,DIM);
+        int pages=Math.max(1,Math.ceilDiv(panel.count,panel.cols*panel.rows));
+        if(page>=pages)page=0;
+        if(pages>1){
+            button(g,x+w-31,y+16,15,"<",false,()->page=(page+pages-1)%pages);
+            button(g,x+w-15,y+16,15,">",false,()->page=(page+1)%pages);
+            w-=33;
         }
-        if(it.offset()>0){
-            text(g,"Height",ox,cy+4,SOFT);ox+=34;
-            button(g,ox,cy,14,"↓",false,()->update(p.with(p.variant(),p.custom(),p.scale(),Math.max(-it.offset(),p.offset()-1),p.pose(),p.anim(),p.hidden())));
-            button(g,ox+16,cy,14,"↑",false,()->update(p.with(p.variant(),p.custom(),p.scale(),Math.min(it.offset(),p.offset()+1),p.pose(),p.anim(),p.hidden())));
-            ox+=36;
-        }
-        if(!it.poses().isEmpty()){
-            String pose=it.poses().get(Math.min(p.pose(),it.poses().size()-1));
-            int bw=width(pose)+12;
-            button(g,ox,cy,bw,pose,false,()->update(p.with(p.variant(),p.custom(),p.scale(),p.offset(),(p.pose()+1)%it.poses().size(),p.anim(),p.hidden())));
-            ox+=bw+3;
-        }
-        if(!it.anim().isEmpty()&&ox+50<x+w){
-            String a=new String[]{"Calm","Natural","Lively"}[p.anim()];
-            button(g,ox,cy,48,a,false,()->update(p.with(p.variant(),p.custom(),p.scale(),p.offset(),p.pose(),(p.anim()+1)%3,p.hidden())));
+        if(w<130)button(g,x,y+16,w,SECTIONS[section]+(w>=65?" >":""),true,()->{section=(section+1)%3;page=0;});
+        else for(int i=0;i<3;i++){
+            int n=i;
+            button(g,x+i*(w/3),y+16,w/3-2,SECTIONS[i],section==i,()->{section=n;page=0;});
         }
     }
-    private static boolean isDefault(Look.Piece p){for(int c:p.custom())if(c>=0)return false;return true;}
+    private void colours(Panel a,Look.Piece p){
+        var it=p.item();
+        if(!it.variants().isEmpty()){
+            int next=(p.variant()+2)%(it.variants().size()+1)-1;
+            a.choice("Style "+(p.variant()<0?"Default":it.variants().get(p.variant()).name()),false,
+                ()->update(p.with(next,new int[]{-1,-1,-1,-1},p.scale(),p.offset(),p.pose(),p.anim(),p.hidden())));
+        }
+        if(!it.recolourable())return;
+        while(!it.channels()[channel])channel=(channel+1)%4;
+        if(sampled!=p||lastRgb<0){
+            sampled=p;
+            int color=p.colors()[channel];
+            if(lastRgb!=color){Tint.hsv(color,hsv);lastRgb=color;}
+            hexLabel=Tint.hex(color);
+        }
+        int rgb=lastRgb;
+        int i=a.count++;
+        if(a.visible(i/a.cols)){
+            int x=a.x+i%a.cols*(a.cw+2),y=a.row(i/a.cols);
+            a.g.method_25294(x,y+2,x+11,y+13,0xff000000|rgb);
+            button(a.g,x+13,y,a.cw-13,CHANNEL[channel]+" >",true,()->{channel=(channel+1)%4;lastRgb=-1;});
+        }
+        if(a.cols==2)a.count=2;
+        int left=a.cols==2?a.w-78:a.w;
+        int row=a.count/a.cols;
+        if(a.visible(row)){
+            int across=left<144?9:18,size=across==9?5:Math.min(9,left/across-2);
+            for(int j=0;j<SWATCHES.length;j++){
+                int color=SWATCHES[j];
+                swatch(a.g,a.x+1+(j%across)*left/across,a.row(row)+(across==9?1+7*(j/across):7-size/2),size,color,rgb==color,()->update(tinted(p,color)));
+            }
+        }
+        for(int j=0;j<3;j++)if(a.visible(row+1+j))slider(a.g,a.x,a.row(row+1+j),left,j);
+        int firstAction=a.cols==2?row:row+4;
+        // Actions share rows with the palette and tracks on wider panels.
+        String[] actions={hexDraft==null?hexLabel:"#"+hexDraft+"_","Reset","Match outfit","Surprise me"};
+        for(int j=0;j<4;j++){
+            int action=j,r=firstAction+j;
+            if(a.visible(r))button(a.g,a.x+(a.cols==2?left+2:0),a.row(r),a.cols==2?76:a.w,actions[j],j==0&&hexDraft!=null,()->{
+                switch(action){
+                    case 0 -> {typing=false;naming=-1;hexDraft="";}
+                    case 1 -> update(tinted(p,-1));
+                    case 2 -> match(p,p.colors(),true);
+                    case 3 -> match(p,Tint.palette((float)Math.random()),false);
+                }
+            });
+        }
+        a.count=(firstAction+4)*a.cols;
+    }
+    private Look.Piece tinted(Look.Piece p,int rgb){
+        int[] custom=p.custom().clone();custom[channel]=rgb;
+        return p.with(p.variant(),custom,p.scale(),p.offset(),p.pose(),p.anim(),p.hidden());
+    }
+    private void match(Look.Piece source,int[] colors,boolean others){
+        var look=Wardrobe.selected();
+        for(var p:look.pieces){
+            boolean same=p.item()==source.item();
+            if((others?same:!same)||!p.item().recolourable())continue;
+            int[] custom=p.custom().clone();
+            for(int i=0;i<4;i++)if(source.item().channels()[i]&&p.item().channels()[i])custom[i]=colors[i];
+            look=look.replace(p.with(p.variant(),custom,p.scale(),p.offset(),p.pose(),p.anim(),p.hidden()));
+        }
+        Wardrobe.wear(look);
+    }
+    private void slider(class_332 g,int x,int y,int w,int index){
+        int label=w>=140?58:10;
+        text(g,label==10?HSV[index].substring(0,1):HSV[index],x,y+4,SOFT);
+        int start=x+label,len=w-label-2;
+        for(int i=0;i<32;i++){
+            float v=i/31f;
+            int rgb=switch(index){
+                case 0 -> Tint.rgb(v,1,1);
+                case 1 -> Tint.rgb(hsv[0],v,hsv[2]);
+                default -> Tint.rgb(hsv[0],hsv[1],v);
+            };
+            g.method_25294(start+i*len/32,y+3,start+(i+1)*len/32,y+12,0xff000000|rgb);
+        }
+        int thumb=start+Math.round(hsv[index]*(len-1));
+        g.method_25294(thumb-2,y+1,thumb+3,y+14,0xff171223);
+        g.method_25294(thumb-1,y+2,thumb+2,y+13,INK);
+        hits.add(new Hit(start,y,len,15,()->{drag=index;track=start;span=len-1;slide(clickX);}));
+    }
+    private void slide(double x){
+        hsv[drag]=Math.clamp((float)(x-track)/span,0,1);
+        int rgb=Tint.rgb(hsv[0],hsv[1],hsv[2]);
+        if(rgb==lastRgb)return;
+        lastRgb=rgb;
+        var look=Wardrobe.selected();
+        Wardrobe.preview=look.replace(tinted(look.in(selectedSlot),rgb));
+    }
+    private void endSlide(){
+        drag=-1;
+        var preview=Wardrobe.preview;Wardrobe.preview=null;
+        if(preview!=null&&!preview.equals(Wardrobe.selected()))Wardrobe.wear(preview);
+    }
+    private void enterHex(String s){
+        int rgb=Tint.parse(s);
+        if(rgb<0){status="Use #rrggbb";return;}
+        update(tinted(Wardrobe.selected().in(selectedSlot),rgb));
+        hexDraft=null;
+    }
     private void update(Look.Piece p){Wardrobe.wear(Wardrobe.selected().replace(p));}
 
     // ---------------------------------------------------------------- outfits
@@ -384,6 +519,7 @@ public final class WardrobeScreen extends class_437 {
     @Override public boolean method_25402(class_11909 click,boolean twice){
         if(click.method_74245()!=0)return false;
         double cx=click.comp_4798(),cy=click.comp_4799();
+        clickX=cx;hexDraft=null;
         for(var hit:List.copyOf(hits))if(hit.contains(cx,cy)){
             boolean wasTyping=typing;
             if(naming>=0&&!wasTyping)naming=-1;
@@ -395,8 +531,12 @@ public final class WardrobeScreen extends class_437 {
         if(onStage(cx,cy)){spinning=true;if(twice){spin=0;back=false;zoom=1f;}return true;}
         return false;
     }
-    @Override public boolean method_25403(class_11909 click,double dx,double dy){if(!spinning)return false;spin=(float)((spin+dx*2)%360);return true;}
-    @Override public boolean method_25406(class_11909 click){boolean was=spinning;spinning=false;return was;}
+    @Override public boolean method_25403(class_11909 click,double dx,double dy){
+        if(drag>=0){slide(click.comp_4798());return true;}
+        if(!spinning)return false;spin=(float)((spin+dx*2)%360);return true;}
+    @Override public boolean method_25406(class_11909 click){
+        if(drag>=0&&click.method_74245()==0){slide(click.comp_4798());endSlide();return true;}
+        boolean was=spinning;spinning=false;return was;}
     @Override public boolean method_25401(double px,double py,double horizontal,double vertical){
         if(vertical==0)return false;
         if(onStage(px,py)){zoom=Math.clamp(zoom*(vertical>0?1.12f:1/1.12f),.6f,2.4f);return true;}
@@ -407,6 +547,11 @@ public final class WardrobeScreen extends class_437 {
     @Override public boolean method_25400(class_11905 input){
         if(!input.method_74227())return false;
         String s=input.method_74226();
+        if(hexDraft!=null){
+            if(s.matches("[a-fA-F0-9]")&&hexDraft.length()<6)hexDraft+=s;
+            if(hexDraft.length()==6)enterHex(hexDraft);
+            return true;
+        }
         if(naming>=0){if(nameDraft.length()<24)nameDraft+=s;return true;}
         if(tab.equals("Browse")&&(typing||!s.isBlank())){
             typing=true;if(query.length()<32){query+=s;scrollTarget=0;}return true;
@@ -415,6 +560,13 @@ public final class WardrobeScreen extends class_437 {
     }
     @Override public boolean method_25404(class_11908 input){
         int key=input.method_74228();
+        if(hexDraft!=null){
+            if(input.method_74243())enterHex(class_310.method_1551().field_1774.method_1460().strip());
+            else if(key==259&&!hexDraft.isEmpty())hexDraft=hexDraft.substring(0,hexDraft.length()-1);
+            else if(input.method_74231())hexDraft=null;
+            else if(input.method_74230())enterHex(hexDraft);
+            return true;
+        }
         if(naming>=0){
             if(key==259&&!nameDraft.isEmpty()){nameDraft=nameDraft.substring(0,nameDraft.length()-1);return true;}
             if(input.method_74230()){commitName();return true;}

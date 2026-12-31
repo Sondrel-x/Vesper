@@ -130,8 +130,23 @@ test('2.2 clients exchange full looks; 2.1 clients keep seeing legacy outfits',a
     const a=await login('Alice'),b=await login('Bob'),s=await login('_Sondrel');
     const look='seraph_wings~v1~cf2eee6.-.-.ffe7a0~s95~p2,celestial_halo,twilight';
     const send=(key,extra)=>post('/sync',{catalog:2,wingCollection:true,style:'twilight',outfit:'twilight,v100',players:[alice,bob],...extra},key);
-    assert.equal((await send(a,{look}))[0],200);
+    const look2=look+'~f4~g0~x-2~z3~r-15~d12';
+    assert.equal((await send(a,{look,look2}))[0],200);
+    assert.deepEqual((await send(b,{look:'',look2:''}))[1].looks2,{[alice]:look2,[bob]:''});
+    for(const bad of ['~f5','~g4','~x11','~z+1','~r123','~d-2','~d100','~q1','~h'.repeat(52)])
+      assert.equal((await send(a,{look,look2:look+bad}))[0],400,bad);
+    for(const bad of [null,42,'other',look+',twilight',Array(13).fill('a').join(',')])
+      assert.equal((await send(a,{look,look2:bad}))[0],400);
+    assert.equal((await send(a,{look,look2:'sondrel_void~f2'}))[0],403);
+    assert.equal((await send(a,{look2}))[0],400);
+    const ids=Array.from({length:12},(_,i)=>'id'+i);
+    const large={players:Array(160).fill(alice),look:ids.map(id=>id+'~h'.repeat(17)).join(','),
+      look2:ids.map(id=>id+'~h'.repeat(47)+(id==='id0'?'':'~h')).join(','),emote:'a'.repeat(24)};
+    assert.equal((await send(b,large))[0],200);
+    assert.equal((await send(b,{...large,look2:large.look2+'~h'.repeat(5)}))[0],400);
+    assert.equal((await send(b,{...large,pad:' '.repeat(1000)}))[0],413);
     const [,fresh]=await send(b,{look:''});
+    assert.equal(fresh.looks2,undefined);
     assert.equal(fresh.looks[alice],look);
     assert.equal(fresh.players[alice],'twilight,v100');
     assert.equal(fresh.looks[bob],'');
@@ -143,6 +158,7 @@ test('2.2 clients exchange full looks; 2.1 clients keep seeing legacy outfits',a
     assert.equal((await send(a,{look:'sondrel_void'}))[0],403);
     assert.equal((await send(s,{look:'sondrel_void~h'}))[0],200);
     assert.equal((await send(a,{look,emote:'wave'}))[0],200);
+    assert.equal((await send(b,{look:'',look2:''}))[1].looks2[alice],undefined);
     assert.equal((await send(b,{look:''}))[1].emotes[alice],'wave');
     assert.equal((await send(a,{look,emote:''}))[0],200);
     assert.equal((await send(b,{look:''}))[1].emotes[alice],undefined);

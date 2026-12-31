@@ -24,7 +24,10 @@ public final class Wardrobe {
 
     // ------------------------------------------------------------------ current outfit
     private static String cachedAccount,cachedRaw,cachedStyle;private static Look cacheLook=Look.EMPTY;
-    static Look selected(){
+    // Slider previews are local only, including during periodic presence heartbeats.
+    static Look preview;
+    static Look selected(){return preview!=null?preview:saved();}
+    private static Look saved(){
         String acct=account();
         String raw=prefs.getProperty("look");
         String style=prefs.getProperty("style");
@@ -133,7 +136,7 @@ public final class Wardrobe {
     private static Object world;
     private static int failures;
     /** The outfit shared with others: empty when cosmetics are off (you still show as a Vesper player). */
-    static Look shared(){return enabled()?selected():Look.EMPTY;}
+    static Look shared(){return enabled()?saved():Look.EMPTY;}
     static void retry(){if(pending==null && service!=null)next=0;}
     private static int ticks;
     static boolean local(UUID id){

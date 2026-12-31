@@ -19,13 +19,16 @@ function validStyle(style, expanded=false) {
 }
 // Full outfits from Vesper 2.2: comma-separated pieces with customisation options. The service only
 // checks shape and ownership; clients validate pieces against their own catalog and clamp options.
-const lookToken = /^[a-z0-9_]{1,32}(?:~(?:v\d{1,2}|c(?:[0-9a-f]{6}|-)(?:\.(?:[0-9a-f]{6}|-)){0,3}|s\d{2,3}|y-?\d|p\d|a\d|h))*$/;
-function validLook(look) {
+const option = /v\d{1,2}|c(?:[0-9a-f]{6}|-)(?:\.(?:[0-9a-f]{6}|-)){0,3}|s\d{2,3}|y-?\d|p\d|a\d|h/;
+const piecePattern = options => new RegExp('^[a-z0-9_]{1,32}(?:~(?:'+options+'))*$');
+const lookToken = piecePattern(option.source);
+const look2Token = piecePattern(option.source+'|'+/f[0-4]|g[0-3]|x-?\d|z-?\d|r-?\d{1,2}|d\d{1,2}/.source);
+function validLook(look, smooth=false) {
   if (look === undefined) return true;
-  if (typeof look !== 'string' || look.length > 480) return false;
+  if (typeof look !== 'string' || look.length > (smooth ? 1200 : 480)) return false;
   if (look === '') return true;
   const tokens = look.split(',');
-  return tokens.length <= 12 && tokens.every(t => t.length <= 64 && lookToken.test(t));
+  return tokens.length <= 12 && tokens.every(t => t.length <= (smooth ? 110 : 64) && (smooth ? look2Token : lookToken).test(t));
 }
 const lookIds = look => (look || '').split(',').filter(Boolean).map(t => t.split('~')[0]);
 const fail = status => { throw Object.assign(new Error(), { status }); };
@@ -307,9 +310,11 @@ export function createPresence(verify = verifyMinecraft, now = Date.now) {
       if (!validStyle(outfit,true)) fail(400);
       const legacy=outfit.split(',').filter(id=>slots.some(group=>group.includes(id))).join(',') || 'badge';
       if (legacy!==data.style) fail(400);
-      if (!validLook(data.look)) fail(400);
+      if (!validLook(data.look) || !validLook(data.look2,true)) fail(400);
       if (data.emote !== undefined && (typeof data.emote !== 'string' || !/^[a-z_]{0,24}$/.test(data.emote))) fail(400);
-      if (lookIds(data.look).some(id => owners.has(id) && owners.get(id)!==session.id && owners.get('sondrel_void')!==session.id)) fail(403);
+      const ids=lookIds(data.look), ids2=lookIds(data.look2);
+      if (ids.concat(ids2).some(id => owners.has(id) && owners.get(id)!==session.id && owners.get('sondrel_void')!==session.id)) fail(403);
+      if (data.look2 !== undefined && (data.look === undefined || ids.sort().join() !== ids2.sort().join())) fail(400);
       if (outfit.split(',').some(id => owners.has(id) && owners.get(id)!==session.id && owners.get('sondrel_void')!==session.id)) fail(403);
       let fullOutfit=outfit;
       if(data.extraWing!==undefined){
@@ -319,16 +324,17 @@ export function createPresence(verify = verifyMinecraft, now = Date.now) {
         fullOutfit=outfit==='badge'?data.extraWing:outfit+','+data.extraWing;
         if(fullOutfit.length>64) fail(400);
       }
-      online.set(session.id,{style:data.style,outfit,fullOutfit,look:typeof data.look==='string'?data.look:undefined,emote:data.emote||'',key,until:now()+45000});
-      const players = {}, looks = {}, emotes = {};
+      online.set(session.id,{style:data.style,outfit,fullOutfit,look:data.look,look2:data.look2,emote:data.emote||'',key,until:now()+45000});
+      const players = {}, looks = {}, looks2 = data.look2 === undefined ? undefined : {}, emotes = {};
       for (const id of data.players) {
         const p = online.get(id);
         if (!p || p.until <= now()) continue;
         players[id] = data.catalog===2 ? (data.wingCollection===true?p.fullOutfit:p.outfit) : p.style;
         if (data.look !== undefined && p.look !== undefined) looks[id] = p.look;
+        if (looks2 && p.look2 !== undefined) looks2[id] = p.look2;
         if (data.look !== undefined && p.emote) emotes[id] = p.emote;
       }
-      reply(200, data.look !== undefined ? {players, looks, emotes} : {players});
+      reply(200, data.look !== undefined ? {players, looks, looks2, emotes} : {players});
     } catch (error) { reply(error.status || 503,{}); }
   });
   server.on('close',()=>clearInterval(timer));
