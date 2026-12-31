@@ -13,7 +13,8 @@ public final class Catalog {
     public record Item(String id,String name,String slot,String kind,String model,String texture,String anim,
                        String collection,int[] colors,boolean[] channels,List<Variant> variants,List<String> legacy,
                        String wire,List<String> conflicts,int minScale,int maxScale,int offset,List<String> poses,
-                       List<String> tags,String owner,String extra,String blurb,int height){
+                       List<String> tags,String owner,String extra,String blurb,int height,
+                       int shift,int tilt,List<String> parts){
         public boolean recolourable(){for(boolean b:channels)if(b)return true;return false;}
         public boolean matches(String query){
             if(query.isEmpty())return true;
@@ -72,7 +73,8 @@ public final class Catalog {
                 strings(o,"legacy"),str(o,"wire"),strings(o,"conflicts"),
                 o.has("scale")?o.getAsJsonArray("scale").get(0).getAsInt():100,
                 o.has("scale")?o.getAsJsonArray("scale").get(1).getAsInt():100,
-                o.has("offset")?o.get("offset").getAsInt():0,strings(o,"poses"),strings(o,"tags"),str(o,"owner"),str(o,"extra"),str(o,"blurb"),o.has("height")?o.get("height").getAsInt():0);
+                o.has("offset")?o.get("offset").getAsInt():0,strings(o,"poses"),strings(o,"tags"),str(o,"owner"),str(o,"extra"),str(o,"blurb"),o.has("height")?o.get("height").getAsInt():0,
+                o.has("shift")?Math.clamp(o.get("shift").getAsInt(),0,4):0,o.has("tilt")?Math.clamp(o.get("tilt").getAsInt(),0,30):0,strings(o,"parts"));
             list.add(item);ids.put(item.id,item);
             for(String l:item.legacy)legacy.putIfAbsent(l,item);
         }
