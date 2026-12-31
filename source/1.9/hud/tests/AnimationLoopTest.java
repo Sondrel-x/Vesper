@@ -5,11 +5,10 @@ import vesper.cosmetics.*;
 public class AnimationLoopTest {
     static VcmModel model()throws IOException{
         var bytes=new ByteArrayOutputStream();var out=new DataOutputStream(bytes);
-        out.writeInt(VcmModel.MAGIC);out.writeByte(0);
-        out.writeShort(1);out.writeShort(1);out.writeShort(0);
+        out.writeInt(VcmModel.MAGIC);out.writeByte(0);out.writeByte(0);
         out.writeByte(1);
-        out.writeUTF("wing");out.writeByte(-1);for(int k=0;k<6;k++)out.writeFloat(0);out.writeByte(0);
-        out.writeByte(0);out.writeShort(0);
+        out.writeByte(4);out.writeBytes("wing");out.writeByte(-1);for(int k=0;k<6;k++)out.writeFloat(0);
+        out.writeByte(0);out.writeByte(0);
         return new VcmModel("loop",new ByteArrayInputStream(bytes.toByteArray()));
     }
     static float at(Animation a,VcmModel m,float t){

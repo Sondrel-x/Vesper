@@ -39,6 +39,7 @@
   "hat_point": {"lag": 2, "pitchForward": 3.0, "pitchVertical": 2.0, "yawTurn": -0.05, "limit": 22},
   "crystal":   {"lag": 2, "yawTurn": -0.05, "pitchVertical": 3.0, "limit": 20},
   "book":      {"lag": 2, "yawTurn": -0.05, "pitchVertical": 3.0, "limit": 20},
-  "scarf_a_end": {"lag": 2, "pitchForward": 4.0, "pitchVertical": 3.0, "rollTurn": 0.05, "limit": 40}
+  "scarf_a_end": {"lag": 2, "pitchForward": 4.0, "pitchVertical": 3.0, "rollTurn": 0.05, "limit": 40},
+  "scarf_b_end": {"lag": 2, "pitchForward": 4.0, "pitchVertical": 3.0, "rollTurn": 0.05, "limit": 40}
  }
 }

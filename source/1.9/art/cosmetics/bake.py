@@ -1,8 +1,8 @@
 """Bake the cosmetic catalog for the game and the launcher.
 
-Inputs (art/cosmetics): catalog.json, models/*.json, textures/*.txt, anims/*.json.
+Inputs (art/cosmetics): catalog.json, pieces.py (the shapes, on smooth.py), anims/*.json.
 Outputs:
-  hud/resources/assets/vesper/cosmetics/models/<id>.vcm   one per mesh piece (+ cape.vcm)
+  hud/resources/assets/vesper/cosmetics/models/<id>.vcm   one per shape in pieces.py
   hud/resources/assets/vesper/cosmetics/anim/*.json       animation sets
   hud/resources/assets/vesper/cosmetics/catalog.json      runtime catalog
   hud/resources/assets/vesper/textures/gui/sprites/wardrobe/<id>.png and resources/wardrobe-icons/<id>.png
@@ -14,13 +14,16 @@ import json
 import shutil
 import sys
 from pathlib import Path
+import numpy as np
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
-from vcm import Model, Texture, bake_model, CHANNELS  # noqa: E402
-from preview import Scene, part_quads, mannequin_skin, place  # noqa: E402
+from look import render, shape  # noqa: E402
+from pieces import PIECES  # noqa: E402
+from preview import PARTS  # noqa: E402
+from smooth import BUDGET, posed  # noqa: E402
 
 ROOT = HERE.parents[1]
 ASSETS = ROOT / 'hud/resources/assets/vesper'
@@ -28,43 +31,23 @@ OUT = ASSETS / 'cosmetics'
 SPRITES = ASSETS / 'textures/gui/sprites/wardrobe'
 ICONS = ROOT / 'resources/wardrobe-icons'
 RUNTIME_KEYS = ['id', 'name', 'slot', 'kind', 'model', 'texture', 'anim', 'collection', 'colors', 'channels', 'variants',
-                'legacy', 'wire', 'conflicts', 'scale', 'offset', 'poses', 'tags', 'owner', 'extra', 'blurb', 'height']
-QUAD_BUDGET = 160          # per piece; a full outfit stays a few hundred quads
-DEFAULTS = {'primary': '#d8d2e6', 'secondary': '#c9a24a', 'accent': '#8a5cff', 'glow': '#ffe9a8'}
+                'legacy', 'wire', 'conflicts', 'scale', 'offset', 'poses', 'tags', 'owner', 'extra', 'blurb', 'height', 'shift', 'tilt', 'parts']
+OUTFIT_BUDGET = (12000, 4900, 1950)   # faces of the heaviest full outfit at each detail level
+# How far a player may move and tilt a piece, by slot: height, sideways and depth in pixels, then degrees.
+ROOM = {'wings': (3, 2, 0), 'back': (3, 4, 30), 'head': (2, 1, 15), 'face': (2, 1, 10), 'ears': (2, 1, 10), 'halo': (3, 3, 30),
+        'neck': (1, 1, 0), 'tail': (3, 2, 0), 'wrist': (3, 0, 0), 'companion': (3, 4, 15)}
 
 
 def load():
     return json.loads((HERE / 'catalog.json').read_text())
 
 
-def colors_of(item):
-    c = dict(DEFAULTS)
-    c.update(item.get('colors', {}))
-    return c
-
-
-def render_piece(item, yaw, size, mannequin=True, colors=None):
-    m = Model(item['model'])
-    t = Texture(item.get('texture') or m.texture)
-    full = colors or colors_of(item)
-    quads = place(m, m.world({}))
-    s = Scene(size, yaw=yaw)
-    if not mannequin:
-        fit(s, quads)
-    else:
-        s.add(part_quads(), mannequin_skin())
-    glow = t.image(full, emissive_only=True) if 'glow' in t.used_channels() else None
-    s.add(quads, t.image(full), glow, translucent=m.render == 'translucent')
-    return s.finish()
-
-
-def fit(scene, quads):
-    pts = [p for q in quads for p, _ in q]
-    lo = [min(p[i] for p in pts) for i in range(3)]
-    hi = [max(p[i] for p in pts) for i in range(3)]
-    scene.center = tuple((lo[i] + hi[i]) / 2 for i in range(3))
-    span = max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], 4)
-    scene.scale = scene.size * .9 / span
+def piece_thumb(item, size=192):
+    """The piece alone, filling the picture."""
+    p = shape(item)
+    pts = np.vstack([P for P, _, _ in posed(p, 0)]) + PARTS[p.attach][0]
+    lo, hi = pts.min(0), pts.max(0)
+    return render([item], item.get('thumbYaw', 205), size, mannequin=False, scale=size * .9 / max(*(hi - lo), 4), center=tuple((lo + hi) / 2))
 
 
 def thumb(img, key):
@@ -116,30 +99,24 @@ def main(check_only=False):
         old.unlink()
     report = []
     ids = set()
-    # The shared segmented cape (textures come from each cape item).
-    cape = Model('cape')
-    bake_model(cape, Texture('cape_blank'), OUT / 'models/cape.vcm')
+    faces = {name: p.bake(OUT / f'models/{name}.vcm') for name, p in PIECES.items()}
     for item in catalog['items']:
         assert item['id'] not in ids, item['id']
         ids.add(item['id'])
         kind = item.get('kind', 'mesh')
         if kind == 'mesh':
-            m = Model(item['model'])
-            t = Texture(item.get('texture') or m.texture)
-            if (t.w, t.h) != (m.tw, m.th):
-                raise ValueError(f"{item['id']}: texture {t.w}x{t.h} but model expects {m.tw}x{m.th}")
-            n = bake_model(m, t, OUT / f"models/{item['id']}.vcm", detail=set(m.data.get('detail', [])))
-            if n > QUAD_BUDGET:
-                raise ValueError(f"{item['id']}: {n} quads exceeds the {QUAD_BUDGET}-quad budget")
-            item.setdefault('channels', t.used_channels())
-            item['anim'] = item.get('anim', m.data.get('anim', ''))
-            report.append((item['id'], n))
+            p = shape(item)
+            item['channels'] = p.channels()
+            item['parts'] = p.parts
+            item['offset'], item['shift'], item['tilt'] = ROOM[item['slot']]
+            item.setdefault('anim', '')
+            report.append((item['id'], faces[item['model']]))
             if not check_only:
-                thumb(render_piece(item, item.get('thumbYaw', 205), 192, mannequin=False), item['id'])
+                thumb(piece_thumb(item), item['id'])
         elif kind == 'cape':
             item.setdefault('anim', 'cape')
             item.setdefault('model', 'cape')
-            report.append((item['id'], cape_quads(cape)))
+            report.append((item['id'], faces['cape']))
             if not check_only:
                 cape_thumb(item)
     if not check_only:
@@ -163,9 +140,14 @@ def main(check_only=False):
         for i in catalog['items']))
     if not check_only:
         contact_sheets(catalog)
-    total = sum(n for _, n in report)
-    print(f'baked {len(report)} pieces, {total} quads total, largest '
-          + ', '.join(f'{k} {n}' for k, n in sorted(report, key=lambda r: -r[1])[:5]))
+    heaviest = {}
+    for item in catalog['items']:
+        n = dict(report).get(item['id'], [0, 0, 0])
+        heaviest[item['slot']] = [max(x) for x in zip(n, heaviest.get(item['slot'], n))]
+    total = [sum(x) for x in zip(*heaviest.values())]
+    assert all(t <= b for t, b in zip(total, OUTFIT_BUDGET)), f'heaviest outfit {total} is over {OUTFIT_BUDGET}'
+    print(f'baked {len(report)} pieces, heaviest full outfit {total} faces, largest '
+          + ', '.join(f'{k} {n[0]}' for k, n in sorted(report, key=lambda r: -r[1][0])[:5]))
 
 
 def check_emotes(data):
@@ -182,10 +164,6 @@ def check_emotes(data):
             assert all(len(k) == 4 and all(abs(v) <= 360 for v in k[1:]) for k in keys), (e['id'], part)
 
 
-def cape_quads(model):
-    return len(model.quads())
-
-
 def contact_sheets(catalog):
     out = ROOT / 'art/previews'
     out.mkdir(exist_ok=True)
@@ -198,7 +176,7 @@ def contact_sheets(catalog):
         sheet = Image.new('RGBA', (cell * 2 * min(4, len(items)), cell * ((len(items) + 3) // 4)), (24, 21, 33, 255))
         for i, item in enumerate(items):
             for j, yaw in enumerate((200, 25)):
-                img = render_piece(item, yaw, cell)
+                img = render([item], yaw, cell)
                 sheet.alpha_composite(img, (((i % 4) * 2 + j) * cell, (i // 4) * cell))
         sheet.save(out / f'{slot}.png')
 

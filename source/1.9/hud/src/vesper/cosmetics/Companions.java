@@ -10,15 +10,21 @@ final class Companions {
     private static final Map<String,Animal> animals=new HashMap<>();
     private static Animal animal(String path){
         return animals.computeIfAbsent(path,p->new Animal(p.substring(0,p.indexOf('/')),
+            // Wolves are "wolf/<coat>" and pups "pup/<coat>", on the same coats.
+            p.startsWith("pup/")||p.startsWith("wolf/") ? class_2960.method_60655("minecraft","textures/entity/wolf/"+p.substring(p.indexOf('/')+1)+"_tame.png") :
             p.equals("cat/all_black") ? class_2960.method_60655("vesper","textures/wear/midnight_kitten.png")
                 : class_2960.method_60655("minecraft","textures/entity/"+p+(p.startsWith("fox/")?"_sleep":"")+".png")));
     }
-    static float height(String path){return WardrobeFit.petHeight(path.substring(0,Math.max(0,path.indexOf('/'))));}
+    /** Parrots and wolf pups sit on the shoulder, every other animal on the head. */
+    static boolean shoulder(String path){return path.startsWith("parrot/")||path.startsWith("pup/");}
     // Bake each vanilla skeleton once. Each submission owns its pose until the queue flushes.
     private static final class PetModels {
         static final class_4041 fox=new class_4041(class_4041.method_31999().method_32109());
         static final class_584 parrot=new ShoulderParrot();
         static final class_596 rabbit=new RestingRabbit();
+        private static final class_5607 wolfShape=class_5607.method_32110(class_624.method_32068(class_5605.field_27715),64,32);
+        static final class_624 wolf=new class_624(wolfShape.method_32109());
+        static final class_624 pup=new class_624(wolfShape.method_62137(class_624.field_52948).method_32109());
     }
     // Model parts can be nested. Resolve them once when the vanilla rig is baked.
     private static class_630 joint(class_630 root,String name){
@@ -143,11 +149,13 @@ final class Companions {
 
     static void draw(String path,class_4587 matrices,class_11659 queue,int light,class_10055 player,boolean airborne){
         var pet=animal(path);
-        boolean shoulder=pet.kind.equals("parrot");
+        boolean shoulder=shoulder(path),pup=pet.kind.equals("pup"),wolf=pup||pet.kind.equals("wolf");
         float scale=switch(pet.kind){
             case "parrot" -> .70f;
             case "rabbit" -> .76f;
             case "fox" -> .58f;
+            case "wolf" -> .56f;
+            case "pup" -> .62f;
             default -> .64f;
         };
         // A render-state age may be fixed by a preview or a renderer optimization.
@@ -177,11 +185,11 @@ final class Companions {
         boolean fox=pet.kind.equals("fox");
         // Center the curled fox over the crown. Parrot feet rest on the top of the left arm.
         float perch=shoulder?WardrobeFit.shoulder(!player.field_53418.method_7960()):0;
-        matrices.method_22904((shoulder?6.5:fox?-1.6:0)/16,-perch/16-hop*.16f,
-            (rabbit?-1.1:fox?-1.35:shoulder?.8:0)/16);
+        matrices.method_22904((pup?6:shoulder?6.5:fox?-1.6:0)/16,-perch/16-hop*.16f,
+            (rabbit?-1.1:fox?-1.35:wolf?0:shoulder?.8:0)/16);
         // Flatten around the contact plane so the feet stay on the helmet during the tuck.
         if(rabbit) matrices.method_22905(1,.76f+.24f*hop,1);
-        if(shoulder) matrices.method_22907(class_7833.field_40716.rotationDegrees(17));
+        if(shoulder&&!pup) matrices.method_22907(class_7833.field_40716.rotationDegrees(17));
         // Animate the joints above the contact plane, never tilt the entire resting animal.
         if(rabbit && hop>0)matrices.method_22907(class_7833.field_40714.rotationDegrees(step*3f*hop));
         matrices.method_22905(scale,scale,scale);
@@ -207,6 +215,20 @@ final class Companions {
                 pose.field_53447=glance;
                 pose.field_53328=age;
                 queue.method_73489(PetModels.rabbit,pose,matrices,layer,light,overlay,0,null);
+            }
+            case "wolf","pup" -> {
+                var pose=new class_10085();
+                pose.field_53625=true; // Vanilla sitting pose.
+                pose.field_53454=pup?.5f:1;
+                pose.field_53626=1.73f; // The tail of a healthy, tamed wolf.
+                // Sitting legs ignore the stride, so this only wags the tail.
+                pose.field_53450=clock*(pup?1.5f:1);
+                pose.field_53451=.10f+.22f*look+.15f*stride;
+                pose.field_53627=sniff*.8f*idle; // Curious head tilt.
+                pose.field_53448=crouched?14:sniff*8-step*4;
+                pose.field_53447=glance;
+                pose.field_53328=age;
+                queue.method_73489(pup?PetModels.pup:PetModels.wolf,pose,matrices,layer,light,overlay,0,null);
             }
             case "parrot" -> {
                 var pose=new class_10051();

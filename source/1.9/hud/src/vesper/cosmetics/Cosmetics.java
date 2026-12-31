@@ -6,11 +6,13 @@ import net.minecraft.*;
 /**
  * The cosmetic renderer. Design rules, all measured against the 2.1 renderer it replaces:
  * <ul>
- * <li>Geometry is baked once per piece and shared; nothing is rebuilt per frame. A full outfit is a
- *     few dozen textured quads (2.1 meshes were 400 to 1,700 smoothed quads each).</li>
- * <li>One draw submission per piece (two with glow), using vanilla entity render layers so Sodium,
+ * <li>Geometry is baked once per piece at three levels of detail and shared. Only you and players a
+ *     few blocks away use the full mesh; everyone else gets a lighter one, and a crowd shares a
+ *     budget of faces per frame.</li>
+ * <li>Each vertex is transformed once, then written straight to the buffer for the faces around it.</li>
+ * <li>One draw submission per piece (more with glow or glass), using vanilla entity render layers so Sodium,
  *     Iris shader packs, ImmediatelyFast batching and Entity Culling all treat it like armour.</li>
- * <li>Only bone rotations are animated. Distant players drop detail bones, update animation at a
+ * <li>Only bone rotations are animated. Distant players update animation at a
  *     lower rate and are culled past the quality distance; Automatic tunes those distances from the
  *     measured per-frame cost.</li>
  * <li>Movement state is derived locally from interpolated positions. Purely visual: hitboxes,
@@ -33,7 +35,7 @@ public final class Cosmetics {
     private static final Map<Integer,Avatar> avatars=new HashMap<>();
     private static final IdentityHashMap<class_1792,Boolean> elytraItems=new IdentityHashMap<>();
     private static long frame, frameStart, spent;
-    private static int drawn;
+    private static int drawn,faces;
     /** Wardrobe animation preview for the local player (-1 = live movement). */
     public static int previewState=-1;
 
@@ -68,7 +70,7 @@ public final class Cosmetics {
         long frameNanos=frameStart==0?16_666_666L:now-frameStart;
         quality.frame(spent,frameNanos,drawn,now);
         Bench.frame(frameNanos,now);
-        frameStart=now;spent=0;drawn=0;frame++;
+        frameStart=now;spent=0;drawn=0;faces=0;frame++;
         if((frame&255)==0)avatars.values().removeIf(a->frame-a.frame>600);
     }
 
@@ -103,7 +105,8 @@ public final class Cosmetics {
         var bands=quality.bands();
         float dist=(float)Math.sqrt(state.field_53332);
         if(dist>bands.cull()&&!av.local)return;
-        int lod=av.local||dist<=bands.full()?0:dist<=bands.simple()?1:2;
+        int lod=av.local?quality.preset==Quality.Preset.PERFORMANCE?1:0:dist<=bands.full()?0:dist<=bands.simple()?1:2;
+        if(!av.local&&lod<2&&faces>bands.faces())lod=2;
         drawOutfit(av,matrices,queue,light,state,model,lod,bands,t0);
         spent+=System.nanoTime()-t0;drawn++;
     }
@@ -120,10 +123,10 @@ public final class Cosmetics {
             switch(item.kind()){
                 case "aura" -> {continue;}
                 case "pet" -> {
-                    if(lod==2||state==null)continue;
+                    if(state==null||lod==2&&Math.sqrt(state.field_53332)>bands.cull()*.6)continue;
                     matrices.method_22903();
                     if(model!=null)model.method_63512().method_22703(matrices);
-                    boolean shoulder=item.extra().startsWith("parrot");
+                    boolean shoulder=Companions.shoulder(item.extra());
                     if(model!=null)(shoulder?model.field_3391:model.field_3398).method_22703(matrices);
                     Companions.draw(item.extra(),matrices,queue,light,state,!av.ground);
                     matrices.method_22909();
@@ -131,7 +134,7 @@ public final class Cosmetics {
                 }
                 default -> {}
             }
-            var vm=Models.get(item.kind().equals("cape")?"cape":item.id());
+            var vm=Models.get(item.model());
             if(vm==null)continue;
             if(av.inst.length<=i)continue;
             var inst=av.inst[i];
@@ -152,10 +155,17 @@ public final class Cosmetics {
             }
             fit(matrices,vm,item,piece,av,look);
             final float[] bones=inst.bones;
-            final boolean simple=lod>0&&vm.hasDetail;
-            queue.method_73483(matrices,layers.base(),(pose,out)->emit(vm,bones,simple,pose,out,light));
-            if(layers.glow()!=null&&quality.emissive&&lod<2)
-                queue.method_73483(matrices,layers.glow(),(pose,out)->emit(vm,bones,simple,pose,out,0xF000F0));
+            final var mesh=vm.level(lod);
+            final int hide=piece.fit().parts(),lit=piece.fit().glow()==0?light:0xF000F0;
+            // Your own outfit always keeps its detail, so its cost must not make Automatic simplify other players.
+            final boolean count=!av.local&&av!=WardrobePreview.avatar;
+            faces+=mesh.quads;
+            queue.method_73483(matrices,layers.base(),(pose,out)->emit(vm,mesh,1<<VcmModel.BASE|1<<VcmModel.LIT,hide,bones,pose,out,light,lit,count));
+            if(layers.clear()!=null)
+                queue.method_73483(matrices,layers.clear(),(pose,out)->emit(vm,mesh,1<<VcmModel.CLEAR,hide,bones,pose,out,light,lit,count));
+            // The lit faces are already bright. This second layer is what shader packs turn into bloom.
+            if(layers.glow()!=null&&quality.emissive&&lod==0)
+                queue.method_73483(matrices,layers.glow(),(pose,out)->emit(vm,mesh,1<<VcmModel.LIT,hide,bones,pose,out,light,lit,count));
             matrices.method_22909();
         }
     }
@@ -169,7 +179,7 @@ public final class Cosmetics {
                 var hat=look.in("head");
                 if(hat!=null&&!hat.hidden())lift=Math.max(lift,hat.item().height());
                 var pet=look.in("companion");
-                if(pet!=null&&!pet.hidden()&&!pet.item().extra().startsWith("parrot"))lift=Math.max(lift,7);
+                if(pet!=null&&!pet.hidden())lift=Math.max(lift,pet.item().height());
                 m.method_46416(0,-lift/16f,0);
             }else if(av.helmet){
                 // Helmets are inflated by one pixel: grow head pieces to sit on the helmet surface.
@@ -178,7 +188,13 @@ public final class Cosmetics {
         }else if(vm.attach==1&&av.chest&&(slot.equals("wings")||slot.equals("back")||slot.equals("cape")||slot.equals("tail"))){
             m.method_46416(0,0,1/16f);
         }
-        if(piece.offset()!=0)m.method_46416(0,-piece.offset()/16f,0);
+        var f=piece.fit();
+        if(piece.offset()!=0||f.x()!=0||f.z()!=0)m.method_46416(f.x()/16f,-piece.offset()/16f,-f.z()/16f);
+        if(f.tilt()!=0){
+            m.method_46416(vm.pivot[0],vm.pivot[1],vm.pivot[2]);
+            m.method_22907(class_7833.field_40718.rotationDegrees(f.tilt()));
+            m.method_46416(-vm.pivot[0],-vm.pivot[1],-vm.pivot[2]);
+        }
         if(piece.scale()!=100&&vm.boneNames.length>0){
             float s=piece.scale()/100f;
             float px=vm.pivot[0],py=vm.pivot[1],pz=vm.pivot[2];
@@ -228,32 +244,98 @@ public final class Cosmetics {
         inst.spare=inst.bones;inst.bones=out;
     }
 
-    static void emit(VcmModel vm,float[] bones,boolean simple,class_4587.class_4665 pose,class_4588 out,int light){
-        final float[] v=vm.quadVerts,nrm=vm.quadNormal;
+    // Scratch space for one emit call. The queue is flushed on the render thread only.
+    private static float[] placed=new float[0];
+    private static int[] tint=new int[0];
+    private static final float[] mats=new float[32*18], origin=new float[32*3];
+    private static final org.joml.Matrix4f m4=new org.joml.Matrix4f();
+    private static final org.joml.Matrix3f m3=new org.joml.Matrix3f();
+    private static final int STRIDE=8;                       // x y z u v nx ny nz
+    // An interface scales the player by its size on screen; the largest player in a world is 16 times normal.
+    private static final float INTERFACE_SCALE=17;
+
+    static void emit(VcmModel vm,VcmModel.Level mesh,int passes,int hide,float[] bones,class_4587.class_4665 pose,
+                     class_4588 out,int light,int lit,boolean count){
+        long t0=count?System.nanoTime():0;
+        m4.set(pose.method_23761());m3.set(pose.method_23762());
+        boolean flat=m4.m00()*m4.m00()+m4.m01()*m4.m01()+m4.m02()*m4.m02()>INTERFACE_SCALE*INTERFACE_SCALE;
+        // One matrix per bone, from stored vertices straight to the buffer's space.
+        for(int b=0;b<vm.parent.length;b++){
+            int o=b*12,q=b*18;
+            float cx=vm.bind[b*3],cy=vm.bind[b*3+1],cz=vm.bind[b*3+2];
+            for(int c=0;c<3;c++){
+                float x=bones[o+c],y=bones[o+4+c],z=bones[o+8+c];
+                mats[q+c]=m4.m00()*x+m4.m10()*y+m4.m20()*z;
+                mats[q+3+c]=m4.m01()*x+m4.m11()*y+m4.m21()*z;
+                mats[q+6+c]=m4.m02()*x+m4.m12()*y+m4.m22()*z;
+                mats[q+9+c]=m3.m00()*x+m3.m10()*y+m3.m20()*z;
+                mats[q+12+c]=m3.m01()*x+m3.m11()*y+m3.m21()*z;
+                mats[q+15+c]=m3.m02()*x+m3.m12()*y+m3.m22()*z;
+            }
+            float x=bones[o+3],y=bones[o+7],z=bones[o+11];
+            origin[b*3]=m4.m00()*x+m4.m10()*y+m4.m20()*z+m4.m30()-(mats[q]*cx+mats[q+1]*cy+mats[q+2]*cz);
+            origin[b*3+1]=m4.m01()*x+m4.m11()*y+m4.m21()*z+m4.m31()-(mats[q+3]*cx+mats[q+4]*cy+mats[q+5]*cz);
+            origin[b*3+2]=m4.m02()*x+m4.m12()*y+m4.m22()*z+m4.m32()-(mats[q+6]*cx+mats[q+7]*cy+mats[q+8]*cz);
+        }
+        if(placed.length<mesh.verts*STRIDE){placed=new float[mesh.verts*STRIDE];tint=new int[mesh.verts];}
+        final float[] p=placed;
         final int overlay=class_4608.field_21444;
-        for(int q=0;q<vm.quads;q++){
-            int b=vm.quadBone[q];
-            if(simple&&vm.detail[b])continue;
-            int o=b*12;
-            float m00=bones[o],m01=bones[o+1],m02=bones[o+2],m03=bones[o+3];
-            float m10=bones[o+4],m11=bones[o+5],m12=bones[o+6],m13=bones[o+7];
-            float m20=bones[o+8],m21=bones[o+9],m22=bones[o+10],m23=bones[o+11];
-            float nx=nrm[q*3],ny=nrm[q*3+1],nz=nrm[q*3+2];
-            float wx=m00*nx+m01*ny+m02*nz,wy=m10*nx+m11*ny+m12*nz,wz=m20*nx+m21*ny+m22*nz;
-            int base=q*20;
-            for(int k=0;k<4;k++){
-                int i=base+k*5;
-                float x=v[i],y=v[i+1],z=v[i+2];
-                out.method_56824(pose,m00*x+m01*y+m02*z+m03,m10*x+m11*y+m12*z+m13,m20*x+m21*y+m22*z+m23)
-                    .method_39415(-1).method_22913(v[i+3],v[i+4]).method_22922(overlay).method_60803(light)
-                    .method_60831(pose,wx,wy,wz);
+        final float tiles=Math.max(1,vm.channel.length),up=flat?-1:1;
+        for(int r=0;r<mesh.pass.length;r++){
+            int pass=mesh.pass[r],part=mesh.part[r];
+            if((passes>>pass&1)==0||part>0&&(hide>>part-1&1)!=0)continue;
+            boolean glowing=pass==VcmModel.LIT&&lit!=light;
+            for(int i=mesh.firstVert[r];i<mesh.firstVert[r+1];i++){
+                float x=mesh.pos[i*3],y=mesh.pos[i*3+1],z=mesh.pos[i*3+2];
+                float a=mesh.normal[i*3],b=mesh.normal[i*3+1],c=mesh.normal[i*3+2];
+                int k=mesh.boneA[i],q=k*18;
+                float px=mats[q]*x+mats[q+1]*y+mats[q+2]*z+origin[k*3];
+                float py=mats[q+3]*x+mats[q+4]*y+mats[q+5]*z+origin[k*3+1];
+                float pz=mats[q+6]*x+mats[q+7]*y+mats[q+8]*z+origin[k*3+2];
+                float nx=mats[q+9]*a+mats[q+10]*b+mats[q+11]*c;
+                float ny=mats[q+12]*a+mats[q+13]*b+mats[q+14]*c;
+                float nz=mats[q+15]*a+mats[q+16]*b+mats[q+17]*c;
+                float w=mesh.weight[i];
+                if(w<1){
+                    k=mesh.boneB[i];q=k*18;
+                    float v=1-w;
+                    px=px*w+v*(mats[q]*x+mats[q+1]*y+mats[q+2]*z+origin[k*3]);
+                    py=py*w+v*(mats[q+3]*x+mats[q+4]*y+mats[q+5]*z+origin[k*3+1]);
+                    pz=pz*w+v*(mats[q+6]*x+mats[q+7]*y+mats[q+8]*z+origin[k*3+2]);
+                    nx=nx*w+v*(mats[q+9]*a+mats[q+10]*b+mats[q+11]*c);
+                    ny=ny*w+v*(mats[q+12]*a+mats[q+13]*b+mats[q+14]*c);
+                    nz=nz*w+v*(mats[q+15]*a+mats[q+16]*b+mats[q+17]*c);
+                }
+                float len=1/(float)Math.sqrt(nx*nx+ny*ny+nz*nz+1e-12f);
+                nx*=len;ny*=len;nz*=len;
+                int o=i*STRIDE;
+                p[o]=px;p[o+1]=py;p[o+2]=pz;
+                tint[i]=mesh.shade[i];
+                if(vm.painted){p[o+3]=mesh.uv[i*2];p[o+4]=mesh.uv[i*2+1];}
+                else{
+                    // World positions are relative to the camera, so they are also the view direction.
+                    float facing=flat?nz:-(nx*px+ny*py+nz*pz)/(float)Math.sqrt(px*px+py*py+pz*pz+1e-12f);
+                    float high=ny*up*.5f+.5f;
+                    if(facing<0&&!flat)high=1-high;
+                    p[o+3]=(mesh.material[i]+Math.clamp(Math.abs(facing),.01f,.99f))/tiles;
+                    p[o+4]=Math.clamp(high,.01f,.99f);
+                }
+                // Vanilla's diffuse light on top of the shade tile would be too dark underneath: lean the normal up.
+                if(glowing){nx=nz=0;ny=up;}
+                else{ny+=.5f*up;len=1/(float)Math.sqrt(nx*nx+ny*ny+nz*nz+1e-6f);nx*=len;ny*=len;nz*=len;}
+                p[o+5]=nx;p[o+6]=ny;p[o+7]=nz;
+            }
+            int bright=pass==VcmModel.LIT?lit:light;
+            for(int i=mesh.firstQuad[r]*4,end=mesh.firstQuad[r+1]*4;i<end;i++){
+                int v=mesh.index[i],o=v*STRIDE;
+                out.method_23919(p[o],p[o+1],p[o+2],tint[v],p[o+3],p[o+4],overlay,bright,p[o+5],p[o+6],p[o+7]);
             }
         }
+        if(count)spent+=System.nanoTime()-t0;
     }
 
     static int visibleAvatars(){return avatars.size();}
     static Avatar avatar(int id){return avatars.get(id);}
-    static long quadsLastFrame;
     static double costMicros(){return quality.costMicros();}
 }
 
