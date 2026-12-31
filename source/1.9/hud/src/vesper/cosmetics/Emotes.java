@@ -8,7 +8,7 @@ import net.minecraft.*;
 
 /**
  * Emotes: short keyframed poses of the vanilla player model (assets/vesper/cosmetics/emotes.json).
- * Played from the emote wheel (hold B). The emote id is shared through the wardrobe service, so other
+ * Played from the emote wheel (hold its key, B by default). The emote id is shared through the wardrobe service, so other
  * Vesper players see it; it stops as soon as the player moves. Purely visual: the hitbox, the camera
  * and anything the server sees are unchanged.
  */
