@@ -145,7 +145,7 @@ final class Engine {
             byte[] bytes=in.readAllBytes();String wanted=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-512").digest(bytes));
             String installed=Files.exists(dst)?hash(dst):null;
             if(wanted.equals(installed))return;
-            if(installed!=null&&!"128418eda6d80ea66b62ed801aaac37fe895fccfc7b1aa57c2d1d998037dd65b9b7704d2ae62cac77ab58810695c370c25d619688c110d699f6966c560b0ada2".equals(installed)&&!"f4cd3919240f47357535ed3a059c8ad7b28da797870692b2c36e80506a28f6e48c7a5351dab7e93c1f15d7dbf16dd2ef11c3b4c21fc9d0e07b8709b7e81c0be9".equals(installed))throw new IOException("Move the conflicting Sonder-HUD.jar out of this profile's mods folder to install the bundled HUD.");
+            if(installed!=null&&!"f2796a04d37d6d97a545460c135c4f6c5b115b39aafc20c94c61f91d3c7cc512db995fe7950e6b11bddc5187c45c2860a30a01721ef307a0995f49ceb5f12161".equals(installed)&&!"128418eda6d80ea66b62ed801aaac37fe895fccfc7b1aa57c2d1d998037dd65b9b7704d2ae62cac77ab58810695c370c25d619688c110d699f6966c560b0ada2".equals(installed)&&!"f4cd3919240f47357535ed3a059c8ad7b28da797870692b2c36e80506a28f6e48c7a5351dab7e93c1f15d7dbf16dd2ef11c3b4c21fc9d0e07b8709b7e81c0be9".equals(installed))throw new IOException("Move the conflicting Sonder-HUD.jar out of this profile's mods folder to install the bundled HUD.");
             Path tmp=Files.createTempFile(mods,"hud",".part");
             try{Files.write(tmp,bytes);commit(tmp,dst);}finally{Files.deleteIfExists(tmp);}
         }
