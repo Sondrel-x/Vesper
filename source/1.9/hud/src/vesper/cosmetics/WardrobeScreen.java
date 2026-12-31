@@ -197,7 +197,7 @@ public final class WardrobeScreen extends class_437 {
     }
 
     // ---------------------------------------------------------------- customise
-    private static final String[] SECTIONS={"Colour","Material","Fit"},CHANNEL={"Main","Trim","Accent","Glow"},PET_CHANNEL={"Fur","Collar"},
+    private static final String[] SECTIONS={"Color","Material","Fit"},CHANNEL={"Main","Trim","Accent","Glow"},PET_CHANNEL={"Fur","Collar"},
         FINISH={"As designed","Matte","Satin","Metal","Pearl"},GLOW={"Off","Soft","Normal","Bright"},
         STYLE={"Calm","Natural","Lively"},HSV={"Hue","Saturation","Brightness"};
     private int section,page,channel,drag=-1,track,span,lastRgb=-1;
