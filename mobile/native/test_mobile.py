@@ -65,7 +65,8 @@ class DesktopNames(unittest.TestCase):
         # Baked, so not in the repository: the names must be in the script that writes them.
         bake = (DESKTOP / "art/cosmetics/bake.py").read_text(encoding="utf-8")
         self.assertIn("OUT / 'catalog.json'", bake)
-        self.assertIn("OUT / 'models/cape.vcm'", bake)
+        self.assertIn("OUT / f'models/{name}.vcm'", bake)
+        self.assertIn("@piece('cape',", (DESKTOP / "art/cosmetics/pieces.py").read_text(encoding="utf-8"))
         self.assertEqual("vesperhud", json.loads((RESOURCES / "fabric.mod.json").read_text(encoding="utf-8"))["id"])
 
     def test_menu_uses_existing_hud_screens(self):

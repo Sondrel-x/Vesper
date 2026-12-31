@@ -157,10 +157,10 @@ public final class Cosmetics {
             fit(matrices,vm,item,piece,av,look);
             final float[] bones=inst.bones;
             final var mesh=vm.level(lod);
-            final int hide=piece.fit().parts(),lit=piece.fit().glow()==0?light:0xF000F0;
-            // Your own outfit always keeps its detail, so its cost must not make Automatic simplify other players.
+            final int hide=piece.fit().parts(),lit=piece.fit().glow()==0||!quality.emissive?light:0xF000F0;
+            // Your own outfit always keeps its detail, so its cost must not simplify other players.
             final boolean count=!av.local&&av!=WardrobePreview.avatar;
-            faces+=mesh.quads;
+            if(count)faces+=mesh.quads;
             queue.method_73483(matrices,layers.base(),(pose,out)->emit(vm,mesh,1<<VcmModel.BASE|1<<VcmModel.LIT,hide,bones,pose,out,light,lit,count));
             if(layers.clear()!=null)
                 queue.method_73483(matrices,layers.clear(),(pose,out)->emit(vm,mesh,1<<VcmModel.CLEAR,hide,bones,pose,out,light,lit,count));
