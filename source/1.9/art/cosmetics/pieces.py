@@ -382,7 +382,7 @@ def witch_hat(s):
     s.tube([(0, 8.2, 0), (0, 10.4, 0), (0, 13, 0), (0, 15.4, -.1), (0, 17.8, -.4), (.2, 20, -.7), (.5, 22.2, -1.2)],
            [4.75, 4.45, 3.65, 2.75, 1.85, 1.0, .08], P_CLOTH, [('hat', .38), ('hat_tip', .58), ('hat_point', .8)], 26, 24, section=wrinkle,
            least=(10, 8), cap=False)
-    s.lathe([(4.72, 8.6), (4.86, 8.75), (4.68, 10.2), (4.5, 10.35)], (0, 0, 0), S_CLOTH, 'hat', 26, rows=3, least=(10, 1))
+    s.lathe([(4.9, 8.6), (5.04, 8.75), (4.86, 10.2), (4.62, 10.35)], (0, 0, 0), S_CLOTH, 'hat', 26, rows=3, least=(10, 1))
     s.part = 1
     for a, b in (((-1.15, 8.75), (1.15, 8.75)), ((1.15, 8.75), (1.15, 10.45)), ((1.15, 10.45), (-1.15, 10.45)), ((-1.15, 10.45), (-1.15, 8.75))):
         s.tube([(*a, 4.95), ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 4.98), (*b, 4.95)], [.24, .24, .24], LIGHT, 'hat', 6, 2)
@@ -729,7 +729,7 @@ GHOST = [Bone('g_float', None, (30, 6, -1.5)), Bone('g_body', 'g_float', tuple(G
          Bone('g_motes', 'g_body', tuple(GO + V(0, -5, 0)))]
 
 
-@piece('lantern_ghost', 'body', GHOST, ['Lantern', 'Embers', 'Bell'], budget=(5200, 1500, 340))
+@piece('lantern_ghost', 'body', GHOST, ['Lantern', 'Embers', 'Bell'], budget=(5200, 1500, 460))
 def lantern_ghost(s):
     s.xf = (np.eye(3), GO)
     spine = [(0, 0, 2.35), (0, .15, 1.0), (0, .45, -.7), (0, 1.05, -2.3), (0, 1.35, -3.6), (0, .75, -4.7), (0, -.45, -5.2)]
@@ -752,11 +752,13 @@ def lantern_ghost(s):
     rim = hood(1)
     s.surf(lambda u, v: rim(v, 0 * u) + (.16 * np.cos(-u * TAU))[..., None] * norm(rim(v, 0 * u) - V(0, 0, 2.4)) + np.stack([0 * u, 0 * u, .16 * np.sin(-u * TAU)], -1),
            6, 40, S_METAL, 'g_hood', True, flip=True, least=(4, 14))
+    s.keep = True                      # the face and the lantern make it a ghost, also far away
     s.ball((0, -.05, .35), (2.2, 2.25, 1.7), DARK, 'g_hood', 16)
     for x in (-1, 1):
         s.ball((x * .82, 0, 1.98), (.38, .58, .18), LIGHT, 'g_hood', 12, turn=(4, x * 20, 0))
         if s.fine():
             s.ball((x * .82 + .12, .22, 2.15), (.09, .13, .06), SPARK, 'g_hood', 6)
+    s.keep = False
     s.part = 3
     s.ball((0, -.75, -5.2), .36, S_METAL, 'g_tip', 12)
     s.part = 0
@@ -808,8 +810,10 @@ def lantern_ghost(s):
     s.ring(L + V(0, 2.45, 0), .55, .08, S_METAL, 'g_lantern', 16, 5, turn=(90, 0, 0))
     s.lathe([(1.0, .9), (1.06, 1.05), (.66, 1.38), (.3, 1.62), (.12, 1.75), (.16, 1.88), (.02, 2.0)], L, S_METAL, 'g_lantern', 18, rows=9)
     s.lathe([(.02, -1.45), (.55, -1.25), (.98, -1.08), (1.0, -.92), (.7, -.82)], L, S_METAL, 'g_lantern', 18, rows=6)
+    s.keep = True
     s.lathe([(.7, -.84), (.86, -.5), (.92, .05), (.86, .6), (.72, .95)], L, Mat(3, GLASS, 1, .30), 'g_lantern', 16, rows=5)
     s.lathe([(.01, -.72), (.34, -.55), (.4, -.3), (.28, 0), (.13, .35), (.01, .74)], L, SPARK, 'g_lantern', 10, rows=7)
+    s.keep = False
     for i in range(6 if s.fine() else 0):
         a = TAU * i / 6
         d = V(math.sin(a), 0, math.cos(a))

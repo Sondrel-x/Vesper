@@ -5,38 +5,48 @@ runtime files the HUD mod loads; CI runs it on every build (`art/collection.py` 
 
 ```
 catalog.json      items, slots, collections (authoring copy; bake writes the runtime copy)
-models/*.json     bones with box cubes and planes (Minecraft model pixels)
-textures/*.txt    palette-letter pixel textures (recolourable)
+pieces.py         the shapes, one function per piece
+smooth.py         the tools they use, the baker and the preview shading
 anims/*.json      keyframe animation sets shared by items
 emotes.json       player emotes (vanilla body parts)
-draft/*.py        generators that draw textures and voxel accessories; their output is the source of truth
+look.py           draws pieces on the mannequin
+models/, textures/, draft/, vcm.py   the blocky 2.2 pieces. Only vcm.py is still used (attach names, rotations)
 ```
+
+## Look
+Decided 2026-12-31 by Sondrel: Vesper's own pieces are smooth and curved, not blocky. Minecraft's animals are the
+exception: they keep the game's own models and skins (`Companions.java`), sized to fit the head or shoulder.
+Capes keep their pixel artwork on smooth cloth.
 
 ## Space and units
-Model pixels in the space of the vanilla part the model is attached to (`attach`: head, body,
-rightArm, leftArm, rightLeg, leftLeg), the same as Blockbench's "Modded Entity" format: -Y is up,
--Z is the player's front, -X is the player's right. Rotations are degrees, applied Z then Y then X
-(as `ModelPart`). Head pieces sit on the head cube (-4,-8,-4)–(4,0,4); body pieces on (-4,0,-2)–(4,12,2).
+Shapes are written in Minecraft pixels: +x is the player's left, +y up, +z the player's front, with the origin at the
+pivot of the part they are attached to (`head`, `body`, `rightArm`, ...). The head is x -4..4, y 0..8, z -4..4; the body
+x -4..4, y -12..0, z -2..2. `bake` converts to the game's space. Bone rotations are degrees in the game's space,
+applied Z then Y then X (as `ModelPart`).
 
-## Models
-```json
-{"attach": "head", "size": [64, 32], "render": "cutout|translucent",
- "bones": [{"name": "horn_l", "parent": "root", "pivot": [3,-7.5,-1.5], "rot": [-12,0,48],
-            "cubes": [{"from": [2,-10,-2.5], "size": [2,3,2], "uv": [0,0], "inflate": 0.35, "mirror": false,
-                       "hide": ["up"], "faceUV": {"north": [u,v]}}],
-            "planes": [{"from": [x,y,z], "size": [w,h], "uv": [u,v], "axis": "z|x|y"}]}],
- "mirror": [["horn_l", "horn_r"]],     // copies the subtree across X
- "detail": ["horn_l_tip"]}             // dropped at the middle LOD band
+## Shapes
+```python
+@piece('celestial_halo', 'head', [Bone('halo', None, (0, 11, 0))], ['Rays', 'Stars'])
+def celestial_halo(s):
+    s.ring((0, 11, 0), 5.1, (.42, .30), LIGHT, 'halo', 40, 6)
+    s.part = 1        # belongs to 'Rays', which the player can hide
 ```
-Cubes use vanilla box UV. Planes are single double-sided quads with alpha cutout (wings).
-Budget: 160 quads per piece (checked by `bake.py` and `FitCheck`); a full outfit stays under 900.
+The function runs three times with a lower `s.q`, so one description gives all three levels of detail. Past the first
+level the smallest surfaces are dropped until the piece fits its budget. A bone chain bends a surface smoothly.
 
-## Textures and colour
-Each character is one pixel. Five shades per channel, darkest first, shade 4 being the colour the
-player picks: `12345` primary, `abcde` secondary, `ABCDE` accent, `vwxyz` glow (emissive).
-Fixed colours: `k` ink, `K` black, `W` white; `.` is transparent. `#alpha <letter> <0..1>` makes a
-letter translucent (needs `"render": "translucent"`). The ramp is identical in `vcm.py` and
-`Palette.java`, so the wardrobe preview, thumbnails and game match exactly.
+| | Full | Medium | Far |
+|---|---|---|---|
+| Faces per piece | 1,700 (ghost 5,200) | 560 (1,500) | 190 (460) |
+| Heaviest full outfit | 12,000 | 4,900 | 2,100 |
+| Balanced preset, other players | to 8 blocks | to 24 | to 64 |
+
+`bake.py` and `FitCheck` stop the build when a limit is passed. `Cosmetics.java` also caps the faces per frame, so a
+crowd drops to the far level. 2.1 had smooth pieces without levels and was too slow: do not remove them.
+
+## Colour
+Each material is a colour channel (primary, secondary, accent, glow, or fixed white) with a finish: cloth, matte, satin,
+metal, pearl, glow, glass or ink. A finish is a small shaded tile, looked up by how much the surface faces the viewer
+and the sky. The formulas in `smooth.py` and `ShadeMap.java` must match; `FitCheck` compares them.
 
 ## Animation sets
 ```json
@@ -55,14 +65,19 @@ Only bones the model has are used, so one set can serve several items.
 `emotes.json`: per emote `length`, `loop` and keyframes per vanilla part. Arms and legs replace the
 vanilla pose, head and body add to it. Emotes stop when the player moves; looping ones after 30 s.
 
-## Runtime format (VCM1)
-Big-endian: magic `VCM1`, flags (1 translucent, 2 emissive), texture size, palette (fixed ARGB or
-channel/shade/alpha), indexed pixels, bones (name, parent, pivot in blocks, rest rotation in
-radians, detail flag), attach part, quads (bone, normal, 4 × xyz uv). Read by `VcmModel.java`, which
-validates every index and size before use.
+## Player options
+Saved and synced as text (`Look.java`). New since 2.2: finish `~f`, glow `~g`, sideways `~x`, depth `~z`, tilt `~r`, hidden
+parts `~d`. The limits per slot are `ROOM` in `bake.py`. The 2.2 wardrobe service rejects options it does not know, so
+clients send `look` without them and `look2` with them. Other players see the new options once the service is updated.
+
+## Runtime format (VCM2)
+Big-endian: magic `VCM2`, own-texture flag, materials, bones (name, parent, pivot in blocks, rest rotation in radians),
+attach part, then per level: runs (draw pass, hideable part, vertex and face counts), vertices (position in 1/2048 block,
+normal, two bones and a weight, material, soft shadow) and faces. Written by `Piece.bake`, read by `VcmModel.java`,
+which validates every index and size before use.
 
 ## Reviewing art
-`python3 look.py out.png <item ids>` renders items on the mannequin; `bake.py` writes contact
+`python3 look.py out.png <item ids> [--worn] [--level 0|1|2]` renders items on the mannequin; `bake.py` writes contact
 sheets to `art/previews/`. CI's showcase job runs the real game and posts screenshots of every
 piece and the emotes to the internal `cosmetics-ci-shots` draft release.
 

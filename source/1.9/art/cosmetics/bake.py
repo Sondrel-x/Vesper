@@ -32,7 +32,7 @@ SPRITES = ASSETS / 'textures/gui/sprites/wardrobe'
 ICONS = ROOT / 'resources/wardrobe-icons'
 RUNTIME_KEYS = ['id', 'name', 'slot', 'kind', 'model', 'texture', 'anim', 'collection', 'colors', 'channels', 'variants',
                 'legacy', 'wire', 'conflicts', 'scale', 'offset', 'poses', 'tags', 'owner', 'extra', 'blurb', 'height', 'shift', 'tilt', 'parts']
-OUTFIT_BUDGET = (12000, 4900, 1950)   # faces of the heaviest full outfit at each detail level
+OUTFIT_BUDGET = (12000, 4900, 2100)   # faces of the heaviest full outfit at each detail level
 # How far a player may move and tilt a piece, by slot: height, sideways and depth in pixels, then degrees.
 ROOM = {'wings': (3, 2, 0), 'back': (3, 4, 30), 'head': (2, 1, 15), 'face': (2, 1, 10), 'ears': (2, 1, 10), 'halo': (3, 3, 30),
         'neck': (1, 1, 0), 'tail': (3, 2, 0), 'wrist': (3, 0, 0), 'companion': (3, 4, 15)}

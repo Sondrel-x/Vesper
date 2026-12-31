@@ -18,7 +18,7 @@ public class FitCheck {
         var slots=new HashSet<String>();for(var s:cat.slots)slots.add(s.id());
         var cols=new HashSet<String>();for(var c:cat.collections)cols.add(c.id());
         // The heaviest piece of every slot at once, per detail level. Same limits as art/cosmetics/bake.py.
-        final int[] outfitLimit={12000,4900,1950};
+        final int[] outfitLimit={12000,4900,2100};
         int[] outfit=new int[VcmModel.LEVELS];
         var heaviest=new HashMap<String,int[]>();
         for(var item:cat.items){

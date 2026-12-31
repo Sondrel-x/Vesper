@@ -123,6 +123,7 @@ class Patch:
     def __init__(self, P, N, quads, mat, bones, shade_, part, flat):
         self.P, self.N, self.quads, self.mat, self.bones = P, N, quads, mat, bones
         self.shade, self.part, self.flat = shade_, part, flat
+        self.keep = False
 
 
 class Sculpt:
@@ -132,6 +133,7 @@ class Sculpt:
         self.q = q
         self.patches = []
         self.part = 0
+        self.keep = False              # True: never dropped at the far levels
         self.xf = None                 # optional (matrix, offset) applied to everything added
 
     def n(self, full, least=3):
@@ -213,6 +215,7 @@ class Sculpt:
             f = np.cross(P[quads[:, 2]] - P[quads[:, 0]], P[quads[:, 3]] - P[quads[:, 1]])
             N = np.repeat(norm(f), 4, 0)
         self.patches.append(Patch(P, N, quads, mat, bones, np.ones(len(P)) if sh is None else sh, self.part, flat))
+        self.patches[-1].keep = self.keep
 
     # -- shapes
     def ball(self, at, r, mat, bone='root', seg=16, rings=None, turn=None, power=2.0, flat=False, least=(5, 3), shade_=None, paint=None):
@@ -405,7 +408,7 @@ class Piece:
             self.build(s)
             occlusion(s.patches)
             if level:                  # keep the largest surfaces, small ones are under a pixel out there
-                size = lambda p: np.linalg.norm(np.ptp(p.P, axis=0))
+                size = lambda p: (p.keep, np.linalg.norm(np.ptp(p.P, axis=0)))
                 left, kept = self.budget[level], []
                 for p in sorted(s.patches, key=size, reverse=True):
                     if len(p.quads) <= left:
