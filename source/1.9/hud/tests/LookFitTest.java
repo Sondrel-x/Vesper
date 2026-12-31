@@ -36,6 +36,14 @@ public class LookFitTest {
         for(String bad:new String[]{"#fff","ff000000","#zz1234","-12345"})assert Tint.parse(bad)==-1;
         var colors=Tint.palette(.9f);
         assert colors.length==4&&colors[0]!=colors[1];
+        // Wolves: the coat picks the skin, the fur and collar colours survive saving, and every coat exists for both.
+        for(String id:new String[]{"wolf","wolf_pup"}){
+            var wolf=Look.parse(id+"~v0~cffffff.33aa55~d1",null).in("companion");
+            String kind=id.equals("wolf")?"wolf/":"pup/";
+            if(!wolf.extra().equals(kind+"wolf_ashen")||wolf.colors()[1]!=0x33aa55||wolf.fit().parts()!=1)throw new AssertionError(id);
+            if(wolf.item().variants().size()!=8||!Look.parse(id,null).in("companion").extra().equals(kind+"wolf"))throw new AssertionError(id);
+            if(!Look.parse(wolf.token(),null).in("companion").token().equals(wolf.token()))throw new AssertionError(id);
+        }
         System.out.println("Look fit and tint checks passed.");
     }
 }

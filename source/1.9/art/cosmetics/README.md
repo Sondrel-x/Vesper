@@ -16,6 +16,8 @@ models/, textures/, draft/, vcm.py   the blocky 2.2 pieces. Only vcm.py is still
 ## Look
 Decided 2026-12-31 by Sondrel: Vesper's own pieces are smooth and curved, not blocky. Minecraft's animals are the
 exception: they keep the game's own models and skins (`Companions.java`), sized to fit the head or shoulder.
+The wolf and pup are one item each: a style (`variants`, with its own `extra` skin) is the coat, primary tints the fur
+and secondary colours the collar. They lie in the same pose as the cats.
 Capes keep their pixel artwork on smooth cloth.
 
 ## Space and units

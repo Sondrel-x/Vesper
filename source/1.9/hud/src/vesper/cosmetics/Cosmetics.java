@@ -129,7 +129,7 @@ public final class Cosmetics {
                     boolean shoulder=Companions.shoulder(item.extra());
                     if(model!=null)(shoulder?model.field_3391:model.field_3398).method_22703(matrices);
                     fitPet(matrices,piece,shoulder,state);
-                    Companions.draw(item.extra(),matrices,queue,light,state,!av.ground);
+                    Companions.draw(piece,matrices,queue,light,state,!av.ground);
                     matrices.method_22909();
                     continue;
                 }

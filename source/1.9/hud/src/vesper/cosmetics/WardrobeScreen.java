@@ -47,6 +47,8 @@ public final class WardrobeScreen extends class_437 {
     public WardrobeScreen(class_437 parent){super(class_2561.method_43470("Vesper wardrobe"));this.parent=parent;}
     /** Showcase only: open on one slot with a customise section showing. */
     WardrobeScreen(class_437 parent,String slot,int section){this(parent);filter="slot:"+slot;selectedSlot=slot;this.section=section;}
+    /** Turn and zoom the preview, for showcase shots. */
+    WardrobeScreen facing(float degrees,float size){spin=angle=degrees;zoom=displayZoom=size;return this;}
     @Override public boolean method_25421(){return false;}
     @Override public void method_25419(){Cosmetics.previewState=-1;class_310.method_1551().method_1507(parent!=null?parent:new vesper.hud.Menu());}
 
@@ -195,7 +197,7 @@ public final class WardrobeScreen extends class_437 {
     }
 
     // ---------------------------------------------------------------- customise
-    private static final String[] SECTIONS={"Colour","Material","Fit"},CHANNEL={"Main","Trim","Accent","Glow"},
+    private static final String[] SECTIONS={"Colour","Material","Fit"},CHANNEL={"Main","Trim","Accent","Glow"},PET_CHANNEL={"Fur","Collar"},
         FINISH={"As designed","Matte","Satin","Metal","Pearl"},GLOW={"Off","Soft","Normal","Bright"},
         STYLE={"Calm","Natural","Lively"},HSV={"Hue","Saturation","Brightness"};
     private int section,page,channel,drag=-1,track,span,lastRgb=-1;
@@ -291,8 +293,9 @@ public final class WardrobeScreen extends class_437 {
         var it=p.item();
         if(!it.variants().isEmpty()){
             int next=(p.variant()+2)%(it.variants().size()+1)-1;
-            a.choice("Style "+(p.variant()<0?"Default":it.variants().get(p.variant()).name()),false,
-                ()->update(p.with(next,new int[]{-1,-1,-1,-1},p.scale(),p.offset(),p.pose(),p.anim(),p.hidden())));
+            boolean pet=it.kind().equals("pet"); // A coat change keeps the collar you picked.
+            a.choice((pet?"Coat ":"Style ")+(p.variant()<0?pet?"Silver":"Default":it.variants().get(p.variant()).name()),false,
+                ()->update(p.with(next,pet?p.custom():new int[]{-1,-1,-1,-1},p.scale(),p.offset(),p.pose(),p.anim(),p.hidden())));
         }
         if(!it.recolourable())return;
         while(!it.channels()[channel])channel=(channel+1)%4;
@@ -307,7 +310,7 @@ public final class WardrobeScreen extends class_437 {
         if(a.visible(i/a.cols)){
             int x=a.x+i%a.cols*(a.cw+2),y=a.row(i/a.cols);
             a.g.method_25294(x,y+2,x+11,y+13,0xff000000|rgb);
-            button(a.g,x+13,y,a.cw-13,CHANNEL[channel]+" >",true,()->{channel=(channel+1)%4;lastRgb=-1;});
+            button(a.g,x+13,y,a.cw-13,(it.kind().equals("pet")?PET_CHANNEL:CHANNEL)[channel]+" >",true,()->{channel=(channel+1)%4;lastRgb=-1;});
         }
         if(a.cols==2)a.count=2;
         int left=a.cols==2?a.w-78:a.w;
@@ -346,7 +349,8 @@ public final class WardrobeScreen extends class_437 {
             boolean same=p.item()==source.item();
             if((others?same:!same)||!p.item().recolourable())continue;
             int[] custom=p.custom().clone();
-            for(int i=0;i<4;i++)if(source.item().channels()[i]&&p.item().channels()[i])custom[i]=colors[i];
+            // Matching colours goes to an animal's collar, not its fur.
+            for(int i=p.item().kind().equals("pet")?1:0;i<4;i++)if(source.item().channels()[i]&&p.item().channels()[i])custom[i]=colors[i];
             look=look.replace(p.with(p.variant(),custom,p.scale(),p.offset(),p.pose(),p.anim(),p.hidden()));
         }
         Wardrobe.wear(look);

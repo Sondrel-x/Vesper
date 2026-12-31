@@ -36,6 +36,11 @@ public final class Look {
             for(int i=0;i<4;i++)if(custom[i]>=0)out[i]=custom[i];
             return out;
         }
+        /** The animal and its skin: the style's own, else the item's. */
+        public String extra(){
+            String own=variant>=0&&variant<item.variants().size()?item.variants().get(variant).extra():"";
+            return own.isEmpty()?item.extra():own;
+        }
         public Piece with(int variant,int[] custom,int scale,int offset,int pose,int anim,boolean hidden){
             return new Piece(item,variant,custom,scale,offset,pose,anim,hidden,fit);
         }

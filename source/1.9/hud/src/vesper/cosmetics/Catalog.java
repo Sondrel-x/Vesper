@@ -9,7 +9,8 @@ import java.util.*;
 public final class Catalog {
     public static final String[] CHANNELS={"primary","secondary","accent","glow"};
 
-    public record Variant(String name,int[] colors){}
+    /** extra: the animal skin of this style, empty for everything else. */
+    public record Variant(String name,int[] colors,String extra){}
     public record Item(String id,String name,String slot,String kind,String model,String texture,String anim,
                        String collection,int[] colors,boolean[] channels,List<Variant> variants,List<String> legacy,
                        String wire,List<String> conflicts,int minScale,int maxScale,int offset,List<String> poses,
@@ -66,7 +67,7 @@ public final class Catalog {
             if(o.has("variants"))for(var v:o.getAsJsonArray("variants")){
                 var vo=v.getAsJsonObject();int[] vc=colors.clone();var map=vo.getAsJsonObject("colors");
                 for(int i=0;i<4;i++)if(map.has(CHANNELS[i]))vc[i]=rgb(map.get(CHANNELS[i]).getAsString());
-                variants.add(new Variant(str(vo,"name"),vc));
+                variants.add(new Variant(str(vo,"name"),vc,str(vo,"extra")));
             }
             var item=new Item(str(o,"id"),str(o,"name"),str(o,"slot"),o.has("kind")?str(o,"kind"):"mesh",
                 str(o,"model"),str(o,"texture"),str(o,"anim"),str(o,"collection"),colors,used,List.copyOf(variants),

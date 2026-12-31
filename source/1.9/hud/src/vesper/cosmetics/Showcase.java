@@ -68,7 +68,8 @@ public final class Showcase {
                         Wardrobe.wear(Look.parse(shot.look(),null));
                         mc.field_1690.method_31043(class_5498.values()[shot.view().equals("front")?2:1]);
                         var view=shot.view().split(":");
-                        mc.method_1507(view[0].equals("screen")?new WardrobeScreen(null,view[1],Integer.parseInt(view[2])):null);
+                        mc.method_1507(view[0].equals("screen")?new WardrobeScreen(null,view[1],Integer.parseInt(view[2]))
+                            .facing(view.length>4?Float.parseFloat(view[3]):0,view.length>4?Float.parseFloat(view[4]):1):null);
                     }
                     if(++wait==40){
                         class_318.method_22690(mc.field_1697,shot.name()+".png",mc.method_1522(),1,t->{});

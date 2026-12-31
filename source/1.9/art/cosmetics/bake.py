@@ -115,6 +115,8 @@ def main(check_only=False):
                 thumb(piece_thumb(item), item['id'])
         elif kind == 'pet':            # Minecraft's own animals: size and place only
             item['scale'], item['offset'], item['shift'] = [80, 120], 2, 2
+            if 'variants' in item:     # wolves: a coat per style, fur tint and collar
+                item['channels'], item['parts'] = ['primary', 'secondary'], ['Collar']
         elif kind == 'cape':
             item.setdefault('anim', 'cape')
             item.setdefault('model', 'cape')
