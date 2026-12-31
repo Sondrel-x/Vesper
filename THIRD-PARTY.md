@@ -1,13 +1,13 @@
 # Third-party inventory for private 2.2 review
 
-Original snapshot 30af5f5, licence review at 492cffa. Paths below start at source/1.9 unless stated. This records declared inputs. Unknown means the exact upstream metadata or final package has not been checked. Notice status records observed files only. No determination of obligations or permission is implied.
+Original snapshot 30af5f5, license review at 492cffa. Paths below start at source/1.9 unless stated. This records declared inputs. Unknown means the exact upstream metadata or final package has not been checked. Notice status records observed files only. No determination of obligations or permission is implied.
 
 ## Sodium decided by Sondrel: kept on desktop and mobile
 
 * Desktop presets: decided 2026-12-24. The Sodium + Vesper engine setup is the default. The launcher downloads Sodium.
 * Mobile apps: decided 2026-12-25. The Android and iOS apps keep shipping with Sodium inside. Both take the same unmodified jar, sodium-fabric-0.8.12+mc1.21.11.jar, pinned by SHA-512 in resources/catalog.tsv.
 * The Sodium mesh bridge stays out of released files.
-* Mobile notice: root mobile/native/licences.py puts Sodium's authors, licence name, links and full licence text in both apps (vesper/vesper-licences and the Open-source licences section of the profile content screen). The licence text comes only from the pinned jar, byte for byte, after its SHA-512 is checked. Staging and packaging fail if the jar has no licence text or the packaged text differs. The mrpack does not contain Sodium. It includes a file naming the licence and links.
+* Mobile notice: root mobile/native/licences.py puts Sodium's authors, license name, links and full license text in both apps (vesper/vesper-licences and the Open-source licenses section of the profile content screen). The license text comes only from the pinned jar, byte for byte, after its SHA-512 is checked. Staging and packaging fail if the jar has no license text or the packaged text differs. The mrpack does not contain Sodium. It includes a file naming the license and links.
 * The desktop launcher's notice status is still unknown.
 
 * Desktop downloads Sodium 0.8.12 (PolyForm Shield 1.0.0, owner supplied) via resources/catalog.tsv project AANobbMI, version NFkjnzWE. Engine.chosenForOpenGL adds core to every managed preset including FPS + QoL and Competitive PvP, skips Custom and resolves dependencies and overrides. RenderBackend filters Sodium and dependents for VulkanMod. The launcher embeds the catalog. No standalone Sodium jar appears in tracked desktop resources.
@@ -18,7 +18,7 @@ Original snapshot 30af5f5, licence review at 492cffa. Paths below start at sourc
 
 ## Packaged software and runtime inputs
 
-|Component and version|Delivery and use|Licence|Notice|
+|Component and version|Delivery and use|License|Notice|
 |---|---|---|---|
 |Optis / Osmium 1.0.0|Bundled optis-intermediary.jar repair, src/RenderCompatibility.java|CC0-1.0 per fabric.mod.json|LICENSE_osmium present in tracked jar|
 |Inter via flatlaf-fonts-inter 4.1|Downloaded by tools/fetch-vendor.sh and merged into launcher|SIL OFL for font, wrapper unknown|unknown|
@@ -32,7 +32,7 @@ Original snapshot 30af5f5, licence review at 492cffa. Paths below start at sourc
 |Amethyst iOS f98c4133c72d39e06ceac42b57cc4477c52105fc|iOS app runtime, same script|unknown|unknown|
 |Fabric Loader 0.19.5 and manifest libraries|Mobile profile download, native profile JSON bundled, menu compiles against 0.18.4|[Loader project Apache-2.0](https://github.com/FabricMC/fabric-loader), libraries unknown|unknown|
 
-The combined HUD 0.5.0 includes engine code. tools/build-engine.sh also creates split jars. No nested jar or licence/notice filename was found in tracked resources/vesper-hud.jar or mobile/native/wardrobe/sonder-hud.jar. Recheck rebuilt jars and the mobile v1.9 HUD. Build classpaths alone do not establish bundling. Enumerate all merged classes, nested jars, native dependencies, vendor versions, manifest libraries and notices from actual outputs before sign-off. These external inputs remain unresolved.
+The combined HUD 0.5.0 includes engine code. tools/build-engine.sh also creates split jars. No nested jar or license/notice filename was found in tracked resources/vesper-hud.jar or mobile/native/wardrobe/sonder-hud.jar. Recheck rebuilt jars and the mobile v1.9 HUD. Build classpaths alone do not establish bundling. Enumerate all merged classes, nested jars, native dependencies, vendor versions, manifest libraries and notices from actual outputs before sign-off. These external inputs remain unresolved.
 
 Tracked inputs checked by tools/audit-licences.ps1 (SHA-512, paths relative to repository root).
 
@@ -42,11 +42,11 @@ Tracked inputs checked by tools/audit-licences.ps1 (SHA-512, paths relative to r
 
 ## Desktop preset and optional downloads
 
-One row per resources/catalog.tsv entry. Filename supplies the version where encoded, otherwise unknown. The TSV also pins URLs and SHA-512. Group shows selection context. Overrides and user-selected content can differ. Each project link points to its Modrinth licence label, which can change and does not establish terms for an older build. ARR means All Rights Reserved. Desktop downloads use the catalog CDN links. The mobile column identifies additional native app bundles. The Optis repair above is a separate file.
+One row per resources/catalog.tsv entry. Filename supplies the version where encoded, otherwise unknown. The TSV also pins URLs and SHA-512. Group shows selection context. Overrides and user-selected content can differ. Each project link points to its Modrinth license label, which can change and does not establish terms for an older build. ARR means All Rights Reserved. Desktop downloads use the catalog CDN links. The mobile column identifies additional native app bundles. The Optis repair above is a separate file.
 
 Run `./source/1.9/tools/audit-licences.ps1` from the repository root with the development cache available. The last three columns record root fabric.mod.json license, matching archive entry names and measured SHA-512 for exact catalog matches only. “None found” covers filename matches only, without inspecting nested archives or final installers. Unknown hash means no JAR inspection, including Essential (project page only).
 
-|Group|Project|Pinned file|Project licence|Mobile bundle|JAR declaration|Notice files|SHA-512|
+|Group|Project|Pinned file|Project license|Mobile bundle|JAR declaration|Notice files|SHA-512|
 |---|---|---|---|---|---|---|---|
 |core|fabric-api|fabric-api-0.141.7+1.21.11.jar|[Apache-2.0](https://modrinth.com/mod/fabric-api)|Defaults|Apache-2.0|LICENSE-fabric-api|`23758d496268e905b228311dd61fe1c5409323f5ae703d618bce47f50553d1bd882aec218a831079ebf98702646a5f1e12a2c50746a6a1e04c0ddccd8f267487`|
 |core|sodium|sodium-fabric-0.8.12+mc1.21.11.jar|[Polyform Shield 1.0.0](https://modrinth.com/mod/sodium)|Defaults|Polyform-Shield-1.0.0|LICENSE.md|`17fdb8240670d069e9bb4d00cd3d17afe28ea3f7ea7daf27fd32844f302516e7a889686429db81f2c7b73ad4afce703cac8963a8c3943cfebf45d2c570bd8256`|
@@ -158,7 +158,7 @@ Native apps bundle defaults in mods and optional jars in vesper-library. The mrp
 
 ## Bundled packs
 
-Windows full setup (installer/setup.nsi) lists the following files. Mobile desktop_content.py stages packs from the older installer using setup filenames. Compare actual mobile and macOS contents separately. For each file, version is as named or unknown, licence and notice unknown. Windows also references Photo-Credits.txt from external inputs.
+Windows full setup (installer/setup.nsi) lists the following files. Mobile desktop_content.py stages packs from the older installer using setup filenames. Compare actual mobile and macOS contents separately. For each file, version is as named or unknown, license and notice unknown. Windows also references Photo-Credits.txt from external inputs.
 
 * BSL_v7.1.04.1.zip
 * Berserk-Mace.zip

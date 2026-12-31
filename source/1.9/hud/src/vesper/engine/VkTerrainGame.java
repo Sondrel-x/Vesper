@@ -168,7 +168,7 @@ final class VkTerrainGame{
     static boolean compose(VkTerrainOutput output,boolean alone){
         class_276 frame=class_310.method_1551().method_1522();
         if(frame==null||!(frame.method_30277() instanceof class_10868 color)||!(frame.method_30278() instanceof class_10868 depth))
-            throw new IllegalStateException("the game's framebuffer has no OpenGL colour and depth textures");
+            throw new IllegalStateException("the game's framebuffer has no OpenGL color and depth textures");
         return output.compose(color.method_68427(),depth.method_68427(),color.getWidth(0),color.getHeight(0),alone);
     }
 

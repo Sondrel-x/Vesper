@@ -337,7 +337,7 @@ final class Studio {
             }else{
                 final int from=i;
                 actions.add(Vesper.action("Copy to Custom",()->{
-                    if(JOptionPane.showConfirmDialog(app,"Replace your Custom theme colours with "+titles[from]+"'s, so you can edit them?","Copy theme",JOptionPane.OK_CANCEL_OPTION)!=0)return;
+                    if(JOptionPane.showConfirmDialog(app,"Replace your Custom theme colors with "+titles[from]+"'s, so you can edit them?","Copy theme",JOptionPane.OK_CANCEL_OPTION)!=0)return;
                     Look.palette(from,accents[from]);var t=ThemeShare.from(Look.base,accents[from]);t.image=custom.image;t.file=custom.file;
                     t.save(app.e.base);custom=t;app.refresh();app.status.setText("Copied "+titles[from]+" to Custom. Customize it from the Custom card.");
                 },app));

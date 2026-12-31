@@ -233,7 +233,7 @@ public final class Vesper extends JFrame {
         game.add(Setting.row("Minecraft demo","Play the free demo world without a Java account.",action("Play demo",()->runGame(p,true),this)));
         groupsView.add(Setting.section("Game",game.toArray(JComponent[]::new)));groupsView.add(Box.createVerticalStrut(22));
         var look=new ArrayList<JComponent>();
-        look.add(Setting.row("Customize this profile","Cover title, story, icon, cover image and accent colour.",action("Customize…",this::customize,this)));
+        look.add(Setting.row("Customize this profile","Cover title, story, icon, cover image and accent color.",action("Customize…",this::customize,this)));
         if(!p.kind().equals("Custom"))look.add(Setting.row("Preset options","Choose the performance mods and features this preset installs.",action("Preset options…",this::options,this)));
         look.add(Setting.row("Profile folder","Open this profile's game folder.",action("Open folder",()->Desktop.getDesktop().open(p.game().toFile()),this)));
         groupsView.add(Setting.section("Profile",look.toArray(JComponent[]::new)));groupsView.add(Box.createVerticalStrut(22));

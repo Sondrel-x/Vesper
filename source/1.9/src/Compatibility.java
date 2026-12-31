@@ -136,7 +136,7 @@ final class Compatibility {
         var bundled=loaderMods(engine,profile);Result r=inspect(profile,bundled);if(!r.warnings.isEmpty()){
             boolean[] proceed={false};
             SwingUtilities.invokeAndWait(()->proceed[0]=PerformanceWarnings.confirm(null,r.warnings));
-            if(!proceed[0])throw new IOException("Launch cancelled. Review the conflicting mods under Content.");
+            if(!proceed[0])throw new IOException("Launch canceled. Review the conflicting mods under Content.");
         }
         if(r.issues.isEmpty()){
             if(baseline!=null&&!Bisect.running(profile)
@@ -169,7 +169,7 @@ final class Compatibility {
                 case SECOND -> List.of(left);
                 case BOTH_OFF -> List.of(left,right);
                 case SEARCH -> List.of();
-                default -> throw new IOException("Launch cancelled. Review mods under Content.");
+                default -> throw new IOException("Launch canceled. Review mods under Content.");
             };
             repair(engine,profile,progress,bundled,disable,baseline);
             return;
@@ -177,7 +177,7 @@ final class Compatibility {
         String text=r.issues.stream().map(Issue::text).limit(10).reduce((a,b)->a+"\n"+b).orElse("");
         int[] answer={1};
         SwingUtilities.invokeAndWait(()->answer[0]=JOptionPane.showOptionDialog(null,text+"\n\nSearch Modrinth for compatible versions?", "Incompatible mods found",0,JOptionPane.WARNING_MESSAGE,null,new String[]{"Auto-fix","Cancel launch"},"Auto-fix"));
-        if(answer[0]!=0)throw new IOException("Launch cancelled. Open the profile to manage its mods.");
+        if(answer[0]!=0)throw new IOException("Launch canceled. Open the profile to manage its mods.");
         repair(engine,profile,progress,bundled,List.of(),baseline);
     }
 
@@ -298,7 +298,7 @@ final class Compatibility {
         }finally{
             if(!keep[0])changes.undo();
         }
-        if(!keep[0])throw new IOException("Auto-Fix undone. Launch cancelled.");
+        if(!keep[0])throw new IOException("Auto-Fix undone. Launch canceled.");
         if(!RepairLog.inventory(p).equals(RepairLog.inventory(current)))
             throw new IOException("Mods changed during confirmation. Review before launching.");
     }

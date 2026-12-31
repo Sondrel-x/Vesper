@@ -126,7 +126,7 @@ final class Accounts {
                 if(raw!=null)for(var pair:raw.split("&")){String[] kv=pair.split("=",2);if(kv.length==2)fields.put(kv[0],URLDecoder.decode(kv[1],StandardCharsets.UTF_8));}
                 if(exchange.getRequestURI().getPath().equals("/")&&state.equals(fields.get("state"))){
                     if(fields.containsKey("code")){msg="Vesper received your Microsoft sign-in. Close this tab and return to the launcher to see Minecraft access status.";result.complete(fields.get("code"));code=200;}
-                    else{msg="Sign-in cancelled. You can return to Vesper.";result.completeExceptionally(new IOException("Microsoft sign-in was cancelled."));}
+                    else{msg="Sign-in canceled. You can return to Vesper.";result.completeExceptionally(new IOException("Microsoft sign-in was canceled."));}
                 }byte[] bytes=msg.getBytes(StandardCharsets.UTF_8);exchange.getResponseHeaders().set("Cache-Control","no-store");exchange.sendResponseHeaders(code,bytes.length);exchange.getResponseBody().write(bytes);
             }finally{exchange.close();}
         });server.start();

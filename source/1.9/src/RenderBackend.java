@@ -157,7 +157,7 @@ enum RenderBackend {
             throw new IOException("Both Sodium and VulkanMod are on. "+NEVER_BOTH+" Turn one of them off under Content before testing for the fastest setup.");
         var before=read(p);
         var pick=ask.apply(clash);
-        if(pick==null)throw new IOException("Launch cancelled. "+NEVER_BOTH+" Turn one of them off under Content.");
+        if(pick==null)throw new IOException("Launch canceled. "+NEVER_BOTH+" Turn one of them off under Content.");
         boolean preset=p.hud()&&!p.kind().equals("Custom");
         // The preset's own OpenGL files follow the setup by themselves and come back with it.
         var managed=new HashSet<String>();
@@ -246,8 +246,8 @@ enum RenderBackend {
                         "could not be checked completely",jar.sha512())).toList(),"Switched off: "+jar.file());
                     if(!done.skipped().isEmpty())throw new IOException("Minecraft was not started. The mod was not switched off: "+String.join("; ",done.skipped()));
                 }
-                case FOLDER -> throw new IOException("Launch cancelled. Replace or remove "+jar.file()+" in "+p.game().resolve("mods")+", then launch again.");
-                case CANCEL -> throw new IOException("Launch cancelled. "+jar.file()+(!identified?" could not be read. Close programs that may be using it, or replace it, then launch again."
+                case FOLDER -> throw new IOException("Launch canceled. Replace or remove "+jar.file()+" in "+p.game().resolve("mods")+", then launch again.");
+                case CANCEL -> throw new IOException("Launch canceled. "+jar.file()+(!identified?" could not be read. Close programs that may be using it, or replace it, then launch again."
                     :" could not be checked completely. "+(search?"Stop \"Find a broken mod\" in Settings first, then switch this mod off under Content and launch again."
                     :trial?"Stop \"Find the fastest setup\" first, then switch this mod off under Content and launch again."
                     :"Switch it off under Content, then launch again.")));

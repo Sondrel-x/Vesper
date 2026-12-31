@@ -108,12 +108,12 @@ final class VulkanEncoder implements CommandEncoder{
         gpu.relieve();
         VulkanObjects.View c=view(color), d=depth==null?null:view(depth);
         open(c.texture,GpuTexture.USAGE_RENDER_ATTACHMENT,"drawing into");
-        require(c.texture.getFormat()==TextureFormat.RGBA8||c.texture.getFormat()==TextureFormat.RED8,"cannot draw colours into "+c.texture.getFormat());
+        require(c.texture.getFormat()==TextureFormat.RGBA8||c.texture.getFormat()==TextureFormat.RED8,"cannot draw colors into "+c.texture.getFormat());
         int w=c.getWidth(0), h=c.getHeight(0);
         if(d!=null){
             open(d.texture,GpuTexture.USAGE_RENDER_ATTACHMENT,"drawing into");
             require(d.texture.getFormat().hasDepthAspect(),d.texture.getFormat()+" holds no depth");
-            require(d.getWidth(0)>=w&&d.getHeight(0)>=h,"the depth texture is smaller than the colour texture");
+            require(d.getWidth(0)>=w&&d.getHeight(0)>=h,"the depth texture is smaller than the color texture");
         }
         long renderPass=device.pipelines.pass(c.texture.format,clearColor.isPresent(),d!=null,d!=null&&clearDepth.isPresent());
         long framebuffer=begin(c,d,renderPass,w,h,clearColor.orElse(0),(float)Math.clamp(clearDepth.orElse(1),0,1));
@@ -170,7 +170,7 @@ final class VulkanEncoder implements CommandEncoder{
     }
     private VulkanObjects.Texture colour(GpuTexture t){
         VulkanObjects.Texture own=open(t,GpuTexture.USAGE_RENDER_ATTACHMENT,"clearing");
-        require(own.getFormat()==TextureFormat.RGBA8||own.getFormat()==TextureFormat.RED8,"cannot clear "+own.getFormat()+" to a colour");
+        require(own.getFormat()==TextureFormat.RGBA8||own.getFormat()==TextureFormat.RED8,"cannot clear "+own.getFormat()+" to a color");
         return own;
     }
     private VulkanObjects.Texture depth(GpuTexture t){

@@ -141,7 +141,7 @@ public final class WardrobeScreen extends class_437 {
         // Filter rail: lists, slots, collections.
         int ry=y;
         ry=railItem(g,x,ry,rail,"All","all");
-        ry=railItem(g,x,ry,rail,"★ Favourites","favourites");
+        ry=railItem(g,x,ry,rail,"★ Favorites","favourites");
         ry=railItem(g,x,ry,rail,"Recent","recent");
         ry+=3;
         for(var s:catalog.slots)ry=railItem(g,x,ry,rail,s.name(),"slot:"+s.id());

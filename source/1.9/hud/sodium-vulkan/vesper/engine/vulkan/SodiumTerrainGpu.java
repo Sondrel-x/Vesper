@@ -175,7 +175,7 @@ public final class SodiumTerrainGpu implements AutoCloseable{
 
     /** Why a layer with this state cannot be drawn here; null = it can. Only the state counts: its shaders and vertex format are not used. */
     public static String problem(RenderPipeline p){
-        if(p.getColorLogic()!=LogicOp.NONE)return "colour logic "+p.getColorLogic();
+        if(p.getColorLogic()!=LogicOp.NONE)return "color logic "+p.getColorLogic();
         if(p.getPolygonMode()!=PolygonMode.FILL)return "polygon mode "+p.getPolygonMode();
         if(p.getDepthBiasConstant()!=0||p.getDepthBiasScaleFactor()!=0)return "a depth bias";
         return null;
@@ -302,7 +302,7 @@ public final class SodiumTerrainGpu implements AutoCloseable{
         VulkanObjects.View color=attachment(target.color(),false), depth=attachment(target.depth(),true), atlas=texture(textures.atlas(),textures.atlasSampler()),
                 light=texture(textures.light(),textures.lightSampler());
         int w=color.getWidth(0), h=color.getHeight(0);
-        require(depth.getWidth(0)>=w&&depth.getHeight(0)>=h,"the depth texture is smaller than the colour texture");
+        require(depth.getWidth(0)>=w&&depth.getHeight(0)>=h,"the depth texture is smaller than the color texture");
         for(Region r:regions)check(r);
         if(regions.isEmpty())return;
         long pipeline=pipeline(state,discard,color.texture.format);

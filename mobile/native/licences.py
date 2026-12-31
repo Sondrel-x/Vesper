@@ -89,8 +89,8 @@ def summary(jar, pin, delivery):
     lines = [f"Sodium {mod['version']}", "Authors: " + people("authors")]
     if people("contributors"):
         lines.append("Contributors: " + people("contributors"))
-    lines += ["Licence: " + LICENCE,
-              "Licence field in the jar: " + (declared if isinstance(declared, str) else ", ".join(declared)),
+    lines += ["License: " + LICENCE,
+              "License field in the jar: " + (declared if isinstance(declared, str) else ", ".join(declared)),
               "Project: https://modrinth.com/project/" + pin["project"]]
     lines += [f"{key.capitalize()}: {link}" for key, link in sorted(mod.get("contact", {}).items())
               if isinstance(link, str) and link.startswith("https://")]
@@ -132,10 +132,10 @@ def notices(names, read, catalog=CATALOG):
 
 
 def page(source, texts):
-    """Put the notices in the content screen's Open-source licences section."""
+    """Put the notices in the content screen's Open-source licenses section."""
     html = Path(source).read_bytes().decode("utf-8")
     if html.count(PLACEHOLDER) != 1:
-        raise ValueError("The content screen has no Open-source licences section")
+        raise ValueError("The content screen has no Open-source licenses section")
     body = "".join(f"<pre>{escape(data.decode('utf-8'))}</pre>" for data in texts.values())
     return html.replace(PLACEHOLDER, body).encode("utf-8")
 
@@ -153,7 +153,7 @@ def compare(names, read, screen, source, catalog=CATALOG):
         if read(FOLDER + "/" + name) != data:
             raise ValueError("Licence notice differs from the pinned jar: " + name)
     if screen != page(source, texts):
-        raise ValueError("The Open-source licences screen does not show the bundled notices")
+        raise ValueError("The Open-source licenses screen does not show the bundled notices")
 
 
 def folder_files(payload):

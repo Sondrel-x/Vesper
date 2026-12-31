@@ -85,7 +85,7 @@ final class ModDownload {
         Path cached;
         try { cached=get(e,r); }
         catch (Failure failed) {
-            if (!alreadyApproved && !ask(failed)) throw new IOException("Download cancelled for "+r.filename());
+            if (!alreadyApproved && !ask(failed)) throw new IOException("Download canceled for "+r.filename());
             cached=repair(e,r);
         }
         Files.createDirectories(dest.getParent());

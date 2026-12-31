@@ -56,7 +56,7 @@ final class GpuPipelines implements AutoCloseable{
         GpuShaders.Program program=program(p);
         String vertices=unreadable(p.getVertexFormat(),program);
         if(vertices!=null)return vertices;
-        if(p.getColorLogic()!=LogicOp.NONE&&!gpu.logicOp)return "this GPU has no colour logic operations";
+        if(p.getColorLogic()!=LogicOp.NONE&&!gpu.logicOp)return "this GPU has no color logic operations";
         if(p.getPolygonMode()!=PolygonMode.FILL&&!gpu.wireframe)return "this GPU cannot draw wireframes";
         if(p.getVertexFormatMode()==VertexFormat.class_5596.field_63316){
             // Without a size from the vertex shader a point has none in Vulkan.
@@ -64,7 +64,7 @@ final class GpuPipelines implements AutoCloseable{
             if(!gpu.largePoints)return "this GPU has no points larger than a pixel";
         }
         if(gpu.maxTexels==0&&program.textures().stream().anyMatch(t->t.shape()==GpuShaders.Shape.LIST))return "this GPU has no texel buffers of bytes";
-        if(program.flat()&&!gpu.lastVertex)return "this GPU cannot take a triangle's colour from its last vertex";
+        if(program.flat()&&!gpu.lastVertex)return "this GPU cannot take a triangle's color from its last vertex";
         return null;
     }
 

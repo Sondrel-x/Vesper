@@ -43,7 +43,7 @@ final class LauncherWardrobe {
 
         // ---- filters: All, Equipped, Favourites, then slots, then collections
         var filters=new DefaultListModel<String>();
-        filters.addElement("All");filters.addElement("Equipped");filters.addElement("Favourites");
+        filters.addElement("All");filters.addElement("Equipped");filters.addElement("Favorites");
         var slots=new LinkedHashSet<String>();var collections=new TreeSet<String>();
         for(var it:items){slots.add(it.slotName());if(!it.collection().isEmpty())collections.add(it.collection());}
         slots.forEach(filters::addElement);
@@ -69,7 +69,7 @@ final class LauncherWardrobe {
             for(var it:items){
                 boolean on=equipped.containsKey(it.id());
                 boolean match=switch(f){
-                    case "All"->true; case "Equipped"->on; case "Favourites"->favourites.contains(it.id());
+                    case "All"->true; case "Equipped"->on; case "Favorites"->favourites.contains(it.id());
                     default->f.startsWith("· ")?it.collection().equals(f.substring(2)):it.slotName().equals(f);
                 };
                 if(!match)continue;
@@ -87,7 +87,7 @@ final class LauncherWardrobe {
                 if(image!=null)card.setIcon(new ImageIcon(new ImageIcon(image).getImage().getScaledInstance(44,44,Image.SCALE_REPLICATE)));
                 grid.add(card);shown++;
             }
-            if(shown==0)grid.add(Vesper.label(f.equals("Favourites")?"Star pieces in the in-game wardrobe to see them here.":"Nothing matches.",14,false));
+            if(shown==0)grid.add(Vesper.label(f.equals("Favorites")?"Star pieces in the in-game wardrobe to see them here.":"Nothing matches.",14,false));
             count.setText(shown+" of "+items.size()+" pieces · "+equipped.size()+" equipped");
             grid.revalidate();grid.repaint();
         };
@@ -121,7 +121,7 @@ final class LauncherWardrobe {
         var centre=new JPanel(new BorderLayout(12,0));centre.setOpaque(false);
         centre.add(rail,BorderLayout.WEST);centre.add(scroll);
         body.add(toolbar,BorderLayout.NORTH);body.add(centre);
-        body.add(Vesper.label("In Minecraft, press Right Shift → Wardrobe to recolour, resize and preview outfits, and hold B for emotes.",14,false),BorderLayout.SOUTH);
+        body.add(Vesper.label("In Minecraft, press Right Shift → Wardrobe to recolor, resize and preview outfits, and hold B for emotes.",14,false),BorderLayout.SOUTH);
         refresh[0].run();
         return body;
     }

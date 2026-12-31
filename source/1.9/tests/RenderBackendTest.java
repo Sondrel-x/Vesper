@@ -155,7 +155,7 @@ class RenderBackendTest {
             Files.write(mods(p).resolve("vk-addon.jar"),addon);Files.write(mods(p).resolve("map.jar"),mod("map",""));
             var all=names(mods(p));
             // Not answering changes nothing, and the game process is refused as well.
-            assert stopped(()->RenderBackend.settle(e,p,c->null)).startsWith("Launch cancelled.")&&names(mods(p)).equals(all);
+            assert stopped(()->RenderBackend.settle(e,p,c->null)).startsWith("Launch canceled.")&&names(mods(p)).equals(all);
             assert stopped(()->Game.startProcess(p,List.of("never-started"))).contains("Both Sodium and VulkanMod are on.");
             assert RenderBackend.settle(e,p,c->{
                 assert c.text().contains("renamed-a.jar")&&c.text().contains("innocent.jar")&&c.text().contains(RenderBackend.OPENGL.setup)&&c.text().contains(RenderBackend.VULKAN.setup):c.text();
@@ -297,7 +297,7 @@ class RenderBackendTest {
                     assert q.file().equals("odd.jar")&&q.text().contains("odd.jar")&&q.text().contains("Sodium (s.jar)"):q.text();
                     assert q.choices().equals(List.of(RenderBackend.Answer.OFF,RenderBackend.Answer.FOLDER,RenderBackend.Answer.CANCEL)):q.choices();
                     return answer;
-                })).startsWith("Launch cancelled. "):c.getKey()+" "+answer;
+                })).startsWith("Launch canceled. "):c.getKey()+" "+answer;
                 assert stopped(start).contains("odd.jar could not be checked completely"):c.getKey()+" "+answer;
             }
             // Switching it off is the way on. The file is kept, and undo brings it and the refusal back.
@@ -308,7 +308,7 @@ class RenderBackendTest {
             assert Engine.hash(odd).equals(hash)&&!stopped(start).isEmpty():c.getKey();
             // The same next to VulkanMod.
             Files.delete(mods(p).resolve("s.jar"));Files.write(mods(p).resolve("v.jar"),vulkan);
-            assert stopped(start).contains("VulkanMod (v.jar)")&&stopped(()->RenderBackend.unchecked(p,q->RenderBackend.Answer.CANCEL)).startsWith("Launch cancelled."):c.getKey();
+            assert stopped(start).contains("VulkanMod (v.jar)")&&stopped(()->RenderBackend.unchecked(p,q->RenderBackend.Answer.CANCEL)).startsWith("Launch canceled."):c.getKey();
         }
         // The dialog: one file at a time, never "Launch anyway", and no switching off while a mod search keeps its own list.
         for(var answer:RenderBackend.Answer.values())assert !RenderBackend.label(answer).contains("anyway");
@@ -321,7 +321,7 @@ class RenderBackendTest {
             String said=stopped(()->RenderBackend.unchecked(two,q->{
                 assert !q.choices().contains(RenderBackend.Answer.OFF)&&q.text().contains("Stop it"):q;return RenderBackend.Answer.OFF;
             }));
-            assert said.startsWith("Launch cancelled. a.jar")&&said.contains("Stop \""+(search?"Find a broken mod":"Find the fastest setup")+"\"")&&said.indexOf("Stop")<said.indexOf("under Content"):said;
+            assert said.startsWith("Launch canceled. a.jar")&&said.contains("Stop \""+(search?"Find a broken mod":"Find the fastest setup")+"\"")&&said.indexOf("Stop")<said.indexOf("under Content"):said;
             assert names(mods(two)).equals(Set.of("a.jar","b.jar","s.jar"));
         }
         var settings=Engine.read(two.dir().resolve("vesper.properties"));settings.remove(BackendTrial.REC_ORIGINAL);Engine.save(two.dir().resolve("vesper.properties"),settings);
@@ -360,7 +360,7 @@ class RenderBackendTest {
                     assert q.choices().equals(List.of(RenderBackend.Answer.OFF,RenderBackend.Answer.FOLDER,RenderBackend.Answer.CANCEL))&&q.renderers().isEmpty()&&q.others().isEmpty():q;
                     assert q.text().contains("may contain both Sodium and VulkanMod")&&q.text().contains("does not start"):q.text();
                     return answer;
-                })).startsWith("Launch cancelled. "):what+" "+answer;
+                })).startsWith("Launch canceled. "):what+" "+answer;
                 String said=stopped(start);
                 assert said.startsWith("Minecraft was not started. odd.jar could not be checked completely.")&&said.contains(RenderBackend.NEVER_BOTH):what+" "+said;
             }
@@ -400,7 +400,7 @@ class RenderBackendTest {
             // Switched on again under Content, it is back, and so is the question.
             Content.change(p,new Content.Item("mods",m.file(),true,false,true),true,false);e.prepare(p,s->{});
             assert hash.equals(loaded(p,m.file())):what;
-            assert stopped(()->RenderBackend.unchecked(p,q->RenderBackend.Answer.CANCEL)).startsWith("Launch cancelled. "+m.file()):what;
+            assert stopped(()->RenderBackend.unchecked(p,q->RenderBackend.Answer.CANCEL)).startsWith("Launch canceled. "+m.file()):what;
             // "Undo mod changes" does the same.
             RenderBackend.unchecked(p,q->RenderBackend.Answer.OFF);
             ModActions.undo(p,ModActions.history(p).getFirst().manifest());e.prepare(p,s->{});
@@ -455,13 +455,13 @@ class RenderBackendTest {
                     assert q.choices().equals(refusal)&&q.renderers().isEmpty()&&q.file().equals("a.jar")&&q.others().equals("b.jar"):q;
                     assert q.text().contains("b.jar")&&q.text().contains("does not start"):q.text();
                     return answer;
-                })).startsWith("Launch cancelled. "+(answer==RenderBackend.Answer.FOLDER?"Replace or remove a.jar":"a.jar")):what+" "+answer;
+                })).startsWith("Launch canceled. "+(answer==RenderBackend.Answer.FOLDER?"Replace or remove a.jar":"a.jar")):what+" "+answer;
                 String said=stopped(start);
                 assert said.startsWith("Minecraft was not started. a.jar, b.jar could not be checked completely.")&&said.contains(RenderBackend.NEVER_BOTH):what+" "+said;
             }
             // Switching one off is not enough: the other one alone is refused too.
             var asked=new ArrayList<String>();
-            assert stopped(()->RenderBackend.unchecked(p,q->{asked.add(q.file());return asked.size()==1?RenderBackend.Answer.OFF:RenderBackend.Answer.CANCEL;})).startsWith("Launch cancelled. b.jar"):what;
+            assert stopped(()->RenderBackend.unchecked(p,q->{asked.add(q.file());return asked.size()==1?RenderBackend.Answer.OFF:RenderBackend.Answer.CANCEL;})).startsWith("Launch canceled. b.jar"):what;
             assert asked.equals(List.of("a.jar","b.jar"))&&names(mods(p)).equals(Set.of("b.jar","map.jar"))&&Files.exists(Content.parked(p,"a.jar")):what+asked;
             assert stopped(start).contains("b.jar could not be checked"):what;
             // The renderer itself next to an unchecked one.
@@ -479,7 +479,7 @@ class RenderBackendTest {
                 if(q.file().equals("a.jar"))return RenderBackend.Answer.OFF;
                 assert q.file().equals("b.jar")&&q.others().isEmpty()&&q.choices().equals(List.of(RenderBackend.Answer.FOLDER,RenderBackend.Answer.CANCEL)):q;
                 return RenderBackend.Answer.OFF; // not a choice here, so it cancels
-            })).startsWith("Launch cancelled. b.jar");
+            })).startsWith("Launch canceled. b.jar");
         }
         // Switched off is not loaded, so it does not count; the official launcher ignores the switch until the file is parked.
         var p=e.create("Two switched","Custom");Files.write(mods(p).resolve("a.jar"),sodium);Files.write(mods(p).resolve("b.jar"),new byte[]{4,5,6});
@@ -536,7 +536,7 @@ class RenderBackendTest {
                     assert q.text().contains("could not read odd.jar")&&q.text().contains("Sodium (s.jar)")==renderer&&!q.text().contains("Switch this mod off"):q.text();
                     try{if(readable){Files.delete(odd);Files.write(odd,other);}else unreadable(odd,other);}catch(Exception ex){throw new AssertionError(ex);}
                     return answer;
-                })).startsWith("Launch cancelled. "):answer;
+                })).startsWith("Launch canceled. "):answer;
                 assert names(mods(p)).equals(all)&&names(p.dir().resolve("disabled-mods")).isEmpty()&&ModActions.history(p).isEmpty():answer;
                 assert stopped(()->RenderBackend.neverBoth(p,official)).contains("odd.jar could not be checked completely"):answer;
                 unreadable(odd,bad);

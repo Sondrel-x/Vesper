@@ -158,7 +158,7 @@ public final class Benchmark{
         if(inventory!=null&&mc.field_1755==inventory)mc.method_1507(null);
         inventory=null;
     }
-    static void cancel(){if(running()){stop();frames=null;say("Benchmark cancelled.");}}
+    static void cancel(){if(running()){stop();frames=null;say("Benchmark canceled.");}}
     /** Called once per rendered HUD frame. */
     public static void frame(){
         if(!running()&&!pending)return;

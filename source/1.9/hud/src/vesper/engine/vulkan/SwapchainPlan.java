@@ -84,7 +84,7 @@ public final class SwapchainPlan{
     public static String gameProblem(int[] format,int compositeAlpha,int usage){
         if(format==null)return "the window's surface offers no format";
         if(format[0]!=B8G8R8A8_UNORM&&format[0]!=R8G8B8A8_UNORM||format[1]!=SRGB_NONLINEAR)
-            return "the window's surface offers no plain 8-bit format, only "+formatName(format[0])+" in colour space "+format[1];
+            return "the window's surface offers no plain 8-bit format, only "+formatName(format[0])+" in color space "+format[1];
         if(compositeAlpha(compositeAlpha)!=COMPOSITE_OPAQUE)return "the window's surface cannot be opaque";
         if((usage&TerrainStructs.IMAGE_USAGE_TRANSFER_DST)==0)return "pictures cannot be copied into the window's images";
         return null;
